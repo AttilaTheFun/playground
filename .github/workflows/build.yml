@@ -482,15 +482,15 @@ jobs:
             PUBLISHED_APPLE=${{ env.PUBLISHED_APPLE }}
           out: .ci/proof-review .ci/packages
           run: |
-            status=0
+            failed=0
             if [ "$PROOF" = true ]; then
               tools/ci/proof.sh --stage shoot --platform macos --kind "$PROOF_KIND" \
-                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-review" || status=1
+                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-review" || failed=1
             fi
             if [ "$ALPHA" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || status=1
+              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || failed=1
             fi
-            exit $status
+            exit $failed
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         with:
