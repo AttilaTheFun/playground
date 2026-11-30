@@ -100,7 +100,10 @@ esac
 stages() { case " $* " in *" $stage "*) return 0 ;; esac; return 1; }
 
 cd "$ROOT"
-commit="$(git rev-parse HEAD)"
+# The checkout's commit; a copy without .git (the Mac VM's, .github/actions/mac_vm)
+# has the job's GITHUB_SHA instead.
+commit="$(git rev-parse HEAD 2> /dev/null || echo "${GITHUB_SHA:-}")"
+[ -n "$commit" ] || { echo "::error::no commit: not a git checkout, and no GITHUB_SHA" >&2; exit 1; }
 repo="${GITHUB_REPOSITORY:-AttilaTheFun/playground}"
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/playground-proof.XXXXXX")"
 started=$SECONDS
@@ -275,7 +278,12 @@ if stages compare; then
     swiftc -O -o "$work/proof_write" "$ROOT/tools/ci/proof_write.swift"
 fi
 python="${PROOF_PYTHON:-${shoot_python:-python3}}"
-"$python" -c 'import PIL' 2> /dev/null || { echo "::error::$python has no Pillow (PROOF_PYTHON names one that has)"; exit 1; }
+# Pillow only where pictures are made or compared: building the apps
+# (--build-to) copies files and never draws, so a build stage runs on a
+# machine without it (a Nimbus -ci runner's image).
+if stages shoot || stages compare; then
+    "$python" -c 'import PIL' 2> /dev/null || { echo "::error::$python has no Pillow (PROOF_PYTHON names one that has)"; exit 1; }
+fi
 
 quick=()
 if [ "$kind" = quick ]; then quick=(--quick); fi

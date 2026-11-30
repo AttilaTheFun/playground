@@ -1088,7 +1088,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("platforms", nargs="*", default=list(PLATFORMS))
     parser.add_argument("--review", required=True)
-    parser.add_argument("--commit", default=sh(["git", "rev-parse", "HEAD"]).stdout.strip())
+    parser.add_argument("--commit", default=sh(["git", "rev-parse", "HEAD"], check=False).stdout.strip() or os.environ.get("GITHUB_SHA", ""))
     parser.add_argument("--version", default=None)
     parser.add_argument("--quick", action="store_true",
                         help="mark the runs a quick proof's, which never stands for a release (the screens are the same)")
