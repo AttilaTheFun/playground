@@ -35,6 +35,11 @@ runs:
         WITH_GIT: ${{ inputs.git }}
       run: |
         set -euo pipefail
+        # The VM isn't network-locked: a checkout's token (actions/checkout's persisted extraheader) never goes in.
+        if [ "$WITH_GIT" = true ] && git config --get-regexp '^http\..*extraheader$' > /dev/null 2>&1; then
+          echo "::error::.git holds the job's token (actions/checkout's persist-credentials): check out with persist-credentials: false to copy .git"
+          exit 1
+        fi
         nimbus=/opt/nimbus/bin/nimbus k="$RUNNER_TEMP/mac_vm_key"
         rm -f "$k" "$k.pub"; ssh-keygen -q -t ed25519 -N '' -f "$k"
         eval "$("$nimbus" job lease macos --config=xcode_27_2 --minutes=60 --key="$k.pub" --label="$GITHUB_REPOSITORY $GITHUB_JOB")"
@@ -48,7 +53,8 @@ runs:
         for _ in $(seq 60); do vm true 2>/dev/null && break; sleep 5; done
         exclude=(--exclude=.bazelrc.user --exclude=./.git); [ "$WITH_GIT" = true ] && exclude=(--exclude=.bazelrc.user)
         tar -cf - "${exclude[@]}" . | vm 'rm -rf ~/w && mkdir ~/w && tar -xf - -C ~/w'
-        envs=(); while IFS= read -r line; do [ -n "$line" ] && envs+=("$line"); done <<< "$RUN_ENV"
+        # The job's commit goes in too: a copy without .git can still name it (tools/ci/proof.sh).
+        envs=("GITHUB_SHA=$GITHUB_SHA"); while IFS= read -r line; do [ -n "$line" ] && envs+=("$line"); done <<< "$RUN_ENV"
         command="cd ~/w && sudo launchctl asuser \$(id -u) sudo -u \$(id -un) env ${envs[*]+$(printf '%q ' "${envs[@]}")}zsh -lc $(printf '%q' "$RUN")"
         status=0; vm "$command" || status=$?
         for path in $OUT; do

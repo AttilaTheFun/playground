@@ -100,7 +100,10 @@ esac
 stages() { case " $* " in *" $stage "*) return 0 ;; esac; return 1; }
 
 cd "$ROOT"
-commit="$(git rev-parse HEAD)"
+# The checkout's commit; a copy without .git (the Mac VM's, .github/actions/mac_vm)
+# has the job's GITHUB_SHA instead.
+commit="$(git rev-parse HEAD 2> /dev/null || echo "${GITHUB_SHA:-}")"
+[ -n "$commit" ] || { echo "::error::no commit: not a git checkout, and no GITHUB_SHA" >&2; exit 1; }
 repo="${GITHUB_REPOSITORY:-AttilaTheFun/playground}"
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/playground-proof.XXXXXX")"
 started=$SECONDS
