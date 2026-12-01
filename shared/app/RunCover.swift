@@ -27,7 +27,7 @@ public struct ShakeToLeave<Surface: View>: View {
             // A fresh cover starts without the question (state can outlive a
             // dismissed presentation on the reimplementation).
             .onAppear { askDismiss = false }
-            .onShake { askDismiss = true }
+            .whenShaken { askDismiss = true }
             .alert(title, isPresented: $askDismiss) {
                 Button(leaveTitle, role: .destructive) {
                     askDismiss = false
