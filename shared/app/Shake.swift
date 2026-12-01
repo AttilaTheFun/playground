@@ -1,13 +1,14 @@
-// `.onShake { }`: runs the action on a shake gesture, through the platform's
+// `.whenShaken { }`: runs the action on a shake gesture, through the platform's
 // DeviceMotionService (UIKit motion events on iOS, the accelerometer on the
 // web, a keyboard stand-in on desktops). Listeners stack: the most recently
-// appeared one (the run cover over the chat) gets the shake.
+// appeared one (the run cover over the chat) gets the shake. Not Isomer's
+// `.onShake` (0.63: iOS and Android only, no stacking), whose name it had.
 
 import PlatformServices
 import SwiftUI
 
 extension View {
-    public func onShake(perform action: @escaping () -> Void) -> some View {
+    public func whenShaken(perform action: @escaping () -> Void) -> some View {
         _ShakeListener(content: self, action: action)
     }
 }
