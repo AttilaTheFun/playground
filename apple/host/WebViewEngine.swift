@@ -23,8 +23,11 @@ import UIKit
 import AppKit
 #endif
 
+// Not an NSObject: NSObject's `release` (unavailable under ARC) would take
+// WasmRuntime's `release()` requirement (Isomer 0.62) instead of its default.
+// WebKit's callbacks go through MessageRelay, which is one.
 @MainActor
-final class WebViewEngine: NSObject, WasmRuntime {
+final class WebViewEngine: WasmRuntime {
     /// Said once the page has the build instantiated, and of each tree:
     /// the timings AppleRun shows.
     var onReady: ((Double) -> Void)?
