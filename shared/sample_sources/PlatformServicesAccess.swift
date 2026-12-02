@@ -18,7 +18,30 @@ import FoundationNetworking
 /// other than 2xx) throws; the completion form gives nil and the models show
 /// their empty state.
 enum Networking {
+    /// A proof's launch (ISO_PLAYGROUND_CANNED_NETWORK=1, which the run
+    /// gets with the app's other ISO_ variables): no network at all. The
+    /// requests below answer from here, any other fails as offline, and
+    /// images (imageURL) show their placeholders, so a picture holds still.
+    static var canned: Bool {
+        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_CANNED_NETWORK"] == "1"
+    }
+
+    /// The Pokédex's list, its first twelve: names and numbers, as the API
+    /// gives them.
+    static let cannedResponses: [String: String] = [
+        "https://pokeapi.co/api/v2/pokemon?limit=1025": #"{"results":[{"name":"bulbasaur","url":"https://pokeapi.co/api/v2/pokemon/1/"},{"name":"ivysaur","url":"https://pokeapi.co/api/v2/pokemon/2/"},{"name":"venusaur","url":"https://pokeapi.co/api/v2/pokemon/3/"},{"name":"charmander","url":"https://pokeapi.co/api/v2/pokemon/4/"},{"name":"charmeleon","url":"https://pokeapi.co/api/v2/pokemon/5/"},{"name":"charizard","url":"https://pokeapi.co/api/v2/pokemon/6/"},{"name":"squirtle","url":"https://pokeapi.co/api/v2/pokemon/7/"},{"name":"wartortle","url":"https://pokeapi.co/api/v2/pokemon/8/"},{"name":"blastoise","url":"https://pokeapi.co/api/v2/pokemon/9/"},{"name":"caterpie","url":"https://pokeapi.co/api/v2/pokemon/10/"},{"name":"metapod","url":"https://pokeapi.co/api/v2/pokemon/11/"},{"name":"butterfree","url":"https://pokeapi.co/api/v2/pokemon/12/"}]}"#,
+    ]
+
+    /// An image's URL, or none in a canned run (the view's placeholder).
+    static func imageURL(_ address: String) -> URL? {
+        canned ? nil : URL(string: address)
+    }
+
     static func fetchText(_ url: String) async throws -> String {
+        if canned {
+            guard let body = cannedResponses[url] else { throw URLError(.notConnectedToInternet) }
+            return body
+        }
         guard let address = URL(string: url) else { throw URLError(.badURL) }
         let (data, response) = try await URLSession.shared.data(from: address)
         if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {

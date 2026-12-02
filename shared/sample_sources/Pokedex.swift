@@ -148,7 +148,7 @@ struct PokemonRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AsyncImage(url: URL(string: pokemon.sprite)) { image in
+            AsyncImage(url: Networking.imageURL(pokemon.sprite)) { image in
                 image.resizable().scaledToFit()
             } placeholder: {
                 Color(white: 0, opacity: 0.05)
@@ -218,7 +218,7 @@ struct PokemonDetailView: View {
             // Hero section: artwork, name, types, and size, as one grouped block.
             Section {
                 VStack(alignment: .leading, spacing: 16) {
-                    AsyncImage(url: URL(string: pokemon.artwork)) { image in
+                    AsyncImage(url: Networking.imageURL(pokemon.artwork)) { image in
                         image.resizable().scaledToFit()
                     } placeholder: {
                         Color(white: 0, opacity: 0.04)
