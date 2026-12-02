@@ -10,6 +10,13 @@ package(default_visibility = ["//visibility:private"])
 
 # build_tools' `sign` (an APK, a Mac app, an iPhone app), from
 # third_party/swift_packages (build_tools, pinned exact).
+# build_tools' `mac-vm`: a step that needs macOS, in a leased Nimbus VM
+# (.github/actions/mac_vm runs it). No key ever goes in.
+alias(
+    name = "mac_vm",
+    actual = "@swiftpkg_build_tools//:mac-vm",
+)
+
 alias(
     name = "sign",
     actual = "@swiftpkg_build_tools//:sign",
