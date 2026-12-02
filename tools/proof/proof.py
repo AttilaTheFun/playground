@@ -68,7 +68,8 @@ PLAYGROUND_SHOTS = [
     ("projects", "Projects", {}, "open"),
     ("project", "A project (2048)", {"ISO_PLAYGROUND_OPEN_PROJECT": "2048"}, "open"),
     ("game2048", "2048, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "2048"}, "run"),
-    ("pokedex", "The Pokédex, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "Pokédex"}, "run"),
+    ("pokedex", "The Pokédex, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "Pokédex",
+                                                       "ISO_PLAYGROUND_CANNED_NETWORK": "1"}, "run"),
 ]
 
 # What the app is launched with, whatever the machine: UTC, so anything it
