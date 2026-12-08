@@ -12,20 +12,20 @@ the release's tag; AgentUI and Shireworks' kit by version there too.
 
 module(
     name = "playground",
-    version = "0.53.0",
+    version = "0.54.0",
 )
 
-bazel_dep(name = "isomer", version = "0.63.1")
+bazel_dep(name = "isomer", version = "0.67.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
 # docs/android_maven.md): the Playground's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
-bazel_dep(name = "isomer_android_maven", version = "0.63.1")
+bazel_dep(name = "isomer_android_maven", version = "0.67.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
 # isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
-bazel_dep(name = "isomer_android", version = "0.63.1")
+bazel_dep(name = "isomer_android", version = "0.67.1")
 
 # --- What isomer needs from its consumer -------------------------------
 
@@ -65,19 +65,20 @@ swift.toolchain(
 # Playground SDK a project compiles against carries the wasm one's
 # Foundation (apple/playground_ios_application:playground_sdk: isomer's
 # wasm_sdk_bundle takes it from the registered SDK since isomer 0.57).
-# isomer-6.4.2.2 since isomer 0.58: its Android SDK built at API 23
-# (isomer-6.4.2.1's was API 28's, and failed to link below it).
+# isomer-6.4.2.7 since isomer 0.67: isomer's network host streams response
+# bodies through its Foundation's HTTPTransportBody, which the SDKs before it
+# lack. (isomer-6.4.2.2 from isomer 0.58: its Android SDK built at API 23.)
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "9bd7e1808fc9fb5027b89becbf2559946e19e9a365aac6876eedf834cceb68cf",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "73a5efe69b757996dfe38cbd25ede39cd56756aadbe91f2d7b750535177bb5a5",
 )
 # No wasi-threads SDK beside it since 0.41: Isomer's was a build of
 # Swift 6.3.2 with swiftlang/swift#92018, which reaches a release in 6.5;
 # reactors built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` wait
 # for it (TODO.md).
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.2/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "19094e58e92669d26a4ce31e5a05f85963eeb5af9cafa35475f2a55e4d69451c",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "20bdadfe6a6c9c888126ce03e82a60dfe1ec6acce88585c6285fc38a12dca074",
 )
 use_repo(
     swift,
