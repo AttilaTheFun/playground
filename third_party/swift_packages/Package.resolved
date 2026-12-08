@@ -41,8 +41,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
-        "branch" : "v0.63.1",
-        "revision" : "cc1ceebc35b12fae6f94bf62bc798cb0dfdb3ee5"
+        "branch" : "v0.67.1",
+        "revision" : "995f340abe02eb2fdd27d15ff3bed6b43fab4315"
       }
     },
     {
