@@ -172,6 +172,9 @@ if [ ${#tests[@]} -gt 0 ]; then
     tested=$?
 fi
 df -h / /mnt 2> /dev/null || df -h /
+# What the repository cache holds, and what main saving it would trim
+# (tools/ci/ci_bazel.sh trim): its size against the 10 GB GitHub keeps.
+"$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/playground-bazel}" || true
 [ $built -ne 0 ] || built=$tested
 exit $built
 '
