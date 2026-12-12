@@ -27,6 +27,16 @@
 # release jobs download every output). A fork's pull request, which GitHub
 # gives no secrets, builds on GitHub's cache alone.
 #
+# Every job that builds and tests without a device, a write token or a
+# signing key runs on Nimbus' playground-ci (the owner, 2026-12-12):
+# container-nimbus (a pull request from a branch of this repository; a
+# fork's stays on GitHub's, container-github), populate-nimbus, verify,
+# proof and proof-compare, with Nimbus' cache (nimbus_bazel) in place of
+# GitHub's and BuildBuddy's; `container` is the check of the pull request's
+# two builds. A fork's pull request builds with no cache (nothing fills
+# GitHub's any more). What needs a device (proof-shoot's Android), a token that
+# writes or the release environment's keys stays on GitHub's runners.
+#
 # - pull requests: container (web, Linux, Android; the required check):
 #   every app built, then the tests without a GUI (the sites' import
 #   checks; container_build.sh pr). A newer push cancels its run. No macOS
@@ -120,8 +130,11 @@ jobs:
   # The web, Linux and Android in one job, one Bazel output base on the
   # runner's second disk: Swift's image on x86_64 (Android's SDK tools are
   # x86_64), the Linux app's libraries added by job_tools.sh.
-  container:
-    if: github.event_name == 'pull_request'
+  container-github:
+    # A fork's pull request (GitHub gives it no secrets): on GitHub's runner.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     container:
       image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
@@ -150,6 +163,55 @@ jobs:
           path: ${{ runner.temp }}/execution-logs
           retention-days: 1
 
+  # A pull request from a branch of this repository: the same build on
+  # Nimbus' runners (isomer's CI image: every tool and library the scripts
+  # ask for; Android's x86_64 SDK tools under Rosetta). Nimbus' Bazel cache
+  # read, never written; no secret, no token that writes.
+  container-nimbus:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, playground-ci]
+    timeout-minutes: 180
+    env:
+      ISOMER_PLATFORMS: web linux android
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+      - name: Every app built, and the tests without a GUI
+        env:
+          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
+        run: exec tools/ci/container_build.sh pr
+      # What each invocation ran, to find what the cache misses.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: execution-logs
+          path: ${{ runner.temp }}/execution-logs
+          retention-days: 1
+
+  # The required check: one check named container whichever runner built the
+  # pull request. It passes when exactly one of the two ran and passed, the
+  # other skipped; a failed, cancelled or missing build fails it.
+  container:
+    if: always() && github.event_name == 'pull_request'
+    needs: [container-github, container-nimbus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The pull request's build passed
+        env:
+          ON_GITHUB: ${{ needs.container-github.result }}
+          ON_NIMBUS: ${{ needs.container-nimbus.result }}
+        run: |
+          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
+          case "$ON_GITHUB/$ON_NIMBUS" in
+            success/skipped | skipped/success) exit 0 ;;
+            *) exit 1 ;;
+          esac
+
   container-apple:
     if: github.event_name == 'workflow_dispatch' && inputs.run == 'container-apple'
     runs-on: [self-hosted, playground-ci]
@@ -166,46 +228,31 @@ jobs:
 
   # --- main: the merged tree built into the caches ------------------------
 
-  populate:
+  # main's web, Linux and Android built into Nimbus' cache, for
+  # container-nimbus to read (a fork's pull request builds with none).
+  # Nimbus writes its cache only for a job its `ci.populate` names, at a push
+  # to main (the job's OIDC token, checked by Nimbus).
+  populate-nimbus:
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, playground-ci]
     timeout-minutes: 180
+    concurrency:
+      group: populate-nimbus
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
     env:
       ISOMER_PLATFORMS: web linux android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - id: cache
-        uses: ./.github/actions/bazel_cache
+      - uses: ./.github/actions/nimbus_bazel
         with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      - name: The merged tree, built into the cache
-        env:
-          ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
+          cache-write: "true"
+      - name: The merged tree's web, Linux and Android targets, built into the cache
         run: exec tools/ci/container_build.sh all
-      # And what a release builds here: the Android app as alpha builds it
-      # (never the proof's apps: no proof on a push).
-      - name: The published Android app, built into the cache
-        run: exec tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
-      # The web, Linux and Android's share of GitHub's 10 GB.
-      - uses: ./.github/actions/bazel_cache_save
-        if: ${{ !cancelled() }}
-        with:
-          group: ubuntu
-          gigabytes: 6
-          repository-hit: ${{ steps.cache.outputs.repository-hit }}
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: execution-logs
-          path: ${{ runner.temp }}/execution-logs
-          retention-days: 1
 
   # The Apple cache's build, on a Nimbus runner at each push to main (and by
   # hand): Nimbus grants its cache's write to a push to main alone (the
@@ -264,22 +311,15 @@ jobs:
 
   verify:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, playground-ci]
     timeout-minutes: 180
     env:
       ISOMER_PLATFORMS: web linux android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       - name: Build, and the tests without a GUI
         run: exec tools/ci/container_build.sh
 
@@ -333,10 +373,7 @@ jobs:
   # ABI, the compiler it carries x86_64's) in one Linux job.
   proof:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof')
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
-      volumes: ["/mnt:/mnt"]
+    runs-on: [self-hosted, playground-ci]
     concurrency:
       group: playground-proof-${{ github.ref }}
       cancel-in-progress: false
@@ -344,15 +381,11 @@ jobs:
     env:
       PROOF_KIND: ${{ inputs.kind || 'full' }}
       ISOMER_PLATFORMS: web android
-      ISOMER_BAZEL_ROOT: /mnt/bazel
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+      - uses: ./.github/actions/nimbus_bazel
       - name: The web and Android apps built
         run: >-
           exec tools/ci/proof.sh --stage build --platform web,android --kind "$PROOF_KIND"
@@ -514,9 +547,7 @@ jobs:
   proof-compare:
     needs: [proof, verify-apple, proof-shoot, apple-iphone, apple-mac]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.run == 'release' || inputs.run == 'proof') }}
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4
+    runs-on: [self-hosted, playground-ci]
     timeout-minutes: 30
     env:
       PROOF_KIND: ${{ inputs.kind || 'full' }}
