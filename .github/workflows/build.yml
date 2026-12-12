@@ -348,8 +348,11 @@ jobs:
         if: env.ALPHA == 'true'
         run: |
           nimbus=/opt/nimbus/bin/nimbus
-          keys="$("$nimbus" job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id apple-notary-issuer apple-development-p12 apple-profiles update-app-group update-applications-bundle-ids github-shared-infoplist android-playground-keystore android-playground-password)"
+          keys="$("$nimbus" job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id apple-notary-issuer apple-development-p12 apple-profiles android-playground-keystore)"
           echo "NIMBUS_KEYS=$keys" >> "$GITHUB_ENV"
+          # The keystore has no password (an empty password file: Nimbus keeps
+          # no empty secret).
+          (umask 077; : > "$keys/android-$ANDROID_KEY-password")
           for n in 2 3 4 5 6 7 8 9; do
             folder="$(mktemp -d -p /dev/shm profiles-XXXXXX)"
             if "$nimbus" job secrets-fetch "apple-profiles-$n" --to="$folder" > /dev/null 2> "$RUNNER_TEMP/profiles.log"; then
@@ -364,11 +367,22 @@ jobs:
           rm -f "$RUNNER_TEMP/profiles.log"
       - name: Sign the Apple apps
         if: env.ALPHA == 'true'
+        # The builder's values, which no repository names: the repository's
+        # variables (UpdateKit's app group shared with Applications,
+        # Applications' Mac bundle ids, the Apple team), as shireworks'
+        # tools/ci/update_settings.sh takes them; the shared sign-in's keys
+        # made from them as shireworks' App/BUILD.bazel makes them.
+        env:
+          UPDATE_APP_GROUP: ${{ vars.UPDATE_APP_GROUP }}
+          UPDATE_APPLICATIONS_BUNDLE_IDS: ${{ vars.UPDATE_APPLICATIONS_BUNDLE_IDS }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
-          group="$(cat "$NIMBUS_KEYS/update-app-group")"
-          ids="$(cat "$NIMBUS_KEYS/update-applications-bundle-ids")"
-          shared="$(cat "$NIMBUS_KEYS/github-shared-infoplist")"
-          [ -n "$group" ] && [ -n "$shared" ] || { echo "::error::no app group or shared sign-in keys"; exit 1; }
+          group="$UPDATE_APP_GROUP" ids="$UPDATE_APPLICATIONS_BUNDLE_IDS" team="$APPLE_TEAM_ID"
+          [ -n "$group" ] && [ -n "$ids" ] || { echo "::error::no UPDATE_APP_GROUP or UPDATE_APPLICATIONS_BUNDLE_IDS variable"; exit 1; }
+          [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo "::error::APPLE_TEAM_ID isn't a team id (ten capital letters and digits)"; exit 1; }
+          shared="$(jq -n --arg team "$team" --arg group "$group" \
+            '{GitHubSharedClientID: "Ov23lirA462eCBvV8YgP", GitHubSharedKeychainGroup: ($team + ".com.LoganShire.github"),
+              GitHubSharedLockGroup: $group, GitHubSharedKeychainService: "com.LoganShire.github"}')"
           umask 077; infoplist="$RUNNER_TEMP/infoplist.json" groups="$RUNNER_TEMP/groups.json"
           jq -n --arg group "$group" --arg ids "$ids" --argjson keys "$shared" \
             '($ids | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ids
