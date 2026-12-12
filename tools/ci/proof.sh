@@ -19,7 +19,7 @@
 #
 #   --stage build --platform <platform>[,<platform>…] --apps <dir> --review <dir>
 #       each platform's app built into <apps>/<platform>/: web and android
-#       in CI's x86_64 Linux container (Android's for x86_64, the compiler it
+#       in CI's Linux container (Android's for PROOF_ANDROID_ABI, x86_64 by default, the compiler it
 #       carries x86_64's, for the Ubuntu runner's emulator), ios and macos on
 #       a Mac with its Xcode (Apple's SDKs aren't served to Linux:
 #       tools/ci/container_build.sh); the compilers the apps carry staged
@@ -47,6 +47,10 @@
 # tools/ci/ci_bazel.sh wrote for the job. Linux's and Windows' pictures
 # (tier 2) are proof.py's alone, run by hand (on Shireworks' machines).
 #
+#   PROOF_ANDROID_ABI   the ABI the build stage builds Android's Playground for:
+#                       the shooting runner's (default x86_64, GitHub's Ubuntu,
+#                       its x86_64 compiler staged too; arm64-v8a for Nimbus'
+#                       Android runner)
 #   PROOF_PYTHON        the python3 that runs proof.py, with Pillow, which crops
 #                       the desktops' pictures (default: the PATH's python3)
 #   PROOF_VERSION       the version the proof is of (default: the app's
@@ -106,6 +110,8 @@ commit="$(git rev-parse HEAD 2> /dev/null || echo "${GITHUB_SHA:-}")"
 [ -n "$commit" ] || { echo "::error::no commit: not a git checkout, and no GITHUB_SHA" >&2; exit 1; }
 repo="${GITHUB_REPOSITORY:-AttilaTheFun/playground}"
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/playground-proof.XXXXXX")"
+android_abi="${PROOF_ANDROID_ABI:-x86_64}"
+case "$android_abi" in x86_64 | arm64-v8a) ;; *) echo "proof.sh: PROOF_ANDROID_ABI is x86_64 or arm64-v8a" >&2; exit 2 ;; esac
 started=$SECONDS
 phase() { echo "proof.sh: $1 ($((SECONDS - started)) s in)"; }
 
@@ -163,7 +169,7 @@ build() {
             ios) here+=(ios); compilers+=(ios-simulator) ;;
             macos) here+=(macos) ;;
             web) here+=(web); compilers+=(web) ;;
-            android) compilers+=(android android-x86_64) ;;
+            android) compilers+=(android); [ "$android_abi" = arm64-v8a ] || compilers+=(android-x86_64) ;;
             *) usage ;;
         esac
     done
@@ -181,9 +187,9 @@ build() {
             --commit "$commit" ${web_toolchain[@]+"${web_toolchain[@]}"} || { echo "::error::the apps didn't build"; exit 1; }
     fi
     if [[ ",$platform," == *",android,"* ]]; then
-        background "$python" -u "$ROOT/tools/proof/proof.py" android --android-abi x86_64 \
+        background "$python" -u "$ROOT/tools/proof/proof.py" android --android-abi "$android_abi" \
             --build-to "$apps/hosted" --review "$review" --commit "$commit" ||
-            { echo "::error::the Android Playground (x86_64) didn't build"; exit 1; }
+            { echo "::error::the Android Playground ($android_abi) didn't build"; exit 1; }
     fi
     echo "::endgroup::"
     phase "built"
@@ -224,7 +230,11 @@ shoot_setup() {
             fi
             osascript -l JavaScript -e 'ObjC.import("AppKit"); const f = $.NSScreen.mainScreen.frame; `screen ${f.size.width}x${f.size.height}`' ;;
         android)
-            export PROOF_ADB="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/platform-tools/adb"
+            # The SDK's adb on GitHub's runner; the image's own on a Nimbus
+            # Android runner, which has no SDK.
+            local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+            if [ -n "$sdk" ]; then PROOF_ADB="$sdk/platform-tools/adb"; else PROOF_ADB="$(command -v adb)"; fi
+            export PROOF_ADB
             "$ROOT/tools/ci/hosted_android_emulator.sh" "$review/emulator.log" "$work/serial" < /dev/null
             PROOF_ANDROID_SERIAL="$(cat "$work/serial")"
             export PROOF_ANDROID_SERIAL ;;
@@ -242,7 +252,8 @@ shoot_setup() {
 # --stage shoot: the platform's app pictured on this machine.
 shoot() {
     local from="$apps"
-    # Android's for x86_64, the runner's.
+    # Android's for the shooting runner's ABI (PROOF_ANDROID_ABI at the
+    # build stage).
     [ "$platform" != android ] || from="$apps/hosted"
     echo "::group::$platform's app, pictured here (tools/proof/proof.py --here)"
     background "$python" -u "$ROOT/tools/proof/proof.py" "$platform" --here --from "$from" \
