@@ -296,7 +296,7 @@ jobs:
       # below), and at a release the iPhone app for the simulator. The
       # compilers they carry staged here first and copied in.
       - name: The compilers the Apple builds carry, staged
-        if: env.ALPHA == 'true'
+        if: ${{ !cancelled() && env.ALPHA == 'true' }}
         run: |
           tools/ci/stage_playground_compilers.sh ios-device
           if [ "$PRODUCTION" = true ]; then tools/ci/stage_playground_compilers.sh ios-simulator; fi
