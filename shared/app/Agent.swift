@@ -92,8 +92,8 @@ final class WebAgentSession {
     private func persist() { store.saveChat(messages, in: projectID) }
 
     private func runLoop() async {
-        guard let host = PlaygroundHost.service else { error = "No host service"; return }
-        guard host.hasKey() else { error = "Add your OpenRouter key first (gear icon)."; return }
+        guard PlaygroundHost.service != nil else { error = "No host service"; return }
+        guard OpenRouter.hasKey else { error = "Add your OpenRouter key first (gear icon)."; return }
         busy = true
         error = nil
         defer { busy = false; activity = nil }
@@ -104,7 +104,7 @@ final class WebAgentSession {
             let body = Self.requestBody(model: model, messages: messages)
             let reply: JSONValue
             do {
-                let text = try await host.chat(body: body.encoded())
+                let text = try await OpenRouter.chat(body: body.encoded())
                 guard let parsed = parseJSON(text) else { throw AgentError.badResponse(text) }
                 if let message = parsed["error"]["message"].string { throw AgentError.badResponse(message) }
                 reply = parsed

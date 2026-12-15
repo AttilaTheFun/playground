@@ -1,10 +1,10 @@
 // The Playground's host on Apple platforms (iOS and macOS), set as
 // `PlaygroundHost.service` before the app starts: the shared shell's
-// compiler, runs, chat and settings. It compiles (ToolchainCompiler: the
-// swift-frontend and lld the app carries, or the host toolchain on the
-// simulator), runs a build in a WasmView (AppleRun), serves a build for
-// the shared web-run sheet (WebRunServer) and signs in to OpenRouter
-// (PKCE).
+// compiler and runs. It compiles (ToolchainCompiler: the swift-frontend and
+// lld the app carries, or the host toolchain on the simulator), runs a
+// build in a WasmView (AppleRun), serves a build for the shared web-run
+// sheet (WebRunServer) and signs in to OpenRouter (PKCE). The agent's
+// network and key are the shared app's (OpenRouter.swift).
 
 import AuthenticationServices
 import CryptoKit
@@ -91,54 +91,18 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
         await AppleRun.shared.swipe(target, dx: dx, dy: dy)
     }
 
-    // MARK: Chat and the key
+    // MARK: Signing in
 
-    /// The OpenRouter key: the Playground's (signed in, or pasted), or
-    /// ISO_PLAYGROUND_OPENROUTER_KEY for a headless run.
-    private var key: String? {
-        Keychain.get(Self.keyAccount)
-            ?? ProcessInfo.processInfo.environment["ISO_PLAYGROUND_OPENROUTER_KEY"].flatMap { $0.isEmpty ? nil : $0 }
-    }
-
-    /// The account the Playground kept its OpenRouter key under (before 0.38
-    /// too, so a signed-in Playground stays signed in).
-    private static let keyAccount = "openRouter"
-
-    func chat(body: String) async throws -> String {
-        guard let key else { throw HostError("no OpenRouter key: sign in from Settings") }
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 300
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("https://github.com/AttilaTheFun/isomer", forHTTPHeaderField: "HTTP-Referer")
-        request.setValue("Isomer Playground", forHTTPHeaderField: "X-Title")
-        request.httpBody = Data(body.utf8)
-        let (data, _) = try await URLSession.shared.data(for: request)
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    func hasKey() -> Bool { key != nil }
-
-    func setKey(key: String) {
-        Keychain.set(key.isEmpty ? nil : key, for: Self.keyAccount)
-        UserDefaults.standard.set(key.isEmpty ? nil : "openRouter", forKey: "playground.provider")
-    }
-
+    /// OpenRouter's PKCE sign-in in the system's web sheet; the app keeps the
+    /// key it returns (OpenRouter.swift, in the same Keychain item as before).
     func signIn() async throws -> String {
-        let key = try await OpenRouterSignIn.run()
-        setKey(key: key)
-        return "signed in"
+        try await OpenRouterSignIn.run()
     }
 
     // MARK: Settings and the rest
 
-    func requestedTemplate() -> String { "" }
-
-
-    func appVersion() -> String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    }
+    /// The app's key is in the Keychain item the host always used: nothing to move.
+    func legacyKey() -> String { "" }
 
     /// The projects as the Playground kept them before 0.38
     /// (Documents/Projects/<id>/project.json and files/App.swift), in the
@@ -167,38 +131,6 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
 struct HostError: Error, CustomStringConvertible {
     let description: String
     init(_ description: String) { self.description = description }
-}
-
-/// Generic-password strings in the app's keychain.
-enum Keychain {
-    private static let service = "com.LoganShire.Playground"
-
-    static func get(_ account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func set(_ value: String?, for account: String) {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(base as CFDictionary)
-        guard let value, let data = value.data(using: .utf8) else { return }
-        var add = base
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
-    }
 }
 
 /// OpenRouter's OAuth (PKCE): https://openrouter.ai/auth in a web

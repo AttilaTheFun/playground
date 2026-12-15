@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.isomer.platform.PlatformServicesWasm
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
@@ -310,8 +309,6 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     override fun capabilities(): String = "projects"
 
     override suspend fun signIn(): String = throw UnsupportedOperationException("paste a key in Settings")
-    override fun appVersion(): String =
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
 
     override fun stop() {
         Handler(Looper.getMainLooper()).post {
@@ -334,33 +331,10 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
         return web.publish(wasm, File(context.filesDir, "sandbox/playground_run"))
     }
 
-    override suspend fun chat(body: String): String = suspendCoroutine { cont ->
-        val key = preferences.getString("openrouter-key", null)
-        if (key.isNullOrEmpty()) { cont.resumeWithException(IllegalStateException("no OpenRouter key")); return@suspendCoroutine }
-        thread(name = "playground-chat") {
-            try {
-                val connection = URL("https://openrouter.ai/api/v1/chat/completions").openConnection() as HttpURLConnection
-                connection.requestMethod = "POST"
-                connection.doOutput = true
-                connection.setRequestProperty("Authorization", "Bearer $key")
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.setRequestProperty("HTTP-Referer", "https://github.com/AttilaTheFun/isomer")
-                connection.setRequestProperty("X-Title", "Isomer Playground (Android)")
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                val stream = if (connection.responseCode < 400) connection.inputStream else connection.errorStream
-                cont.resume(stream?.bufferedReader()?.readText() ?: "")
-            } catch (e: Exception) {
-                cont.resumeWithException(e)
-            }
-        }
-    }
-
-    override fun hasKey(): Boolean = !preferences.getString("openrouter-key", null).isNullOrEmpty()
-    override fun setKey(key: String) {
-        preferences.edit().apply { if (key.isEmpty()) remove("openrouter-key") else putString("openrouter-key", key) }.apply()
-    }
+    /** The OpenRouter key as this app kept it before the shared app kept its
+     *  own (in SecureStore): read once, then the app's store has it. */
+    override fun legacyKey(): String = preferences.getString("openrouter-key", null) ?: ""
     override fun toolchainStatus(): String = status
-    override fun requestedTemplate(): String = ""
 
     /** The projects as the app kept them before 0.31 (its file service's
      *  sandbox: playground/<id>/App.swift, chat.json, projects.json), path ->

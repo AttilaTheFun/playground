@@ -60,17 +60,12 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
     func stop() { MainActor.assumeIsolated { DesktopRun.shared.stop() } }
     func logs() -> String { MainActor.assumeIsolated { DesktopRun.shared.log } }
 
-    func appVersion() -> String { DesktopFiles.version }
-
     // What the desktop doesn't do yet (no agent).
     func signIn() async throws -> String { throw HostError("no sign-in here") }
     func canRunOnWeb() -> Bool { false }
     func runOnWeb() async throws -> String { throw HostError("no web run here") }
-    func chat(body: String) async throws -> String { throw HostError("no agent here") }
-    func hasKey() -> Bool { false }
-    func setKey(key: String) {}
-    func requestedTemplate() -> String { "" }
     func legacyFiles() -> String { "{}" }
+    func legacyKey() -> String { "" }
     func uiTree() -> String { "the run is in its own window" }
     func tap(target: String) async throws -> String { "the run is in its own window" }
     func typeText(target: String, text: String) async throws -> String { "the run is in its own window" }

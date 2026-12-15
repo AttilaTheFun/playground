@@ -774,8 +774,10 @@ def android(review, apk):
         # Wi-Fi icon gone, then no status bar at all, on one emulator image),
         # and every such run changed every Android picture. Its height is
         # the phone's own (the statusBars inset: 63 px on the 420 dpi phone).
+        # Android 13 (Waydroid's, on Nimbus' runners) names it
+        # ITYPE_STATUS_BAR, later ones statusBars.
         windows = sh(adb + ["shell", "dumpsys", "window"], check=False).stdout
-        inset = re.search(r"type=statusBars frame=\[0,0\]\[\d+,(\d+)\]", windows)
+        inset = re.search(r"type=(?:statusBars|ITYPE_STATUS_BAR) frame=\[0,0\]\[\d+,(\d+)\]", windows)
         if not inset:
             raise SystemExit("proof: no status bar inset in the Android phone's dumpsys window")
         status_bar = int(inset.group(1))
