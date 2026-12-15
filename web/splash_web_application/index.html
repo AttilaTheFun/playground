@@ -49,8 +49,8 @@
       if (key !== "splash") return;
       const command = value.split("#")[0];
       if (command === "playground") location.href = "./playground/";
-      else if (command === "edit") location.href = "./playground/?template=This%20website";
-      else if (command.startsWith("template:")) location.href = "./playground/?template=" + encodeURIComponent(command.slice(9));
+      else if (command === "edit") location.href = "./playground/?ISO_PLAYGROUND_TEMPLATE=This%20website";
+      else if (command.startsWith("template:")) location.href = "./playground/?ISO_PLAYGROUND_TEMPLATE=" + encodeURIComponent(command.slice(9));
     };
 
     boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "react", dependencies: runDependencies, bundleIdentifier: "dev.isomer.splash" })

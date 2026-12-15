@@ -99,8 +99,10 @@ above it) and alert actions sit side by side.
   non-streaming.
 - **The host service** (`Services.swift` → `Dependencies.playgroundHostService`
   in `index.html`): `compile(source)` (a Web Worker), `run()`/`stop()`/`logs()`
-  (the overlay), `chat(body)` (OpenRouter with the key kept in localStorage),
-  `toolchainStatus()`.
+  (the overlay), `toolchainStatus()`. The agent's OpenRouter request and its
+  key are the shared app's on every platform (`OpenRouter.swift`: URLSession
+  and Isomer's `SecureStore`, the origin's storage on the web); the page only
+  hands over a key it kept before (`legacyKey()`).
 - **Compile worker** (`compiler_worker.js`): backend 1 is the in-browser
   toolchain — `toolchain/manifest.json` + `swift-frontend.wasm` +
   `wasm-ld.wasm` + resource dir + SDK archives (tools/browser_toolchain; the
@@ -149,7 +151,7 @@ source in the Playground. The page's own pencil (top-right overlay) opens
 `Splash.swift`. Commands go through `platformCommand("splash", …)` (boot.js
 forwards unknown platform commands to `window.isoPlatformCommand`):
 `playground` opens `playground/`; `edit` opens
-`playground/?template=This%20website`; `template:<name>` opens the
+`playground/?ISO_PLAYGROUND_TEMPLATE=This%20website`; `template:<name>` opens the
 Playground on that template (the Playground links OUT — it is not embedded
 in the page). The page's host injects the same browser services a
 Playground build gets (the Pokédex's network + file service).

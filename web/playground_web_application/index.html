@@ -132,7 +132,6 @@
       // The page compiles.
       capabilities() { return "projects"; },
       async signIn() { throw new Error("paste a key in Settings"); },
-      appVersion() { return document.querySelector('meta[name="isomer-version"]')?.content || ""; },
       async compile(source) {
         const result = await ask({ source });
         if (result.ok) { lastBuild = result.wasm; return ""; }
@@ -147,25 +146,14 @@
       // The page is the browser already.
       canRunOnWeb() { return false; },
       async runOnWeb() { throw new Error("this is the web"); },
-      async chat(body) {
-        const key = localStorage.getItem(keyName);
-        if (!key) throw new Error("no OpenRouter key");
-        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/AttilaTheFun/isomer", "X-Title": "Isomer Playground (web)" },
-          body,
-        });
-        return await response.text();
-      },
       uiTree() { return runner.uiTree(); },
       async tap(target) { return runner.drive("tap", target); },
       async typeText(target, text) { return runner.drive("type", target, text); },
       async submit(target) { return runner.drive("submit", target); },
       async swipe(target, dx, dy) { return runner.drive("swipe", target, [dx, dy]); },
-      hasKey() { return !!localStorage.getItem(keyName); },
-      setKey(key) { if (key) localStorage.setItem(keyName, key); else localStorage.removeItem(keyName); },
-      requestedTemplate() { return new URLSearchParams(location.search).get("template") || ""; },
+      // The OpenRouter key as the page kept it before the app kept its own
+      // (SecureStore): read once, when the app's store has none.
+      legacyKey() { return localStorage.getItem(keyName) || ""; },
       // The projects as the page kept them before 0.31 (its file service, in
       // localStorage): path -> base64, read once by the app's store. Left in
       // place, in case a 0.30 page is opened again.
@@ -202,7 +190,9 @@
     const rendererName = new URLSearchParams(location.search).get("renderer") === "webGPU" ? "webGPU" : "react";
     // The Playground's own files (its projects) are kept under its bundle
     // identifier; each run's under its project's.
-    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, dependencies, bundleIdentifier: "dev.isomer.playground" })
+    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, dependencies, bundleIdentifier: "dev.isomer.playground",
+      // Bundle.main's name and version, as an Apple app's Info.plist has them (the About row).
+      bundleName: "Playground", bundleVersion: document.querySelector('meta[name="isomer-version"]')?.content || undefined })
       .catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
   </script>
 </body>
