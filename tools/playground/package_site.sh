@@ -66,8 +66,16 @@ SITE_TARGET=//web/splash_web_application:site
 SDK_TARGET=//apple/playground_ios_application:playground_sdk
 bazel build -c opt "$SITE_TARGET" "$SDK_TARGET"
 EXEC_ROOT="$(bazel info -c opt execution_root)"
-output_of() { echo "$EXEC_ROOT/$(bazel cquery -c opt --output=files "$1" 2>/dev/null)"; }
-SITE="$(output_of "$SITE_TARGET")"; SDK_OUT="$(output_of "$SDK_TARGET")"
+# A target's output holding `$2`. cquery can name a target's output in more
+# than one configuration (the SDK under the build's and under a transition's),
+# only one of which was built: take the one that has the file.
+output_of() {
+    bazel cquery -c opt --output=files "$1" 2>/dev/null | while read -r file; do
+        [ -e "$EXEC_ROOT/$file/$2" ] && { echo "$EXEC_ROOT/$file"; break; }
+    done
+    return 0  # none: the checks below say which is missing
+}
+SITE="$(output_of "$SITE_TARGET" index.html)"; SDK_OUT="$(output_of "$SDK_TARGET" manifest.json)"
 [ -f "$SITE/index.html" ] && [ -f "$SITE/playground/index.html" ] || { echo "no site at $SITE" >&2; exit 1; }
 [ -f "$SDK_OUT/manifest.json" ] || { echo "no Playground SDK at $SDK_OUT" >&2; exit 1; }
 if [ -z "$SLICE" ]; then
