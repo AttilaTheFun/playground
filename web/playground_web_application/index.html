@@ -155,6 +155,7 @@
       // The OpenRouter key as the page kept it before the app kept its own
       // (SecureStore): read once, when the app's store has none.
       legacyKey() { return localStorage.getItem(keyName) || ""; },
+      forgetLegacyKey() { localStorage.removeItem(keyName); },
       // The projects as the page kept them before 0.31 (its file service, in
       // localStorage): path -> base64, read once by the app's store. Left in
       // place, in case a 0.30 page is opened again.

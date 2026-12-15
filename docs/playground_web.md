@@ -102,7 +102,11 @@ above it) and alert actions sit side by side.
   (the overlay), `toolchainStatus()`. The agent's OpenRouter request and its
   key are the shared app's on every platform (`OpenRouter.swift`: URLSession
   and Isomer's `SecureStore`, the origin's storage on the web); the page only
-  hands over a key it kept before (`legacyKey()`).
+  hands over a key it kept before (`legacyKey()`), and deletes its copy once
+  the app's store has it (`forgetLegacyKey()`). On the web that store is the
+  origin's `localStorage`, as the page's own copy was: any script running on
+  the Playground's origin can read the key. A browser offers a page nothing
+  more secure; sign out (clear the key in Settings) on a shared browser.
 - **Compile worker** (`compiler_worker.js`): backend 1 is the in-browser
   toolchain — `toolchain/manifest.json` + `swift-frontend.wasm` +
   `wasm-ld.wasm` + resource dir + SDK archives (tools/browser_toolchain; the
