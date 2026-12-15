@@ -6,6 +6,11 @@
 // where it can (`PlaygroundHostService.signIn`).
 
 import Foundation
+// Linux's corelibs keep URLSession here; on Android and the web it is
+// Isomer's FoundationNetworking, the same URLSession.
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Isomer
 
 enum OpenRouter {
