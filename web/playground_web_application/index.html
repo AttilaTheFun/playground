@@ -139,7 +139,12 @@
       },
       async run(project) {
         if (!lastBuild) throw new Error("no successful build yet");
-        return runner.run(lastBuild, "dev.isomer.playground.run." + project);
+        // The page's ISO_ variables (its ?ISO_… query: a proof's launch,
+        // ISO_PLAYGROUND_CANNED_NETWORK among them) go on to the run, as
+        // the other hosts hand a run the app's own.
+        const environment = Object.fromEntries(
+          [...new URLSearchParams(location.search)].filter(([name]) => name.startsWith("ISO_")));
+        return runner.run(lastBuild, "dev.isomer.playground.run." + project, environment);
       },
       stop() { runner.stop(); },
       logs() { return runner.logs(); },
