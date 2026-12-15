@@ -1,8 +1,8 @@
 // The Playground's host on Android, installed through the generated
 // bindings before the runtime starts: the PlaygroundHostService (compile,
 // run) and the two app-authored host views the shared screens draw — the
-// code editor and the run surface. The shell's network, files and key are
-// Isomer's Foundation and SecureStore; it takes no platform services.
+// code editor and the run surface. The shell takes no platform services
+// (its network and files are Isomer's Foundation).
 //
 // Compiling: swift-frontend and wasm-ld built for Android (stage_toolchain.sh),
 // run as processes from the APK's native library directory against the SDK
