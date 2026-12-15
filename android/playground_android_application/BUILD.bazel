@@ -61,8 +61,9 @@ genrule(
 )
 
 # The web-run page — the iOS Playground's bundled site (index.html, the
-# react renderer, the generic iso_hot host) — as one zip the in-app server
-# unpacks; assets are flat, so a zip carries the runtime/ directory.
+# react renderer, the generic iso_hot host) — as one zip the app unpacks
+# (WebRunSite.kt) for the shared app's server; assets are flat, so a zip
+# carries the runtime/ directory.
 genrule(
     name = "web_site_zip",
     srcs = ["//apple/playground_ios_application:playground_site"],
@@ -124,7 +125,7 @@ filegroup(
     srcs = [
         "PlaygroundServices.kt",
         "RunActivity.kt",
-        "WebRunServer.kt",
+        "WebRunSite.kt",
         # The example app's services (HTTP, the file sandbox, the keychain).
         "//android/platform_services:AppServices.kt",
         "//android/platform_services:wasm_srcs",

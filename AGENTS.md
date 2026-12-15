@@ -26,8 +26,8 @@ the renderer choice, the capabilities: "projects" where it compiles) and
 
 | Platform | App | Host | A build runs in |
 | --- | --- | --- | --- |
-| iOS | `apple/playground_ios_application` | `apple/host` (AppleHost: the embedded compiler, the in-app web run, OpenRouter sign-in) | WasmView on WasmKit, SwiftUI or Metal |
-| macOS | `apple/playground_macos_application` | `apple/host` (AppleHost: the compiler it carries, run as processes, the in-app web run) | WasmView on WasmKit or a web view (a sheet) |
+| iOS | `apple/playground_ios_application` | `apple/host` (AppleHost: the embedded compiler, the web-run site, OpenRouter sign-in) | WasmView on WasmKit, SwiftUI or Metal |
+| macOS | `apple/playground_macos_application` | `apple/host` (AppleHost: the compiler it carries, run as processes, the web-run site) | WasmView on WasmKit or a web view (a sheet) |
 | Android | `android/playground_android_application` | Kotlin (PlaygroundServices.kt) | RunActivity (a process of its own), WasmView on WasmKit |
 | Web | `web/playground_web_application` | index.html | the page's runner (hot_runner.js), the browser's engine |
 | Linux | `linux/playground_linux_application` | `shared/desktop_host` (the compiler beside the app, run as processes) | the WasmKit loader's window (`playground_wasm_loader`) |
@@ -50,7 +50,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 | Directory | What |
 | --- | --- |
 | `apple/` | the iOS app and its embedded-compiler staging scripts, the Mac app, `compiler` (how both build a project: ToolchainCompiler and its backends, the iPhone's in-process compiler), `host` (the Apple host and @main), `platform_services_host` (the services a run gets in WasmView) |
-| `android/` | the Android app (Kotlin host: compile, run, chat, the web run), `platform_services` (the services a run gets), the transcript stress app |
+| `android/` | the Android app (Kotlin host: compile, run, the web-run site), `platform_services` (the services a run gets), the transcript stress app |
 | `web/` | the web app, the splash page (the whole site is `//web/splash_web_application:site`), the transcript stress app |
 | `linux/`, `windows/` | the desktop apps (built in a Linux container on a Mac, and on Windows) |
 | `shared/` | `app` (the shell), `compiler` (what every Playground that carries its compiler shares: the build's arguments, the SDK, the build with a compiler carried as files, and that compiler assembled for the app, toolchain.bzl), `desktop_host` (Linux and Windows), `sample_sources` (the templates' sources), `transcript_stress_application` |
@@ -257,7 +257,8 @@ native platform since 0.38; WAMR is gone.
   default), drawn by the SwiftUI tree renderer or, by the Settings choice,
   SwiftGPU over Metal; the engine WasmKit, or WebKit's JIT in a web view out
   of sight (Settings' Run); or as a web page in the shell's web-run sheet
-  ("Run on the web", served by the app: WebRunServer).
+  ("Run on the web", served by the shared app: shared/app/WebRunServer.swift,
+  a loopback HTTP server on BSD sockets; the host gives only the site).
 - **macOS**: under `WasmView` in a sheet, the SwiftUI tree renderer, on
   WasmKit or the web view as the iPhone; or in the web-run sheet.
 - **Android**: in its own window and process (`RunActivity`, `:run`) under

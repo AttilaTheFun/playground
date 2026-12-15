@@ -2,9 +2,9 @@
 // `PlaygroundHost.service` before the app starts: the shared shell's
 // compiler and runs. It compiles (ToolchainCompiler: the swift-frontend and
 // lld the app carries, or the host toolchain on the simulator), runs a
-// build in a WasmView (AppleRun), serves a build for the shared web-run
-// sheet (WebRunServer) and signs in to OpenRouter (PKCE). The agent's
-// network and key are the shared app's (OpenRouter.swift).
+// build in a WasmView (AppleRun), hands the shared app's web run its bundled
+// site (WebRunServer serves it) and signs in to OpenRouter (PKCE). The
+// agent's network and key are the shared app's (OpenRouter.swift).
 
 import AuthenticationServices
 import CryptoKit
@@ -20,13 +20,15 @@ import UIKit
 #endif
 
 final class AppleHost: PlaygroundHostService, @unchecked Sendable {
-    /// The last successful build (a project's), for run and runOnWeb.
+    /// The last successful build (a project's), for run and the web run.
     private var lastBuild: Data?
+    private static let lastBuildFile = FileManager.default.temporaryDirectory
+        .appendingPathComponent("playground-last-build.wasm")
 
     func capabilities() -> String {
         // "engines": a build runs on WasmKit or in a web view (AppleRun.Engine).
         // "timings": a run can show its engine's timings (AppleRunSurface).
-        "projects,sign-in,engines,timings"
+        "projects,sign-in,engines,timings,web-run"
     }
 
     // MARK: Compiling
@@ -41,6 +43,7 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
         switch result {
         case .success(let wasm):
             lastBuild = wasm
+            try? wasm.write(to: Self.lastBuildFile)
             NSLog("[playground] compiled %d bytes", wasm.count)
             return ""
         case .failure(let error):
@@ -70,16 +73,18 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
         MainActor.assumeIsolated { AppleRun.shared.logs }
     }
 
-    func canRunOnWeb() -> Bool { true }
-
-    /// The last build served by the app (WebRunServer), for the shared
-    /// web-run sheet to show; WebKit runs it with the DOM renderer.
-    func runOnWeb() async throws -> String {
-        guard let wasm = lastBuild else { throw HostError("nothing built yet") }
-        guard let url = WebRunServer.shared.publish(wasm: wasm) else { throw HostError("the in-app web server did not start") }
-        NSLog("[web-run] %@", url.absoluteString)
-        return url.absoluteString
+    /// The web-run site the app bundles. rules_apple flattens tree-artifact
+    /// resources into the bundle root (index.html, hot_host.js, runtime/
+    /// beside Info.plist); a named playground_site folder is taken too.
+    static var webRunSite: URL? {
+        Bundle.main.url(forResource: "playground_site", withExtension: nil) ?? Bundle.main.resourceURL
     }
+
+    func webRunSite() -> String { Self.webRunSite?.path ?? "" }
+
+    func lastBuildPath() -> String { lastBuild == nil ? "" : Self.lastBuildFile.path }
+
+    func runSandboxPath() -> String { "" }
 
     // MARK: Driving the run
 
