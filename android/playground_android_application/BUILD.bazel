@@ -125,8 +125,6 @@ filegroup(
         "PlaygroundServices.kt",
         "RunActivity.kt",
         "WebRunServer.kt",
-        # The example app's services (HTTP, the file sandbox, the keychain).
-        "//android/platform_services:AppServices.kt",
         "//android/platform_services:wasm_srcs",
         "@isomer//android/libraries/wasm_view:runtime_kotlin",
     ],
