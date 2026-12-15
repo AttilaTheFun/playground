@@ -332,8 +332,9 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     }
 
     /** The OpenRouter key as this app kept it before the shared app kept its
-     *  own (in SecureStore): read once, then the app's store has it. */
+     *  own (in SecureStore), and its deletion once the app's store has it. */
     override fun legacyKey(): String = preferences.getString("openrouter-key", null) ?: ""
+    override fun forgetLegacyKey() { preferences.edit().remove("openrouter-key").apply() }
     override fun toolchainStatus(): String = status
 
     /** The projects as the app kept them before 0.31 (its file service's

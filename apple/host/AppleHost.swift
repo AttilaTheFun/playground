@@ -103,6 +103,7 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
 
     /// The app's key is in the Keychain item the host always used: nothing to move.
     func legacyKey() -> String { "" }
+    func forgetLegacyKey() {}
 
     /// The projects as the Playground kept them before 0.38
     /// (Documents/Projects/<id>/project.json and files/App.swift), in the
