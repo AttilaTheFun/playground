@@ -40,11 +40,24 @@ enum OpenRouter {
     }
 
     /// A key the host kept before the shared store had one (Android's
-    /// preferences, the page's localStorage), moved here once.
+    /// preferences, the page's localStorage), moved here once: the host's
+    /// copy is deleted only after the store has the key, written and read
+    /// back the same. Otherwise it stays where it was, to be moved at the
+    /// next launch.
     static func moveLegacyKey() {
         guard !hasKey, let host = PlaygroundHost.service else { return }
         let legacy = host.legacyKey()
-        if !legacy.isEmpty { setKey(legacy) }
+        guard !legacy.isEmpty else { return }
+        do {
+            try store.set(legacy, for: account)
+            guard try store.string(for: account) == legacy else {
+                playgroundLog("[playground] the OpenRouter key read back differently; the host keeps its copy")
+                return
+            }
+            host.forgetLegacyKey()
+        } catch {
+            playgroundLog("[playground] the OpenRouter key stays where the host kept it: \(error)")
+        }
     }
 
     /// POSTs a chat-completions body (JSON, no key) and returns the response's JSON.
