@@ -43,7 +43,7 @@ final class WebViewEngine: WasmRuntime {
 
     func launch(wasm: [UInt8], hostImports: WasmHostImports) throws {
         self.hostImports = hostImports
-        guard let index = WebRunServer.shared.publish(wasm: Data(wasm)) else {
+        guard let site = AppleHost.webRunSite, let index = WebRunServer.shared.publish(wasm: Data(wasm), site: site) else {
             throw EngineError("the in-app web server did not start")
         }
         let configuration = WKWebViewConfiguration()

@@ -12,7 +12,8 @@ the result two ways:
   (`IsomerTreeView`), edge to edge with no chrome — the project's SwiftUI
   is meant to feel like the whole app. Shake the device to get an alert with
   Dismiss/Cancel. The engine is the WasmView default, WasmKit's interpreter.
-- **Web** — a sheet: the in-app HTTP server publishes the same bytes and
+- **Web** — a sheet: the shared app's HTTP server (shared/app/WebRunServer.swift,
+  the same on the iPhone, the Mac and Android) publishes the same bytes and
   the shell's web-run sheet (shared/app/WebRunSheet.swift, the Isomer
   module's `WebView`, the Mac's and Android's too) opens the DOM-renderer
   page (`web/index.html`, which injects the platform services over browser

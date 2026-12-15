@@ -375,7 +375,7 @@ struct ProjectView: View {
                     .accessibilityLabel("Edit")
                     .accessibilityIdentifier("edit")
                     .help("Edit App.swift")
-                if PlaygroundHost.service?.canRunOnWeb() == true {
+                if PlaygroundHost.service?.supports("web-run") == true {
                     Button { run(onWeb: true) } label: { Image(systemName: "globe") }
                         .accessibilityLabel("Run on the web")
                         .accessibilityIdentifier("run-web")
@@ -448,8 +448,8 @@ struct ProjectView: View {
             }
             do {
                 if onWeb {
-                    guard let page = try await PlaygroundHost.service?.runOnWeb(), let url = URL(string: page) else { return }
-                    webRun = url
+                    guard let host = PlaygroundHost.service else { return }
+                    webRun = try host.publishWebRun()
                 } else {
                     _ = try await PlaygroundHost.service?.run(project: session.projectID)
                     running = true

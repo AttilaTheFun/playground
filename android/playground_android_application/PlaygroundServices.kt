@@ -183,7 +183,7 @@ object PlaygroundRun {
 
 class AndroidPlaygroundHost(private val context: Context, private val preferences: android.content.SharedPreferences) : PlaygroundHostService {
     private val toolchain = Toolchain(context)
-    private val web = WebRunServer(context)
+    private val webSite = WebRunSite(context)
     private val work = File(context.filesDir, "work")
     @Volatile private var status: String = if (toolchain.packaged) "Swift toolchain on the phone (swift-frontend for Android)" else "No compiler: " + (toolchain.ensure() ?: "")
     @Volatile private var lastBuild: File? = null
@@ -306,7 +306,7 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     }
 
     // The app compiles (with the toolchain staged).
-    override fun capabilities(): String = "projects"
+    override fun capabilities(): String = if (webSite.packaged) "projects,web-run" else "projects"
 
     override suspend fun signIn(): String = throw UnsupportedOperationException("paste a key in Settings")
 
@@ -323,13 +323,11 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
 
     override fun logs(): String = ""
 
-    override fun canRunOnWeb(): Boolean = web.packaged
-
-    /** The page's URL: the shell shows it in its web-run sheet (a WebView). */
-    override suspend fun runOnWeb(): String {
-        val wasm = lastBuild ?: throw IllegalStateException("nothing built yet")
-        return web.publish(wasm, File(context.filesDir, "sandbox/playground_run"))
-    }
+    /** What a web run serves (the shared app's WebRunServer): the site, the
+     *  build, and the run's sandbox (its imported assets). */
+    override fun webRunSite(): String = webSite.directory()
+    override fun lastBuildPath(): String = lastBuild?.path ?: ""
+    override fun runSandboxPath(): String = File(context.filesDir, "sandbox/playground_run").path
 
     /** The OpenRouter key as this app kept it before the shared app kept its
      *  own (in SecureStore), and its deletion once the app's store has it. */

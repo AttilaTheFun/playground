@@ -1,7 +1,8 @@
-// What the Playground asks of its host: compiling, running a build, serving
-// it as a web page, driving it, and signing in where the system can. The
-// agent's network and key, the app's version and the launch template are the
-// app's own, the same on every platform (OpenRouter.swift). The web page implements it in
+// What the Playground asks of its host: compiling, running a build, the
+// files a web run serves, driving the build, and signing in where the system
+// can. The agent's network and key, the app's version, the launch template
+// and the web run's server are the app's own, the same on every platform
+// (OpenRouter.swift, WebRunServer.swift). The web page implements it in
 // index.html (docs/wasm_di.md): compiling runs in a Web Worker
 // (swift-frontend.wasm + wasm-ld.wasm when the toolchain bundle is present;
 // a dev compile server otherwise), running mounts the build in an overlay
@@ -20,7 +21,8 @@ public enum PlaygroundHostKey: String {
 @ExportedInterface(namespace: "playground_web")
 public protocol PlaygroundHostService {
     /// What this host can do, comma-separated: "projects" (it compiles),
-    /// "sign-in" (it links an OpenRouter account: `signIn`).
+    /// "sign-in" (it links an OpenRouter account: `signIn`), "web-run" (it
+    /// carries the web-run site, which the app serves: `webRunSite`).
     func capabilities() -> String
     /// Signs in to OpenRouter in the system's web sign-in (PKCE) and returns
     /// the key it gives, which the app keeps (OpenRouter.swift).
@@ -32,12 +34,15 @@ public protocol PlaygroundHostService {
     /// UserDefaults are its own.
     func run(project: String) async throws -> String
     func stop()
-    /// Whether the host can also serve the build as a web page (a native
-    /// app serving the page itself: the iPhone, the Mac, Android).
-    func canRunOnWeb() -> Bool
-    /// Serves the last successful build as a web page and returns its URL,
-    /// which the shell shows in its web-run sheet (WebRunSheet).
-    func runOnWeb() async throws -> String
+    /// The directory of the web-run page the app serves with a build
+    /// (WebRunServer: index.html, the DOM renderer, hot_host.js), made ready
+    /// when asked; "" when this host carries none.
+    func webRunSite() -> String
+    /// The last successful build's wasm file, "" before one.
+    func lastBuildPath() -> String
+    /// The running build's file sandbox, which a web run serves read-only
+    /// (its imported assets), "" when it has none.
+    func runSandboxPath() -> String
     /// The running build's log lines (load status, print() output).
     func logs() -> String
     /// "wasm" (in-browser toolchain), "dev" (compile server), or "none: <why>".

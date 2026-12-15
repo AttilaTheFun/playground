@@ -65,7 +65,7 @@ wasm_sdk_bundle(
 
 # The web-run site (the iPhone's and the Mac's): index.html + the DOM
 # renderer + the generic iso_hot host. `app.wasm` is NOT here — the in-app
-# HTTP server (apple/host/WebRunServer.swift) serves the latest user build
+# HTTP server (shared/app/WebRunServer.swift) serves the latest user build
 # at /app.wasm. swift_ffi_runtime.js (the WASI shim hot_host.js
 # imports) is the shared, app-independent runtime file; borrowed from the
 # full web example's compiled output.

@@ -62,8 +62,9 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
 
     // What the desktop doesn't do yet (no agent).
     func signIn() async throws -> String { throw HostError("no sign-in here") }
-    func canRunOnWeb() -> Bool { false }
-    func runOnWeb() async throws -> String { throw HostError("no web run here") }
+    func webRunSite() -> String { "" }
+    func lastBuildPath() -> String { "" }
+    func runSandboxPath() -> String { "" }
     func legacyFiles() -> String { "{}" }
     func legacyKey() -> String { "" }
     func forgetLegacyKey() {}
