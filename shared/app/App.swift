@@ -637,7 +637,7 @@ public struct PlaygroundSettings: View {
     }
 
     @State private var key = ""
-    @State private var hasKey = PlaygroundHost.service?.hasKey() ?? false
+    @State private var hasKey = OpenRouter.hasKey
     @State private var model = WebSettings.model
     @State private var signInError: String?
     /// What runs a build in the app (a host with the "engines" capability:
@@ -655,8 +655,10 @@ public struct PlaygroundSettings: View {
                         Button(hasKey ? "Sign in to OpenRouter again" : "Sign in with OpenRouter") {
                             Task { @MainActor in
                                 do {
-                                    _ = try await PlaygroundHost.service?.signIn()
-                                    hasKey = PlaygroundHost.service?.hasKey() ?? false
+                                    if let key = try await PlaygroundHost.service?.signIn(), !key.isEmpty {
+                                        OpenRouter.setKey(key)
+                                    }
+                                    hasKey = OpenRouter.hasKey
                                 } catch {
                                     signInError = "\(error)"
                                 }
@@ -674,7 +676,7 @@ public struct PlaygroundSettings: View {
                             .plainTextEntry()
                             .accessibilityIdentifier("api-key")
                         Button(hasKey ? "Replace key" : "Save key") {
-                            PlaygroundHost.service?.setKey(key: key.trimmed)
+                            OpenRouter.setKey(key.trimmed)
                             hasKey = !key.isEmpty
                             key = ""
                         }
@@ -725,7 +727,7 @@ public struct PlaygroundSettings: View {
                     }
                 }
                 Section("About") {
-                    LabeledContent("Version", value: PlaygroundHost.service?.appVersion() ?? "")
+                    LabeledContent("Version", value: AppInfo.version)
                 }
             }
             .navigationTitle("Settings")

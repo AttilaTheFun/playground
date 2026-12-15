@@ -1,5 +1,7 @@
-// What the Playground asks of its host: compiling, running a build, the
-// chat's network, the renderer choice. The web page implements it in
+// What the Playground asks of its host: compiling, running a build, serving
+// it as a web page, driving it, and signing in where the system can. The
+// agent's network and key, the app's version and the launch template are the
+// app's own, the same on every platform (OpenRouter.swift). The web page implements it in
 // index.html (docs/wasm_di.md): compiling runs in a Web Worker
 // (swift-frontend.wasm + wasm-ld.wasm when the toolchain bundle is present;
 // a dev compile server otherwise), running mounts the build in an overlay
@@ -20,11 +22,9 @@ public protocol PlaygroundHostService {
     /// What this host can do, comma-separated: "projects" (it compiles),
     /// "sign-in" (it links an OpenRouter account: `signIn`).
     func capabilities() -> String
-    /// Signs in to OpenRouter in the system's web sign-in (PKCE) and keeps
-    /// the key it returns; returns a status line.
+    /// Signs in to OpenRouter in the system's web sign-in (PKCE) and returns
+    /// the key it gives, which the app keeps (OpenRouter.swift).
     func signIn() async throws -> String
-    /// The app's version, as the release shows it ("0.38.4").
-    func appVersion() -> String
     /// Compiles one App.swift; "" on success, else the diagnostics.
     func compile(source: String) async throws -> String
     /// Mounts the last successful build full screen; returns a status line.
@@ -40,14 +40,13 @@ public protocol PlaygroundHostService {
     func runOnWeb() async throws -> String
     /// The running build's log lines (load status, print() output).
     func logs() -> String
-    /// POSTs an OpenRouter chat-completions body (JSON, no key) and returns the response JSON.
-    func chat(body: String) async throws -> String
-    func hasKey() -> Bool
-    func setKey(key: String)
     /// "wasm" (in-browser toolchain), "dev" (compile server), or "none: <why>".
     func toolchainStatus() -> String
-    /// The page's `?template=<name>` query, "" when absent.
-    func requestedTemplate() -> String
+    /// The OpenRouter key as the host kept it before the app kept its own
+    /// (Android's preferences, the page's localStorage), "" when there is
+    /// none or the app's store is the same (Apple's Keychain). Read once,
+    /// when the app's store has no key.
+    func legacyKey() -> String
     /// The projects as the Playground kept them before 0.31, in the host's
     /// storage (the page's localStorage, the Android app's old sandbox): a
     /// JSON object of path → base64 contents under `playground/`, "{}" when

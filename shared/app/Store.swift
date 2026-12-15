@@ -111,6 +111,7 @@ final class WebProjectStore {
 
     init() {
         PlaygroundFiles.moveLegacyFiles()
+        OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
         if projects.isEmpty {
@@ -120,9 +121,10 @@ final class WebProjectStore {
             }
             selection = projects.first?.id
         }
-        // `?template=<name>` (the splash's "Edit this page"): select that
+        // A requested template (the splash's "Edit this page"): select that
         // project, creating it from the template when it is not there.
-        if let wanted = PlaygroundHost.service?.requestedTemplate(), !wanted.isEmpty {
+        let wanted = AppInfo.requestedTemplate
+        if !wanted.isEmpty {
             if let existing = projects.first(where: { $0.name == wanted }) {
                 select(existing.id)
             } else if let template = WebTemplate.all.first(where: { $0.name == wanted }) {
