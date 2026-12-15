@@ -1,9 +1,8 @@
 // The Playground's host on Android, installed through the generated
-// bindings before the runtime starts: the platform services the app's Swift
-// uses (keychain, timer, image picker; its network and files are Foundation's),
-// the PlaygroundHostService (compile, run, chat, the key), and the two
-// app-authored host views the shared screens draw — the code editor and the
-// run surface.
+// bindings before the runtime starts: the PlaygroundHostService (compile,
+// run) and the two app-authored host views the shared screens draw — the
+// code editor and the run surface. The shell takes no platform services
+// (its network and files are Isomer's Foundation).
 //
 // Compiling: swift-frontend and wasm-ld built for Android (stage_toolchain.sh),
 // run as processes from the APK's native library directory against the SDK
@@ -54,24 +53,6 @@ object PlaygroundAndroidServices {
         // before the activity reads it (SharedPreferences "isomer", "renderer").
         context.getSharedPreferences("isomer", Context.MODE_PRIVATE).edit().remove("renderer").apply()
         val preferences = context.getSharedPreferences("playground", Context.MODE_PRIVATE)
-        SwiftUIBridge.installPlatformDependencies(
-            keychain = PreferencesKeychainService("playground"),
-            analytics = object : AnalyticsService {
-                override fun track(event: String) { android.util.Log.i("Playground", "[analytics] $event") }
-            },
-            configuration = object : ConfigurationService {
-                override fun flag(key: String): Boolean = false
-            },
-        )
-        SwiftUIBridge.installPlatformTimer(timer = LooperTimerService())
-        SwiftUIBridge.installPlatformOAuth(oauth = UnsupportedOAuthService())
-        SwiftUIBridge.installPlatformImagePicker(
-            imagePicker = object : ImagePickerService {
-                override suspend fun pickImage(maxDimension: Long): String = suspendCoroutine { cont ->
-                    ImagePickerHost.pick(maxDimension.toInt()) { cont.resume(it) }
-                }
-            },
-        )
         SwiftUIBridge.installPlaygroundHost(host = AndroidPlaygroundHost(context, preferences))
         PlaygroundRun.listen(context)
         AppHostViews.factories["codeeditor"] = { node, modifier, edit -> CodeEditorView(node, modifier, edit) }

@@ -23,13 +23,8 @@ struct PlaygroundApp: App {
         // don't reach the views behind it).
         PlaygroundSurfaces.whileRunning = { content, running in AnyView(content.shakeToReportPaused(running)) }
         PlaygroundSurfaces.codeEditor = { text, fileName in AnyView(CodeEditor(text: text, fileName: fileName)) }
-        // The shell's shake reads the compiled-in service table (device
-        // motion), as the example apps do.
-        installPlatformDependencies(
-            keychain: NativeKeychainService(namespace: "isomer"),
-            analytics: NativeAnalyticsService(),
-            configuration: NativeConfigurationService(flags: ["promo_banner": true]))
-        installPlatformImagePicker(imagePicker: NativeImagePickerService())
+        // The shell's shake reads device motion from the compiled-in service
+        // table (Shake.swift), the only service the shell uses.
         installPlatformDeviceMotion(deviceMotion: NativeDeviceMotionService.shared)
     }
 
@@ -115,8 +110,4 @@ private func focusProjectSearch() {
 }
 #endif
 
-extension NativeKeychainService: PlatformServices.KeychainService {}
-extension NativeAnalyticsService: PlatformServices.AnalyticsService {}
-extension NativeConfigurationService: PlatformServices.ConfigurationService {}
-extension NativeImagePickerService: PlatformServices.ImagePickerService {}
 extension NativeDeviceMotionService: PlatformServices.DeviceMotionService {}
