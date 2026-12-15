@@ -119,8 +119,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 - **Copies of isomer's examples' files**: `shared/sample_sources` is
   isomer's `examples/shared/example_application`'s (the template sources),
   `apple/platform_services_host` is `examples/apple/platform_services_host`,
-  `android/platform_services` is the examples' `AppServices.kt` and
-  `platform_services_wasm`. Another repository's files cannot be labels
+  `android/platform_services` is the examples' `platform_services_wasm`. Another repository's files cannot be labels
   here, so they are copied: when isomer's examples change (or isomer's
   platform services change shape), these follow by hand. `samples.bzl` drops `import` lines
   (and the Linux/Windows `FoundationNetworking` block) when it assembles a
