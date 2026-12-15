@@ -239,7 +239,9 @@ shoot_setup() {
             PROOF_ANDROID_SERIAL="$(cat "$work/serial")"
             export PROOF_ANDROID_SERIAL ;;
         web)
-            CDP_CHROME="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+            # A runner's Chrome: CHROME where the image names one (Nimbus'
+            # Chrome for Testing), else on the PATH by any of its names.
+            CDP_CHROME="${CDP_CHROME:-${CHROME:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chrome || true)}}"
             [ -n "$CDP_CHROME" ] || { echo "::error::no Chrome on this runner"; exit 1; }
             # Ubuntu 24.04's AppArmor keeps Chrome's sandbox from its user
             # namespaces.

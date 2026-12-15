@@ -191,14 +191,14 @@ public struct PlaygroundRoot: View {
         }
         .navigationTitle("Playground")
         .toolbar {
-            #if !os(macOS)
-            ToolbarItem(placement: .navigation) {
-                Button { showSettings = true } label: { Image(systemName: "gearshape") }
-                    .accessibilityLabel("Settings")
-                    .accessibilityIdentifier("settings")
-                    .help("Settings")
+            if PlatformTraits.settingsInToolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("settings")
+                        .help("Settings")
+                }
             }
-            #endif
             if !compact, let compose {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: compose) { Image(systemName: "square.and.pencil") }
@@ -264,11 +264,7 @@ public struct PlaygroundRoot: View {
                 }
             }
         }
-        #if os(macOS)
-        .listStyle(.sidebar)
-        #else
-        .listStyle(.insetGrouped)
-        #endif
+        .projectListStyle()
     }
 
     private var searchedProjects: [WebProject] {
@@ -331,31 +327,6 @@ public struct PlaygroundRoot: View {
     }
 }
 
-/// A page's container: Apple's SwiftUI gives the detail column its bar
-/// (a nested stack strips it on a collapsed phone and squeezes the Mac's
-/// sidebar); other SwiftUIs give a column a bar only inside a stack.
-struct Barred<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        #if os(iOS) || os(macOS)
-        content()
-        #else
-        NavigationStack { content() }
-        #endif
-    }
-}
-
-/// A line for the tests' log readers: the unified log on Apple platforms
-/// (where `print` is not kept), standard output elsewhere.
-func playgroundLog(_ line: String) {
-    #if os(iOS) || os(macOS)
-    NSLog("%@", line)
-    #else
-    print(line)
-    #endif
-}
-
 /// A column with nothing selected.
 struct Placeholder: View {
     let text: String
@@ -367,17 +338,6 @@ struct Placeholder: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-extension View {
-    /// An inline navigation title where the platform has one.
-    func inlineTitle() -> some View {
-        #if os(macOS)
-        return self
-        #else
-        return navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }
 
@@ -512,12 +472,7 @@ struct CodeEditorView: View {
         if let editor = PlaygroundSurfaces.codeEditor {
             editor($text, fileName)
         } else {
-            #if os(iOS) || os(macOS) || os(Linux) || os(Windows)
-            TextEditor(text: $text).font(.system(size: 13, design: .monospaced))
-            #else
-            CodeEditor(text: $text, fileName: fileName)
-                .accessibilityIdentifier("editor")
-            #endif
+            BuiltInCodeEditor(text: $text, fileName: fileName)
         }
     }
 }
@@ -536,37 +491,8 @@ extension View {
                 RunSurfaceView(onStopped: { isPresented.wrappedValue = false })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            #if os(macOS)
-            // A Mac can't be shaken: the sheet's own way out.
-            .overlay(alignment: .bottomTrailing) {
-                Button("Stop", action: leave)
-                    .keyboardShortcut(.cancelAction)
-                    .padding(10)
-                    .accessibilityIdentifier("stop-run")
-            }
-            #endif
+            .stopButtonWhereNoShake(action: leave)
         }
-    }
-
-    @ViewBuilder
-    fileprivate func fullScreenCoverOrSheet<Cover: View>(isPresented: Binding<Bool>, @ViewBuilder cover: @escaping () -> Cover) -> some View {
-        #if os(macOS)
-        // A run is an app of its own: a sheet near the window's size.
-        sheet(isPresented: isPresented) { cover().windowSheetFrame(minWidth: 1100, minHeight: 720) }
-        #else
-        fullScreenCover(isPresented: isPresented, content: cover)
-        #endif
-    }
-
-    /// A sheet's least size where a sheet is sized to its content (the Mac:
-    /// a run or a web page has no size of its own); nothing elsewhere, where
-    /// a sheet fills its column or the screen.
-    func windowSheetFrame(minWidth: CGFloat, minHeight: CGFloat) -> some View {
-        #if os(macOS)
-        return frame(minWidth: minWidth, minHeight: minHeight)
-        #else
-        return self
-        #endif
     }
 }
 
@@ -578,29 +504,10 @@ struct RunSurfaceView: View {
         if let surface = PlaygroundSurfaces.run {
             surface(onStopped)
         } else {
-            #if os(iOS) || os(macOS)
-            Placeholder(text: "This host has no run surface")
-            #else
-            RunSurface(onStopped: onStopped)
-            #endif
+            BuiltInRunSurface(onStopped: onStopped)
         }
     }
 }
-
-#if !(os(iOS) || os(macOS))
-/// The page's run surface: the host mounts the running build's DOM into
-/// this element (index.html's `isoSurfaceMount`), and reports "stopped"
-/// when its Stop bar ends the run.
-struct RunSurface: PlatformViewRepresentable {
-    let onStopped: () -> Void
-
-    var kind: String { "surface" }
-    var value: String { "run" }
-    func onValueChanged(_ value: String) {
-        if value == "stopped" { onStopped() }
-    }
-}
-#endif
 
 extension TranscriptMessage {
     init(_ message: ChatMessage) {
@@ -737,16 +644,5 @@ public struct PlaygroundSettings: View {
                 }
             }
         }
-    }
-}
-
-extension View {
-    /// A field for keys and ids: no autocorrection or capitals.
-    func plainTextEntry() -> some View {
-        #if os(macOS)
-        return autocorrectionDisabled()
-        #else
-        return autocorrectionDisabled().textInputAutocapitalization(.never)
-        #endif
     }
 }
