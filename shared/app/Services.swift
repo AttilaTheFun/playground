@@ -44,9 +44,13 @@ public protocol PlaygroundHostService {
     func toolchainStatus() -> String
     /// The OpenRouter key as the host kept it before the app kept its own
     /// (Android's preferences, the page's localStorage), "" when there is
-    /// none or the app's store is the same (Apple's Keychain). Read once,
-    /// when the app's store has no key.
+    /// none or the app's store is the same (Apple's Keychain). Read when the
+    /// app's store has no key.
     func legacyKey() -> String
+    /// Deletes the host's own copy of the key (`legacyKey`): called once the
+    /// app's store has it, written and read back, so the secret is kept in
+    /// one place and a key cleared in Settings stays cleared.
+    func forgetLegacyKey()
     /// The projects as the Playground kept them before 0.31, in the host's
     /// storage (the page's localStorage, the Android app's old sandbox): a
     /// JSON object of path → base64 contents under `playground/`, "{}" when

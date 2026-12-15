@@ -66,6 +66,7 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
     func runOnWeb() async throws -> String { throw HostError("no web run here") }
     func legacyFiles() -> String { "{}" }
     func legacyKey() -> String { "" }
+    func forgetLegacyKey() {}
     func uiTree() -> String { "the run is in its own window" }
     func tap(target: String) async throws -> String { "the run is in its own window" }
     func typeText(target: String, text: String) async throws -> String { "the run is in its own window" }
