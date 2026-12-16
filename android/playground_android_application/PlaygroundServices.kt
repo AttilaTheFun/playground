@@ -278,9 +278,17 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     // guest none (its files are not kept).
     override suspend fun run(project: String): String {
         val wasm = lastBuild ?: throw IllegalStateException("nothing built yet")
-        start(wasm, "")
+        start(wasm, launchEnvironment())
         return "running"
     }
+
+    /** The launch's ISO_ variables (a proof's ISO_PLAYGROUND_CANNED_NETWORK
+     *  among them), KEY=VALUE a line, for the run: it is a process of its
+     *  own, and gets them as the other hosts' runs do. Os.environ() reads
+     *  them as they are now; System.getenv() is the JVM's copy from before
+     *  the activity set the intent's ISO_ extras. */
+    private fun launchEnvironment(): String =
+        android.system.Os.environ().filter { it.startsWith("ISO_") && '\n' !in it }.joinToString("\n")
 
     /** The run's window (RunActivity, a process of its own) over [wasm]. */
     private fun start(wasm: File, environment: String) {
