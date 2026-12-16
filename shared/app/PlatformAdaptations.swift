@@ -120,18 +120,19 @@ func playgroundLog(_ line: String) {
 }
 
 /// The code editor when the host has none of its own (PlaygroundSurfaces):
-/// the page's and Android's highlighted one (a host view: `codeeditor` in
-/// the renderer), a plain TextEditor on the desktop and on Apple's platforms.
+/// the page's highlighted one (a host view: `codeeditor` in the renderer),
+/// a monospaced TextEditor everywhere else (Android's draws the app's font
+/// since isomer 0.69).
 struct BuiltInCodeEditor: View {
     @Binding var text: String
     let fileName: String
 
     var body: some View {
-        #if os(iOS) || os(macOS) || os(Linux) || os(Windows)
-        TextEditor(text: $text).font(.system(size: 13, design: .monospaced))
-        #else
+        #if os(WASI)
         CodeEditor(text: $text, fileName: fileName)
             .accessibilityIdentifier("editor")
+        #else
+        TextEditor(text: $text).font(.system(size: 13, design: .monospaced))
         #endif
     }
 }
@@ -151,8 +152,8 @@ struct BuiltInRunSurface: View {
     }
 }
 
-#if !(os(iOS) || os(macOS))
-/// The web code editor: a host view the React renderer draws as a textarea
+#if os(WASI)
+/// The web code editor: a host view the DOM renderer draws as a textarea
 /// over a syntax-highlighted underlay (`codeeditor` in dom_renderer.js), the
 /// same shape as the Apple apps' editor (apple/host/CodeEditor.swift).
 struct CodeEditor: PlatformViewRepresentable {
@@ -169,7 +170,9 @@ struct CodeEditor: PlatformViewRepresentable {
     var parameters: [String: String] { ["lang": fileName.hasSuffix(".swift") ? "swift" : "plain"] }
     func onValueChanged(_ value: String) { text.wrappedValue = value }
 }
+#endif
 
+#if !(os(iOS) || os(macOS))
 /// The page's run surface: the host mounts the running build's DOM into
 /// this element (index.html's `isoSurfaceMount`), and reports "stopped"
 /// when its Stop bar ends the run.

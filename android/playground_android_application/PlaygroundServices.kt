@@ -1,8 +1,9 @@
 // The Playground's host on Android, installed through the generated
 // bindings before the runtime starts: the PlaygroundHostService (compile,
-// run) and the two app-authored host views the shared screens draw — the
-// code editor and the run surface. The shell takes no platform services
-// (its network and files are Isomer's Foundation).
+// run) and the app-authored host view the shared screens draw, the run
+// surface (the code editor is SwiftUI's TextEditor since isomer 0.69, which
+// draws the app's monospaced font on Android). The shell takes no platform
+// services (its network and files are Isomer's Foundation).
 //
 // Compiling: swift-frontend and wasm-ld built for Android (stage_toolchain.sh),
 // run as processes from the APK's native library directory against the SDK
@@ -16,24 +17,14 @@ package dev.isomer.runtime
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.isomer.platform.PlatformServicesWasm
 import java.io.File
 import java.net.URL
@@ -55,7 +46,6 @@ object PlaygroundAndroidServices {
         val preferences = context.getSharedPreferences("playground", Context.MODE_PRIVATE)
         SwiftUIBridge.installPlaygroundHost(host = AndroidPlaygroundHost(context, preferences))
         PlaygroundRun.listen(context)
-        AppHostViews.factories["codeeditor"] = { node, modifier, edit -> CodeEditorView(node, modifier, edit) }
         AppHostViews.factories["surface"] = { _, modifier, edit -> RunSurfaceView(modifier, edit) }
     }
 }
@@ -355,25 +345,6 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     override suspend fun typeText(target: String, text: String): String = "type_text is not available on Android yet"
     override suspend fun submit(target: String): String = "submit is not available on Android yet"
     override suspend fun swipe(target: String, dx: Double, dy: Double): String = "swipe is not available on Android yet"
-}
-
-/** The editor sheet's code editor: a monospaced text field over the file. */
-@Composable
-private fun CodeEditorView(node: JSONObject, modifier: Modifier, edit: String) {
-    // The sheet loads the file after the editor first appears, so the value
-    // arrives in a later tree: follow it whenever it differs from the last
-    // one seen (what is typed here is reported and comes back the same).
-    val incoming = node.optString("v")
-    var seen by remember(edit) { mutableStateOf(incoming) }
-    var text by remember(edit) { mutableStateOf(incoming) }
-    if (incoming != seen) { seen = incoming; text = incoming }
-    BasicTextField(
-        value = text,
-        onValueChange = { text = it; AppHostViews.report(edit, it) },
-        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-    )
 }
 
 /** The run cover's surface: the build is in its own window (RunActivity);

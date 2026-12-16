@@ -30,8 +30,8 @@ or between Apple's SwiftUI and Isomer's:
 | `App.swift`, `windowSheetFrame` | a sheet's least size on the Mac | the Mac sizes a sheet to its content, and a run or a web page has no size of its own; elsewhere a sheet fills its column or the screen |
 | `App.swift`, `Barred` | a `NavigationStack` around a page off Apple | Apple's SwiftUI gives the detail column its bar (a nested stack strips it on a collapsed phone and squeezes the Mac's sidebar); Isomer's gives a column a bar only inside a stack |
 | `App.swift`, `playgroundLog` | `NSLog` on Apple platforms, `print` elsewhere | the tests read the unified log on Apple platforms, where `print` is not kept. Isomer's Swift SDKs have `NSLog` from isomer-6.4.2.3, and the Playground registers isomer-6.4.2.8 (MODULE.bazel), so this can become `NSLog` everywhere: a change of its own, as the tests off Apple read what `print` writes |
-| `App.swift`, `CodeEditorView` | a `TextEditor` on Linux and Windows when no host editor is installed, the web's and Android's `CodeEditor` host view otherwise | the Apple hosts install their own editor (`PlaygroundSurfaces.codeEditor`); the GPU renderer of Linux and Windows draws no `codeeditor` host view |
-| `App.swift`, `RunSurfaceView` and `RunSurface`; `WebCodeEditor.swift` | the web's and Android's host views (`surface`, `codeeditor`) compiled only off Apple | they are `PlatformViewRepresentable`s, Isomer's; on Apple the host installs the run surface and the editor |
+| `PlatformAdaptations.swift`, `BuiltInCodeEditor` and `CodeEditor` | the web's `CodeEditor` host view (`codeeditor`, highlighted), a monospaced `TextEditor` everywhere else when no host editor is installed | the Apple hosts install their own editor (`PlaygroundSurfaces.codeEditor`); the web's is the page's highlighted one. Android's is a `TextEditor` since isomer 0.69, whose Android text fields and editors draw the app's font |
+| `PlatformAdaptations.swift`, `BuiltInRunSurface` and `RunSurface` | the web's and Android's host view (`surface`) compiled only off Apple | a `PlatformViewRepresentable`, Isomer's; on Apple the host installs the run surface |
 
 ## The Apple host (apple/host)
 
