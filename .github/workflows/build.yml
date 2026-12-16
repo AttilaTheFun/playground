@@ -330,10 +330,25 @@ jobs:
             exit $failed
 
       # The proof (Reviews' format 2) from every part that came back (a
-      # missing platform's pictures fail it).
+      # missing platform's pictures fail it), and its comparison with the
+      # release before's (proof-diff.json, build_tools' proof-diff within its
+      # tolerance, built with no token in Bazel's environment; it never fails
+      # the job).
       - name: The proof
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         run: tools/ci/proof.sh --stage compare --kind "$PROOF_KIND" --parts "$PARTS" --proof "$RUNNER_TEMP/proof"
+      - name: The proof's comparison
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$RUNNER_TEMP/proof/proof.json" ] || exit 0
+          if env -u GH_TOKEN bazel build //tools/ci_tools:proof_diff; then
+            path="$(env -u GH_TOKEN bazel cquery --output=files //tools/ci_tools:proof_diff | head -1)"
+            "$(env -u GH_TOKEN bazel info execution_root)/$path" make "$RUNNER_TEMP/proof" || echo "::warning::the proof's comparison wasn't made"
+          else
+            echo "::warning::the proof's comparison wasn't made: proof-diff didn't build"
+          fi
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         with:
@@ -435,7 +450,11 @@ jobs:
         run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
       - name: The proof, among the assets
         if: env.PRODUCTION == 'true'
-        run: tools/ci/proof_zip.sh "$RUNNER_TEMP/proof" "$RUNNER_TEMP/assets/proof.zip"
+        run: |
+          if [ -f "$RUNNER_TEMP/proof/proof-diff.json" ]; then
+            mv "$RUNNER_TEMP/proof/proof-diff.json" "$RUNNER_TEMP/assets/proof-diff.json"
+          fi
+          tools/ci/proof_zip.sh "$RUNNER_TEMP/proof" "$RUNNER_TEMP/assets/proof.zip"
       - name: The draft, its builds attached
         if: env.ALPHA == 'true'
         env:
