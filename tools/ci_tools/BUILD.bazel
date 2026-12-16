@@ -22,6 +22,15 @@ alias(
     actual = "@swiftpkg_build_tools//:sign",
 )
 
+# build_tools' `proof-diff`: the proof compared with the release before's
+# (proof-diff.json beside proof.json, then among a release's assets), within
+# its tolerance, so a change no eye can see isn't one. Built and run by the
+# workflow's proof comparison, which needs only contents: read.
+alias(
+    name = "proof_diff",
+    actual = "@swiftpkg_build_tools//:proof-diff",
+)
+
 # What `sign apple` runs (MODULE.bazel's signing tools): rcodesign, and
 # rules_applecross's dmg for a Mac app's disk image.
 alias(
