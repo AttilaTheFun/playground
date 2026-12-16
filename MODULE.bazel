@@ -15,25 +15,25 @@ module(
     version = "0.54.0",
 )
 
-bazel_dep(name = "isomer", version = "0.67.1")
+bazel_dep(name = "isomer", version = "0.69.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
 # docs/android_maven.md): the Playground's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
-bazel_dep(name = "isomer_android_maven", version = "0.67.1")
+bazel_dep(name = "isomer_android_maven", version = "0.69.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
 # isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
-bazel_dep(name = "isomer_android", version = "0.67.1")
+bazel_dep(name = "isomer_android", version = "0.69.1")
 
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version comes from the project's registry
-# (.bazelrc lists it before the BCR), patches and all: 4.3.0.isomer.2, which
-# sorts above the 4.2.2 rules_applecross asks for, so it needs no override
-# (and takes `swift.android_sdk(url = …)`, below).
-bazel_dep(name = "rules_swift", version = "4.3.0.isomer.2")
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.1 (since
+# isomer 0.68), which sorts above the 4.2.2 rules_applecross asks for, so it
+# needs no override (and takes `swift.android_sdk(url = …)`, below).
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.1")
 
 # swift_ffi, swift_gpu and swift_map are part of the isomer module
 # (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
@@ -65,20 +65,22 @@ swift.toolchain(
 # Playground SDK a project compiles against carries the wasm one's
 # Foundation (apple/playground_ios_application:playground_sdk: isomer's
 # wasm_sdk_bundle takes it from the registered SDK since isomer 0.57).
-# isomer-6.4.2.7 since isomer 0.67: isomer's network host streams response
-# bodies through its Foundation's HTTPTransportBody, which the SDKs before it
-# lack. (isomer-6.4.2.2 from isomer 0.58: its Android SDK built at API 23.)
+# isomer-6.4.2.8 since isomer 0.69, which moves every bundle to it (its
+# Foundation adds DateFormatter and NumberFormatter). isomer-6.4.2.7 from
+# isomer 0.67: isomer's network host streams response bodies through its
+# Foundation's HTTPTransportBody, which the SDKs before it lack.
+# isomer-6.4.2.2 from isomer 0.58: its Android SDK built at API 23.
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "73a5efe69b757996dfe38cbd25ede39cd56756aadbe91f2d7b750535177bb5a5",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "3ceb80225826593e763cd1d3c52b258b7856ff18ebfc8b0aef2a506d9d9bae6b",
 )
 # No wasi-threads SDK beside it since 0.41: Isomer's was a build of
 # Swift 6.3.2 with swiftlang/swift#92018, which reaches a release in 6.5;
 # reactors built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` wait
 # for it (TODO.md).
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.7/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "20bdadfe6a6c9c888126ce03e82a60dfe1ec6acce88585c6285fc38a12dca074",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.8/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "f9479835131b96300fc22450489473747577e0a05a188026316819069a77305f",
 )
 use_repo(
     swift,
@@ -150,11 +152,12 @@ register_toolchains(
 
 # The hermetic Android NDK/SDK (the extension requires root-module tags even
 # for Apple-only builds; accept the licenses in .bazelrc).
-# The project registry's 0.5.0.isomer.2 (isomer's, with Linux hosts of any
-# CPU, and since .2 its @androidsdk BUILD file's helper its own, so it loads
-# on any rules_android), which isomer asks for: no override (before 0.42 each
-# consumer carried the patch in its own).
-bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.2")
+# The project registry's 0.5.0.isomer.3 (isomer's, with Linux hosts of any
+# CPU, since .2 its @androidsdk BUILD file's helper its own, so it loads on
+# any rules_android, and since .3 the SDK's files in a repository of their
+# own), which isomer_android asks for: no override (before 0.42 each consumer
+# carried the patch in its own).
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
 # A dev dependency (hermetic_android_toolchains 0.5.0 reports its repositories
 # so; it reads the root module's tags alone): each root declares its own.
 android = use_extension("@hermetic_android_toolchains//:extensions.bzl", "android", dev_dependency = True)
@@ -196,15 +199,18 @@ use_repo(signing, "isomer_signing")
 
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "platforms", version = "1.1.0")
-# rules_apple and apple_support at rules_applecross's versions: the
-# registry's preset rules_apple 5.3.1.applecross.6 (rules_applecross's
-# patches) and the BCR's apple_support 2.11.0, as in isomer's MODULE.bazel.
+# rules_apple at rules_applecross's version: the registry's preset
+# rules_apple 5.3.1.applecross.6 (rules_applecross's patches). apple_support
+# at the BCR's 2.13.0, which rules_swift 4.4.0.isomer.1 asks for (isomer
+# 0.68), as in isomer's MODULE.bazel.
 bazel_dep(name = "rules_apple", version = "5.3.1.applecross.6", repo_name = "build_bazel_rules_apple")
-bazel_dep(name = "apple_support", version = "2.11.0")
+bazel_dep(name = "apple_support", version = "2.13.0")
 
 # Declared after apple_support so apple_support's apple cc toolchain keeps
 # resolution priority over rules_cc's local_config_cc darwin toolchain.
-bazel_dep(name = "rules_cc", version = "0.2.17")
+# 0.2.29, which apple_support 2.13.0 asks for (and with it bazel_features
+# 1.55.0, which nothing here holds lower).
+bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "rules_shell", version = "0.8.0")
 
 # Xcode project generation for the Apple example apps
