@@ -1,8 +1,12 @@
 // The user's run fills the screen with no chrome — the project's SwiftUI IS
 // the app — so the way out is a shake: `ShakeToLeave` wraps the run surface
 // (a WasmView on iOS, the page's run overlay on the web) and asks before
-// leaving. The surface is injected; the shell is shared.
+// leaving. The surface is injected; the shell is shared. The shake is
+// Isomer's `.onShake`: iOS's shake gesture, Android's accelerometer and,
+// since isomer 0.69, a phone browser's (a desktop browser has none: the
+// page's Esc and its Stop bar end a run there).
 
+import Isomer
 import SwiftUI
 
 public struct ShakeToLeave<Surface: View>: View {
@@ -27,7 +31,7 @@ public struct ShakeToLeave<Surface: View>: View {
             // A fresh cover starts without the question (state can outlive a
             // dismissed presentation on the reimplementation).
             .onAppear { askDismiss = false }
-            .whenShaken { askDismiss = true }
+            .onShake { askDismiss = true }
             .alert(title, isPresented: $askDismiss) {
                 Button(leaveTitle, role: .destructive) {
                     askDismiss = false

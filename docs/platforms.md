@@ -44,6 +44,7 @@ AppKit, kept to the few lines that touch them:
 | `WebViewEngine.swift` | where the web view out of sight lives: in the key `UIWindow` (or a window of its own, for the benchmark of each placement) on the iPhone, in the key `NSWindow` on the Mac | UIKit's windows and AppKit's |
 | `AppleHost.swift`, OpenRouter's sign-in | the presentation anchor: the key `UIWindow` or `NSWindow` | `ASPresentationAnchor` is one or the other |
 | `AppleHost.swift`, imports | UIKit on the iPhone, AppKit on the Mac | the anchor's and the web view's types |
+| `ShakeRelay.swift` | each shake posted to all three listeners (Isomer's `.onShake`, the run's device motion, Shireworks' kit's shake to report) on the iPhone; nothing on the Mac | each of the three overrides UIWindow's `motionEnded`, and only one override is in place, so the others' notifications are posted from it. A Mac has nothing to shake. It can go once isomer and the kit share one override |
 | `PlaygroundApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
 
 ## The compiler (apple/compiler, shared/compiler)

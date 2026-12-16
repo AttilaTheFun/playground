@@ -230,11 +230,10 @@ through `apple/platform_services_host`'s
   so UI-less hosts can leave it out
 - `AnalyticsService.track(event:)`, `ConfigurationService.flag(key:)`
 - `DeviceMotionService.nextShake() async throws` — suspends until the next
-  shake (UIKit motion events on iOS; the accelerometer on the web, Esc on a
-  keyboard; throws where there is no motion so listener loops end);
-  installed separately (`installPlatformDeviceMotion`). The Playground's
-  own `.onShake` (shake to leave a run) is built on it, and agent-written
-  apps can use it too.
+  shake (UIKit motion events on iOS; the accelerometer on the web; throws
+  where there is no motion so listener loops end); installed separately
+  (`installPlatformDeviceMotion`), for agent-written apps. The Playground's
+  own shake to leave a run is Isomer's `.onShake` (since isomer 0.69).
 
 **Imported assets**: the composer's + menu imports photos and files into
 the run's Documents (`imported/`; the transcript notes them, `list_files`

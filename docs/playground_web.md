@@ -22,8 +22,7 @@ textarea over a syntax-highlighted `<pre>` underlay, Swift tokenized by
 a small regex highlighter, Tab inserting spaces), the
 run cover shell (`ShakeToLeave`: the surface is injected — `WasmView` on
 iOS, the page's run surface on the web — and a shake asks "Leave the
-app?"), New Project (`NewProjectSheet` over the app's templates), and
-`.onShake` (below). The chat screen has the iOS shape everywhere: Edit and
+app?"), and New Project (`NewProjectSheet` over the app's templates). The chat screen has the iOS shape everywhere: Edit and
 Run are navigation-bar items that open modals; there is no Chat/Code
 toggle. Platform-bound pieces stay in the apps: the agent session, the
 composer (iOS has attachments + model/effort pills), settings, the store.
@@ -34,16 +33,17 @@ The **run cover** on the web is a `fullScreenCover` whose content is a
 the running build's DOM inside it (falling back to its own overlay when no
 cover is up — the headless dev hook). Its Stop bar reports "stopped" back
 through the host view's value channel; leaving through the shake alert
-calls `stop()`.
+calls `stop()`, and so does Esc (a desktop's browser has no accelerometer).
 
-**Shake** is a platform service — `DeviceMotionService.nextShake() async
-throws` in `shared/platform_services` (installed separately, like the
-image picker): UIKit's `motionEnded` on iOS (`NativeDeviceMotionService`,
-the `UIWindow` override moved out of the app), `devicemotion` on the web
-(iOS Safari's permission is requested on the first touch; Esc is the
-keyboard stand-in; `window.__playgroundShake()` for tests). `.onShake { }`
-in `playground_ui/Shake.swift` runs one `nextShake` loop and hands each
-shake to the most recently appeared listener.
+**Shake**: the run cover is left by Isomer's `.onShake` (since isomer
+0.69, when it came to a phone's browser: the runtime's `runtime/shake.js`,
+`devicemotion`, iOS Safari's permission asked on the first touch; iOS's
+shake gesture, Android's accelerometer). A run's own shakes are a platform
+service, `DeviceMotionService.nextShake() async throws` in
+`shared/platform_services` (installed separately, like the image picker):
+UIKit's `motionEnded` on iOS (`NativeDeviceMotionService`), `devicemotion`
+on the web (`window.__playgroundShake()` for tests). The Playground's own
+`Shake.swift`, a `nextShake` loop over that service, went with isomer 0.69.
 
 **Renderer setting (2026-09-10; removed in 0.38, one renderer a platform: what follows is history).** Settings on both Playgrounds carry the
 shared `RendererSettingsSection` (playground_ui/RendererSettings.swift): the
