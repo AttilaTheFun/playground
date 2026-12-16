@@ -74,12 +74,14 @@ public protocol PlaygroundHostService {
 /// its own in the dependency dictionary directly.
 @ExportedFunction(namespace: "playground_web")
 public func installPlaygroundHost(host: any PlaygroundHostService) {
-    installDependencies([PlaygroundHostKey.host: Lazy<any PlaygroundHostService> { host }])
+    installDependencies([PlaygroundHostKey.host: host])
 }
 
 public enum PlaygroundHost {
     public nonisolated(unsafe) static var service: (any PlaygroundHostService)? = {
-        (dependencies[PlaygroundHostKey.host] as? Lazy<any PlaygroundHostService>)?.value
+        // The instance a native host installs, or the factory the web page's
+        // dependency builder hands over (swift_ffi's closures, isomer 0.69).
+        (dependencies[PlaygroundHostKey.host] as? () -> any PlaygroundHostService)?()
             ?? dependencies[PlaygroundHostKey.host] as? any PlaygroundHostService
     }()
 }

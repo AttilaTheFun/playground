@@ -60,6 +60,9 @@ wasm_sdk_bundle(
         "@isomer//shared/platform_services",
         "@isomer//wasm/libraries/hot_swift_ui:hot_bridge_network",
         "@isomer//wasm/libraries/hot_swift_ui:isomer",
+        # Isomer's `Map` (the Map Explorer template), a module of its own
+        # since isomer 0.69.
+        "@isomer//wasm/libraries/hot_swift_ui:isomer_map_kit",
     ],
 )
 
@@ -290,6 +293,7 @@ playground_sample(
         "}",
     ],
     srcs = ["//shared/sample_sources:MapExplorer.swift"],
+    map_kit = True,
 )
 
 playground_sample(

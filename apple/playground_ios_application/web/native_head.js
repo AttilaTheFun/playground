@@ -86,6 +86,11 @@ async function run() {
       host_value() {
         return -1;
       },
+      // A root per feature (iso_hot_feature_start), as isomer's hot_host.js
+      // has them: the reactor imports them, and this head starts no feature,
+      // so none is called.
+      render_tree_for() {},
+      schedule_render_for() {},
     },
     // swift_ffi's transport, as hot_host.js binds it: the page's platform
     // services (page_dependencies.js) and Foundation's networking over fetch.
@@ -108,7 +113,7 @@ async function run() {
         const w = new BlobWriter();
         w.header(Tags.list, 0);
         w.i64(3n);
-        Types.bool.encode(w, dep.lazy);
+        Types.bool.encode(w, dep.factory);
         Types.string.encode(w, dep.key);
         Types.int32.encode(w, registerForeign((args) => dep.dispatcher(args, () => ffiRuntime)));
         return packForeignBytes(w.data());

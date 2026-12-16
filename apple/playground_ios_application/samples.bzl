@@ -6,7 +6,7 @@ screen, then the shared source(s) with their `import` lines stripped (the
 wrapper imports what the SDK provides). The sources are copies of the example
 apps' screens (isomer's examples/shared/example_application)."""
 
-def playground_sample(name, out, title, srcs, app = None, services = False, platform_services = False, bridge_shim = False):
+def playground_sample(name, out, title, srcs, app = None, services = False, platform_services = False, map_kit = False, bridge_shim = False):
     """Assembles samples/<out>.swift from `srcs` (labels of shared sources).
 
     Args:
@@ -20,6 +20,8 @@ def playground_sample(name, out, title, srcs, app = None, services = False, plat
         FileManager helpers) + import Foundation.
       platform_services: import PlatformServices (the image picker: what of
         the injected services Foundation has no API for).
+      map_kit: import IsomerMapKit (Isomer's `Map` and its types, a module of
+        their own since isomer 0.69).
       bridge_shim: append a `Bridge` shim (the example apps' web bridge
         isn't in the Playground SDK; the shim routes openURL and log to the
         Isomer module).
@@ -37,6 +39,8 @@ def playground_sample(name, out, title, srcs, app = None, services = False, plat
         lines.append("import Foundation")
     if platform_services:
         lines.append("import PlatformServices")
+    if map_kit:
+        lines.append("import IsomerMapKit")
     lines.append("")
     if app:
         lines += ["@main"] + app + [""]
