@@ -57,8 +57,10 @@ import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, threadi
 # The repository's root: the Playground's Bazel module.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = {"name": "Playground", "bundle": "com.LoganShire.Playground"}
-# The Playground's screens: its opening screen, a project open, and two
-# projects built on the device and running (2048; the Pokédex, whose
+# The Playground's screens: its opening screen, a project open, its code in
+# the editor (SwiftUI's TextEditor on Android, the Apple apps' and the web
+# page's highlighted editors elsewhere), and two projects built on the
+# device and running (2048; the Pokédex, whose
 # @Observable needs the compiler's macro plugins). Each: its slug, which
 # names its capture and is its id in the proof (ios/phone/game2048; keep
 # it as it is, lowercase letters, digits, - and . alone, or Reviews finds
@@ -67,6 +69,7 @@ APP = {"name": "Playground", "bundle": "com.LoganShire.Playground"}
 PLAYGROUND_SHOTS = [
     ("projects", "Projects", {}, "open"),
     ("project", "A project (2048)", {"ISO_PLAYGROUND_OPEN_PROJECT": "2048"}, "open"),
+    ("editor", "A project's code in its editor (2048)", {"ISO_PLAYGROUND_EDIT_PROJECT": "2048"}, "open"),
     ("game2048", "2048, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "2048"}, "run"),
     ("pokedex", "The Pokédex, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "Pokédex",
                                                        "ISO_PLAYGROUND_CANNED_NETWORK": "1"}, "run"),

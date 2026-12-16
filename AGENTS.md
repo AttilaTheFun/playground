@@ -36,6 +36,7 @@ the renderer choice, the capabilities: "projects" where it compiles) and
 Launch hooks (the process environment natively; an Android intent's `ISO_`
 string extras; the web page's `ISO_` query parameters):
 `ISO_PLAYGROUND_OPEN_PROJECT=<id or name>` opens a project,
+`ISO_PLAYGROUND_EDIT_PROJECT=<id or name>` opens it with its code in the editor,
 `ISO_PLAYGROUND_RUN_PROJECT=<id or name>` opens it and builds and runs it,
 `ISO_PLAYGROUND_AUTORUN=all` compiles every project.
 

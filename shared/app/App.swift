@@ -69,7 +69,8 @@ public struct PlaygroundRoot: View {
     private let actions = PlaygroundActions.shared
 
     /// What a launch hook opens (ISO_PLAYGROUND_OPEN_PROJECT,
-    /// ISO_PLAYGROUND_RUN_PROJECT) is open from the first frame, on its page.
+    /// ISO_PLAYGROUND_EDIT_PROJECT, ISO_PLAYGROUND_RUN_PROJECT) is open from
+    /// the first frame, on its page.
     public init() {
         let store = WebProjectStore()
         _store = State(initialValue: store)
@@ -134,11 +135,12 @@ public struct PlaygroundRoot: View {
     }
 
     /// Headless hooks: ISO_PLAYGROUND_OPEN_PROJECT=<id or name> opens a
-    /// project; ISO_PLAYGROUND_RUN_PROJECT=<id or name> opens it and builds
-    /// and runs it (the proof's shot of a canned example running).
+    /// project; ISO_PLAYGROUND_EDIT_PROJECT=<id or name> opens it with its
+    /// code in the editor; ISO_PLAYGROUND_RUN_PROJECT=<id or name> opens it
+    /// and builds and runs it (the proof's shot of a canned example running).
     static func launchProject(store: WebProjectStore) -> String? {
         let environment = ProcessInfo.processInfo.environment
-        for hook in ["ISO_PLAYGROUND_RUN_PROJECT", "ISO_PLAYGROUND_OPEN_PROJECT"] {
+        for hook in ["ISO_PLAYGROUND_RUN_PROJECT", "ISO_PLAYGROUND_EDIT_PROJECT", "ISO_PLAYGROUND_OPEN_PROJECT"] {
             if let key = environment[hook], !key.isEmpty,
                let project = store.projects.first(where: { $0.id == key || $0.name == key }) {
                 return project.id
@@ -285,7 +287,9 @@ public struct PlaygroundRoot: View {
     private var page: some View {
         if let id = selection, let session = session(for: id) {
             Barred {
-                ProjectView(session: session, runAtLaunch: Self.runsAtLaunch(id, store: store))
+                ProjectView(session: session,
+                            runAtLaunch: Self.launchHook("ISO_PLAYGROUND_RUN_PROJECT", names: id, store: store),
+                            editAtLaunch: Self.launchHook("ISO_PLAYGROUND_EDIT_PROJECT", names: id, store: store))
                     .id(id)
                     .navigationTitle(store.projects.first(where: { $0.id == id })?.name ?? "Project")
                     .inlineTitle()
@@ -312,9 +316,9 @@ public struct PlaygroundRoot: View {
         }
     }
 
-    /// Whether ISO_PLAYGROUND_RUN_PROJECT names this project.
-    static func runsAtLaunch(_ id: String, store: WebProjectStore) -> Bool {
-        guard let key = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_RUN_PROJECT"], !key.isEmpty else { return false }
+    /// Whether the launch hook `hook` names this project.
+    static func launchHook(_ hook: String, names id: String, store: WebProjectStore) -> Bool {
+        guard let key = ProcessInfo.processInfo.environment[hook], !key.isEmpty else { return false }
         return store.projects.first(where: { $0.id == key || $0.name == key })?.id == id
     }
 
@@ -348,8 +352,12 @@ struct ProjectView: View {
     var session: WebAgentSession
     /// Build and run as soon as the page appears (ISO_PLAYGROUND_RUN_PROJECT).
     var runAtLaunch = false
+    /// Its code in the editor as soon as the page appears
+    /// (ISO_PLAYGROUND_EDIT_PROJECT: the proof's shot of the editor).
+    var editAtLaunch = false
     @State private var draft = ""
     @State private var ranAtLaunch = false
+    @State private var editedAtLaunch = false
     @State private var compiling = false
     @State private var showEditor = false
     @State private var running = false
@@ -421,6 +429,10 @@ struct ProjectView: View {
             run()
         }
         .onAppear {
+            if editAtLaunch, !editedAtLaunch {
+                editedAtLaunch = true
+                showEditor = true
+            }
             guard runAtLaunch, !ranAtLaunch else { return }
             ranAtLaunch = true
             run()
