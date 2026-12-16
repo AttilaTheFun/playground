@@ -69,9 +69,10 @@
         });
       },
     };
-    // Device motion: `nextShake` resolves on the next shake — the
+    // Device motion, a run's: `nextShake` resolves on the next shake — the
     // accelerometer (iOS asks permission, which must come from a tap, so
-    // the first touch requests it) or Esc on a keyboard.
+    // the first touch requests it). The shell's own shake is Isomer's
+    // `.onShake` (isomer 0.69: the runtime's runtime/shake.js).
     const shakeWaiters = [];
     const fireShake = () => { const pending = shakeWaiters.splice(0); pending.forEach((resolve) => resolve()); };
     const deviceMotion = { nextShake() { return new Promise((resolve) => shakeWaiters.push(resolve)); } };
@@ -90,7 +91,6 @@
       const ask = () => { DeviceMotionEvent.requestPermission().catch(() => {}); window.removeEventListener("touchend", ask); };
       window.addEventListener("touchend", ask);
     }
-    window.addEventListener("keydown", (event) => { if (event.key === "Escape" && shakeWaiters.length) { event.preventDefault(); fireShake(); } });
     window.__playgroundShake = fireShake;
 
 
@@ -111,6 +111,9 @@
 
     // --- The Playground host service: compile (worker), run (overlay), chat ----
     const runner = createRunner({ dependencies: runDependencies });
+    // Esc ends a run, as the Mac's Stop does: a desktop's browser has no
+    // accelerometer, so the run cover's shake never comes there.
+    window.addEventListener("keydown", (event) => { if (event.key === "Escape") runner.stop(); });
     // The app's run cover hosts the build: its `surface` host view mounts here.
     window.isoSurfaceMount = (name, element, send) => { if (name === "run") runner.mount(element, send); };
     const worker = new Worker("./compiler_worker.js", { type: "module" });
@@ -187,7 +190,6 @@
       analytics: runDependencies.analytics,
       configuration: runDependencies.configuration,
       imagePicker: Dependencies.imagePickerService(() => imagePicker),
-      deviceMotion: Dependencies.deviceMotionService(() => deviceMotion),
       host: Dependencies.playgroundHostService(() => host),
     };
     // React (real DOM: text fields, scrolling); `?renderer=webGPU` draws it

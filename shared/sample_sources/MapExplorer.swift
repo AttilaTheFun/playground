@@ -9,6 +9,7 @@
 
 import SwiftUI
 import Isomer
+import IsomerMapKit
 
 /// Where the map opens: San Francisco.
 private let initialCamera = MapCamera(latitude: 37.7749, longitude: -122.4194, zoom: 12)

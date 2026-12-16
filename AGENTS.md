@@ -116,10 +116,12 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   Swift's (tools/proof/proof.py does), with the wasm SDK's data
   and the Playground SDK from the Mac. Linux's lld wants Ubuntu 24.04's
   libxml2 and ICU 74, which its package.sh carries in lib/.
-- **Copies of isomer's examples' files**: `shared/sample_sources` is
-  isomer's `examples/shared/example_application`'s (the template sources),
-  `apple/platform_services_host` is `examples/apple/platform_services_host`,
-  `android/platform_services` is the examples' `platform_services_wasm`. Another repository's files cannot be labels
+- **Copies of isomer's examples' files**: `shared/sample_sources` began as
+  isomer's `examples/shared/example_application`'s (the template sources;
+  they live only here now), `apple/platform_services_host` is
+  `examples/isomer/apple/platform_services_host`, `android/platform_services`
+  is `examples/isomer/android/platform_services_wasm` (`examples/<platform>/…`
+  before isomer 0.69). Another repository's files cannot be labels
   here, so they are copied: when isomer's examples change (or isomer's
   platform services change shape), these follow by hand. `samples.bzl` drops `import` lines
   (and the Linux/Windows `FoundationNetworking` block) when it assembles a

@@ -2,8 +2,6 @@
 // Apple's SwiftUI, with the host (AppleHost) and the platform's views (the
 // run's WasmView, the highlighted code editor) installed before it starts.
 
-import ApplePlatformServices
-import PlatformServices
 import ShireworksKit
 import SwiftUI
 #if os(macOS)
@@ -23,9 +21,8 @@ struct PlaygroundApp: App {
         // don't reach the views behind it).
         PlaygroundSurfaces.whileRunning = { content, running in AnyView(content.shakeToReportPaused(running)) }
         PlaygroundSurfaces.codeEditor = { text, fileName in AnyView(CodeEditor(text: text, fileName: fileName)) }
-        // The shell's shake reads device motion from the compiled-in service
-        // table (Shake.swift), the only service the shell uses.
-        installPlatformDeviceMotion(deviceMotion: NativeDeviceMotionService.shared)
+        // Each shake to all three of the app's listeners (ShakeRelay.swift).
+        ShakeRelay.start()
     }
 
     var body: some Scene {
@@ -110,4 +107,3 @@ private func focusProjectSearch() {
 }
 #endif
 
-extension NativeDeviceMotionService: PlatformServices.DeviceMotionService {}
