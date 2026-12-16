@@ -325,6 +325,13 @@ extension CodeTextView: NSViewRepresentable {
         view.isIncrementalSearchingEnabled = true
         view.typingAttributes = [.font: SwiftHighlighter.font, .foregroundColor: PlatformColor.codeText]
         view.textStorage?.setAttributedString(SwiftHighlighter.highlight(text))
+        // The proof's shot of the editor (ISO_PLAYGROUND_EDIT_PROJECT): AppKit
+        // makes the text view the sheet's first responder, so its caret would
+        // blink in the picture, there one run and not the next. Drawn clear
+        // for that launch alone.
+        if ProcessInfo.processInfo.environment["ISO_PLAYGROUND_EDIT_PROJECT"] != nil {
+            view.insertionPointColor = .clear
+        }
         context.coordinator.scheduleCheck(view)
         return scroll
     }
