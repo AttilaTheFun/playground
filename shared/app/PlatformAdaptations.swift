@@ -67,8 +67,8 @@ extension View {
     }
 
     /// A sheet's least size where a sheet is sized to its content (the Mac:
-    /// a run or a web page has no size of its own); nothing elsewhere, where
-    /// a sheet fills its column or the screen.
+    /// a run, a web page or a code editor has no size of its own); nothing
+    /// elsewhere, where a sheet fills its column or the screen.
     @ViewBuilder
     func windowSheetFrame(minWidth: CGFloat, minHeight: CGFloat) -> some View {
         #if os(macOS)

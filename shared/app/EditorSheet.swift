@@ -56,6 +56,9 @@ public struct ProjectEditorSheet<Editor: View, Extra: View>: View {
                     Button("Keep Editing", role: .cancel) {}
                 }
         }
+        // The Mac sizes a sheet to its content, and a scrolling editor has no
+        // height of its own: without a least size the sheet is its bar alone.
+        .windowSheetFrame(minWidth: 720, minHeight: 560)
         .interactiveDismissDisabled(dirty)
         .onAppear {
             let current = load()
