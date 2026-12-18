@@ -81,9 +81,16 @@ swift.wasm_sdk(
 # Swift 6.3.2 with swiftlang/swift#92018, which reaches a release in 6.5;
 # reactors built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` wait
 # for it (TODO.md).
+# Isomer's frameworks (SwiftUI, PhotosUI, CoreTransferable,
+# UniformTypeIdentifiers, ImageIO) supplied to every Swift target built for
+# Android, as Apple's SDK supplies Apple's (isomer 0.71, docs/
+# hermetic_toolchains.md, "Isomer's frameworks without a dependency"). The
+# packages' `@isomer//:swift_ui` below stays while they're built for the web
+# too: the web gets the same in isomer 0.72.
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 use_repo(
     swift,
