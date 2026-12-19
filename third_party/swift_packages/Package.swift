@@ -10,10 +10,13 @@ let package = Package(
     name: "playground_swift_packages",
     platforms: [.macOS("15.0")],
     dependencies: [
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.71.1"),
-        // AgentUI 0.39.0, whose Markdown is a product of its own
-        // (MarkdownViews), shared with the other apps that render Markdown.
-        .package(url: "https://github.com/AttilaTheFun/agent_ui.git", exact: "0.39.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.72.1"),
+        // AgentUI, whose Markdown is a product of its own (MarkdownViews, since
+        // 0.39), shared with the other apps that render Markdown. 0.57.2 for
+        // isomer 0.72: its Quick Look preview is Apple's alone, as the files
+        // it opens are (canImport(QuickLook) is true on Android and the web
+        // from 0.72).
+        .package(url: "https://github.com/AttilaTheFun/agent_ui.git", exact: "0.57.2"),
         // ShireworksKit: the build it is for Shireworks' Applications, its
         // update sheet, crash reports, and shake to report for someone signed
         // in to the shared GitHub sign-in, where the build carries its keys

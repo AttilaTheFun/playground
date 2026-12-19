@@ -245,3 +245,6 @@ build:android_release -c opt
 build:android_release --@rules_swift//swift:copt=-Osize
 build:android_release --features=swift.no_embed_debug_module
 build:android_release --@isomer//swift_ffi/rules:jni_exports_only
+# R8 shrinks the dex (isomer 0.72): the app's Kotlin is all under dev.isomer,
+# which Isomer's rules keep whole.
+build:android_release --@isomer//tools/android:minify
