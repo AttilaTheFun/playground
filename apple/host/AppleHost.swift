@@ -36,11 +36,32 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
         #endif
     }()
 
+    // Read once per process, including when a window closes and reopens.
+    // The picker always reads the saved value, even during an override.
+    static let shellRenderer: String? = {
+        #if PLAYGROUND_METAL_SHELL
+        guard MTLCreateSystemDefaultDevice() != nil else { return nil }
+        let override = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_RENDERER"]
+        let saved = UserDefaults.standard.string(forKey: "dev.isomer.playground.graphics.nextRenderer")
+        switch override {
+        case "metal", "component": return override
+        default: return saved == "metal" ? "metal" : "component"
+        }
+        #else
+        return nil
+        #endif
+    }()
+
     func capabilities() -> String {
         // "engines": a build runs on WasmKit or in a web view (AppleRun.Engine).
         // "timings": a run can show its engine's timings (AppleRunSurface).
         let base = "projects,sign-in,engines,timings,web-run"
-        return Self.projectRendererAvailable ? base + ",project-renderer" : base
+        var result = Self.projectRendererAvailable ? base + ",project-renderer" : base
+        if let shell = Self.shellRenderer {
+            result += ",shell-renderer"
+            if shell == "metal" { result += ",shell-metal" }
+        }
+        return result
     }
 
     // MARK: Compiling

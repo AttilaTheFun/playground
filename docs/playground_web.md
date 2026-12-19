@@ -28,7 +28,16 @@ The WebGPU shell uses a plain text editor and the runner's overlay.
 On Apple platforms, open Playground → Settings on macOS or the sidebar
 gear on iOS. The project renderer picker appears when the linked WasmView
 supports GPU drawing and a Metal device is available. Isomer 0.72.1 has
-this support on iOS only. The Apple editor shell uses SwiftUI.
+this support on iOS only.
+
+Apple builds with the compiled Metal shell and a Metal device also show
+**Playground renderer**. Choose MetalRenderer, quit the process and reopen
+it. Check **Running with** in Settings, then repeat with SwiftUI. Closing
+only the Mac window keeps the current process and renderer. Launch once
+with `ISO_PLAYGROUND_RENDERER=component` or `metal` to override the choice
+without changing what the picker shows. Verify the saved choice returns
+after a plain launch. The default build on the 0.72.1 pin has only the
+SwiftUI shell and hides this picker.
 
 Run the Counter project with SwiftUI, then choose MetalRenderer and run
 again with the same engine. The selection applies at the start of each run.

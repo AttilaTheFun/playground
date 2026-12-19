@@ -557,12 +557,30 @@ public struct PlaygroundSettings: View {
     }
 
     @Binding private var nextRenderer: String?
+    @AppStorage("dev.isomer.playground.graphics.nextRenderer") private var savedShellRenderer = "component"
     @AppStorage("dev.isomer.playground.graphics.projectRenderer") private var projectRenderer = "component"
 
     init(hasProjects: Bool, inWindow: Bool = false, nextRenderer: Binding<String?> = .constant(nil)) {
         _nextRenderer = nextRenderer
         self.hasProjects = hasProjects
         self.inWindow = inWindow
+    }
+
+    // A linked shell and the Settings window share the same preferences
+    // domain. Browser and Android choices go through the host command.
+    private var rendererChoice: (component: String, active: String, next: Binding<String>)? {
+        if let host = PlaygroundHost.service, host.supports("shell-renderer") {
+            let active = host.supports("shell-metal") ? "MetalRenderer" : "SwiftUI"
+            return ("SwiftUI", active, $savedShellRenderer)
+        }
+        let environment = ProcessInfo.processInfo.environment
+        guard let component = environment["ISOMER_COMPONENT_RENDERER"],
+              let active = environment["ISOMER_RENDERER_ACTIVE"] else { return nil }
+        let saved = environment["ISOMER_RENDERER_NEXT"] == "MetalRenderer" ? "metal" : "component"
+        return (component, active, Binding(
+            get: { nextRenderer ?? saved },
+            set: { nextRenderer = $0 }
+        ))
     }
 
     @State private var key = ""
@@ -579,18 +597,11 @@ public struct PlaygroundSettings: View {
     public var body: some View {
         NavigationStack {
             Form {
-                if let component = ProcessInfo.processInfo.environment["ISOMER_COMPONENT_RENDERER"],
-                   let active = ProcessInfo.processInfo.environment["ISOMER_RENDERER_ACTIVE"] {
+                if let choice = rendererChoice {
                     Section {
-                        LabeledContent("Running with", value: active)
-                        Picker("Next launch", selection: Binding(
-                            get: {
-                                nextRenderer ?? (ProcessInfo.processInfo.environment["ISOMER_RENDERER_NEXT"] == "MetalRenderer"
-                                    ? "metal" : "component")
-                            },
-                            set: { nextRenderer = $0 }
-                        )) {
-                            Text(component).tag("component")
+                        LabeledContent("Running with", value: choice.active)
+                        Picker("Next launch", selection: choice.next) {
+                            Text(choice.component).tag("component")
                             Text("MetalRenderer").tag("metal")
                         }
                         .pickerStyle(.segmented)
@@ -612,7 +623,7 @@ public struct PlaygroundSettings: View {
                     } header: {
                         Text("Project renderer")
                     } footer: {
-                        Text("Applies the next time you run a project. The Playground editor uses SwiftUI.")
+                        Text("Applies the next time you run a project. This choice is independent of the Playground renderer.")
                     }
                 }
                 if hasProjects, PlaygroundHost.service?.supports("sign-in") == true {
