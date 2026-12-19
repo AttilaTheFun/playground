@@ -360,8 +360,10 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
 @Composable
 private fun RunSurfaceView(modifier: Modifier, edit: String) {
     val running = PlaygroundRun.running
-    androidx.compose.runtime.LaunchedEffect(running) {
-        if (!running) AppHostViews.report(edit, "stopped")
+    // A cover over a Metal surface has its own event route.
+    val events = LocalIsoEvents.current
+    androidx.compose.runtime.LaunchedEffect(running, edit, events) {
+        if (!running) AppHostViews.report(edit, "stopped", events)
     }
     Text(if (running) "Running in its own window…" else "Stopped", modifier = modifier.padding(24.dp))
 }
