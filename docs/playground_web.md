@@ -17,6 +17,8 @@ Open Settings again to confirm the active name, then switch back to DOM
 or Jetpack Compose and repeat. Hosts without both paths omit the section.
 Isomer 0.72.1 predates the Android and browser preference hooks.
 
+The normal web launcher opens the page without a renderer query. Remove
+any old `?renderer=react` bookmark override before testing a saved choice.
 A browser with WebGPU can use `?renderer=webGPU` or `?renderer=dom` for
 one launch. Android accepts `--es renderer openGL` or
 `--es renderer jetpackCompose`. Open Settings during an override, make

@@ -80,7 +80,8 @@ isomer_web_app(
         "toolchain_driver.js",
     ],
     index = "index.html",
-    query = "renderer=react",
+    # The page defaults to DOM. A query would override Settings on reload.
+    query = "",
     site_visibility = ["//visibility:public"],
     swift_library = ":app_lib",
 )
