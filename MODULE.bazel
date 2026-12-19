@@ -15,26 +15,27 @@ module(
     version = "0.56.0",
 )
 
-bazel_dep(name = "isomer", version = "0.71.1")
+bazel_dep(name = "isomer", version = "0.72.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
 # docs/android_maven.md): the Playground's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
-bazel_dep(name = "isomer_android_maven", version = "0.71.1")
+bazel_dep(name = "isomer_android_maven", version = "0.72.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
 # isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
-bazel_dep(name = "isomer_android", version = "0.71.1")
+bazel_dep(name = "isomer_android", version = "0.72.1")
 
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version comes from the project's registry
-# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.2 (since
-# isomer 0.71; 4.4.0.isomer.1 from isomer 0.68), which sorts above the 4.2.2
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.4 (since
+# isomer 0.72: `implicit_deps` on swift.wasm_sdk too; 4.4.0.isomer.2 from
+# isomer 0.71, 4.4.0.isomer.1 from 0.68), which sorts above the 4.2.2
 # rules_applecross asks for, so it needs no override (and takes
 # `swift.android_sdk(url = …)`, below).
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.2")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
 
 # swift_ffi, swift_gpu and swift_map are part of the isomer module
 # (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
@@ -76,17 +77,19 @@ swift.toolchain(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
     sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 # No wasi-threads SDK beside it since 0.41: Isomer's was a build of
 # Swift 6.3.2 with swiftlang/swift#92018, which reaches a release in 6.5;
 # reactors built for `@isomer//swift_ffi/rules:wasm32-wasip1-threads` wait
 # for it (TODO.md).
 # Isomer's frameworks (SwiftUI, PhotosUI, CoreTransferable,
-# UniformTypeIdentifiers, ImageIO) supplied to every Swift target built for
-# Android, as Apple's SDK supplies Apple's (isomer 0.71, docs/
-# hermetic_toolchains.md, "Isomer's frameworks without a dependency"). The
-# packages' `@isomer//:swift_ui` below stays while they're built for the web
-# too: the web gets the same in isomer 0.72.
+# UniformTypeIdentifiers, ImageIO, CoreLocation, AVFoundation) supplied to
+# every Swift target built for Android (isomer 0.71) and the web (the
+# wasm_sdk's `implicit_deps` above, isomer 0.72), as Apple's SDK supplies
+# Apple's (isomer's docs/hermetic_toolchains.md, "Isomer's frameworks without
+# a dependency"). The packages' `@isomer//:swift_ui` below stays: the Linux
+# app builds them too, and Linux's toolchain supplies none.
 swift.android_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
     sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
@@ -211,8 +214,8 @@ bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 # rules_apple at rules_applecross's version: the registry's preset
 # rules_apple 5.3.1.applecross.6 (rules_applecross's patches). apple_support
-# at the BCR's 2.13.0, which rules_swift 4.4.0.isomer.2 asks for (isomer
-# 0.71), as in isomer's MODULE.bazel.
+# at the BCR's 2.13.0, which rules_swift 4.4.0.isomer.4 asks for (isomer
+# 0.72), as in isomer's MODULE.bazel.
 bazel_dep(name = "rules_apple", version = "5.3.1.applecross.6", repo_name = "build_bazel_rules_apple")
 bazel_dep(name = "apple_support", version = "2.13.0")
 
