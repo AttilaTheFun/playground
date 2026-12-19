@@ -38,6 +38,13 @@ Check the project renderer in the host log. The process environment variable
 `ISO_PLAYGROUND_PROJECT_RENDERER=component` or `metal` overrides the
 saved choice for automation.
 
+The iOS `testPlaySelected` probe keeps the shell on SwiftUI so XCUITest
+can find Run. Set `--test_env=ISO_PROBE_RENDERER=metal` (also accepts
+`gpu`) or `--test_env=ISO_PROBE_RENDERER=component` (also accepts
+`swiftui`) to choose the project's renderer. Omit the flag to follow the
+saved project choice. Check the host log for the project renderer after
+launch. Neither override changes the saved settings.
+
 ## One Playground (2026-09-10)
 
 Both Playgrounds compile the SAME screens — `shared/playground_ui`
