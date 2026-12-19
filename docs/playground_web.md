@@ -23,12 +23,16 @@ one launch. Android accepts `--es renderer openGL` or
 no edits and relaunch without the override. The saved choice should return.
 The WebGPU shell uses a plain text editor and the runner's overlay.
 
-On iOS the project renderer picker controls the next project run in WasmView.
-Use the Counter project to compare SwiftUI and MetalRenderer with the same
-engine. `ISO_PLAYGROUND_PROJECT_RENDERER=component` or `metal` overrides the
-choice for automation. The iOS shell still uses Apple's SwiftUI. The Mac
-Settings window omits the project picker until WasmView can draw with Metal
-there.
+On Apple platforms, open Playground → Settings on macOS or the sidebar
+gear on iOS. The project renderer picker appears when the linked WasmView
+supports GPU drawing and a Metal device is available. Isomer 0.72.1 has
+this support on iOS only. The Apple editor shell uses SwiftUI.
+
+Run the Counter project with SwiftUI, then choose MetalRenderer and run
+again with the same engine. The selection applies at the start of each run.
+Check the project renderer in the host log. The process environment variable
+`ISO_PLAYGROUND_PROJECT_RENDERER=component` or `metal` overrides the
+saved choice for automation.
 
 ## One Playground (2026-09-10)
 
