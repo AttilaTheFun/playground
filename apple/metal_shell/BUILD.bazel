@@ -1,14 +1,13 @@
-load("@isomer//apple/compiled:defs.bzl", "isomer_compiled_feature")
-load("@isomer//frameworks/implicit:defs.bzl", "implicit_frameworks")
+load("@isomer//apple/compiled:defs.bzl", "compiled_feature_host_library", "isomer_compiled_feature")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 
 package(default_visibility = ["//apple:__subpackages__"])
 
-# The host already links PlaygroundServices and its generated exports. The
-# feature needs the declarations only, so both shells see the same singleton.
-implicit_frameworks(
+# Compile and link the host's service and FFI runtime only once. The
+# feature imports that same module with the host's original configuration.
+compiled_feature_host_library(
     name = "service_interface",
-    deps = ["//apple/host:services"],
+    actual = "//apple/host:services",
 )
 
 swift_library(
