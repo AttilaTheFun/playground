@@ -30,6 +30,7 @@ final class AppleRun {
     }
 
     private(set) var current: Current?
+    private(set) var renderer: WasmViewRenderer = .swiftUI
     /// The run's engine's timings (TimedEngine), shown over the run when
     /// Settings' "Show timings" is on.
     private(set) var timings: EngineTimings?
@@ -53,6 +54,11 @@ final class AppleRun {
 
     func start(_ run: Current) {
         stop()
+        // Snapshot the choice once per run, before guest navigation is configured.
+        let choice = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_PROJECT_RENDERER"]
+            ?? UserDefaults.standard.string(forKey: "dev.isomer.playground.graphics.projectRenderer")
+        renderer = choice == "metal" && PlaygroundHost.service?.supports("project-renderer") == true
+            ? .gpu : .swiftUI
         for (key, value) in run.environment {
             setenv(key, value, 1)
             setVariables.append(key)
@@ -255,7 +261,7 @@ struct AppleRunSurface: View {
                         namespace: "playground." + current.name,
                         flags: ["promo_banner": true],
                         analytics: { NSLog("[playground] analytics %@", $0) }),
-                    renderer: .swiftUI
+                    renderer: run.renderer
                 ) { status in
                     NSLog("[playground] run status: %@", status)
                     AppleRun.shared.append("[status] " + status)

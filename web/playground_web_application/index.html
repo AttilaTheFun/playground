@@ -192,14 +192,13 @@
       imagePicker: Dependencies.imagePickerService(() => imagePicker),
       host: Dependencies.playgroundHostService(() => host),
     };
-    // React (real DOM: text fields, scrolling); `?renderer=webGPU` draws it
-    // with the self-drawing renderer for a look, stored nowhere. The choice
-    // Settings once kept (before 0.38) is forgotten.
-    localStorage.removeItem(sandbox + "preferences:renderer");
-    const rendererName = new URLSearchParams(location.search).get("renderer") === "webGPU" ? "webGPU" : "react";
+    // Older runtimes use rendererName. Hosts with renderer settings read
+    // the same query as a one-launch override and own the saved selection.
+    const rendererName = new URLSearchParams(location.search).get("renderer") || "dom";
+    const rendererPreferenceKey = "dev.isomer.playground.graphics.nextRenderer";
     // The Playground's own files (its projects) are kept under its bundle
     // identifier; each run's under its project's.
-    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, dependencies, bundleIdentifier: "dev.isomer.playground",
+    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, rendererPreferenceKey, dependencies, bundleIdentifier: "dev.isomer.playground",
       // Bundle.main's name and version, as an Apple app's Info.plist has them (the About row).
       bundleName: "Playground", bundleVersion: document.querySelector('meta[name="isomer-version"]')?.content || undefined })
       .catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });

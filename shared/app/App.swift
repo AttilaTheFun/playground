@@ -50,6 +50,9 @@ public struct PlaygroundRoot: View {
     @State private var selection: String?
     @State private var showNewProject = false
     @State private var showSettings = false
+    // Keep the pending choice across sheet dismissals. Only an edit sends
+    // a command, so opening Settings under a launch override is harmless.
+    @State private var nextRenderer: String? = nil
     /// What the sidebar's search narrows the projects to.
     @State private var search = ""
     /// The project a swipe or the context menu asked to delete, until the
@@ -100,7 +103,10 @@ public struct PlaygroundRoot: View {
                 }
             }
         }
-        .sheet(isPresented: $showSettings) { PlaygroundSettings(hasProjects: hasProjects) }
+        .platformCommand("nextRenderer", nextRenderer ?? "")
+        .sheet(isPresented: $showSettings) {
+            PlaygroundSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer)
+        }
         .onAppear {
             actions.canMakeProjects = hasProjects
             actions.projectOpen = selection != nil
@@ -550,7 +556,11 @@ public struct PlaygroundSettings: View {
         self.init(hasProjects: PlaygroundHost.service?.supportsProjects() ?? false, inWindow: true)
     }
 
-    init(hasProjects: Bool, inWindow: Bool = false) {
+    @Binding private var nextRenderer: String?
+    @AppStorage("dev.isomer.playground.graphics.projectRenderer") private var projectRenderer = "component"
+
+    init(hasProjects: Bool, inWindow: Bool = false, nextRenderer: Binding<String?> = .constant(nil)) {
+        _nextRenderer = nextRenderer
         self.hasProjects = hasProjects
         self.inWindow = inWindow
     }
@@ -569,6 +579,42 @@ public struct PlaygroundSettings: View {
     public var body: some View {
         NavigationStack {
             Form {
+                if let component = ProcessInfo.processInfo.environment["ISOMER_COMPONENT_RENDERER"],
+                   let active = ProcessInfo.processInfo.environment["ISOMER_RENDERER_ACTIVE"] {
+                    Section {
+                        LabeledContent("Running with", value: active)
+                        Picker("Next launch", selection: Binding(
+                            get: {
+                                nextRenderer ?? (ProcessInfo.processInfo.environment["ISOMER_RENDERER_NEXT"] == "MetalRenderer"
+                                    ? "metal" : "component")
+                            },
+                            set: { nextRenderer = $0 }
+                        )) {
+                            Text(component).tag("component")
+                            Text("MetalRenderer").tag("metal")
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("playground-renderer")
+                    } header: {
+                        Text("Playground renderer")
+                    } footer: {
+                        Text("Reload the page or quit and reopen Playground to apply your choice.")
+                    }
+                }
+                if PlaygroundHost.service?.supports("project-renderer") == true {
+                    Section {
+                        Picker("Project renderer", selection: $projectRenderer) {
+                            Text("SwiftUI").tag("component")
+                            Text("MetalRenderer").tag("metal")
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("project-renderer")
+                    } header: {
+                        Text("Project renderer")
+                    } footer: {
+                        Text("Applies the next time you run a project. The Playground editor uses SwiftUI.")
+                    }
+                }
                 if hasProjects, PlaygroundHost.service?.supports("sign-in") == true {
                     Section {
                         Button(hasKey ? "Sign in to OpenRouter again" : "Sign in with OpenRouter") {
