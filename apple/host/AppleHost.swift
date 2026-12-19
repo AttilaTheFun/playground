@@ -10,6 +10,7 @@ import AuthenticationServices
 import CryptoKit
 import Foundation
 import Isomer
+import Metal
 import Security
 #if canImport(AppKit)
 import AppKit
@@ -25,16 +26,21 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     private static let lastBuildFile = FileManager.default.temporaryDirectory
         .appendingPathComponent("playground-last-build.wasm")
 
+    // WasmView exports this build flag exactly where it links GPUTreeView.
+    // A host may still have no Metal device, for example in a VM.
+    private static let projectRendererAvailable: Bool = {
+        #if ISO_GPU_TREE_VIEW
+        return MTLCreateSystemDefaultDevice() != nil
+        #else
+        return false
+        #endif
+    }()
+
     func capabilities() -> String {
         // "engines": a build runs on WasmKit or in a web view (AppleRun.Engine).
         // "timings": a run can show its engine's timings (AppleRunSurface).
         let base = "projects,sign-in,engines,timings,web-run"
-        // IsomerWasmView links GPUTreeView only on iOS.
-        #if os(iOS)
-        return base + ",project-renderer"
-        #else
-        return base
-        #endif
+        return Self.projectRendererAvailable ? base + ",project-renderer" : base
     }
 
     // MARK: Compiling

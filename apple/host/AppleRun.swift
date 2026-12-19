@@ -59,6 +59,7 @@ final class AppleRun {
             ?? UserDefaults.standard.string(forKey: "dev.isomer.playground.graphics.projectRenderer")
         renderer = choice == "metal" && PlaygroundHost.service?.supports("project-renderer") == true
             ? .gpu : .swiftUI
+        NSLog("[playground] project renderer: %@", renderer == .gpu ? "MetalRenderer" : "SwiftUI")
         for (key, value) in run.environment {
             setenv(key, value, 1)
             setVariables.append(key)
