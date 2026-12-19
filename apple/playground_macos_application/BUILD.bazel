@@ -13,7 +13,7 @@ stamped_infoplist(name = "stamped_plist")
 # swift-frontend and wasm-ld it carries (shared/compiler: the toolchain in its
 # Resources, about 470 MB, run as processes) against the Playground SDK the
 # iPhone carries, and a build runs in a WasmView (WasmKit, or a web view out
-# of sight, by Settings' engine; the SwiftUI tree renderer draws it), or as a
+# of sight, by Settings' engine, with SwiftUI or MetalRenderer drawing the tree), or as a
 # web page it serves (the iPhone's web-run site) in the shared web-run sheet.
 #
 #   bazel build //apple/playground_macos_application
