@@ -8,6 +8,28 @@ the result full screen in the same page. The goal it serves: "This website is
 written in SwiftUI. You can edit it and re-compile the code without leaving
 the page."
 
+## Comparing renderers
+
+In a host with Isomer renderer preferences, open Settings from the leading
+gear in the sidebar. The Playground renderer section shows the active path.
+Select MetalRenderer and reload the page or restart the Android process.
+Open Settings again to confirm the active name, then switch back to DOM
+or Jetpack Compose and repeat. Hosts without both paths omit the section.
+Isomer 0.72.1 predates the Android and browser preference hooks.
+
+A browser with WebGPU can use `?renderer=webGPU` or `?renderer=dom` for
+one launch. Android accepts `--es renderer openGL` or
+`--es renderer jetpackCompose`. Open Settings during an override, make
+no edits and relaunch without the override. The saved choice should return.
+The WebGPU shell uses a plain text editor and the runner's overlay.
+
+On iOS the project renderer picker controls the next project run in WasmView.
+Use the Counter project to compare SwiftUI and MetalRenderer with the same
+engine. `ISO_PLAYGROUND_PROJECT_RENDERER=component` or `metal` overrides the
+choice for automation. The iOS shell still uses Apple's SwiftUI. The Mac
+Settings window omits the project picker until WasmView can draw with Metal
+there.
+
 ## One Playground (2026-09-10)
 
 Both Playgrounds compile the SAME screens — `shared/playground_ui`

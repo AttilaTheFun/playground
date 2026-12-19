@@ -28,7 +28,13 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     func capabilities() -> String {
         // "engines": a build runs on WasmKit or in a web view (AppleRun.Engine).
         // "timings": a run can show its engine's timings (AppleRunSurface).
-        "projects,sign-in,engines,timings,web-run"
+        let base = "projects,sign-in,engines,timings,web-run"
+        // IsomerWasmView links GPUTreeView only on iOS.
+        #if os(iOS)
+        return base + ",project-renderer"
+        #else
+        return base
+        #endif
     }
 
     // MARK: Compiling

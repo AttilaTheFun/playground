@@ -9,6 +9,7 @@
 //   provide themselves (PlaygroundSurfaces), and a detail column that gets its
 //   bar only inside a stack.
 
+import Foundation
 import Isomer
 import SwiftUI
 
@@ -129,8 +130,14 @@ struct BuiltInCodeEditor: View {
 
     var body: some View {
         #if os(WASI)
-        CodeEditor(text: $text, fileName: fileName)
-            .accessibilityIdentifier("editor")
+        if ProcessInfo.processInfo.environment["ISOMER_RENDERER_ACTIVE"] == "MetalRenderer" {
+            // The highlighted editor uses a DOM host view.
+            TextEditor(text: $text).font(.system(size: 13, design: .monospaced))
+                .accessibilityIdentifier("editor")
+        } else {
+            CodeEditor(text: $text, fileName: fileName)
+                .accessibilityIdentifier("editor")
+        }
         #else
         TextEditor(text: $text).font(.system(size: 13, design: .monospaced))
         #endif

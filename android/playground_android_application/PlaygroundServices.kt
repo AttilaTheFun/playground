@@ -40,8 +40,8 @@ object PlaygroundAndroidServices {
      *  context comes from the activity, not HostServices. */
     fun install(activity: android.app.Activity) {
         val context = activity.applicationContext
-        // Compose only (0.38): forget the OpenGL choice Settings once offered,
-        // before the activity reads it (SharedPreferences "isomer", "renderer").
+        // Remove only the pre-0.38 key. The runtime owns the namespaced
+        // renderer preference for the next process launch.
         context.getSharedPreferences("isomer", Context.MODE_PRIVATE).edit().remove("renderer").apply()
         val preferences = context.getSharedPreferences("playground", Context.MODE_PRIVATE)
         SwiftUIBridge.installPlaygroundHost(host = AndroidPlaygroundHost(context, preferences))
