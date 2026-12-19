@@ -19,6 +19,11 @@ import Isomer
 /// and Windows) and the code editor. Unset, the shared ones are used (the
 /// web page's and Android's run surface, a TextEditor).
 public enum PlaygroundSurfaces {
+    // A shell hosted in a separate UI module asks its host to present
+    // native surfaces. No SwiftUI types cross that boundary.
+    @MainActor static var presentRun: (() -> Void)?
+    @MainActor static var presentWeb: ((URL, String) -> Void)?
+    @MainActor static var commandAvailability: ((Bool, Bool) -> Void)?
     @MainActor public static var run: ((_ onStopped: @escaping () -> Void) -> AnyView)?
     @MainActor public static var codeEditor: ((_ text: Binding<String>, _ fileName: String) -> AnyView)?
     /// The host's own modifier on the view that shows the run cover, told
@@ -110,6 +115,7 @@ public struct PlaygroundRoot: View {
         .onAppear {
             actions.canMakeProjects = hasProjects
             actions.projectOpen = selection != nil
+            PlaygroundSurfaces.commandAvailability?(hasProjects, selection != nil)
             openFirstPageIfWide()
             startLaunchRun()
         }
@@ -122,6 +128,7 @@ public struct PlaygroundRoot: View {
         }
         .onChange(of: selection) { value in
             actions.projectOpen = value != nil
+            PlaygroundSurfaces.commandAvailability?(hasProjects, value != nil)
             if let value { store.select(value) }
             if settingFirstSelection {
                 settingFirstSelection = false
@@ -467,10 +474,19 @@ struct ProjectView: View {
             do {
                 if onWeb {
                     guard let host = PlaygroundHost.service else { return }
-                    webRun = try host.publishWebRun()
+                    let url = try host.publishWebRun()
+                    if let present = PlaygroundSurfaces.presentWeb {
+                        present(url, session.store.projects.first(where: { $0.id == session.projectID })?.name ?? "Project")
+                    } else {
+                        webRun = url
+                    }
                 } else {
                     _ = try await PlaygroundHost.service?.run(project: session.projectID)
-                    running = true
+                    if let present = PlaygroundSurfaces.presentRun {
+                        present()
+                    } else {
+                        running = true
+                    }
                 }
             } catch {
                 session.error = "\(error)"

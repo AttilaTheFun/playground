@@ -2,6 +2,7 @@
 // Apple's SwiftUI, with the host (AppleHost) and the platform's views (the
 // run's WasmView, the highlighted code editor) installed before it starts.
 
+import PlaygroundServices
 import ShireworksKit
 import SwiftUI
 #if os(macOS)
@@ -15,6 +16,7 @@ struct PlaygroundApp: App {
 
     init() {
         PlaygroundHost.service = AppleHost()
+        NSLog("[playground] shell renderer: %@", AppleHost.shellRenderer == "metal" ? "MetalRenderer" : "SwiftUI")
         PlaygroundSurfaces.run = { onStopped in AnyView(AppleRunSurface(onStopped: onStopped)) }
         // A shake is the run cover's way out, so the kit's shake stands down
         // while it is up (on the view presenting it: a cover's preferences
@@ -25,6 +27,18 @@ struct PlaygroundApp: App {
         ShakeRelay.start()
     }
 
+    @ViewBuilder private var shell: some View {
+        #if PLAYGROUND_METAL_SHELL
+        if AppleHost.shellRenderer == "metal" {
+            MetalShellView()
+        } else {
+            PlaygroundRoot()
+        }
+        #else
+        PlaygroundRoot()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup("Playground") {
             // Shireworks' kit: the build it is, written for Applications at
@@ -32,7 +46,7 @@ struct PlaygroundApp: App {
             // file an issue for someone signed in to the shared GitHub
             // sign-in, where the build carries its keys (CI's:
             // ShireworksRepository and the rest, //tools/signing).
-            PlaygroundRoot().shireworks()
+            shell.shireworks()
                 #if os(macOS)
                 // The sidebar at its narrowest beside a project's chat and
                 // its bar's three buttons.
@@ -49,13 +63,13 @@ struct PlaygroundApp: App {
             // File › New Project (⌘N), in place of New Window: one window
             // holds every project.
             CommandGroup(replacing: .newItem) {
-                Button("New Project…") { actions.newProject() }
+                Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
                     .keyboardShortcut("n")
                     .disabled(!actions.canMakeProjects)
             }
             // Project › Run (⌘R): the project open, as its bar's Run.
             CommandMenu("Project") {
-                Button("Run") { actions.run() }
+                Button("Run") { (ShellBridge.run ?? actions.run)() }
                     .keyboardShortcut("r")
                     .disabled(!actions.projectOpen)
             }
@@ -106,4 +120,3 @@ private func focusProjectSearch() {
     if let found = field(in: root) { window.makeFirstResponder(found) }
 }
 #endif
-

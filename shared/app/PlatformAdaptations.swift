@@ -102,7 +102,7 @@ struct Barred<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        #if os(iOS) || os(macOS)
+        #if (os(iOS) || os(macOS)) && !ISOMER_SWIFTUI
         content()
         #else
         NavigationStack { content() }

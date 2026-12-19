@@ -39,6 +39,20 @@ without changing what the picker shows. Verify the saved choice returns
 after a plain launch. The default build on the 0.72.1 pin has only the
 SwiftUI shell and hides this picker.
 
+For Apple integration builds, add `--define=playground_metal_shell=1`
+with an Isomer checkout that supports compiled feature module aliases,
+the Mac GPU tree, independent tree roots, and multiline input. The option
+also requires UI libraries compatible with Isomer SwiftUI on Apple. It
+links a second build of `//shared/app:shell`. Both use PlaygroundServices,
+the same project files and the system Keychain. The compiled shell uses
+the monospaced TextEditor. The native host still presents project runs
+and web previews and handles the Mac menu commands.
+
+Verify New Project and Run from the menu, edit and save a multiline
+source file, and reopen that project under the other renderer. Use a
+synthetic project without credentials. Confirm the web preview opens and
+dismisses and that the project renderer setting survives this round trip.
+
 Run the Counter project with SwiftUI, then choose MetalRenderer and run
 again with the same engine. The selection applies at the start of each run.
 Check the project renderer in the host log. The process environment variable
