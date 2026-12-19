@@ -137,7 +137,7 @@ def main():
             if "/compile" in (str(a[0]) if a else ""): super().log_message(fmt, *a)
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Serving {site} with /compile on http://127.0.0.1:{args.port}/?renderer=react  (Ctrl-C to stop)")
+    print(f"Serving {site} with /compile on http://127.0.0.1:{args.port}/  (Ctrl-C to stop)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
