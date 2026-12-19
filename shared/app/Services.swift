@@ -86,7 +86,7 @@ public enum PlaygroundHost {
     }()
 }
 
-extension PlaygroundHostService {
+public extension PlaygroundHostService {
     func supports(_ capability: String) -> Bool {
         capabilities().split(separator: ",").contains { $0 == capability }
     }

@@ -12,6 +12,13 @@ package(default_visibility = ["//visibility:public"])
 
 exports_files(glob(["*.swift"]))
 
+# Apple links Services.swift once for its system and compiled SwiftUI
+# shells. Other hosts keep the declarations beside their generated bindings.
+filegroup(
+    name = "shell",
+    srcs = glob(["*.swift"], exclude = ["Services.swift"]) + [":template_sources"],
+)
+
 filegroup(
     name = "srcs",
     srcs = glob(["*.swift"]) + [":template_sources"],

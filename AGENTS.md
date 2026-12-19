@@ -22,7 +22,12 @@ compiled against Apple's SwiftUI on iOS and macOS and Isomer's elsewhere.
 What is platform-bound is the host's: `PlaygroundHostService`
 (shared/app/Services.swift: compiling, running a build, the chat's network,
 the renderer choice, the capabilities: "projects" where it compiles) and
-`PlaygroundSurfaces` (the run surface, the code editor). The hosts:
+`PlaygroundSurfaces` (the run surface, the code editor).
+
+On Apple, `//shared/app:shell` omits Services.swift. The app links
+`//apple/host:services` once, so the UI and its host use the same
+`PlaygroundHost.service` instance. Keep the service module independent
+of SwiftUI. Other platforms still compile `//shared/app:srcs` as a unit.
 
 | Platform | App | Host | A build runs in |
 | --- | --- | --- | --- |
