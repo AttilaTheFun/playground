@@ -39,7 +39,6 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     // Read once per process, including when a window closes and reopens.
     // The picker always reads the saved value, even during an override.
     static let shellRenderer: String? = {
-        #if PLAYGROUND_METAL_SHELL
         guard MTLCreateSystemDefaultDevice() != nil else { return nil }
         let override = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_RENDERER"]
         let saved = UserDefaults.standard.string(forKey: "dev.isomer.playground.graphics.nextRenderer")
@@ -47,9 +46,6 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
         case "metal", "component": return override
         default: return saved == "metal" ? "metal" : "component"
         }
-        #else
-        return nil
-        #endif
     }()
 
     func capabilities() -> String {

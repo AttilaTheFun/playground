@@ -1,42 +1,56 @@
-load("@isomer//apple/compiled:defs.bzl", "compiled_feature_host_library", "isomer_compiled_feature")
-load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@isomer//apple/compiled:defs.bzl", "isomer_compiled_feature", "isomer_feature_library")
+load(":sources.bzl", "package_sources")
 
 package(default_visibility = ["//apple:__subpackages__"])
 
-# Compile and link the host's service and FFI runtime only once. The
-# feature imports that same module with the host's original configuration.
-compiled_feature_host_library(
-    name = "service_interface",
-    actual = "//apple/host:services",
-)
+# Use the pinned product's sources without linking its native SwiftUI build
+# into the feature. Only AgentUI imports MarkdownViews.
+_PRODUCTS = ["AgentUI", "MarkdownViews", "NavigationUI"]
 
-swift_library(
+[
+    package_sources(
+        name = module + "_sources",
+        product = "@swiftpkg_agent_ui//:" + module,
+        tags = ["manual"],
+    )
+    for module in _PRODUCTS
+]
+
+[
+    isomer_feature_library(
+        name = module,
+        srcs = [":" + module + "_sources"],
+        copts = ["-DSWIFT_PACKAGE", "-Xcc", "-DSWIFT_PACKAGE", "-swift-version", "5"],
+        module_aliases = {"MarkdownViews": "FeatureMarkdownViews"} if module == "AgentUI" else {},
+        module_name = "Feature" + module,
+        package_name = "AgentUI",
+        tags = ["manual"],
+        deps = [":MarkdownViews"] if module == "AgentUI" else [],
+    )
+    for module in _PRODUCTS
+]
+
+isomer_feature_library(
     name = "shell",
     srcs = [
         "Feature.swift",
         "//apple/host:HostServices.swift",
         "//shared/app:shell",
     ],
+    entry_point = True,
+    module_aliases = {module: "Feature" + module for module in _PRODUCTS},
     module_name = "PlaygroundMetalShell",
     tags = ["manual"],
     deps = [
-        ":service_interface",
+        ":AgentUI",
+        ":NavigationUI",
+        "//apple/host:services",
         "@isomer//:foundation",
-        "@isomer//:isomer",
-        "@isomer//:swift_ui",
-        "@isomer//apple/libraries/compiled_swift_ui:hot_bridge",
-        "@swiftpkg_agent_ui//:AgentUI",
-        "@swiftpkg_agent_ui//:NavigationUI",
     ],
 )
 
 isomer_compiled_feature(
     name = "feature",
-    module_aliases = {
-        "AgentUI": "FeatureAgentUI",
-        "MarkdownViews": "FeatureMarkdownViews",
-        "NavigationUI": "FeatureNavigationUI",
-    },
     tags = ["manual"],
     deps = [":shell"],
 )

@@ -28,15 +28,11 @@ struct PlaygroundApp: App {
     }
 
     @ViewBuilder private var shell: some View {
-        #if PLAYGROUND_METAL_SHELL
         if AppleHost.shellRenderer == "metal" {
             MetalShellView()
         } else {
             PlaygroundRoot()
         }
-        #else
-        PlaygroundRoot()
-        #endif
     }
 
     var body: some Scene {
@@ -93,7 +89,9 @@ struct PlaygroundApp: App {
         // and iPad have the sidebar's gear.
         Settings {
             PlaygroundSettings()
-                .frame(minWidth: 480, minHeight: 360)
+                // A grouped Form scrolls when the settings exceed the window.
+                .formStyle(.grouped)
+                .frame(minWidth: 540, minHeight: 480)
         }
         #endif
     }

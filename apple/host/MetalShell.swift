@@ -1,4 +1,3 @@
-#if PLAYGROUND_METAL_SHELL
 import IsomerNativeRuntime
 import IsomerWasmView
 import PlaygroundServices
@@ -43,4 +42,3 @@ struct MetalShellView: View {
             }
     }
 }
-#endif

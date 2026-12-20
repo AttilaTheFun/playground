@@ -10,11 +10,6 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 
 package(default_visibility = ["//visibility:public"])
 
-config_setting(
-    name = "metal_shell",
-    define_values = {"playground_metal_shell": "1"},
-)
-
 exports_files(["HostServices.swift"])
 
 filegroup(
@@ -30,15 +25,6 @@ swift_library(
         "ShellBridge.swift",
         "//shared/app:Services.swift",
     ],
-    module_name = "PlaygroundServices",
-    deps = ["@isomer//swift_ffi/swift_ffi"],
-)
-
-# No SwiftUI dependency. The host owns the service instance, and both
-# shells use this protocol and its process-wide storage.
-swift_library(
-    name = "services",
-    srcs = ["//shared/app:Services.swift"],
     module_name = "PlaygroundServices",
     deps = ["@isomer//swift_ffi/swift_ffi"],
 )

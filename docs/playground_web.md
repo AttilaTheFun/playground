@@ -1,12 +1,10 @@
 # The web Playground
 
-`web/playground_web_application` is the iOS Playground's concept as a
-static website: the page itself is Isomer SwiftUI compiled to wasm
-(the React renderer), with projects in a sidebar, an agent chat per project,
-a code editor, and Run — which compiles the project's `App.swift` and mounts
-the result full screen in the same page. The goal it serves: "This website is
-written in SwiftUI. You can edit it and re-compile the code without leaving
-the page."
+`web/playground_web_application` builds the Playground shell from SwiftUI
+sources compiled to WebAssembly. The shell uses the DOM by default and
+can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
+edit its code or chat with its agent, then choose Run to compile `App.swift`
+and open the result full screen on the same page.
 
 ## Comparing renderers
 
@@ -15,7 +13,6 @@ gear in the sidebar. The Playground renderer section shows the active path.
 Select MetalRenderer and reload the page or restart the Android process.
 Open Settings again to confirm the active name, then switch back to DOM
 or Jetpack Compose and repeat. Hosts without both paths omit the section.
-Isomer 0.72.1 predates the Android and browser preference hooks.
 
 The web launcher and the URL printed by the development compile server
 both omit the renderer query. Remove any old `?renderer=react` bookmark
@@ -25,27 +22,23 @@ A browser with WebGPU can use `?renderer=webGPU` or `?renderer=dom` for
 one launch. Android accepts `--es renderer openGL` or
 `--es renderer jetpackCompose`. Open Settings during an override, make
 no edits and relaunch without the override. The saved choice should return.
-The WebGPU shell uses a plain text editor and the runner's overlay.
+The WebGPU shell uses a plain text editor. Both web renderers show the
+project in the run cover described below.
 
 On Apple platforms, open Playground → Settings on macOS or the sidebar
 gear on iOS. The project renderer picker appears when the linked WasmView
-supports GPU drawing and a Metal device is available. Isomer 0.72.1 has
-this support on iOS only.
+supports GPU drawing and a Metal device is available.
 
-Apple builds with the compiled Metal shell and a Metal device also show
+On a device with Metal, Settings also shows
 **Playground renderer**. Choose MetalRenderer, quit the process and reopen
 it. Check **Running with** in Settings, then repeat with SwiftUI. Closing
 only the Mac window keeps the current process and renderer. Launch once
 with `ISO_PLAYGROUND_RENDERER=component` or `metal` to override the choice
 without changing what the picker shows. Verify the saved choice returns
-after a plain launch. The default build on the 0.72.1 pin has only the
-SwiftUI shell and hides this picker.
+after a plain launch.
 
-For Apple integration builds, add `--define=playground_metal_shell=1`
-with an Isomer checkout that supports compiled feature module aliases,
-the Mac GPU tree, independent tree roots, and multiline input. The option
-also requires UI libraries compatible with Isomer SwiftUI on Apple. It
-links a second build of `//shared/app:shell`. Both use PlaygroundServices,
+The Apple apps build the same shell sources against SwiftUI and Isomer's
+portable implementations. Both builds use PlaygroundServices,
 the same project files and the system Keychain. The compiled shell uses
 the monospaced TextEditor. The native host still presents project runs
 and web previews and handles the Mac menu commands.

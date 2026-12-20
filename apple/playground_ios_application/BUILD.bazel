@@ -344,10 +344,6 @@ swift_library(
         "//apple/host:srcs",
         "//shared/app:shell",
     ],
-    copts = select({
-        "//apple/host:metal_shell": ["-DPLAYGROUND_METAL_SHELL"],
-        "//conditions:default": [],
-    }),
     module_name = "PlaygroundApp",
     tags = ["manual"],
     defines = select({
@@ -368,13 +364,9 @@ swift_library(
         # The build it is, its updates, crash reports and shake to report
         # (apple/host/PlaygroundApp.swift).
         "@swiftpkg_shireworks_kit//:ShireworksKit",
+        "//apple/metal_shell:feature",
+        "@isomer//apple/libraries/native_runtime",
     ] + select({
-        "//apple/host:metal_shell": [
-            "//apple/metal_shell:feature",
-            "@isomer//apple/libraries/native_runtime",
-        ],
-        "//conditions:default": [],
-    }) + select({
         ":embedded_toolchain_enabled": [":embedded_toolchain_libs"],
         "//conditions:default": [],
     }),
