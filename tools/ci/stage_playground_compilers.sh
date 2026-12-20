@@ -79,6 +79,8 @@ stage() {
     local sha="$1" folder="$2" into="$3" hand="${4:-$2}"
     if [ "$(cat "$folder/.sha256" 2> /dev/null)" = "$sha" ]; then return 0; fi
     if [ -d "$hand" ] && [ -z "$(find "$hand" -maxdepth 2 -name .sha256 -print -quit)" ]; then return 0; fi
+    # A toolchain archive can unpack read-only folders (mode 0555).
+    [ -e "$folder" ] && chmod -R u+w "$folder"
     rm -rf "$folder"
     fetch "$sha" "$work/$sha.tar"
     [ "$(sha256 "$work/$sha.tar")" = "$sha" ] || { echo "::error::$sha's bytes don't match it"; exit 1; }
@@ -91,6 +93,7 @@ stage() {
         tar -xzf "$work/$sha.tar" -C "$into"
     fi
     rm "$work/$sha.tar"
+    chmod u+w "$folder"
     echo "$sha" > "$folder/.sha256"
 }
 
