@@ -252,11 +252,20 @@ final class PokedexDetailProbe: XCTestCase {
     func testPlaySelected() throws {
         let app = XCUIApplication()
         app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
-        // `--test_env=ISO_PROBE_RENDERER=gpu` runs the selected project on
-        // the Metal (SwiftGPU) renderer instead of SwiftUI.
+        // Keep the shell accessible to XCUITest regardless of its saved
+        // choice. ISO_PROBE_RENDERER controls only the selected project.
+        app.launchEnvironment["ISO_PLAYGROUND_RENDERER"] = "component"
         if let renderer = ProcessInfo.processInfo.environment["ISO_PROBE_RENDERER"] {
-            app.launchEnvironment["ISO_PLAYGROUND_RENDERER"] = renderer
-            app.launchEnvironment["ISO_GPU_TREE_DEBUG"] = "1"
+            switch renderer.lowercased() {
+            case "gpu", "metal":
+                app.launchEnvironment["ISO_PLAYGROUND_PROJECT_RENDERER"] = "metal"
+                app.launchEnvironment["ISO_GPU_TREE_DEBUG"] = "1"
+            case "swiftui", "component":
+                app.launchEnvironment["ISO_PLAYGROUND_PROJECT_RENDERER"] = "component"
+            default:
+                XCTFail("Unknown ISO_PROBE_RENDERER value: \(renderer)")
+                return
+            }
         }
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"

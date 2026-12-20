@@ -15,10 +15,15 @@
     /* The user's build, run full screen over the Playground. */
     #playground-run { position: fixed; inset: 0; display: none; flex-direction: column; z-index: 1000;
       background: light-dark(#fff, rgb(18, 18, 20)); }
-    #playground-run .run-bar { display: flex; align-items: center; justify-content: space-between;
+    .playground-run-bar { display: none; flex: none; align-items: center; justify-content: space-between;
       padding: 8px 12px; font: 13px -apple-system, system-ui, sans-serif; color: light-dark(#444, #bbb);
       background: light-dark(#f2f2f4, #1c1c1e); border-bottom: 1px solid light-dark(#ddd, #333); }
-    #playground-run .run-stop { font: 13px -apple-system, system-ui, sans-serif; padding: 4px 12px; border-radius: 8px;
+    #playground-run > .playground-run-bar { display: flex; }
+    @media (any-pointer: coarse) {
+      .playground-run-bar { display: flex; }
+      .playground-run-bar .run-stop { min-width: 44px; min-height: 44px; }
+    }
+    .playground-run-bar .run-stop { font: 13px -apple-system, system-ui, sans-serif; padding: 4px 12px; border-radius: 8px;
       border: none; background: #e0382f; color: #fff; cursor: pointer; }
     .run-host { flex: 1; position: relative; overflow: hidden; align-self: stretch; min-height: 0; }
   </style>

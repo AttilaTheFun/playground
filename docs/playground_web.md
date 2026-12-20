@@ -17,8 +17,10 @@ Open Settings again to confirm the active name, then switch back to DOM
 or Jetpack Compose and repeat. Hosts without both paths omit the section.
 Isomer 0.72.1 predates the Android and browser preference hooks.
 
-The normal web launcher opens the page without a renderer query. Remove
-any old `?renderer=react` bookmark override before testing a saved choice.
+The web launcher and the URL printed by the development compile server
+both omit the renderer query. Remove any old `?renderer=react` bookmark
+override before testing a saved choice. Reloading with a query keeps the
+override active even after changing Settings.
 A browser with WebGPU can use `?renderer=webGPU` or `?renderer=dom` for
 one launch. Android accepts `--es renderer openGL` or
 `--es renderer jetpackCompose`. Open Settings during an override, make
@@ -59,6 +61,13 @@ Check the project renderer in the host log. The process environment variable
 `ISO_PLAYGROUND_PROJECT_RENDERER=component` or `metal` overrides the
 saved choice for automation.
 
+The iOS `testPlaySelected` probe keeps the shell on SwiftUI so XCUITest
+can find Run. Set `--test_env=ISO_PROBE_RENDERER=metal` (also accepts
+`gpu`) or `--test_env=ISO_PROBE_RENDERER=component` (also accepts
+`swiftui`) to choose the project's renderer. Omit the flag to follow the
+saved project choice. Check the host log for the project renderer after
+launch. Neither override changes the saved settings.
+
 ## One Playground (2026-09-10)
 
 Both Playgrounds compile the SAME screens — `shared/playground_ui`
@@ -78,13 +87,18 @@ Run are navigation-bar items that open modals; there is no Chat/Code
 toggle. Platform-bound pieces stay in the apps: the agent session, the
 composer (iOS has attachments + model/effort pills), settings, the store.
 
-The **run cover** on the web is a `fullScreenCover` whose content is a
-`surface` host view (`RunSurface`): the React renderer hands the element to
-`window.isoSurfaceMount(name, element, send)` and `hot_runner.js` parks
-the running build's DOM inside it (falling back to its own overlay when no
-cover is up — the headless dev hook). Its Stop bar reports "stopped" back
-through the host view's value channel; leaving through the shake alert
-calls `stop()`, and so does Esc (a desktop's browser has no accelerometer).
+The **run cover** on the web hosts a `RunSurface` in a `fullScreenCover`.
+The DOM and MetalRenderer hosts pass its element to `window.isoSurfaceMount`.
+The runner mounts the project there. Browsers with a coarse pointer show
+a Stop bar above the project so touch users can leave even when motion
+access is denied. Esc and the shake alert still work. Stop reports
+`"stopped"` through the surface to dismiss the cover. Without a mounted
+cover the runner uses a separate overlay that always shows the bar.
+
+To check either shell, deny motion access in a touch browser and run Counter.
+Tap the counter, then Stop. Verify that the editor returns. Run it again
+and check that exactly one Stop button is visible and still dismisses the
+project. With a fine pointer only, check that Esc returns to the editor.
 
 **Shake**: the run cover is left by Isomer's `.onShake` (since isomer
 0.69, when it came to a phone's browser: the runtime's `runtime/shake.js`,

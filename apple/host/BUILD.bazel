@@ -33,3 +33,12 @@ swift_library(
     module_name = "PlaygroundServices",
     deps = ["@isomer//swift_ffi/swift_ffi"],
 )
+
+# No SwiftUI dependency. The host owns the service instance, and both
+# shells use this protocol and its process-wide storage.
+swift_library(
+    name = "services",
+    srcs = ["//shared/app:Services.swift"],
+    module_name = "PlaygroundServices",
+    deps = ["@isomer//swift_ffi/swift_ffi"],
+)
