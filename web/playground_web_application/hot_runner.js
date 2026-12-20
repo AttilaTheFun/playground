@@ -15,6 +15,12 @@ export function createRunner({ dependencies }) {
   // dev hook runs without the app's cover.
   const container = document.createElement("div");
   container.className = "run-host";
+  // Move one bar with the guest across DOM ref changes, canvas mounts and
+  // fallback. A touch browser can have neither motion permission nor Esc.
+  const bar = document.createElement("div");
+  bar.className = "playground-run-bar";
+  bar.innerHTML = '<span>Running your build</span><button type="button" class="run-stop" aria-label="Stop">Stop</button>';
+  bar.querySelector(".run-stop").onclick = () => stop();
   let surface = null;
   let surfaceSend = null;
   let fallbackTimer = null;
@@ -25,7 +31,7 @@ export function createRunner({ dependencies }) {
       surfaceSend = send;
       if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
       if (overlay) overlay.style.display = "none";
-      el.appendChild(container);
+      if (container.parentNode !== el) el.append(bar, container);
       if (handle) handle._resize();
       return;
     }
@@ -41,7 +47,7 @@ export function createRunner({ dependencies }) {
 
   function showFallback() {
     const root = ensureOverlay();
-    root.appendChild(container);
+    root.append(bar, container);
     root.style.display = "flex";
     if (handle) handle._resize();
   }
@@ -50,10 +56,6 @@ export function createRunner({ dependencies }) {
     if (overlay) return overlay;
     overlay = document.createElement("div");
     overlay.id = "playground-run";
-    overlay.innerHTML =
-      '<div class="run-bar"><span class="run-title">Running your build</span>' +
-      '<button class="run-stop" aria-label="Stop">Stop</button></div>';
-    overlay.querySelector(".run-stop").onclick = () => stop();
     document.body.appendChild(overlay);
     return overlay;
   }
@@ -65,8 +67,7 @@ export function createRunner({ dependencies }) {
     stop();
     lines = [];
     container.innerHTML = "";
-    if (surface) surface.appendChild(container);
-    else fallbackTimer = setTimeout(() => { fallbackTimer = null; if (handle && !surface) showFallback(); }, 800);
+    if (!surface) fallbackTimer = setTimeout(() => { fallbackTimer = null; if (handle && !surface) showFallback(); }, 800);
     try {
       handle = await runHotBundle({
         wasm,
@@ -82,6 +83,8 @@ export function createRunner({ dependencies }) {
       resize();
       window.addEventListener("resize", resize);
       handle._resize = resize;
+      // A slow load may have outlasted the fallback timer.
+      if (!surface && !fallbackTimer) showFallback();
       return "running";
     } catch (error) {
       log("[status] Load failed: " + error);
