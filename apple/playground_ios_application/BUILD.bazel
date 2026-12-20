@@ -342,7 +342,7 @@ swift_library(
         # Mac's too.
         "//apple/compiler:srcs",
         "//apple/host:srcs",
-        "//shared/app:srcs",
+        "//shared/app:shell",
     ],
     module_name = "PlaygroundApp",
     tags = ["manual"],
@@ -351,6 +351,7 @@ swift_library(
         "//conditions:default": [],
     }),
     deps = [
+        "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",
         "@isomer//apple/libraries/wasm_view",

@@ -37,11 +37,12 @@ swift_library(
     srcs = [
         "//apple/compiler:srcs",
         "//apple/host:srcs",
-        "//shared/app:srcs",
+        "//shared/app:shell",
     ],
     module_name = "PlaygroundMac",
     tags = ["manual"],
     deps = [
+        "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",
         "@isomer//apple/libraries/wasm_view",
