@@ -10,7 +10,7 @@ let package = Package(
     name: "playground_swift_packages",
     platforms: [.macOS("15.0")],
     dependencies: [
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.72.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.73.1"),
         // AgentUI, whose Markdown is a product of its own (MarkdownViews, since
         // 0.39), shared with the other apps that render Markdown. 0.57.2 for
         // isomer 0.72: its Quick Look preview is Apple's alone, as the files

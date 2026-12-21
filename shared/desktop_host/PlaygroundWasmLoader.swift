@@ -1,6 +1,6 @@
 // The desktop's WasmKit loader: runs the reactor at the path it is given in a
 // window of its own (LinuxWasmApp / WindowsWasmApp: WasmKit, the platform's
-// SwiftGPU renderer over the decoded tree). The Playground starts it for a
+// MetalRenderer over the decoded tree). The Playground starts it for a
 // project's build; the guest sees this process's ISO_ variables.
 
 import Foundation

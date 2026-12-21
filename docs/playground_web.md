@@ -186,7 +186,7 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 `Splash.swift` is the front page (rewritten 2026-09-10 as a post): what
 Isomer is, how it works — one render tree and pluggable renderers
-(component systems vs the self-drawing SwiftGPU renderer), compiled or
+(component systems vs the self-drawing MetalRenderer), compiled or
 WebAssembly, pluggable GPUs, dependency injection — with the example apps'
 own screens (`Counter.swift`, `Game2048.swift`, `Pokedex.swift` from
 `shared/sample_sources`, isomer's examples' `shared/example_application`,

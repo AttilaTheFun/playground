@@ -4,7 +4,7 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 package(default_visibility = ["//visibility:public"])
 
 # The Playground on Linux: the shared shell (shared/app) against Isomer's
-# Linux SwiftUI (SwiftGPU over OpenGL in an SDL2 window), with the desktop
+# Linux SwiftUI (MetalRenderer over Metal in an SDL2 window), with the desktop
 # host (shared/desktop_host). A project compiles with the compiler beside
 # the app (shared/compiler:toolchain, swift-frontend and wasm-ld run as
 # processes) against the Playground SDK, and its build runs in the WasmKit
@@ -38,7 +38,7 @@ swift_binary(
     ],
 )
 
-# A build's window (LinuxWasmApp: WasmKit, SwiftGPU over OpenGL).
+# A build's window (LinuxWasmApp: WasmKit, MetalRenderer over Metal).
 swift_binary(
     name = "playground_wasm_loader",
     srcs = ["//shared/desktop_host:PlaygroundWasmLoader.swift"],
