@@ -33,8 +33,8 @@ struct SplashPage: View {
                 }
                 section("How it works: one tree, pluggable renderers") {
                     Para("Every frame, the app's SwiftUI body builds a render tree: stacks, text, images, shapes, scroll views, inputs, navigation chrome. It is diffed and serialized as patches in a small protobuf wire format, and a renderer applies it. Renderers are pluggable and come in two kinds.")
-                    Para("Component-system renderers build the platform's own components from the tree — React DOM on the web (this page), Jetpack Compose or classic Views on Android, SwiftUI or UIKit views on Apple when a feature runs as a bundle inside a native app. They get the platform's native feel for free: real text fields, real scrolling, real navigation bars.")
-                    Para("The self-drawing renderer, SwiftGPU, draws everything itself — layout, text, chrome — identically on every backend, for hosts without a component system or for pixel-identical output across platforms.")
+                    Para("Component-system renderers build the platform's own components from the tree — the DOM on the web (this page), Jetpack Compose or classic Views on Android, SwiftUI or UIKit views on Apple when a feature runs as a bundle inside a native app. They get the platform's native feel for free: real text fields, real scrolling, real navigation bars.")
+                    Para("The self-drawing renderer, MetalRenderer, draws everything itself — layout, text, chrome — identically on every backend, for hosts without a component system or for pixel-identical output across platforms.")
                     DemoCard(title: "2048", template: "2048", note: "Drag gestures, GeometryReader layout, withAnimation — swipe the board.", send: send) {
                         NavigationStack { Game2048Screen() }
                     }
@@ -44,7 +44,7 @@ struct SplashPage: View {
                     Para("In the browser it goes one step further: the Playground compiles Swift itself, in the page, with swift-frontend and wasm-ld compiled to WebAssembly. Edit this page there and Run, and the site recompiles without leaving the browser.")
                 }
                 section("Pluggable GPUs") {
-                    Para("The SwiftGPU renderer draws through a GPU abstraction with pluggable backends — Metal on Apple, OpenGL ES on Android, WebGPU in the browser — and a host can bring its own device. The same abstraction powers SwiftMap, an OpenStreetMap renderer that drops into Isomer apps as a map view on every platform.")
+                    Para("MetalRenderer draws through Metal's own API on every platform: Apple's Metal on Apple, and Isomer Metal elsewhere, on OpenGL ES on Android (with an OpenGL ES 2 fallback), WebGPU in the browser and Direct3D 11 on Windows. The same Metal drawing powers SwiftMap, an OpenStreetMap renderer that drops into Isomer apps as a map view on every platform.")
                 }
                 section("Apple's frameworks, everywhere") {
                     Para("Apps reach the network and their files the way they do on Apple platforms: URLSession, FileManager and UserDefaults from Foundation, with models made @Observable. Off Apple those are Isomer's own Foundation and Observation, in Swift — URLSession over the browser's fetch here and Android's HTTP client there, an app's files in the browser's storage or on disk — so the same source runs everywhere.")
