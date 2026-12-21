@@ -262,7 +262,7 @@ native platform since 0.38; WAMR is gone.
 
 - **iOS**: in-process under `WasmView`, on WasmKit (`WasmRuntimeRegistry`'s
   default), drawn by the SwiftUI tree renderer or, by the Settings choice,
-  SwiftGPU over Metal; the engine WasmKit, or WebKit's JIT in a web view out
+  MetalRenderer over Metal; the engine WasmKit, or WebKit's JIT in a web view out
   of sight (Settings' Run); or as a web page in the shell's web-run sheet
   ("Run on the web", served by the shared app: shared/app/WebRunServer.swift,
   a loopback HTTP server on BSD sockets; the host gives only the site).

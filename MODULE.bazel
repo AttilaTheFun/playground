@@ -15,30 +15,32 @@ module(
     version = "0.57.0",
 )
 
-bazel_dep(name = "isomer", version = "0.72.1")
+bazel_dep(name = "isomer", version = "0.73.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
 # docs/android_maven.md): the Playground's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
-bazel_dep(name = "isomer_android_maven", version = "0.72.1")
+bazel_dep(name = "isomer_android_maven", version = "0.73.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
 # isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
-bazel_dep(name = "isomer_android", version = "0.72.1")
+bazel_dep(name = "isomer_android", version = "0.73.1")
 
 # --- What isomer needs from its consumer -------------------------------
 
 # rules_swift: isomer's patched version comes from the project's registry
-# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.4 (since
-# isomer 0.72: `implicit_deps` on swift.wasm_sdk too; 4.4.0.isomer.2 from
+# (.bazelrc lists it before the BCR), patches and all: 4.4.0.isomer.5 (since
+# isomer 0.73: `cross_import_overlays` on the SDKs, for MapKit's camera
+# types beside SwiftUI; 4.4.0.isomer.4 from isomer 0.72: `implicit_deps` on
+# swift.wasm_sdk too; 4.4.0.isomer.2 from
 # isomer 0.71, 4.4.0.isomer.1 from 0.68), which sorts above the 4.2.2
 # rules_applecross asks for, so it needs no override (and takes
 # `swift.android_sdk(url = …)`, below).
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.5")
 
-# swift_ffi, swift_gpu and swift_map are part of the isomer module
-# (`@isomer//swift_ffi/...`, `@isomer//swift_gpu/...`, `@isomer//swift_map/...`):
+# swift_ffi and swift_map are part of the isomer module
+# (`@isomer//swift_ffi/...`, `@isomer//swift_map/...`):
 # nothing to pin for them beyond isomer itself. .bazelrc points isomer's
 # map-engine label flags at `@isomer//swift_map/...` so `Map` draws real
 # OpenStreetMap tiles.
@@ -67,7 +69,8 @@ swift.toolchain(
 # Playground SDK a project compiles against carries the wasm one's
 # Foundation (apple/playground_ios_application:playground_sdk: isomer's
 # wasm_sdk_bundle takes it from the registered SDK since isomer 0.57).
-# isomer-6.4.2.9 since isomer 0.71, which moves every bundle to it (its
+# isomer-6.4.2.11 since isomer 0.73 (its wasm bundles carry Swift's
+# swiftToCxx headers). isomer-6.4.2.9 from isomer 0.71, which moved every bundle to it (its
 # Foundation's Locale.current follows LANG and LANGUAGE; in these plain SDKs
 # every Locale is still en_001). isomer-6.4.2.8 from isomer 0.69 (its
 # Foundation adds DateFormatter and NumberFormatter). isomer-6.4.2.7 from
@@ -75,9 +78,11 @@ swift.toolchain(
 # Foundation's HTTPTransportBody, which the SDKs before it lack.
 # isomer-6.4.2.2 from isomer 0.58: its Android SDK built at API 23.
 swift.wasm_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
-    sha256 = "5ba89cee4d5c6836c83ddee25e730d6ca77705659c03ba315620e90267ffaade",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_wasm.artifactbundle.tar.gz",
+    sha256 = "fefd72a074d43d5399e726882760ea457e07a59895737b2b8c20871b1b5009da",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    # MapKit's camera types in files that import MapKit and SwiftUI (isomer 0.73).
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 # No wasi-threads SDK beside it since 0.41: Isomer's was a build of
 # Swift 6.3.2 with swiftlang/swift#92018, which reaches a release in 6.5;
@@ -91,9 +96,10 @@ swift.wasm_sdk(
 # a dependency"). The packages' `@isomer//:swift_ui` below stays: the Linux
 # app builds them too, and Linux's toolchain supplies none.
 swift.android_sdk(
-    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
-    sha256 = "2f627b759bc9d324114ed83c8f0dfbe23f2f9f2698b38847244d19dd9cfe4162",
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.11/swift-6.4.2-RELEASE_android.artifactbundle.tar.gz",
+    sha256 = "5d6ca80c503fe96e75c284ef3b0481fe1511a4793af1467afd0a40fe5ac3c304",
     implicit_deps = ["@isomer//:implicit_frameworks"],
+    cross_import_overlays = ["@isomer//frameworks/map_kit:cross_import_overlays"],
 )
 use_repo(
     swift,
