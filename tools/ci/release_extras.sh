@@ -6,7 +6,7 @@
 # the job (build_tools' `sign`) and attached by attach_release.sh, as
 # Applications reads them (the private AttilaTheFun/applications'
 # docs/RELEASE_ASSETS.md). The proof (proof.zip, Reviews' format 2) and the
-# site (playground-site.tar.gz, which pages.yml deploys) are attached to the
+# site (playground-site.tar.gz, which the release job deploys) are attached to the
 # draft by the proposal. This attaches the rest: the iPhone app for the
 # simulator (an ipa is a zip: unzip it and `xcrun simctl install booted
 # Payload/Playground.app`), Playground-<version>-iOS-Simulator.zip, until

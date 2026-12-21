@@ -1,6 +1,6 @@
 #!/bin/bash
 # Packages the Playground's web site as playground-site.tar.gz, the asset a
-# GitHub release carries and .github/workflows/pages.yml deploys to
+# GitHub release carries and the Build workflow's release job deploys to
 # https://attilathefun.github.io/playground/. NOT run by any build or test:
 # publishing is deliberate (docs/playground_web.md, "Publishing"); the Build
 # workflow's alpha job runs it for a draft release, and the proof for its
@@ -37,7 +37,7 @@
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
 #
 # Then, by hand: `gh release upload <tag> playground-site.tar.gz` (before
-# the release is published, or run pages.yml by hand after). On a Mac or in
+# the release is published, or `gh workflow run build.yml -f run=pages -f tag=<tag>` after). On a Mac or in
 # CI's Linux container.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

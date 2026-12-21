@@ -82,8 +82,8 @@ this repository's `compilers` release (`tools/ci/stage_playground_compilers.sh`)
 The web site is https://attilathefun.github.io/playground/ (the Playground
 at `playground/`): `tools/playground/package_site.sh` packages it as
 `playground-site.tar.gz`, which CI attaches to a draft release, and the
-repository's `.github/workflows/pages.yml` deploys it to GitHub Pages when
-the release is published, or by hand (`docs/playground_web.md`,
+Build workflow's release job deploys it to GitHub Pages when the release is
+published, or by hand (`docs/playground_web.md`,
 "Publishing").
 
 The Playground was `examples/{apple,web,android}/playground_*` in isomer

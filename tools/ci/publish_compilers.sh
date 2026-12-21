@@ -17,7 +17,7 @@
 # a command line. Every archive is checked against its SHA-256 before it is
 # uploaded. The release is made when missing: `compilers`, a pre-release at
 # main's head (a pre-release is never the repository's latest release, which
-# pages.yml deploys, and its tag is no v<line>.N, which versions count). An
+# the release job deploys to Pages, and its tag is no v<line>.N, which versions count). An
 # asset already there is kept: its name is its bytes' SHA-256.
 #
 # With gh, logged in, and curl.

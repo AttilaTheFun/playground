@@ -267,8 +267,8 @@ still to be confirmed then.
 ## Publishing
 
 The site is https://attilathefun.github.io/playground/ (the Playground at
-`playground/`), deployed to GitHub Pages by this repository's
-`.github/workflows/pages.yml` from an asset of a GitHub release (isomer's,
+`playground/`), deployed to GitHub Pages by this repository's Build
+workflow (its release job) from an asset of a GitHub release (isomer's,
 at https://attilathefun.github.io/isomer/, until 0.47). No compiled output
 goes into git: the site is about 115 MB with the in-browser toolchain, and
 the compiler in it is built by tools/browser_toolchain from a Swift/LLVM
@@ -295,11 +295,11 @@ lists them, the plugins sliced out of `bundle.bin.gz` at the manifest's
 offsets). The archive is about 90 MB; its largest file is
 `swift-frontend.wasm.gz` (33 MB).
 
-Publishing the release runs pages.yml, which downloads the release's
+Publishing the release runs the Build workflow's release job, which downloads the release's
 `playground-site.tar.gz`, unpacks it and deploys it through Actions. The
 archive is attached while the release is still a draft (alpha does); for a release published before
-it (or to redeploy one) run the workflow by hand: `gh workflow run pages.yml
--f tag=<tag>` (no tag: the latest release). The repository needs Pages'
+it (or to redeploy one) run it by hand: `gh workflow run build.yml
+-f run=pages -f tag=<tag>` (no tag: the latest release). The repository needs Pages'
 source set to "GitHub Actions", and a tag rule (`v*`) on the `github-pages`
 environment: a release's run is on its tag, and the environment's default
 rule lets only `main` deploy.
