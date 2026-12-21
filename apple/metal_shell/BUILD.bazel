@@ -1,0 +1,56 @@
+load("@isomer//apple/compiled:defs.bzl", "isomer_compiled_feature", "isomer_feature_library")
+load(":sources.bzl", "package_sources")
+
+package(default_visibility = ["//apple:__subpackages__"])
+
+# Use the pinned product's sources without linking its native SwiftUI build
+# into the feature. Only AgentUI imports MarkdownViews.
+_PRODUCTS = ["AgentUI", "MarkdownViews", "NavigationUI"]
+
+[
+    package_sources(
+        name = module + "_sources",
+        product = "@swiftpkg_agent_ui//:" + module,
+        tags = ["manual"],
+    )
+    for module in _PRODUCTS
+]
+
+[
+    isomer_feature_library(
+        name = module,
+        srcs = [":" + module + "_sources"],
+        copts = ["-DSWIFT_PACKAGE", "-Xcc", "-DSWIFT_PACKAGE", "-swift-version", "5"],
+        module_aliases = {"MarkdownViews": "FeatureMarkdownViews"} if module == "AgentUI" else {},
+        module_name = "Feature" + module,
+        package_name = "AgentUI",
+        tags = ["manual"],
+        deps = [":MarkdownViews"] if module == "AgentUI" else [],
+    )
+    for module in _PRODUCTS
+]
+
+isomer_feature_library(
+    name = "shell",
+    srcs = [
+        "Feature.swift",
+        "//apple/host:HostServices.swift",
+        "//shared/app:shell",
+    ],
+    entry_point = True,
+    module_aliases = {module: "Feature" + module for module in _PRODUCTS},
+    module_name = "PlaygroundMetalShell",
+    tags = ["manual"],
+    deps = [
+        ":AgentUI",
+        ":NavigationUI",
+        "//apple/host:services",
+        "@isomer//:foundation",
+    ],
+)
+
+isomer_compiled_feature(
+    name = "feature",
+    tags = ["manual"],
+    deps = [":shell"],
+)
