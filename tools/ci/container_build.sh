@@ -129,7 +129,8 @@ cd "$root"
 # apps serve, and the whole web site.
 tests=()
 has web && tests+=(//apple/playground_ios_application:playground_site_imports_test
-                   //web/splash_web_application:site_imports_test)
+                   //web/splash_web_application:site_imports_test
+                   //tests/template_arrivals:template_arrivals_test)
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"

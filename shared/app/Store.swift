@@ -32,7 +32,7 @@ struct WebTemplate: Identifiable, Equatable {
         WebTemplate(name: "Pokédex", asset: "Pokedex.swift", subtitle: "A list with remote artwork."),
         WebTemplate(name: "Date Planner", asset: "DatePlanner.swift", subtitle: "Events by day; a sheet to add one."),
         WebTemplate(name: "Map Explorer", asset: "MapExplorer.swift", subtitle: "A map with markers, a park and a route."),
-        WebTemplate(name: "Floating Menu", asset: "FloatingMenu.swift", subtitle: "A menu over a floating button."),
+        WebTemplate(name: "Floating Menu", asset: "FloatingMenu.swift", subtitle: "Slash commands floating above a box."),
         WebTemplate(name: "This website", asset: "Splash.swift", subtitle: "The front page you came from — edit it and Run."),
     ]
 
@@ -109,18 +109,34 @@ enum PlaygroundFiles {
 final class WebProjectStore {
     private(set) var projects: [WebProject] = []
     var selection: String?
+    /// The templates this install has seen (TemplateArrivals): nil until its
+    /// index records them.
+    private var seenTemplates: [String]?
+    /// Whether the install had an index (projects.json) at launch: none is a
+    /// fresh install, seeded with every template.
+    private var hasIndex = false
 
     init() {
         PlaygroundFiles.moveLegacyFiles()
         OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
-        if projects.isEmpty {
-            // Out of the box: one project per bundled sample.
-            for template in WebTemplate.all where template.asset != nil {
+        // Out of the box, one project per bundled sample; after that, the
+        // templates shipped since the install last looked, after its own
+        // projects. One deleted stays deleted, every one included.
+        let templates = WebTemplate.all.filter { $0.asset != nil }
+        let (add, seen) = TemplateArrivals.atLaunch(
+            hasIndex: hasIndex, available: templates.map(\.name), seen: seenTemplates,
+            projectNames: Set(projects.map(\.name)))
+        for name in add {
+            if let template = templates.first(where: { $0.name == name }) {
                 create(named: template.name, template: template, select: false)
             }
-            selection = projects.first?.id
+        }
+        if selection == nil { selection = projects.first?.id }
+        if seen != seenTemplates || !hasIndex {
+            seenTemplates = seen
+            save()
         }
         // A requested template (the splash's "Edit this page"): select that
         // project, creating it from the template when it is not there.
@@ -136,11 +152,13 @@ final class WebProjectStore {
 
     private func load() {
         guard let text = PlaygroundFiles.read(PlaygroundFiles.indexPath), let json = parseJSON(text) else { return }
+        hasIndex = true
         projects = (json["projects"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string, let name = entry["name"].string else { return nil }
             return WebProject(id: id, name: name)
         }
         selection = json["selection"].string ?? projects.first?.id
+        seenTemplates = json["seenTemplates"].array?.compactMap(\.string)
     }
 
     /// A project whose App.swift is still a version of a template the
@@ -159,6 +177,7 @@ final class WebProjectStore {
         let json = JSONValue.object([
             "projects": .array(projects.map { .object(["id": .string($0.id), "name": .string($0.name)]) }),
             "selection": selection.map { .string($0) } ?? .null,
+            "seenTemplates": seenTemplates.map { .array($0.map { .string($0) }) } ?? .null,
         ])
         PlaygroundFiles.write(PlaygroundFiles.indexPath, json.encoded())
     }
