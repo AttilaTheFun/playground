@@ -4,7 +4,7 @@
 // for the agent's `logs` tool.
 import { runHotBundle } from "./hot_host.js";
 
-export function createRunner({ dependencies }) {
+export function createRunner({ dependencies, projectHost }) {
   let overlay = null;
   let handle = null;
   let lines = [];
@@ -71,6 +71,8 @@ export function createRunner({ dependencies }) {
     try {
       handle = await runHotBundle({
         wasm,
+        // The shell and the project have independent rendering surfaces.
+        webGPUHost: await projectHost?.(),
         container,
         dependencies,
         bundleIdentifier,

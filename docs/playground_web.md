@@ -6,6 +6,27 @@ can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
 edit its code or chat with its agent, then choose Run to compile `App.swift`
 and open the result full screen on the same page.
 
+## Living Typography
+
+Open **Living Typography** in the sidebar. If you already have projects,
+choose **New Project** and select the template. Press **Run**, then drag
+the glass orb through the text or across the gutter. Choose **Edit text**
+and type in the editor above the spread to watch the lines change. **Done**
+hides the editor. The spread uses one column on narrow screens, and **Next**
+and **Back** turn pages when the text needs more space.
+
+Edits to the article during a run last for that run. To keep your own
+article, stop the project, edit `article` in the project's Swift source,
+and run again. The sample adapts [ZeroKit's Living Text lab](https://github.com/OskarGroth/ZeroKit/blob/4966070b5ba759eb63e158c43121865d7001c4cf/Sources/ZeroKitShowcase/Labs/Lab10_LivingTextAndXRay.swift).
+It estimates word widths in ems and draws the orb with gradients. The
+[MIT notice](../THIRD_PARTY_NOTICES.md) is also in the editable source.
+
+To try the sample on WebGPU, choose **Settings → Project renderer →
+MetalRenderer** before Run. For a one-page override, append
+`?ISO_PLAYGROUND_TEMPLATE=Living%20Typography&ISO_PLAYGROUND_EDIT_PROJECT=Living%20Typography&projectRenderer=webGPU`
+to the Playground URL. This opens the existing project of that name or
+creates it when missing. It preserves your code and saved renderer choice.
+
 ## Comparing renderers
 
 In a host with Isomer renderer preferences, open Settings from the leading
@@ -24,6 +45,15 @@ one launch. Android accepts `--es renderer openGL` or
 no edits and relaunch without the override. The saved choice should return.
 The WebGPU shell uses a plain text editor. Both web renderers show the
 project in the run cover described below.
+
+The **Project renderer** setting takes effect on the next Run. It defaults
+to DOM. The page can override it with `?projectRenderer=webGPU` or
+`?projectRenderer=dom` independently of the shell's `renderer` query.
+Without WebGPU the project falls back to DOM. Check the run log with
+`window.__playgroundHost.logs()`. The same compiled Wasm project runs in
+both modes. MetalRenderer draws the project's tree on a separate canvas
+using the page's Wasm host and WebGPU device. Stop releases that surface
+and the next Run starts with an empty tree.
 
 On Apple platforms, open Playground → Settings on macOS or the sidebar
 gear on iOS. The project renderer picker appears when the linked WasmView

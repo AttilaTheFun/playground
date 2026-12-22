@@ -115,7 +115,21 @@
     };
 
     // --- The Playground host service: compile (worker), run (overlay), chat ----
-    const runner = createRunner({ dependencies: runDependencies });
+    // The saved project choice is independent of the shell. A URL can
+    // override it for this page without changing the saved preference.
+    let projectRenderer = "component";
+    window.isoPlatformCommand = (key, value) => {
+      if (key === "projectRenderer") projectRenderer = value;
+    };
+    const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
+    const runner = createRunner({
+      dependencies: runDependencies,
+      projectHost: () => (projectOverride ? projectOverride === "webGPU" : projectRenderer === "metal")
+        ? async (container, sendEvent) => {
+            const { mountProject } = await import("./project_renderer.js");
+            return mountProject(await shell, container, sendEvent);
+          } : null,
+    });
     // Esc ends a run, as the Mac's Stop does: a desktop's browser has no
     // accelerometer, so the run cover's shake never comes there.
     window.addEventListener("keydown", (event) => { if (event.key === "Escape") runner.stop(); });
@@ -138,7 +152,9 @@
     const keyName = sandbox + "openrouter-key";
     const host = {
       // The page compiles.
-      capabilities() { return "projects"; },
+      capabilities() {
+        return "projects,web-project,project-renderer" + (navigator.gpu ? "" : ",web-project-dom-only");
+      },
       async signIn() { throw new Error("paste a key in Settings"); },
       async compile(source) {
         const result = await ask({ source });
@@ -203,10 +219,10 @@
     const rendererPreferenceKey = "dev.isomer.playground.graphics.nextRenderer";
     // The Playground's own files (its projects) are kept under its bundle
     // identifier; each run's under its project's.
-    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, rendererPreferenceKey, dependencies, bundleIdentifier: "dev.isomer.playground",
+    const shell = boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, rendererPreferenceKey, dependencies, bundleIdentifier: "dev.isomer.playground",
       // Bundle.main's name and version, as an Apple app's Info.plist has them (the About row).
-      bundleName: "Playground", bundleVersion: document.querySelector('meta[name="isomer-version"]')?.content || undefined })
-      .catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
+      bundleName: "Playground", bundleVersion: document.querySelector('meta[name="isomer-version"]')?.content || undefined });
+    shell.catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
   </script>
 </body>
 </html>
