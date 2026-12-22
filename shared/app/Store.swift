@@ -109,18 +109,39 @@ enum PlaygroundFiles {
 final class WebProjectStore {
     private(set) var projects: [WebProject] = []
     var selection: String?
+    /// The templates this install has seen (TemplateArrivals): nil until its
+    /// index records them.
+    private var seenTemplates: [String]?
 
     init() {
         PlaygroundFiles.moveLegacyFiles()
         OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
+        let templates = WebTemplate.all.filter { $0.asset != nil }
         if projects.isEmpty {
             // Out of the box: one project per bundled sample.
-            for template in WebTemplate.all where template.asset != nil {
+            for template in templates {
                 create(named: template.name, template: template, select: false)
             }
             selection = projects.first?.id
+            seenTemplates = templates.map(\.name)
+            save()
+        } else {
+            // An install with projects gains the templates shipped since it
+            // last looked, after its own projects; one deleted stays deleted.
+            let (add, seen) = TemplateArrivals.arrivals(
+                available: templates.map(\.name), seen: seenTemplates,
+                projectNames: Set(projects.map(\.name)))
+            for name in add {
+                if let template = templates.first(where: { $0.name == name }) {
+                    create(named: template.name, template: template, select: false)
+                }
+            }
+            if seen != seenTemplates {
+                seenTemplates = seen
+                save()
+            }
         }
         // A requested template (the splash's "Edit this page"): select that
         // project, creating it from the template when it is not there.
@@ -141,6 +162,7 @@ final class WebProjectStore {
             return WebProject(id: id, name: name)
         }
         selection = json["selection"].string ?? projects.first?.id
+        seenTemplates = json["seenTemplates"].array?.compactMap(\.string)
     }
 
     /// A project whose App.swift is still a version of a template the
@@ -159,6 +181,7 @@ final class WebProjectStore {
         let json = JSONValue.object([
             "projects": .array(projects.map { .object(["id": .string($0.id), "name": .string($0.name)]) }),
             "selection": selection.map { .string($0) } ?? .null,
+            "seenTemplates": seenTemplates.map { .array($0.map { .string($0) }) } ?? .null,
         ])
         PlaygroundFiles.write(PlaygroundFiles.indexPath, json.encoded())
     }
