@@ -1,0 +1,50 @@
+// Evaluated by cdp_eval.js. The renderer belongs to the project, so inspect
+// only the run cover, never the shell's canvas.
+(async () => {
+  const host = window.__playgroundHost;
+  const gpu = new URLSearchParams(location.search).get("projectRenderer") === "webGPU";
+  const projectModules = () => performance.getEntriesByType("resource")
+    .filter(entry => new URL(entry.name).pathname.endsWith("/project_renderer.js")).length;
+  if (projectModules()) throw new Error("Project renderer loaded before Run");
+  const canvas = () => document.querySelector(".run-host canvas");
+  async function until(condition, label) {
+    const end = performance.now() + 10000;
+    while (!condition()) {
+      if (performance.now() >= end) throw new Error(label + "\n" + host.logs());
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+  const source = await (await fetch("./assets/LivingTypography.swift")).text();
+  const errors = await host.compile(source);
+  if (errors) throw new Error(errors.slice(0, 800));
+  const edited = "An edit from the browser";
+  async function start() {
+    await host.run("typography-smoke");
+    await until(() => host.uiTree().includes("Drag the glass orb") &&
+      document.querySelector(".run-host")?.clientWidth, "No spread");
+    if (gpu) {
+      await until(() => canvas()?.width && host.logs().includes("Project renderer: WebGPU"), "No WebGPU project");
+    } else if (canvas()) throw new Error("Default run unexpectedly created a canvas");
+  }
+  try {
+    await start();
+    const first = host.uiTree();
+    await host.swipe("Glass orb", 230, 60);
+    await until(() => host.uiTree() !== first, "Drag did not reflow text");
+    await host.tap("Edit text");
+    await until(() => host.uiTree().includes("Article text"), "Editor did not open");
+    await host.typeText("Article text", edited);
+    await until(() => host.uiTree().includes(edited), "Edit did not reach the project");
+    await host.tap("Done");
+    await until(() => !host.uiTree().includes("Article text") && host.uiTree().includes(edited), "Edit lost");
+    const old = canvas();
+    host.stop();
+    if (old?.isConnected) throw new Error("Stop left a canvas mounted");
+    await start();
+    if (host.uiTree().includes(edited) || (gpu && old === canvas())) throw new Error("Reused previous run");
+    if (projectModules() !== (gpu ? 1 : 0)) throw new Error("Unexpected project renderer downloads");
+    return "Typography passed";
+  } finally {
+    host.stop();
+  }
+})()

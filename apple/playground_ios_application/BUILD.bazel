@@ -209,6 +209,18 @@ playground_sample(
 )
 
 playground_sample(
+    name = "living_typography_sample",
+    out = "LivingTypography.swift",
+    title = "Living Typography",
+    app = [
+        "struct LivingTypographyApp: App {",
+        "    var body: some Scene { WindowGroup { LivingTypography() } }",
+        "}",
+    ],
+    srcs = ["//shared/sample_sources:LivingTypography.swift"],
+)
+
+playground_sample(
     name = "game2048_sample",
     out = "Game2048.swift",
     title = "2048",

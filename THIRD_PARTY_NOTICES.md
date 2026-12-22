@@ -1,0 +1,29 @@
+# Third-party notices
+
+## ZeroKit
+
+The Living Typography sample adapts the editorial text and circular text
+exclusion algorithm from [ZeroKit Lab 10](https://github.com/OskarGroth/ZeroKit/blob/4966070b5ba759eb63e158c43121865d7001c4cf/Sources/ZeroKitShowcase/Labs/Lab10_LivingTextAndXRay.swift).
+The sample also includes the license so it travels with exported projects.
+
+MIT License
+
+Copyright (c) 2026 Oskar Groth / Cindori
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

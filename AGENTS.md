@@ -11,7 +11,7 @@ The Playground (com.LoganShire.Playground, "Playground"): one SwiftUI
 shell on six platforms for writing SwiftUI on the device (an agent writes
 it, or you do), building it there with a Swift compiler the app carries,
 and running it on Isomer. New projects start from its canned examples, the
-templates (`shared/sample_sources`: Counter, 2048, Hacker News, Meme
+templates (`shared/sample_sources`: Counter, Living Typography, 2048, Hacker News, Meme
 Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and "This
 website"), which live only here. Isomer's SwiftUI API is proven by the
 Storybook (isomer's `examples/`), not here.

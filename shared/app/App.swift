@@ -58,6 +58,7 @@ public struct PlaygroundRoot: View {
     // Keep the pending choice across sheet dismissals. Only an edit sends
     // a command, so opening Settings under a launch override is harmless.
     @State private var nextRenderer: String? = nil
+    @AppStorage("dev.isomer.playground.graphics.projectRenderer") private var projectRenderer = "component"
     /// What the sidebar's search narrows the projects to.
     @State private var search = ""
     /// The project a swipe or the context menu asked to delete, until the
@@ -109,6 +110,7 @@ public struct PlaygroundRoot: View {
             }
         }
         .platformCommand("nextRenderer", nextRenderer ?? "")
+        .platformCommand("projectRenderer", projectRenderer, on: .wasm)
         .sheet(isPresented: $showSettings) {
             PlaygroundSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer)
         }
@@ -631,7 +633,8 @@ public struct PlaygroundSettings: View {
                 if PlaygroundHost.service?.supports("project-renderer") == true {
                     Section {
                         Picker("Project renderer", selection: $projectRenderer) {
-                            Text("SwiftUI").tag("component")
+                            Text(PlaygroundHost.service?.supports("web-project") == true ? "DOM" : "SwiftUI")
+                                .tag("component")
                             Text("MetalRenderer").tag("metal")
                         }
                         .pickerStyle(.segmented)
@@ -639,7 +642,11 @@ public struct PlaygroundSettings: View {
                     } header: {
                         Text("Project renderer")
                     } footer: {
-                        Text("Applies the next time you run a project. This choice is independent of the Playground renderer.")
+                        if PlaygroundHost.service?.supports("web-project-dom-only") == true {
+                            Text("WebGPU is unavailable in this browser. Projects will run with DOM.")
+                        } else {
+                            Text("Applies the next time you run a project. This choice is independent of the Playground renderer.")
+                        }
                     }
                 }
                 if hasProjects, PlaygroundHost.service?.supports("sign-in") == true {

@@ -5,8 +5,9 @@ app on iOS, macOS, Android, the web, Linux and Windows, built on
 [Isomer](https://github.com/AttilaTheFun/isomer). A project is a `.swift` file; Run compiles it to
 WebAssembly with a Swift compiler the app carries, and shows the result on
 Isomer's SwiftUI. An agent page (AgentUI) can write and fix the project for
-you. New projects start from the canned examples: Counter, 2048, Hacker
-News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and
+you. New projects start from the canned examples: Counter,
+[Living Typography](docs/playground_web.md#living-typography), 2048,
+Hacker News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and
 "This website".
 
 | | Target | Renderer | Projects (compiler) | A run |

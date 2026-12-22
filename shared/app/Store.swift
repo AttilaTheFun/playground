@@ -25,6 +25,7 @@ struct WebTemplate: Identifiable, Equatable {
     static let all: [WebTemplate] = [
         blank,
         WebTemplate(name: "Counter", asset: "Counter.swift", subtitle: "One button, one number."),
+        WebTemplate(name: "Living Typography", asset: "LivingTypography.swift", subtitle: "Edit a page of type and drag a glass orb through it."),
         WebTemplate(name: "2048", asset: "Game2048.swift", subtitle: "Swipe tiles; interactive drag."),
         WebTemplate(name: "Hacker News", asset: "HackerNews.swift", subtitle: "Top stories over the network service."),
         WebTemplate(name: "Meme Creator", asset: "MemeCreator.swift", subtitle: "Captions over a picked image."),
