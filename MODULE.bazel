@@ -15,17 +15,17 @@ module(
     version = "0.57.0",
 )
 
-bazel_dep(name = "isomer", version = "0.73.1")
+bazel_dep(name = "isomer", version = "0.74.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
 # docs/android_maven.md): the Playground's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
-bazel_dep(name = "isomer_android_maven", version = "0.73.1")
+bazel_dep(name = "isomer_android_maven", version = "0.74.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
 # isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
-bazel_dep(name = "isomer_android", version = "0.73.1")
+bazel_dep(name = "isomer_android", version = "0.74.1")
 
 # --- What isomer needs from its consumer -------------------------------
 
@@ -135,10 +135,11 @@ register_toolchains(
 # placeholder each builder's .bazelrc.user resolves (`--distdir`, or a
 # `--downloader_config` to a Shireworks server's /files/sha256/<hex>), and its
 # toolchains turned on by .bazelrc's apple_on_linux. A Mac builds as before.
-# The project registry's 0.0.3.382f8c3: rules_applecross's main at 382f8c3
-# (#289: an imported dynamic framework's lipo on Linux), with the preset
-# rules_apple above.
-bazel_dep(name = "rules_applecross", version = "0.0.3.382f8c3")
+# The project registry's 0.0.3.main.20261221.5417b68: rules_applecross's
+# main at 5417b68 (an imported dynamic framework's lipo on Linux, and Metal
+# tools past relax_metal's two miscompiles), with the preset rules_apple
+# below, as isomer 0.74 has it.
+bazel_dep(name = "rules_applecross", version = "0.0.3.main.20261221.5417b68")
 apple_cross_toolchain = use_extension("@rules_applecross//toolchain:extensions.bzl", "apple_cross_toolchain")
 apple_cross_toolchain.swift(
     name = "applecross_swift",
@@ -219,10 +220,10 @@ use_repo(signing, "isomer_signing")
 bazel_dep(name = "bazel_skylib", version = "1.9.0")
 bazel_dep(name = "platforms", version = "1.1.0")
 # rules_apple at rules_applecross's version: the registry's preset
-# rules_apple 5.3.1.applecross.6 (rules_applecross's patches). apple_support
+# rules_apple 5.3.1.applecross.7 (rules_applecross's patches). apple_support
 # at the BCR's 2.13.0, which rules_swift 4.4.0.isomer.4 asks for (isomer
 # 0.72), as in isomer's MODULE.bazel.
-bazel_dep(name = "rules_apple", version = "5.3.1.applecross.6", repo_name = "build_bazel_rules_apple")
+bazel_dep(name = "rules_apple", version = "5.3.1.applecross.7", repo_name = "build_bazel_rules_apple")
 bazel_dep(name = "apple_support", version = "2.13.0")
 
 # Declared after apple_support so apple_support's apple cc toolchain keeps
