@@ -100,8 +100,16 @@ async function loadToolchain() {
       });
       return WebAssembly.compileStreaming(new Response(joined, { headers: { "Content-Type": "application/wasm" } }));
     };
-    const [frontendModule, linkerModule] = await Promise.all([compileEntry(manifest.frontend), compileEntry(manifest.linker)]);
-    toolchain = { manifest, files, modules: { frontend: frontendModule, linker: linkerModule } };
+    // Each tool compiled when its step starts, not both up front: the
+    // driver drops the frontend before it links, so only one of the two
+    // (their machine code and their memory) is alive at a time
+    // (playground#117: a build on a 4 GB iPhone was at Safari's limit).
+    // A step's compile reads the Cache Storage copy, and the browser's code
+    // cache keyed on it.
+    toolchain = { manifest, files, modules: {
+      frontend: () => compileEntry(manifest.frontend),
+      linker: () => compileEntry(manifest.linker),
+    } };
     toolchainState = "wasm";
   } catch (error) {
     toolchainState = "absent";
@@ -123,12 +131,147 @@ async function compileWithDevServer(source) {
   throw new Error("compile server: HTTP " + response.status);
 }
 
+// --- Builds kept ---------------------------------------------------------------
+// A build is kept by its source's SHA-256 under the toolchain's version, so
+// building an unchanged project again (a reload, a second Run) needs no
+// toolchain at all: loading it alone holds about 800 MB, and a build peaks
+// near twice that, which Safari on a 4 GB iPhone ends the page for
+// (playground#117). The newest KEPT_BUILDS stay; an older toolchain's go.
+// The key also carries the site's own stamp (this worker's ?v=, the
+// site's content hash), so a deploy that changes the page's runtime and
+// not the toolchain still builds afresh. Every step is best effort: a
+// browser that refuses storage builds as before.
+const KEPT_BUILDS = 8;
+let toolchainVersion;   // the manifest's version; null with no in-browser toolchain
+const siteStamp = new URL(self.location.href).searchParams.get("v") || "";
+
+async function currentToolchainVersion() {
+  if (toolchainVersion !== undefined) return toolchainVersion;
+  try {
+    const response = await fetch("./toolchain/manifest.json", { cache: "no-cache" });
+    toolchainVersion = response.ok ? String((await response.json()).version || 1) : null;
+  } catch (_) {
+    toolchainVersion = null;
+  }
+  return toolchainVersion;
+}
+
+async function buildsCache() {
+  return self.caches ? caches.open("iso-builds") : null;
+}
+
+/** The folder of a toolchain's builds on this site. */
+function buildsFolder(version) {
+  return "/builds/" + encodeURIComponent(version + "~" + siteStamp) + "/";
+}
+
+/** SHA-256 of the source's UTF-8, in hex: the kept builds' and the
+ *  prebuilt templates' key (prebuild_templates.mjs computes the same). */
+async function sourceDigest(source) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function buildKey(version, source) {
+  return "." + buildsFolder(version) + await sourceDigest(source);
+}
+
+/** The site's prebuilt templates for this toolchain (prebuilt/<version>/
+ *  index.json, written by prebuild_templates.mjs): asset, SHA-256 and file
+ *  of each. Empty when the site has none. */
+let prebuiltIndex = null;
+async function prebuiltTemplates(version) {
+  if (!prebuiltIndex) {
+    prebuiltIndex = fetch("./prebuilt/" + encodeURIComponent(version) + "/index.json")
+      .then((response) => (response.ok ? response.json() : { templates: [] }))
+      // An index for another toolchain (a misplaced file) is no index.
+      .then((index) => (String(index.version) === String(version) ? index.templates || [] : []))
+      .catch(() => []);
+  }
+  return prebuiltIndex;
+}
+
+/** A template's build the site ships, for a project whose source is an
+ *  unedited template: no compiler needed. The source is matched against the
+ *  index here, so only a template's own build is ever asked for (an edited
+ *  project's digest never leaves the browser): by SHA-256 where the page has
+ *  Web Crypto, else, on an insecure origin, by comparing it with the
+ *  templates' own .swift files. Null when there is none, or on any failure
+ *  (a build then compiles). */
+async function prebuiltBuild(version, source) {
+  if (!version) return null;
+  try {
+    const templates = await prebuiltTemplates(version);
+    if (templates.length === 0) return null;
+    let match = null;
+    if (self.crypto && crypto.subtle) {
+      const digest = await sourceDigest(source);
+      match = templates.find((entry) => entry.sha256 === digest) || null;
+    } else {
+      for (const entry of templates) {
+        const response = await fetch("./assets/" + encodeURIComponent(entry.asset));
+        if (response.ok && (await response.text()) === source) { match = entry; break; }
+      }
+    }
+    if (!match) return null;
+    const response = await fetch("./prebuilt/" + encodeURIComponent(version) + "/" + encodeURIComponent(match.file));
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // A host may serve it with Content-Encoding (inflated already) or as is.
+    const wasm = bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
+      : bytes;
+    // Exactly the build that was packaged: its length always, its SHA-256
+    // where the page has Web Crypto (a secure origin). Anything else
+    // compiles. On an insecure origin (a phone on the LAN) a same-length
+    // change goes unseen; Pages is HTTPS.
+    if (wasm.length !== match.bytes) return null;
+    if (self.crypto && crypto.subtle && match.wasmSha256) {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", wasm));
+      if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== match.wasmSha256) return null;
+    }
+    return wasm[0] === 0 && wasm[1] === 0x61 && wasm[2] === 0x73 && wasm[3] === 0x6d ? wasm : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function keptBuild(version, source) {
+  if (!version) return null;
+  try {
+    const cache = await buildsCache();
+    if (!cache) return null;
+    const hit = await cache.match(await buildKey(version, source));
+    return hit ? new Uint8Array(await hit.arrayBuffer()) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function keepBuild(version, source, wasm) {
+  if (!version) return;
+  try {
+    const cache = await buildsCache();
+    if (!cache) return;
+    const key = await buildKey(version, source);
+    await cache.delete(key);
+    await cache.put(key, new Response(wasm, { headers: { "Content-Type": "application/wasm" } }));
+    // Keys come back oldest first: another toolchain's, then all but the newest few.
+    const keys = await cache.keys();
+    const current = buildsFolder(version);
+    const ours = keys.filter((request) => new URL(request.url).pathname.includes(current));
+    for (const request of keys) if (!ours.includes(request)) await cache.delete(request);
+    for (const request of ours.slice(0, Math.max(0, ours.length - KEPT_BUILDS))) await cache.delete(request);
+  } catch (_) {}
+}
+
 self.onmessage = async (event) => {
   const { id, source, probe } = event.data;
-  await loadToolchain();
   if (probe) {
-    let status = toolchainState === "wasm" ? "wasm" : "none: no toolchain bundle";
-    if (toolchainState !== "wasm") {
+    // The manifest says whether there is a toolchain; the toolchain itself
+    // loads only for a build.
+    let status = (await currentToolchainVersion()) ? "wasm" : "none: no toolchain bundle";
+    if (status !== "wasm") {
       try {
         const ping = await fetch("/compile", { method: "OPTIONS" });
         if (ping.ok) status = "dev";
@@ -138,9 +281,22 @@ self.onmessage = async (event) => {
     return;
   }
   try {
+    const version = await currentToolchainVersion();
+    const kept = (await keptBuild(version, source)) || (await prebuiltBuild(version, source));
+    if (kept) {
+      self.postMessage({ id, ok: true, wasm: kept }, [kept.buffer]);
+      return;
+    }
+    await loadToolchain();
     const result = toolchainState === "wasm" ? await compileInBrowser(source) : await compileWithDevServer(source);
-    if (result.ok) self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
-    else self.postMessage({ id, ok: false, diagnostics: result.diagnostics });
+    if (result.ok) {
+      // Kept under the version of the toolchain that built it (a deploy
+      // between the manifest read above and the load can't mix them).
+      if (toolchainState === "wasm") await keepBuild(String(toolchain?.manifest?.version ?? version), source, result.wasm);
+      self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
+    } else {
+      self.postMessage({ id, ok: false, diagnostics: result.diagnostics });
+    }
   } catch (error) {
     self.postMessage({ id, ok: false, diagnostics: "compile failed: " + (error && error.message || error) });
   }

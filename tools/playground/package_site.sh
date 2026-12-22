@@ -33,7 +33,11 @@
 #      against this tree's SDK and the Swift SDK's wasip1 slice, and puts
 #      what the page loads (manifest.json, bundle.bin.gz and the gzipped
 #      binaries) in playground/toolchain/.
-#   4. Writes the archive: the site at its root, with a .nojekyll, every file
+#   4. Builds each template ahead with that toolchain and the page's own
+#      driver, under Node (web/playground_web_application/prebuild_templates.mjs),
+#      into playground/prebuilt/<toolchain version>/: opening an unedited
+#      template then builds nothing in the browser (playground#117).
+#   5. Writes the archive: the site at its root, with a .nojekyll, every file
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
 #
 # Then, by hand: `gh release upload <tag> playground-site.tar.gz` (before
@@ -144,6 +148,13 @@ mkdir -p "$WORK/site/playground/toolchain"
 cp "$WORK/toolchain/manifest.json" "$WORK/toolchain/bundle.bin.gz" \
     "$WORK/toolchain"/swift-frontend.wasm*.gz "$WORK/toolchain"/wasm-ld.wasm*.gz \
     "$WORK/site/playground/toolchain/"
+# 4b. The templates built ahead with that toolchain and the page's driver
+# (web/playground_web_application/prebuild_templates.mjs, under Node), so
+# opening an unedited template builds nothing in the browser
+# (playground#117).
+node "$ROOT/web/playground_web_application/prebuild_templates.mjs" \
+    --toolchain "$WORK/site/playground/toolchain" --driver "$WORK/site/playground/toolchain_driver.js" \
+    --assets "$WORK/site/playground/assets" --out "$WORK/site/playground/prebuilt"
 touch "$WORK/site/.nojekyll"
 if find "$WORK/site" -type f -size +95M | grep -q .; then
     find "$WORK/site" -type f -size +95M -print | sed 's/^/over 95 MB: /' >&2; exit 1

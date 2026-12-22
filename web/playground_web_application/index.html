@@ -135,20 +135,35 @@
     window.addEventListener("keydown", (event) => { if (event.key === "Escape") runner.stop(); });
     // The app's run cover hosts the build: its `surface` host view mounts here.
     window.isoSurfaceMount = (name, element, send) => { if (name === "run") runner.mount(element, send); };
-    const worker = new Worker("./compiler_worker.js", { type: "module" });
+    // The compiler runs in a worker made when it's asked for and ended once
+    // nothing waits on it: its toolchain (the bundle and the compiled
+    // frontend and linker, about 800 MB, more while it builds) is gone
+    // before the project runs (playground#117: Safari on a 4 GB iPhone
+    // ended the page as it built). The next build makes it again, from
+    // the browser's caches.
+    let worker = null;
     const pending = new Map();
     let nextID = 1;
-    worker.onmessage = (event) => {
-      const { id } = event.data;
-      const entry = pending.get(id);
-      if (!entry) return;
-      pending.delete(id);
-      entry(event.data);
+    const startWorker = () => {
+      worker = new Worker("./compiler_worker.js", { type: "module" });
+      worker.onmessage = (event) => {
+        const { id } = event.data;
+        const entry = pending.get(id);
+        if (!entry) return;
+        pending.delete(id);
+        entry(event.data);
+      };
     };
-    const ask = (message) => new Promise((resolve) => { const id = nextID++; pending.set(id, resolve); worker.postMessage({ id, ...message }); });
+    const ask = (message) => new Promise((resolve) => {
+      if (!worker) startWorker();
+      const id = nextID++;
+      pending.set(id, resolve);
+      worker.postMessage({ id, ...message });
+    });
+    const release = () => { if (worker && pending.size === 0) { worker.terminate(); worker = null; } };
     let lastBuild = null;
     let toolchainStatus = "probing…";
-    ask({ probe: true }).then((r) => { toolchainStatus = r.status; });
+    ask({ probe: true }).then((r) => { toolchainStatus = r.status; release(); });
     const keyName = sandbox + "openrouter-key";
     const host = {
       // The page compiles.
@@ -158,6 +173,7 @@
       async signIn() { throw new Error("paste a key in Settings"); },
       async compile(source) {
         const result = await ask({ source });
+        release();
         if (result.ok) { lastBuild = result.wasm; return ""; }
         return result.diagnostics || "compile failed";
       },
