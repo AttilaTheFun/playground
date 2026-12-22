@@ -214,6 +214,12 @@ jobs:
     # Pages' environment (its rule lets main and `v*` tags deploy) only
     # when deploying.
     environment: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'github-pages' || '' }}
+    # One deploy at a time (as pages.yml's `group: pages` was): a publish and
+    # a deploy by hand wait for each other, never overlapping. Every other
+    # run of this job is a group of its own.
+    concurrency:
+      group: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'pages' || format('release-{0}', github.run_id) }}
+      cancel-in-progress: false
     permissions:
       contents: write
       # Nimbus' cache and keys (OIDC), and Pages' deployment.
