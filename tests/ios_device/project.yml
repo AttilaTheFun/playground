@@ -1,0 +1,32 @@
+# The Playground's tests on a real iPhone (PlaygroundDeviceUITests.swift), as
+# an Xcode project: XcodeGen writes it, `xcodebuild build-for-testing` builds
+# the bundle and its runner app unsigned, release CI signs the runner for the
+# lab's iPhone, and Nimbus runs the zipped products and .xctestrun there
+# (tools/device_tests). The tests drive the installed Playground and Mobile
+# Safari by their bundle ids, so the bundle has no target app of its own.
+# Its bundle ids sit under com.LoganShire.Playground.tests., which the
+# runner's development profile covers.
+name: PlaygroundDeviceTests
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  PlaygroundDeviceTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - PlaygroundDeviceUITests.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.LoganShire.Playground.tests.device
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+schemes:
+  PlaygroundDeviceTests:
+    build:
+      targets:
+        PlaygroundDeviceTests: [test]
+    test:
+      targets:
+        - PlaygroundDeviceTests

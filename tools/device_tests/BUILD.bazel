@@ -1,0 +1,9 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+# The Playground's tests on a real iPhone (tests/ios_device), built unsigned
+# on a Mac and, after CI signs the runner, zipped for Nimbus' lab iPhone
+# (main.swift says how).
+swift_binary(
+    name = "device_tests",
+    srcs = ["main.swift"],
+)
