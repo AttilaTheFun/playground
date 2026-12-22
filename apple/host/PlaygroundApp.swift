@@ -27,6 +27,22 @@ struct PlaygroundApp: App {
         ShakeRelay.start()
     }
 
+    #if os(iOS)
+    /// The lab phone's tests (isomer's benchmarks/harness/ios_device) wait
+    /// longer than its one-minute Auto-Lock, which then darkens and locks it:
+    /// with ISO_PLAYGROUND_KEEP_AWAKE=1 in the launch environment, which
+    /// only a test or a debugger sets, the app keeps the screen on while it is
+    /// in front. Never in a Production build (its Info.plist's BuildVariant,
+    /// which signing writes).
+    private static func keepAwakeForTests() {
+        guard ProcessInfo.processInfo.environment["ISO_PLAYGROUND_KEEP_AWAKE"] == "1",
+              (Bundle.main.object(forInfoDictionaryKey: "BuildVariant") as? String)?.lowercased() != "production"
+        else { return }
+        UIApplication.shared.isIdleTimerDisabled = true
+        NSLog("[playground] idle timer off for a test (ISO_PLAYGROUND_KEEP_AWAKE)")
+    }
+    #endif
+
     @ViewBuilder private var shell: some View {
         if AppleHost.shellRenderer == "metal" {
             MetalShellView()
@@ -43,6 +59,9 @@ struct PlaygroundApp: App {
             // sign-in, where the build carries its keys (CI's:
             // ShireworksRepository and the rest, //tools/signing).
             shell.shireworks()
+                #if os(iOS)
+                .onAppear(perform: Self.keepAwakeForTests)
+                #endif
                 #if os(macOS)
                 // The sidebar at its narrowest beside a project's chat and
                 // its bar's three buttons.
