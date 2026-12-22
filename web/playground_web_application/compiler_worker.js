@@ -176,14 +176,44 @@ async function buildKey(version, source) {
   return "." + buildsFolder(version) + await sourceDigest(source);
 }
 
-/** A template's build the site ships (prebuilt/<toolchain version>/<source
- *  SHA-256>.wasm.gz, made by package_site.sh with this very toolchain), for
- *  a project whose source is an unedited template: no compiler needed.
- *  Null when there is none, or on any failure (a build then compiles). */
+/** The site's prebuilt templates for this toolchain (prebuilt/<version>/
+ *  index.json, written by prebuild_templates.mjs): asset, SHA-256 and file
+ *  of each. Empty when the site has none. */
+let prebuiltIndex = null;
+async function prebuiltTemplates(version) {
+  if (!prebuiltIndex) {
+    prebuiltIndex = fetch("./prebuilt/" + encodeURIComponent(version) + "/index.json")
+      .then((response) => (response.ok ? response.json() : { templates: [] }))
+      .then((index) => index.templates || [])
+      .catch(() => []);
+  }
+  return prebuiltIndex;
+}
+
+/** A template's build the site ships, for a project whose source is an
+ *  unedited template: no compiler needed. The source is matched against the
+ *  index here, so only a template's own build is ever asked for (an edited
+ *  project's digest never leaves the browser): by SHA-256 where the page has
+ *  Web Crypto, else, on an insecure origin, by comparing it with the
+ *  templates' own .swift files. Null when there is none, or on any failure
+ *  (a build then compiles). */
 async function prebuiltBuild(version, source) {
   if (!version) return null;
   try {
-    const response = await fetch("./prebuilt/" + encodeURIComponent(version) + "/" + await sourceDigest(source) + ".wasm.gz");
+    const templates = await prebuiltTemplates(version);
+    if (templates.length === 0) return null;
+    let match = null;
+    if (self.crypto && crypto.subtle) {
+      const digest = await sourceDigest(source);
+      match = templates.find((entry) => entry.sha256 === digest) || null;
+    } else {
+      for (const entry of templates) {
+        const response = await fetch("./assets/" + encodeURIComponent(entry.asset));
+        if (response.ok && (await response.text()) === source) { match = entry; break; }
+      }
+    }
+    if (!match) return null;
+    const response = await fetch("./prebuilt/" + encodeURIComponent(version) + "/" + encodeURIComponent(match.file));
     if (!response.ok) return null;
     const bytes = new Uint8Array(await response.arrayBuffer());
     // A host may serve it with Content-Encoding (inflated already) or as is.

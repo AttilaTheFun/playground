@@ -19,7 +19,10 @@
 // the gzipped frontend and linker, in parts or whole). Writes
 // <out>/<manifest version>/<SHA-256 of the source>.wasm.gz for each template,
 // the folder named for the toolchain, so a site's prebuilt builds are only
-// ever its own toolchain's. Fails if any template doesn't build.
+// ever its own toolchain's, and that folder's index.json: each template's
+// asset, SHA-256 and file, which the worker matches a source against before
+// it asks for any build (no other source's digest ever leaves the browser).
+// Fails if any template doesn't build.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -60,6 +63,7 @@ fs.mkdirSync(folder, { recursive: true });
 const templates = fs.readdirSync(options.assets).filter((name) => name.endsWith(".swift")).sort();
 if (templates.length === 0) { console.error(`prebuild_templates: no templates in ${options.assets}`); process.exit(1); }
 let total = 0;
+const index = [];
 for (const name of templates) {
   const source = fs.readFileSync(path.join(options.assets, name), "utf8");
   const started = Date.now();
@@ -72,8 +76,10 @@ for (const name of templates) {
   const key = createHash("sha256").update(source, "utf8").digest("hex");
   const gzipped = zlib.gzipSync(result.wasm, { level: 9 });
   fs.writeFileSync(path.join(folder, key + ".wasm.gz"), gzipped);
+  index.push({ asset: name, sha256: key, file: key + ".wasm.gz" });
   total += gzipped.length;
   console.log(`prebuild_templates: ${name}: ${result.wasm.length} bytes, ${gzipped.length} gzipped, ` +
     `in ${((Date.now() - started) / 1000).toFixed(1)} s (${key.slice(0, 12)})`);
 }
+fs.writeFileSync(path.join(folder, "index.json"), JSON.stringify({ version, templates: index }, null, 1) + "\n");
 console.log(`prebuild_templates: ${templates.length} templates, ${total} bytes gzipped, in ${folder}`);
