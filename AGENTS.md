@@ -62,7 +62,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 | `shared/` | `app` (the shell), `compiler` (what every Playground that carries its compiler shares: the build's arguments, the SDK, the build with a compiler carried as files, and that compiler assembled for the app, toolchain.bzl), `desktop_host` (Linux and Windows), `sample_sources` (the templates' sources), `transcript_stress_application` |
 | `tools/` | `playground_toolchain` (the iOS and Android compilers), `browser_toolchain` (the compiler as WebAssembly), `playground` (dev compile server, headless Chrome drivers, the site's packaging and the hot-reload publish scripts, template history), `ci` (CI's scripts), `proof` (the release's proof), `testing` (cdp.py, isomer's headless Chrome driver), `signing`, `variant`, `ci_device` |
 | `tests/` | `templates` (every template compiles), `e2e` (what a reader does, on an emulator and a simulator), `ios_ui_probe` (a manual XCUITest); the release's proof is `tools/proof/proof.py` |
-| `.github/` | CI (`workflows/build.yml`), the site's deploy (`pages.yml`), the pins check (`pins.yml`), CODEOWNERS |
+| `.github/` | CI (`workflows/build.yml`: its release job also deploys the site and its main and release jobs check the pins), CODEOWNERS |
 | `docs/` | `playground.md` (the iOS app), `playground_web.md` (the web app, the site, publishing), `platforms.md` (every `#if` left in the Playground's Swift, and why it stays: keep it current) |
 
 - **A Bazel module of its own**, `playground` (since 0.47; part of isomer's
@@ -144,9 +144,9 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 - **Publishing** the web site or a hot-reload feed is deliberate, never part
   of a build or a test. The site: `tools/playground/package_site.sh` makes
   `playground-site.tar.gz`, which CI's alpha job attaches to the draft
-  release it makes, and the repository's `.github/workflows/pages.yml`
-  deploys it to https://attilathefun.github.io/playground/ when the release
-  is published (or by hand; docs/playground_web.md "Publishing"). Never
+  release it makes, and the Build workflow's release job deploys it to
+  https://attilathefun.github.io/playground/ when the release is
+  published (or by hand; docs/playground_web.md "Publishing"). Never
   commit the site: it is about 115 MB of compiled output. A hot-reload feed:
   `tools/playground/publish_hot_reload.sh`.
 - **CI** (`.github/workflows/build.yml`, as isomer's): on GitHub's own

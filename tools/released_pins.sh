@@ -12,10 +12,10 @@
 # and UpdateKit by exact version. Copied from isomer's tools/released_pins.sh.
 #
 # A branch may pin a revision while what it needs is in development, and so
-# may main between releases; a release may not. CI's `pins` job
-# (.github/workflows/pins.yml) runs this on main's commits, which releases
-# are of, and Reviews holds a release until it passes (as isomer's, visor's
-# and agent_ui's tools/released_pins.sh).
+# may main between releases; a release may not. CI's `main` job runs this
+# on main's commits as a warning, and the `release` job's drafting modes
+# require it, so no draft is made of a commit that fails it (as isomer's,
+# visor's and agent_ui's tools/released_pins.sh).
 cd "$(dirname "$0")/.." || exit 1
 root=$(pwd -P)
 status=0
