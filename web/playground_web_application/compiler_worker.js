@@ -220,6 +220,13 @@ async function prebuiltBuild(version, source) {
     const wasm = bytes[0] === 0x1f && bytes[1] === 0x8b
       ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
       : bytes;
+    // Exactly the build that was packaged: its length always, its SHA-256
+    // where the page has Web Crypto. Anything else compiles.
+    if (wasm.length !== match.bytes) return null;
+    if (self.crypto && crypto.subtle && match.wasmSha256) {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", wasm));
+      if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== match.wasmSha256) return null;
+    }
     return wasm[0] === 0 && wasm[1] === 0x61 && wasm[2] === 0x73 && wasm[3] === 0x6d ? wasm : null;
   } catch (_) {
     return null;

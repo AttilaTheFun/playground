@@ -21,7 +21,8 @@
 // the folder named for the toolchain, so a site's prebuilt builds are only
 // ever its own toolchain's, and that folder's index.json: each template's
 // asset, SHA-256 and file, which the worker matches a source against before
-// it asks for any build (no other source's digest ever leaves the browser).
+// it asks for any build (no other source's digest ever leaves the browser),
+// and each build's length and SHA-256, which it checks the build against.
 // Fails if any template doesn't build.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -76,7 +77,10 @@ for (const name of templates) {
   const key = createHash("sha256").update(source, "utf8").digest("hex");
   const gzipped = zlib.gzipSync(result.wasm, { level: 9 });
   fs.writeFileSync(path.join(folder, key + ".wasm.gz"), gzipped);
-  index.push({ asset: name, sha256: key, file: key + ".wasm.gz" });
+  // The build's own length and SHA-256, which the worker checks it against
+  // (a truncated or damaged file is never run).
+  index.push({ asset: name, sha256: key, file: key + ".wasm.gz", bytes: result.wasm.length,
+    wasmSha256: createHash("sha256").update(result.wasm).digest("hex") });
   total += gzipped.length;
   console.log(`prebuild_templates: ${name}: ${result.wasm.length} bytes, ${gzipped.length} gzipped, ` +
     `in ${((Date.now() - started) / 1000).toFixed(1)} s (${key.slice(0, 12)})`);
