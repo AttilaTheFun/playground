@@ -45,6 +45,26 @@ final class TemplateArrivalsTests: XCTestCase {
         XCTAssertEqual(result.seen, ["Counter", "Old One"])
     }
 
+    /// A fresh install (no index) gets every template, all seen.
+    func testAFreshInstallGetsEveryTemplate() {
+        let result = TemplateArrivals.atLaunch(hasIndex: false, available: now, seen: nil, projectNames: [])
+        XCTAssertEqual(result.add, now)
+        XCTAssertEqual(result.seen, now)
+    }
+
+    /// Every project deleted: the index is there, empty, and stays so.
+    func testDeletingTheLastProjectKeepsTheListEmpty() {
+        let result = TemplateArrivals.atLaunch(hasIndex: true, available: now, seen: now, projectNames: [])
+        XCTAssertEqual(result.add, [])
+        XCTAssertEqual(result.seen, now)
+    }
+
+    /// Emptied before the seen list existed: only what shipped since comes.
+    func testAListEmptiedBeforeTheSeenListGainsOnlyArrivals() {
+        let result = TemplateArrivals.atLaunch(hasIndex: true, available: now, seen: nil, projectNames: [])
+        XCTAssertEqual(result.add, ["Living Typography"])
+    }
+
     /// Two shipped at once arrive in the app's order.
     func testSeveralArriveInTheAppsOrder() {
         let result = TemplateArrivals.arrivals(

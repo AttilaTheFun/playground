@@ -112,36 +112,31 @@ final class WebProjectStore {
     /// The templates this install has seen (TemplateArrivals): nil until its
     /// index records them.
     private var seenTemplates: [String]?
+    /// Whether the install had an index (projects.json) at launch: none is a
+    /// fresh install, seeded with every template.
+    private var hasIndex = false
 
     init() {
         PlaygroundFiles.moveLegacyFiles()
         OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
+        // Out of the box, one project per bundled sample; after that, the
+        // templates shipped since the install last looked, after its own
+        // projects. One deleted stays deleted, every one included.
         let templates = WebTemplate.all.filter { $0.asset != nil }
-        if projects.isEmpty {
-            // Out of the box: one project per bundled sample.
-            for template in templates {
+        let (add, seen) = TemplateArrivals.atLaunch(
+            hasIndex: hasIndex, available: templates.map(\.name), seen: seenTemplates,
+            projectNames: Set(projects.map(\.name)))
+        for name in add {
+            if let template = templates.first(where: { $0.name == name }) {
                 create(named: template.name, template: template, select: false)
             }
-            selection = projects.first?.id
-            seenTemplates = templates.map(\.name)
+        }
+        if selection == nil { selection = projects.first?.id }
+        if seen != seenTemplates || !hasIndex {
+            seenTemplates = seen
             save()
-        } else {
-            // An install with projects gains the templates shipped since it
-            // last looked, after its own projects; one deleted stays deleted.
-            let (add, seen) = TemplateArrivals.arrivals(
-                available: templates.map(\.name), seen: seenTemplates,
-                projectNames: Set(projects.map(\.name)))
-            for name in add {
-                if let template = templates.first(where: { $0.name == name }) {
-                    create(named: template.name, template: template, select: false)
-                }
-            }
-            if seen != seenTemplates {
-                seenTemplates = seen
-                save()
-            }
         }
         // A requested template (the splash's "Edit this page"): select that
         // project, creating it from the template when it is not there.
@@ -157,6 +152,7 @@ final class WebProjectStore {
 
     private func load() {
         guard let text = PlaygroundFiles.read(PlaygroundFiles.indexPath), let json = parseJSON(text) else { return }
+        hasIndex = true
         projects = (json["projects"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string, let name = entry["name"].string else { return nil }
             return WebProject(id: id, name: name)

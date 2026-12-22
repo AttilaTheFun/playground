@@ -11,6 +11,18 @@ enum TemplateArrivals {
         "Date Planner", "Map Explorer", "Floating Menu", "This website",
     ]
 
+    /// What a launch adds. With no index at all (a fresh install), every
+    /// template, all seen; with one, even an empty one (every project
+    /// deleted), only the arrivals: a list emptied on purpose stays empty
+    /// but for templates shipped since.
+    static func atLaunch(
+        hasIndex: Bool, available: [String], seen: [String]?, projectNames: Set<String>
+    ) -> (add: [String], seen: [String]) {
+        hasIndex
+            ? arrivals(available: available, seen: seen, projectNames: projectNames)
+            : (available, available)
+    }
+
     /// `available`: the templates shipped now, in their order. `seen`: the
     /// store's list, nil when its index has none (an install from before the
     /// list). `projectNames`: the projects there are. Answers the templates to
