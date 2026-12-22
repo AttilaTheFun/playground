@@ -5,8 +5,12 @@
 // whose source is one of these from prebuilt/ before it loads the
 // compiler: opening an unedited template needs no build in the browser
 // (playground#117: a cold build on a 4 GB iPhone was more than Safari
-// allows a page). JavaScript, not Swift, because the compiler it drives is
-// the page's own JS module.
+// allows a page).
+//
+// An exception to the rule that new tooling is Swift: this runs the page's
+// own compiler driver (toolchain_driver.js, a JS module) under Node, exactly
+// as the browser does, so its output is the page's own. A Swift wrapper
+// around it would only add a layer.
 //
 //   node prebuild_templates.mjs --toolchain <dir> --driver <toolchain_driver.js> \
 //       --assets <dir of template .swift files> --out <site's playground/prebuilt>
