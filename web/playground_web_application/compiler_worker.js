@@ -222,7 +222,9 @@ async function prebuiltBuild(version, source) {
       ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
       : bytes;
     // Exactly the build that was packaged: its length always, its SHA-256
-    // where the page has Web Crypto. Anything else compiles.
+    // where the page has Web Crypto (a secure origin). Anything else
+    // compiles. On an insecure origin (a phone on the LAN) a same-length
+    // change goes unseen; Pages is HTTPS.
     if (wasm.length !== match.bytes) return null;
     if (self.crypto && crypto.subtle && match.wasmSha256) {
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", wasm));

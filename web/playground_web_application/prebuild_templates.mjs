@@ -22,7 +22,10 @@
 // ever its own toolchain's, and that folder's index.json: each template's
 // asset, SHA-256 and file, which the worker matches a source against before
 // it asks for any build (no other source's digest ever leaves the browser),
-// and each build's length and SHA-256, which it checks the build against.
+// and each build's length and SHA-256, which it checks the build against:
+// the SHA-256 only where the page has Web Crypto (a secure origin, as Pages
+// is). On an insecure origin only the length is checked, so a same-length
+// change there would go unseen.
 // Fails if any template doesn't build.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
