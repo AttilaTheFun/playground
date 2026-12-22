@@ -551,10 +551,13 @@ export function assemble(toolchain, entry) {
   return out;
 }
 
-/** The compiled frontend / linker: streamed by the worker when it loaded
- *  the bundle (`toolchain.modules`), else compiled lazily from the bytes. */
+/** The compiled frontend / linker: from the worker (`toolchain.modules`: a
+ *  module, or a function that compiles one when asked, streamed from its
+ *  cache), else compiled lazily from the bytes. */
 async function moduleFor(toolchain, which) {
-  if (toolchain.modules && toolchain.modules[which]) return toolchain.modules[which];
+  const given = toolchain.modules && toolchain.modules[which];
+  if (typeof given === "function") return given();
+  if (given) return given;
   compiledModules = compiledModules || {};
   if (!compiledModules[which]) compiledModules[which] = await WebAssembly.compile(assemble(toolchain, toolchain.manifest[which]));
   return compiledModules[which];
@@ -570,8 +573,9 @@ function mount(toolchain) {
 export async function compileWithToolchain(toolchain, source) {
   const { manifest } = toolchain;
   const sdk = manifest.sdk;
-  const frontend = await moduleFor(toolchain, "frontend");
-  const linker = await moduleFor(toolchain, "linker");
+  // The linker is compiled only after the frontend has run and is let go
+  // (linkWithToolchain asks for it): one tool alive at a time.
+  let frontend = await moduleFor(toolchain, "frontend");
   const fs = mount(toolchain);
   fs.put("/work/App.swift", encoder.encode(source));
   const output = [];
@@ -598,12 +602,16 @@ export async function compileWithToolchain(toolchain, source) {
     frontendArgs.push("-load-plugin-executable", T(plugin.path) + "#" + plugin.modules.join(","));
   }
   let wasi = new WASI({ fs, args: frontendArgs, env: { HOME: "/work", TMPDIR: "/work" }, onOutput });
-  const plugins = pluginImports(fs, () => wasi.memory, (line) => onOutput(2, line));
+  let plugins = pluginImports(fs, () => wasi.memory, (line) => onOutput(2, line));
   let code = wasi.run(frontend, { iso_plugin: plugins });
+  // The frontend's module, instance and memory let go before the link.
+  frontend = null;
+  wasi = null;
+  plugins = null;
   if (code !== 0 || !fs.has("/work/UserApp.o")) {
     return { ok: false, diagnostics: output.join("\n").replaceAll("/work/", "") || `swift-frontend exited with ${code}` };
   }
-  return linkWithToolchain(toolchain, fs.get("/work/UserApp.o"), { fs, linker });
+  return linkWithToolchain(toolchain, fs.get("/work/UserApp.o"), { fs, linker: await moduleFor(toolchain, "linker") });
 }
 
 /** The reactor link alone (also used to test the linker with a natively
