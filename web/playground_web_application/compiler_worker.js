@@ -123,12 +123,65 @@ async function compileWithDevServer(source) {
   throw new Error("compile server: HTTP " + response.status);
 }
 
+// --- Builds kept ---------------------------------------------------------------
+// A build is kept by its source's SHA-256 under the toolchain's version, so
+// building an unchanged project again (a reload, a second Run) needs no
+// toolchain at all: loading it alone holds about 800 MB, and a build peaks
+// near twice that, which Safari on a 4 GB iPhone ends the page for
+// (playground#117). The newest KEPT_BUILDS stay; an older toolchain's go.
+const KEPT_BUILDS = 8;
+let toolchainVersion;   // the manifest's version; null with no in-browser toolchain
+
+async function currentToolchainVersion() {
+  if (toolchainVersion !== undefined) return toolchainVersion;
+  try {
+    const response = await fetch("./toolchain/manifest.json", { cache: "no-cache" });
+    toolchainVersion = response.ok ? String((await response.json()).version || 1) : null;
+  } catch (_) {
+    toolchainVersion = null;
+  }
+  return toolchainVersion;
+}
+
+async function buildsCache() {
+  return self.caches ? caches.open("iso-builds") : null;
+}
+
+async function buildKey(version, source) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source)));
+  return "./builds/" + encodeURIComponent(version) + "/" + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function keptBuild(version, source) {
+  const cache = await buildsCache();
+  if (!cache || !version) return null;
+  const hit = await cache.match(await buildKey(version, source));
+  return hit ? new Uint8Array(await hit.arrayBuffer()) : null;
+}
+
+async function keepBuild(version, source, wasm) {
+  const cache = await buildsCache();
+  if (!cache || !version) return;
+  try {
+    const key = await buildKey(version, source);
+    await cache.delete(key);
+    await cache.put(key, new Response(wasm, { headers: { "Content-Type": "application/wasm" } }));
+    // Keys come back oldest first: another toolchain's, then all but the newest few.
+    const keys = await cache.keys();
+    const current = "/builds/" + encodeURIComponent(version) + "/";
+    const ours = keys.filter((request) => new URL(request.url).pathname.includes(current));
+    for (const request of keys) if (!ours.includes(request)) await cache.delete(request);
+    for (const request of ours.slice(0, Math.max(0, ours.length - KEPT_BUILDS))) await cache.delete(request);
+  } catch (_) {}
+}
+
 self.onmessage = async (event) => {
   const { id, source, probe } = event.data;
-  await loadToolchain();
   if (probe) {
-    let status = toolchainState === "wasm" ? "wasm" : "none: no toolchain bundle";
-    if (toolchainState !== "wasm") {
+    // The manifest says whether there is a toolchain; the toolchain itself
+    // loads only for a build.
+    let status = (await currentToolchainVersion()) ? "wasm" : "none: no toolchain bundle";
+    if (status !== "wasm") {
       try {
         const ping = await fetch("/compile", { method: "OPTIONS" });
         if (ping.ok) status = "dev";
@@ -138,9 +191,20 @@ self.onmessage = async (event) => {
     return;
   }
   try {
+    const version = await currentToolchainVersion();
+    const kept = await keptBuild(version, source);
+    if (kept) {
+      self.postMessage({ id, ok: true, wasm: kept }, [kept.buffer]);
+      return;
+    }
+    await loadToolchain();
     const result = toolchainState === "wasm" ? await compileInBrowser(source) : await compileWithDevServer(source);
-    if (result.ok) self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
-    else self.postMessage({ id, ok: false, diagnostics: result.diagnostics });
+    if (result.ok) {
+      if (toolchainState === "wasm") await keepBuild(version, source, result.wasm);
+      self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
+    } else {
+      self.postMessage({ id, ok: false, diagnostics: result.diagnostics });
+    }
   } catch (error) {
     self.postMessage({ id, ok: false, diagnostics: "compile failed: " + (error && error.message || error) });
   }
