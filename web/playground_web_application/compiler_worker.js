@@ -184,7 +184,8 @@ async function prebuiltTemplates(version) {
   if (!prebuiltIndex) {
     prebuiltIndex = fetch("./prebuilt/" + encodeURIComponent(version) + "/index.json")
       .then((response) => (response.ok ? response.json() : { templates: [] }))
-      .then((index) => index.templates || [])
+      // An index for another toolchain (a misplaced file) is no index.
+      .then((index) => (String(index.version) === String(version) ? index.templates || [] : []))
       .catch(() => []);
   }
   return prebuiltIndex;
