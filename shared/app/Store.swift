@@ -32,7 +32,7 @@ struct WebTemplate: Identifiable, Equatable {
         WebTemplate(name: "Pokédex", asset: "Pokedex.swift", subtitle: "A list with remote artwork."),
         WebTemplate(name: "Date Planner", asset: "DatePlanner.swift", subtitle: "Events by day; a sheet to add one."),
         WebTemplate(name: "Map Explorer", asset: "MapExplorer.swift", subtitle: "A map with markers, a park and a route."),
-        WebTemplate(name: "Floating Menu", asset: "FloatingMenu.swift", subtitle: "A menu over a floating button."),
+        WebTemplate(name: "Floating Menu", asset: "FloatingMenu.swift", subtitle: "Slash commands floating above a box."),
         WebTemplate(name: "This website", asset: "Splash.swift", subtitle: "The front page you came from — edit it and Run."),
     ]
 
