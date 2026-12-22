@@ -103,7 +103,7 @@ enum DesktopFiles {
     /// is packaged), else the version this source was committed at.
     static var version: String {
         resource("version.txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.58.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.59.0"
     }
 }
 
