@@ -63,6 +63,9 @@ struct Game2048Screen: View {
         }
         .navigationTitle("2048")
         .inlineNavigationTitle()
+        // The game is a light design (its cream board and brown tiles): in
+        // dark mode its bar and title stay light with it.
+        .preferredColorScheme(.light)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: resetGame) {
