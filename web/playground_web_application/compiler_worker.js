@@ -165,9 +165,35 @@ function buildsFolder(version) {
   return "/builds/" + encodeURIComponent(version + "~" + siteStamp) + "/";
 }
 
-async function buildKey(version, source) {
+/** SHA-256 of the source's UTF-8, in hex: the kept builds' and the
+ *  prebuilt templates' key (prebuild_templates.mjs computes the same). */
+async function sourceDigest(source) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source)));
-  return "." + buildsFolder(version) + Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function buildKey(version, source) {
+  return "." + buildsFolder(version) + await sourceDigest(source);
+}
+
+/** A template's build the site ships (prebuilt/<toolchain version>/<source
+ *  SHA-256>.wasm.gz, made by package_site.sh with this very toolchain), for
+ *  a project whose source is an unedited template: no compiler needed.
+ *  Null when there is none, or on any failure (a build then compiles). */
+async function prebuiltBuild(version, source) {
+  if (!version) return null;
+  try {
+    const response = await fetch("./prebuilt/" + encodeURIComponent(version) + "/" + await sourceDigest(source) + ".wasm.gz");
+    if (!response.ok) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    // A host may serve it with Content-Encoding (inflated already) or as is.
+    const wasm = bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
+      : bytes;
+    return wasm[0] === 0 && wasm[1] === 0x61 && wasm[2] === 0x73 && wasm[3] === 0x6d ? wasm : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 async function keptBuild(version, source) {
@@ -216,7 +242,7 @@ self.onmessage = async (event) => {
   }
   try {
     const version = await currentToolchainVersion();
-    const kept = await keptBuild(version, source);
+    const kept = (await keptBuild(version, source)) || (await prebuiltBuild(version, source));
     if (kept) {
       self.postMessage({ id, ok: true, wasm: kept }, [kept.buffer]);
       return;
