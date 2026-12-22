@@ -15,3 +15,10 @@ sleep 2
 RESULT="$(node "$EVAL" "http://127.0.0.1:$PORT/" 10 '(async () => { const h = window.__playgroundHost; const src = await (await fetch("./assets/Counter.swift")).text(); const d = await h.compile(src); if (d) return "compile failed: " + d.slice(0, 300); await h.run(); await new Promise(r => setTimeout(r, 1500)); await h.tap("Tap me"); await new Promise(r => setTimeout(r, 600)); return h.uiTree().split("\n").filter(l => /Tapped/.test(l)).join(""); })()')"
 echo "$RESULT"
 echo "$RESULT" | grep -q "Tapped 1 times" && echo PASS || { echo FAIL; echo "--- dev compile server log:"; tail -20 "$LOG"; exit 1; }
+
+# Default DOM, or require a WebGPU project with --test_env=PLAYGROUND_WEBGPU=1.
+QUERY=""
+if [[ "${PLAYGROUND_WEBGPU:-}" == 1 ]]; then QUERY="?projectRenderer=webGPU"; fi
+RESULT="$(node "$EVAL" "http://127.0.0.1:$PORT/$QUERY" 10 "$(cat "$5")")" || exit 1
+echo "$RESULT"
+[[ "$RESULT" == "Typography passed" ]] || exit 1

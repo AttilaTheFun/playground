@@ -28,6 +28,7 @@ public enum TemplateHistory {
         0x96fb1b09c41fb911: "HackerNews.swift",
         0xba3ce6b83097ce11: "HackerNews.swift",
         0xbc8f3d589cb1bed5: "HackerNews.swift",
+        0xe359ae75a0a3d1bb: "LivingTypography.swift",
         0x338bb896a92092a0: "MapExplorer.swift",
         0xf4bb9156c87521f4: "MapExplorer.swift",
         0x1a6675ecda9a669e: "MemeCreator.swift",
