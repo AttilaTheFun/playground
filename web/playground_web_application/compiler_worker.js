@@ -100,8 +100,16 @@ async function loadToolchain() {
       });
       return WebAssembly.compileStreaming(new Response(joined, { headers: { "Content-Type": "application/wasm" } }));
     };
-    const [frontendModule, linkerModule] = await Promise.all([compileEntry(manifest.frontend), compileEntry(manifest.linker)]);
-    toolchain = { manifest, files, modules: { frontend: frontendModule, linker: linkerModule } };
+    // Each tool compiled when its step starts, not both up front: the
+    // driver drops the frontend before it links, so only one of the two
+    // (their machine code and their memory) is alive at a time
+    // (playground#117: a build on a 4 GB iPhone was at Safari's limit).
+    // A step's compile reads the Cache Storage copy, and the browser's code
+    // cache keyed on it.
+    toolchain = { manifest, files, modules: {
+      frontend: () => compileEntry(manifest.frontend),
+      linker: () => compileEntry(manifest.linker),
+    } };
     toolchainState = "wasm";
   } catch (error) {
     toolchainState = "absent";
