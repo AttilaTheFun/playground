@@ -79,6 +79,18 @@ extension View {
         #endif
     }
 
+    /// A shake to leave a run, everywhere but the web page: iOS's Safari
+    /// would ask the reader for motion access at their first tap, and the
+    /// page has a Stop bar and Esc.
+    @ViewBuilder
+    func leavesRunOnShake(perform action: @escaping () -> Void) -> some View {
+        #if os(WASI)
+        self
+        #else
+        onShake(perform: action)
+        #endif
+    }
+
     /// A run's Stop button where it can't be left with a shake (the Mac).
     @ViewBuilder
     func stopButtonWhereNoShake(action: @escaping () -> Void) -> some View {

@@ -104,8 +104,8 @@ a `codeeditor` host view the React renderer draws as a transparent
 textarea over a syntax-highlighted `<pre>` underlay, Swift tokenized by
 a small regex highlighter, Tab inserting spaces), the
 run cover shell (`ShakeToLeave`: the surface is injected — `WasmView` on
-iOS, the page's run surface on the web — and a shake asks "Leave the
-app?"), and New Project (`NewProjectSheet` over the app's templates). The chat screen has the iOS shape everywhere: Edit and
+iOS, the page's run surface on the web — and, off the web, a shake asks
+"Leave the app?"), and New Project (`NewProjectSheet` over the app's templates). The chat screen has the iOS shape everywhere: Edit and
 Run are navigation-bar items that open modals; there is no Chat/Code
 toggle. Platform-bound pieces stay in the apps: the agent session, the
 composer (iOS has attachments + model/effort pills), settings, the store.
@@ -113,24 +113,26 @@ composer (iOS has attachments + model/effort pills), settings, the store.
 The **run cover** on the web hosts a `RunSurface` in a `fullScreenCover`.
 The DOM and MetalRenderer hosts pass its element to `window.isoSurfaceMount`.
 The runner mounts the project there. Browsers with a coarse pointer show
-a Stop bar above the project so touch users can leave even when motion
-access is denied. Esc and the shake alert still work. Stop reports
+a Stop bar above the project so touch users can leave; Esc works too, and
+a shake does nothing there. Stop reports
 `"stopped"` through the surface to dismiss the cover. Without a mounted
 cover the runner uses a separate overlay that always shows the bar.
 
-To check either shell, deny motion access in a touch browser and run Counter.
-Tap the counter, then Stop. Verify that the editor returns. Run it again
+To check either shell, run Counter in a touch browser. Tap the counter
+(iOS's Safari must not ask for motion access), then Stop. Verify that the
+editor returns. Run it again
 and check that exactly one Stop button is visible and still dismisses the
 project. With a fine pointer only, check that Esc returns to the editor.
 
-**Shake**: the run cover is left by Isomer's `.onShake` (since isomer
-0.69, when it came to a phone's browser: the runtime's `runtime/shake.js`,
-`devicemotion`, iOS Safari's permission asked on the first touch; iOS's
-shake gesture, Android's accelerometer). A run's own shakes are a platform
+**Shake**: the run cover is left by Isomer's `.onShake` in the apps (iOS's
+shake gesture, Android's accelerometer), not on the page
+(`leavesRunOnShake`, PlatformAdaptations.swift): iOS's Safari would ask
+every reader for motion access at their first tap. A run's own shakes are a platform
 service, `DeviceMotionService.nextShake() async throws` in
 `shared/platform_services` (installed separately, like the image picker):
 UIKit's `motionEnded` on iOS (`NativeDeviceMotionService`), `devicemotion`
-on the web (`window.__playgroundShake()` for tests). The Playground's own
+on the web (read, and Safari's permission asked for at the next touch, only
+once a run waits for one; `window.__playgroundShake()` for tests). The Playground's own
 `Shake.swift`, a `nextShake` loop over that service, went with isomer 0.69.
 
 **Renderer setting (2026-09-10; removed in 0.38, one renderer a platform: what follows is history).** Settings on both Playgrounds carry the
