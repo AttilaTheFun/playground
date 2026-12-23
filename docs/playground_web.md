@@ -230,10 +230,10 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 ## The site (`web/splash_web_application`)
 
-`Splash.swift` is the front page (rewritten 2026-09-10 as a post): what
-Isomer is, how it works — one render tree and pluggable renderers
-(component systems vs the self-drawing MetalRenderer), compiled or
-WebAssembly, pluggable GPUs, dependency injection — with the example apps'
+`Splash.swift` is the front page, a post headed "Your Swift App Everywhere":
+the goal (an iPhone or Mac app built for every platform, ideally unchanged),
+Apple's frameworks off Apple, the two kinds of renderer, Metal, compiled or
+WebAssembly, and what isn't there yet, with the example apps'
 own screens (`Counter.swift`, `Game2048.swift`, `Pokedex.swift` from
 `shared/sample_sources`, isomer's examples' `shared/example_application`,
 compiled into the splash) embedded INLINE as
