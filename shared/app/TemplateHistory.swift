@@ -54,6 +54,7 @@ public enum TemplateHistory {
         0x578567a90f95c93b: "Splash.swift",
         0x6a563fc196c4ecc0: "Splash.swift",
         0x78faab34d77714bc: "Splash.swift",
+        0x929565f97674be14: "Splash.swift",
         0x94a76f18b23c146d: "Splash.swift",
         0xa7d9674b706b9f6c: "Splash.swift",
         0xdabdcfff9a64a34e: "Splash.swift",
