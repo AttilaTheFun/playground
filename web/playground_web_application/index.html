@@ -74,15 +74,14 @@
         });
       },
     };
-    // Device motion, a run's: `nextShake` resolves on the next shake — the
-    // accelerometer (iOS asks permission, which must come from a tap, so
-    // the first touch requests it). The shell's own shake is Isomer's
-    // `.onShake` (isomer 0.69: the runtime's runtime/shake.js).
+    // Device motion, a run's: `nextShake` resolves on the next shake. The
+    // accelerometer is read, and iOS's permission asked for (which must come
+    // from a tap, so at the next touch), once a run waits for a shake:
+    // someone only looking at the page is asked nothing.
     const shakeWaiters = [];
     const fireShake = () => { const pending = shakeWaiters.splice(0); pending.forEach((resolve) => resolve()); };
-    const deviceMotion = { nextShake() { return new Promise((resolve) => shakeWaiters.push(resolve)); } };
-    let lastAccel = null, lastShake = 0;
-    window.addEventListener("devicemotion", (event) => {
+    let lastAccel = null, lastShake = 0, motionStarted = false;
+    const onMotion = (event) => {
       const a = event.accelerationIncludingGravity;
       if (!a || a.x == null) return;
       if (lastAccel) {
@@ -91,11 +90,23 @@
         if (delta > 25 && now - lastShake > 1000) { lastShake = now; fireShake(); }
       }
       lastAccel = { x: a.x, y: a.y, z: a.z };
-    });
-    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
-      const ask = () => { DeviceMotionEvent.requestPermission().catch(() => {}); window.removeEventListener("touchend", ask); };
+    };
+    const startMotion = () => {
+      if (motionStarted) return;
+      motionStarted = true;
+      window.addEventListener("devicemotion", onMotion);
+      if (typeof DeviceMotionEvent === "undefined" || typeof DeviceMotionEvent.requestPermission !== "function") return;
+      // Nothing waits any more when the run ended before the touch.
+      const ask = () => {
+        if (!shakeWaiters.length) return;
+        window.removeEventListener("touchend", ask);
+        DeviceMotionEvent.requestPermission().catch(() => {});
+      };
       window.addEventListener("touchend", ask);
-    }
+    };
+    const deviceMotion = {
+      nextShake() { startMotion(); return new Promise((resolve) => shakeWaiters.push(resolve)); },
+    };
     window.__playgroundShake = fireShake;
 
 
@@ -124,14 +135,15 @@
     const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
     const runner = createRunner({
       dependencies: runDependencies,
+      onStop: () => { shakeWaiters.length = 0; },
       projectHost: () => (projectOverride ? projectOverride === "webGPU" : projectRenderer === "metal")
         ? async (container, sendEvent) => {
             const { mountProject } = await import("./project_renderer.js");
             return mountProject(await shell, container, sendEvent);
           } : null,
     });
-    // Esc ends a run, as the Mac's Stop does: a desktop's browser has no
-    // accelerometer, so the run cover's shake never comes there.
+    // Esc ends a run, as the Mac's Stop does, beside the bar's own Stop: the
+    // page's runs aren't left by a shake (PlatformAdaptations.swift).
     window.addEventListener("keydown", (event) => { if (event.key === "Escape") runner.stop(); });
     // The app's run cover hosts the build: its `surface` host view mounts here.
     window.isoSurfaceMount = (name, element, send) => { if (name === "run") runner.mount(element, send); };

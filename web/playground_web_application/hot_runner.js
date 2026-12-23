@@ -4,7 +4,8 @@
 // for the agent's `logs` tool.
 import { runHotBundle } from "./hot_host.js";
 
-export function createRunner({ dependencies, projectHost }) {
+// `onStop` runs as a run ends, before the next one starts.
+export function createRunner({ dependencies, projectHost, onStop }) {
   let overlay = null;
   let handle = null;
   let lines = [];
@@ -103,6 +104,7 @@ export function createRunner({ dependencies, projectHost }) {
     }
     container.innerHTML = "";
     if (overlay) overlay.style.display = "none";
+    onStop?.();
     if (wasRunning && surfaceSend) surfaceSend("stopped");
   }
 
