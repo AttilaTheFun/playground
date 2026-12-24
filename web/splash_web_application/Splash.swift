@@ -65,6 +65,19 @@ struct SplashPage: View {
                             .buttonStyle(.bordered)
                     }
                 }
+                section("Get the apps") {
+                    Para("The Playground is also an app of its own, and Isomer's Storybook shows what the framework draws, component by component. Both are free and open source.")
+                    GetRow(platform: "Web", note: "Nothing to install.",
+                           title: "Open the Storybook", address: "https://attilathefun.github.io/isomer/app/")
+                    GetRow(platform: "Mac", note: "A signed and notarized disk image comes with each release.",
+                           title: "Playground releases", address: "https://github.com/AttilaTheFun/playground/releases/latest")
+                    GetRow(platform: "Android", note: "Not on Google Play. Each release has an APK, which Android asks you to allow.",
+                           title: "Playground releases", address: "https://github.com/AttilaTheFun/playground/releases/latest")
+                    GetRow(platform: "iPhone and iPad", note: "Not on the App Store. For now, build it from source with your own Apple team.",
+                           title: "Playground on GitHub", address: "https://github.com/AttilaTheFun/playground")
+                    GetRow(platform: "Linux and Windows", note: "No downloads yet. The apps build from source.",
+                           title: "Isomer on GitHub", address: "https://github.com/AttilaTheFun/isomer")
+                }
                 footer
             }
             .frame(maxWidth: 760)
@@ -98,6 +111,11 @@ struct SplashPage: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundColor(.accentColor)
                 .padding(.top, 4)
+            HStack(spacing: 20) {
+                Link("Isomer on GitHub", destination: URL(string: "https://github.com/AttilaTheFun/isomer")!)
+                Link("Playground on GitHub", destination: URL(string: "https://github.com/AttilaTheFun/playground")!)
+            }
+            .font(.system(size: 15))
         }
     }
 
@@ -123,6 +141,22 @@ struct Para: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(.system(size: 17)).lineSpacing(5)
+    }
+}
+
+/// Where to get the apps on one platform, and what to expect there.
+struct GetRow: View {
+    let platform: String
+    let note: String
+    let title: String
+    let address: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(platform).font(.system(size: 17, weight: .semibold))
+            Text(note).font(.system(size: 15)).foregroundColor(.secondary)
+            Link(title, destination: URL(string: address)!).font(.system(size: 15))
+        }
     }
 }
 

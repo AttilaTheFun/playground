@@ -27,7 +27,7 @@
     import { boot } from "./runtime/boot.js";
     // The demo runs use the Playground's service builders (its bridge links
     // the platform services; the splash's own does not).
-    import { Dependencies } from "./playground/app_bridge.js";
+    import { Dependencies } from "./app/app_bridge.js";
 
     // The inline examples reach the network and their files through Foundation
     // (URLSession over fetch, FileManager over IndexedDB: the runtime's own);
@@ -49,9 +49,9 @@
     window.isoPlatformCommand = (key, value) => {
       if (key !== "splash") return;
       const command = value.split("#")[0];
-      if (command === "playground") location.href = "./playground/";
-      else if (command === "edit") location.href = "./playground/?ISO_PLAYGROUND_TEMPLATE=This%20website";
-      else if (command.startsWith("template:")) location.href = "./playground/?ISO_PLAYGROUND_TEMPLATE=" + encodeURIComponent(command.slice(9));
+      if (command === "playground") location.href = "./app/";
+      else if (command === "edit") location.href = "./app/?ISO_PLAYGROUND_TEMPLATE=This%20website";
+      else if (command.startsWith("template:")) location.href = "./app/?ISO_PLAYGROUND_TEMPLATE=" + encodeURIComponent(command.slice(9));
     };
 
     boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "react", dependencies: runDependencies, bundleIdentifier: "dev.isomer.splash" })

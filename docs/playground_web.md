@@ -299,7 +299,8 @@ still to be confirmed then.
 ## Publishing
 
 The site is https://attilathefun.github.io/playground/ (the Playground at
-`playground/`), deployed to GitHub Pages by this repository's Build
+`app/`, at `playground/` until 0.60: that address sends its links on, with
+their query and fragment), deployed to GitHub Pages by this repository's Build
 workflow (its release job) from an asset of a GitHub release (isomer's,
 at https://attilathefun.github.io/isomer/, until 0.47). No compiled output
 goes into git: the site is about 115 MB with the in-browser toolchain, and
@@ -316,11 +317,11 @@ hand, the same:
 `//apple/playground_ios_application:playground_sdk`, stages the toolchain
 with `stage_bundle.sh` against that SDK and the Swift SDK's
 `wasm32-unknown-wasip1` slice (from the module's output base), puts what the
-page fetches in `playground/toolchain/`, and writes `playground-site.tar.gz`:
+page fetches in `app/toolchain/`, and writes `playground-site.tar.gz`:
 the site at the archive's root, dereferenced (Bazel's site is a symlink
 tree), with a `.nojekyll`, every file under 95 MB. The compiler, the linker
 and the macro plugins don't depend on Isomer, so they come from an earlier
-toolchain (`--toolchain-from`: a deployed site's `playground/toolchain`, or
+toolchain (`--toolchain-from`: a deployed site's `app/toolchain`, `playground/toolchain` before 0.60, or
 a directory `stage_bundle.sh` staged from a fresh compiler build); the
 script unpacks them (the binaries' gzipped parts joined as the manifest
 lists them, the plugins sliced out of `bundle.bin.gz` at the manifest's
@@ -335,6 +336,10 @@ it (or to redeploy one) run it by hand: `gh workflow run build.yml
 source set to "GitHub Actions", and a tag rule (`v*`) on the `github-pages`
 environment: a release's run is on its tag, and the environment's default
 rule lets only `main` deploy.
+
+What the Playground keeps in the browser (projects, settings, the key) is
+under its bundle identifier, `dev.isomer.playground`, or a fixed name, never
+its address, so moving it loses nothing but its caches. Keep that so.
 
 Every URL in the site is relative, so it runs under Pages' `/playground/`
 prefix (or any other: it was `/isomer/` until 0.47). Verified 2026-10-19 by serving the unpacked archive
@@ -370,7 +375,7 @@ lld to `wasm32-wasip1`: swift-frontend.wasm 97.6 MB (31 MB gzip), wasm-ld
 bundle the worker loads: `manifest.json`, `bundle.bin.gz` (the pruned
 resource dir, sysroot subset and Playground SDK — 91 MB raw, 21 MB gzip —
 sliced by offsets into the MemFS), and the two binaries gzipped, split into
-<90 MB parts when needed. Copy those into `<site>/playground/toolchain/`
+<90 MB parts when needed. Copy those into `<site>/app/toolchain/`
 (`tools/playground/package_site.sh` does). Verified in headless Chrome: the
 worker streams-compiles the frontend from the Cache API (Chrome's code cache
 makes later loads instant), the Counter compiles in ~1 s and re-compiles in

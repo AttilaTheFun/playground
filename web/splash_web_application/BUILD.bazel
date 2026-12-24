@@ -1,9 +1,10 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@isomer//tools/wasm:defs.bzl", "combine_sites", "isomer_web_app", "site_imports_test", "web_server")
+load(":page_site.bzl", "page_site")
 
 # The site's front page (docs/playground_web.md): a post about the framework
 # in Isomer SwiftUI with the example screens embedded inline, and the
-# Playground at playground/ — where "Edit this page" opens Splash.swift itself.
+# Playground at app/ — where "Edit this page" opens Splash.swift itself.
 swift_library(
     name = "splash_lib",
     srcs = [
@@ -40,20 +41,27 @@ isomer_web_app(
     swift_library = ":splash_lib",
 )
 
-# The whole site: the splash at the root, the Playground under playground/.
+# The Playground's address until 0.60, which sends its links on to app/.
+page_site(
+    name = "moved",
+    page = "moved.html",
+)
+
+# The whole site: the splash at the root, the Playground under app/.
 combine_sites(
     name = "site",
     sites = {
+        ":moved": "playground",
         ":splash_web_application_site": ".",
-        "//web/playground_web_application:playground_web_application_site": "playground",
+        "//web/playground_web_application:playground_web_application_site": "app",
     },
 )
 
 site_imports_test(
     name = "site_imports_test",
     entries = [
+        "app/index.html",
         "index.html",
-        "playground/index.html",
     ],
     site = ":site",
 )

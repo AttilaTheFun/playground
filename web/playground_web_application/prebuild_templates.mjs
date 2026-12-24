@@ -13,9 +13,9 @@
 // around it would only add a layer.
 //
 //   node prebuild_templates.mjs --toolchain <dir> --driver <toolchain_driver.js> \
-//       --assets <dir of template .swift files> --out <site's playground/prebuilt>
+//       --assets <dir of template .swift files> --out <site's app/prebuilt>
 //
-// --toolchain: the site's playground/toolchain (manifest.json, bundle.bin.gz,
+// --toolchain: the site's app/toolchain (manifest.json, bundle.bin.gz,
 // the gzipped frontend and linker, in parts or whole). Writes
 // <out>/<manifest version>/<SHA-256 of the source>.wasm.gz for each template,
 // the folder named for the toolchain, so a site's prebuilt builds are only

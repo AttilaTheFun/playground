@@ -230,7 +230,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   commit has one. Run by hand elsewhere, stamp the build's version into the
   working tree first (`tools/playground/stamp.py 0.47.N`) and check the
   files out after; the web Playground's compiler is the in-browser one an
-  earlier site staged (`--web-toolchain <its playground/toolchain>`).
+  earlier site staged (`--web-toolchain <its app/toolchain>`).
   `tests/e2e/run.py` still drives what a reader does on an emulator and a
   simulator before a build goes to a phone.
 - iOS: on a simulator. `bazel run //apple/playground_ios_application:run`
