@@ -210,7 +210,9 @@ above it) and alert actions sit side by side.
 - **Run surface** (`hot_runner.js`): `hot_host.js` — the generic `iso_hot`
   browser host, shipped at the site root beside the ffi runtime it imports —
   mounts the reactor into the app's run cover (or its own overlay with a
-  Stop bar when none is up) and keeps a log for the agent.
+  Stop bar when none is up) and keeps a log for the agent. One run loads at
+  a time, and each has its project's own keychain (`run_services.js`),
+  fixed as it starts.
 
 ## Developing
 
@@ -232,23 +234,19 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 ## The site (`web/splash_web_application`)
 
-`Splash.swift` is the front page, a post headed "Your Swift App Everywhere":
-the goal (an iPhone or Mac app built for every platform, ideally unchanged),
-Apple's frameworks off Apple, the two kinds of renderer, Metal, compiled or
-WebAssembly, and what isn't there yet, with the example apps'
-own screens (`Counter.swift`, `Game2048.swift`, `Pokedex.swift` from
-`shared/sample_sources`, isomer's examples' `shared/example_application`,
-compiled into the splash) embedded INLINE as
-subviews in `DemoCard`s: a 400×560 rounded, bordered, shadowed frame you
-use in place and scroll past, with a pencil that opens that example's
-source in the Playground. The page's own pencil (top-right overlay) opens
-`Splash.swift`. Commands go through `platformCommand("splash", …)` (boot.js
-forwards unknown platform commands to `window.isoPlatformCommand`):
-`playground` opens `playground/`; `edit` opens
-`playground/?ISO_PLAYGROUND_TEMPLATE=This%20website`; `template:<name>` opens the
-Playground on that template (the Playground links OUT — it is not embedded
-in the page). The page's host injects the same browser services a
-Playground build gets (the Pokédex's network + file service).
+`Splash.swift` is the front page: a short page headed "Playground" saying
+what the repository is — an interactive development environment for Swift
+apps built with Isomer — with a primary button that opens the Playground at
+`app/`, a link to the GitHub repository, and one entry each for the Web,
+iPhone and iPad, Mac and Android builds (the latter three on the releases
+page). It is itself a small Isomer SwiftUI app compiled to wasm; the
+top-right pencil opens `Splash.swift` in the Playground, so it is also the
+"This website" template. Commands go through `platformCommand("splash", …)`
+(boot.js forwards unknown platform commands to `window.isoPlatformCommand`):
+`playground` opens `app/`; `edit` opens
+`app/?ISO_PLAYGROUND_TEMPLATE=This%20website`. The Playground links OUT — it
+is not embedded in the page, and the page needs no platform services of its
+own.
 
 Two phone reports fixed 2026-09-10: the page could not be touch-scrolled
 because `.overlay` / `.background` layers on the web were full-size
@@ -299,7 +297,8 @@ still to be confirmed then.
 ## Publishing
 
 The site is https://attilathefun.github.io/playground/ (the Playground at
-`playground/`), deployed to GitHub Pages by this repository's Build
+`app/`, at `playground/` until 0.60: that address sends its links on, with
+their query and fragment), deployed to GitHub Pages by this repository's Build
 workflow (its release job) from an asset of a GitHub release (isomer's,
 at https://attilathefun.github.io/isomer/, until 0.47). No compiled output
 goes into git: the site is about 115 MB with the in-browser toolchain, and
@@ -316,11 +315,11 @@ hand, the same:
 `//apple/playground_ios_application:playground_sdk`, stages the toolchain
 with `stage_bundle.sh` against that SDK and the Swift SDK's
 `wasm32-unknown-wasip1` slice (from the module's output base), puts what the
-page fetches in `playground/toolchain/`, and writes `playground-site.tar.gz`:
+page fetches in `app/toolchain/`, and writes `playground-site.tar.gz`:
 the site at the archive's root, dereferenced (Bazel's site is a symlink
 tree), with a `.nojekyll`, every file under 95 MB. The compiler, the linker
 and the macro plugins don't depend on Isomer, so they come from an earlier
-toolchain (`--toolchain-from`: a deployed site's `playground/toolchain`, or
+toolchain (`--toolchain-from`: a deployed site's `app/toolchain`, `playground/toolchain` before 0.60, or
 a directory `stage_bundle.sh` staged from a fresh compiler build); the
 script unpacks them (the binaries' gzipped parts joined as the manifest
 lists them, the plugins sliced out of `bundle.bin.gz` at the manifest's
@@ -335,6 +334,10 @@ it (or to redeploy one) run it by hand: `gh workflow run build.yml
 source set to "GitHub Actions", and a tag rule (`v*`) on the `github-pages`
 environment: a release's run is on its tag, and the environment's default
 rule lets only `main` deploy.
+
+What the Playground keeps in the browser (projects, settings, the key) is
+under its bundle identifier, `dev.isomer.playground`, or a fixed name, never
+its address, so moving it loses nothing but its caches. Keep that so.
 
 Every URL in the site is relative, so it runs under Pages' `/playground/`
 prefix (or any other: it was `/isomer/` until 0.47). Verified 2026-10-19 by serving the unpacked archive
@@ -370,7 +373,7 @@ lld to `wasm32-wasip1`: swift-frontend.wasm 97.6 MB (31 MB gzip), wasm-ld
 bundle the worker loads: `manifest.json`, `bundle.bin.gz` (the pruned
 resource dir, sysroot subset and Playground SDK — 91 MB raw, 21 MB gzip —
 sliced by offsets into the MemFS), and the two binaries gzipped, split into
-<90 MB parts when needed. Copy those into `<site>/playground/toolchain/`
+<90 MB parts when needed. Copy those into `<site>/app/toolchain/`
 (`tools/playground/package_site.sh` does). Verified in headless Chrome: the
 worker streams-compiles the frontend from the Cache API (Chrome's code cache
 makes later loads instant), the Counter compiles in ~1 s and re-compiles in
@@ -386,7 +389,7 @@ compile too (`@Observable`: tools/browser_toolchain/README.md "Macros").
   (`ui_tree`/`tap`/`type_text`/`submit`/`swipe` — `hot_runner.js` reads the
   hot host's retained tree and sends node events; verified with
   `tools/playground/cdp_eval.js` against `window.__playgroundHost`).
-- The splash page: demos + "edit this page".
+- The splash page: a short page linking to the apps, with "edit this page".
 - Sharing more of the Playground: the agent session + LLM client (iOS
   streams SSE over URLSession, the web goes through the host's `chat`),
   the composer with attachments, Settings.

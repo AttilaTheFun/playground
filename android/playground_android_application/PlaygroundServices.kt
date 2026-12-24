@@ -321,11 +321,10 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
 
     override fun logs(): String = ""
 
-    /** What a web run serves (the shared app's WebRunServer): the site, the
-     *  build, and the run's sandbox (its imported assets). */
+    /** What a web run serves (the shared app's WebRunServer): the site and
+     *  the current build. */
     override fun webRunSite(): String = webSite.directory()
     override fun lastBuildPath(): String = lastBuild?.path ?: ""
-    override fun runSandboxPath(): String = File(context.filesDir, "sandbox/playground_run").path
 
     /** The OpenRouter key as this app kept it before the shared app kept its
      *  own (in SecureStore), and its deletion once the app's store has it. */

@@ -64,7 +64,6 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
     func signIn() async throws -> String { throw HostError("no sign-in here") }
     func webRunSite() -> String { "" }
     func lastBuildPath() -> String { "" }
-    func runSandboxPath() -> String { "" }
     func legacyFiles() -> String { "{}" }
     func legacyKey() -> String { "" }
     func forgetLegacyKey() {}
@@ -103,7 +102,7 @@ enum DesktopFiles {
     /// is packaged), else the version this source was committed at.
     static var version: String {
         resource("version.txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.59.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.60.0"
     }
 }
 

@@ -81,7 +81,7 @@ this repository's `compilers` release (`tools/ci/stage_playground_compilers.sh`)
 - `AGENTS.md`: how the module is laid out, built and tested, and its rules.
 
 The web site is https://attilathefun.github.io/playground/ (the Playground
-at `playground/`): `tools/playground/package_site.sh` packages it as
+at `app/`): `tools/playground/package_site.sh` packages it as
 `playground-site.tar.gz`, which CI attaches to a draft release, and the
 Build workflow's release job deploys it to GitHub Pages when the release is
 published, or by hand (`docs/playground_web.md`,

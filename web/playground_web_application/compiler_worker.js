@@ -63,6 +63,12 @@ async function loadToolchain() {
       }
     }
     const cache = await (self.caches ? caches.open(cacheName) : null);
+    // So do this one's kept from another address of the site's (it was at
+    // playground/ until 0.60): they are never asked for again.
+    if (cache) {
+      const here = new URL("./", self.location.href).href;
+      try { for (const request of await cache.keys()) if (!request.url.startsWith(here)) await cache.delete(request); } catch (_) {}
+    }
     const fetchCached = async (url) => {
       if (cache) { const hit = await cache.match(url); if (hit) return hit; }
       const response = await fetch(url);

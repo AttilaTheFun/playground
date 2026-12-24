@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="isomer-version" content="0.59.0">
+  <meta name="isomer-version" content="0.60.0">
   <title>Isomer Playground</title>
   <link rel="icon" type="image/png" href="./assets/Playground-1024.png">
   <link rel="apple-touch-icon" href="./assets/Playground-1024.png">
@@ -42,11 +42,10 @@
     import { boot } from "./runtime/boot.js";
     import { Dependencies } from "./app_bridge.js";
     import { createRunner } from "./hot_runner.js";
+    import { projectKeychain, removeSharedKeychain } from "./run_services.js";
 
     // --- Platform services (docs/wasm_di.md): browser implementations ----
     const sandbox = "isomer.playground.";
-    const toBase64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
-    const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
     const imagePicker = {
       pickImage(maxDimension) {
         return new Promise((resolve) => {
@@ -112,13 +111,10 @@
 
     // The services the USER's build sees while it runs. Its network and files
     // are Foundation's (the runtime's fetch and IndexedDB), its home its
-    // project's (hot_runner.js passes the bundle identifier).
+    // project's (hot_runner.js names the bundle identifier).
+    // Its keychain is its project's too (run_services.js).
+    removeSharedKeychain(localStorage);
     const runDependencies = {
-      keychain: Dependencies.keychainService(() => ({
-        async get(key) { const v = localStorage.getItem(sandbox + "run-keychain:" + key); if (v === null) throw new Error("absent"); return fromBase64(v); },
-        async set(value, key) { localStorage.setItem(sandbox + "run-keychain:" + key, toBase64(value)); },
-        async delete(key) { localStorage.removeItem(sandbox + "run-keychain:" + key); },
-      })),
       analytics: Dependencies.analyticsService(() => ({ track(event) { console.log("[analytics]", event); } })),
       configuration: Dependencies.configurationService(() => ({ flag(key) { return key === "promo_banner"; } })),
       imagePicker: Dependencies.imagePickerService(() => imagePicker),
@@ -134,7 +130,7 @@
     };
     const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
     const runner = createRunner({
-      dependencies: runDependencies,
+      dependencies: (project) => ({ ...runDependencies, keychain: Dependencies.keychainService(() => projectKeychain(localStorage, project)) }),
       onStop: () => { shakeWaiters.length = 0; },
       projectHost: () => (projectOverride ? projectOverride === "webGPU" : projectRenderer === "metal")
         ? async (container, sendEvent) => {
@@ -193,17 +189,17 @@
         if (!lastBuild) throw new Error("no successful build yet");
         // The page's ISO_ variables (its ?ISO_… query: a proof's launch,
         // ISO_PLAYGROUND_CANNED_NETWORK among them) go on to the run, as
-        // the other hosts hand a run the app's own.
-        const environment = Object.fromEntries(
-          [...new URLSearchParams(location.search)].filter(([name]) => name.startsWith("ISO_")));
-        return runner.run(lastBuild, "dev.isomer.playground.run." + project, environment);
+        // the other hosts hand a run the app's own, less any named for a
+        // secret (GuestAccess in isomer has the same rule).
+        const environment = Object.fromEntries([...new URLSearchParams(location.search)]
+          .filter(([name]) => name.startsWith("ISO_") && !/token|key|secret|password/i.test(name)));
+        return runner.run(lastBuild, project, environment);
       },
       stop() { runner.stop(); },
       logs() { return runner.logs(); },
       // The page is the browser already.
       webRunSite() { return ""; },
       lastBuildPath() { return ""; },
-      runSandboxPath() { return ""; },
       uiTree() { return runner.uiTree(); },
       async tap(target) { return runner.drive("tap", target); },
       async typeText(target, text) { return runner.drive("type", target, text); },
@@ -235,7 +231,6 @@
     // Dev hook: headless verification drives the host directly.
     window.__playgroundHost = host;
     const dependencies = {
-      keychain: runDependencies.keychain,
       analytics: runDependencies.analytics,
       configuration: runDependencies.configuration,
       imagePicker: Dependencies.imagePickerService(() => imagePicker),

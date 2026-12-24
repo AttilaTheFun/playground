@@ -806,7 +806,7 @@ def android(review, apk):
 
 def build_web(toolchain):
     """The Playground's whole site (the splash page and the Playground under
-    playground/), with the in-browser compiler staged from `toolchain`
+    app/), with the in-browser compiler staged from `toolchain`
     (package_site.sh)."""
     work = tempfile.mkdtemp(prefix="proof-web-")
     sh([os.path.join(ROOT, "tools", "playground", "package_site.sh"), "--toolchain-from", toolchain,
@@ -832,7 +832,7 @@ def web(review, site):
 
         def launcher(environment, wait, path):
             query = "&".join(["renderer=react"] + [f"{k}={urllib.parse.quote(v)}" for k, v in environment.items()])
-            url = f"http://127.0.0.1:{port}/playground/?{query}"
+            url = f"http://127.0.0.1:{port}/app/?{query}"
             # The page drawn (the renderer's first tree committed) before the
             # wait, which is then the settling: a fixed wait alone shot a blank
             # page when a load ran slow. A page that never drew in a minute is
@@ -1099,7 +1099,7 @@ def main():
     parser.add_argument("--quick", action="store_true",
                         help="mark the runs a quick proof's, which never stands for a release (the screens are the same)")
     parser.add_argument("--web-toolchain", default=None,
-                        help="a staged in-browser compiler (an earlier site's playground/toolchain) for the web Playground")
+                        help="a staged in-browser compiler (an earlier site's app/toolchain) for the web Playground")
     parser.add_argument("--linux-packages", default=None,
                         help="the Linux app packaged already (<dir>/playground-linux.tgz): CI's, from a container")
     parser.add_argument("--held", action="append", default=[], metavar="PLATFORM=FILE",
@@ -1128,7 +1128,7 @@ def main():
             builds[name] = lambda folder=os.path.join(args.built, name): kept(folder)
         elif name == "web":
             if not args.web_toolchain:
-                raise SystemExit("the web needs --web-toolchain (an earlier site's playground/toolchain)")
+                raise SystemExit("the web needs --web-toolchain (an earlier site's app/toolchain)")
             builds[name] = lambda toolchain=os.path.abspath(args.web_toolchain): build_web(toolchain)
         elif name == "linux":
             builds[name] = lambda packaged=args.linux_packages: build_linux(packaged)

@@ -113,8 +113,6 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
 
     func lastBuildPath() -> String { lastBuild == nil ? "" : Self.lastBuildFile.path }
 
-    func runSandboxPath() -> String { "" }
-
     // MARK: Driving the run
 
     func uiTree() -> String { MainActor.assumeIsolated { AppleRun.shared.treeDump() } }
