@@ -42,11 +42,10 @@
     import { boot } from "./runtime/boot.js";
     import { Dependencies } from "./app_bridge.js";
     import { createRunner } from "./hot_runner.js";
+    import { projectKeychain, removeSharedKeychain } from "./run_services.js";
 
     // --- Platform services (docs/wasm_di.md): browser implementations ----
     const sandbox = "isomer.playground.";
-    const toBase64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
-    const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
     const imagePicker = {
       pickImage(maxDimension) {
         return new Promise((resolve) => {
@@ -112,16 +111,10 @@
 
     // The services the USER's build sees while it runs. Its network and files
     // are Foundation's (the runtime's fetch and IndexedDB), its home its
-    // project's (hot_runner.js passes the bundle identifier).
-    // Its keychain is its project's too.
-    const runKeychain = (key) => sandbox + "project-keychain:" + JSON.stringify([runProject, key]);
-    let runProject = "";
+    // project's (hot_runner.js names the bundle identifier).
+    // Its keychain is its project's too (run_services.js).
+    removeSharedKeychain(localStorage);
     const runDependencies = {
-      keychain: Dependencies.keychainService(() => ({
-        async get(key) { const v = localStorage.getItem(runKeychain(key)); if (v === null) throw new Error("absent"); return fromBase64(v); },
-        async set(value, key) { localStorage.setItem(runKeychain(key), toBase64(value)); },
-        async delete(key) { localStorage.removeItem(runKeychain(key)); },
-      })),
       analytics: Dependencies.analyticsService(() => ({ track(event) { console.log("[analytics]", event); } })),
       configuration: Dependencies.configurationService(() => ({ flag(key) { return key === "promo_banner"; } })),
       imagePicker: Dependencies.imagePickerService(() => imagePicker),
@@ -137,7 +130,7 @@
     };
     const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
     const runner = createRunner({
-      dependencies: runDependencies,
+      dependencies: (project) => ({ ...runDependencies, keychain: Dependencies.keychainService(() => projectKeychain(localStorage, project)) }),
       onStop: () => { shakeWaiters.length = 0; },
       projectHost: () => (projectOverride ? projectOverride === "webGPU" : projectRenderer === "metal")
         ? async (container, sendEvent) => {
@@ -200,8 +193,7 @@
         // secret (GuestAccess in isomer has the same rule).
         const environment = Object.fromEntries([...new URLSearchParams(location.search)]
           .filter(([name]) => name.startsWith("ISO_") && !/token|key|secret|password/i.test(name)));
-        runProject = project;
-        return runner.run(lastBuild, "dev.isomer.playground.run." + project, environment);
+        return runner.run(lastBuild, project, environment);
       },
       stop() { runner.stop(); },
       logs() { return runner.logs(); },
@@ -240,7 +232,6 @@
     // Dev hook: headless verification drives the host directly.
     window.__playgroundHost = host;
     const dependencies = {
-      keychain: runDependencies.keychain,
       analytics: runDependencies.analytics,
       configuration: runDependencies.configuration,
       imagePicker: Dependencies.imagePickerService(() => imagePicker),

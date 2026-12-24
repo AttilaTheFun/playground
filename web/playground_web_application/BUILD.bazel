@@ -8,7 +8,12 @@ load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
 # The web app's @main, for the Android app too (it builds the same shell
 # against Isomer's Android SwiftUI, with its host in Kotlin).
 exports_files(
-    ["WebApp.swift"],
+    [
+        "WebApp.swift",
+        # What tests/project_runs loads.
+        "hot_runner.js",
+        "run_services.js",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -80,6 +85,7 @@ isomer_web_app(
         "@isomer//wasm/libraries/swift_ui:runtime/project_renderer.js",
         "compiler_worker.js",
         "hot_runner.js",
+        "run_services.js",
         "toolchain_driver.js",
     ],
     index = "index.html",

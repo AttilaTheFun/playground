@@ -210,7 +210,9 @@ above it) and alert actions sit side by side.
 - **Run surface** (`hot_runner.js`): `hot_host.js` — the generic `iso_hot`
   browser host, shipped at the site root beside the ffi runtime it imports —
   mounts the reactor into the app's run cover (or its own overlay with a
-  Stop bar when none is up) and keeps a log for the agent.
+  Stop bar when none is up) and keeps a log for the agent. One run loads at
+  a time, and each has its project's own keychain (`run_services.js`), which
+  it keeps after it's stopped: an answer it awaited still reaches it.
 
 ## Developing
 
