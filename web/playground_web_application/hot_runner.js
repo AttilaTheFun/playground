@@ -196,5 +196,10 @@ export function createRunner({ dependencies, projectHost, onStop }) {
     return "error: unknown action";
   }
 
-  return { run, stop, mount, uiTree, drive, logs: () => (lines.length ? lines.join("\n") : "(no log output yet)") };
+  // True when `el` is the run's own DOM (the guest build renders inside
+  // `container`). The page uses this to refuse a surface mount a running
+  // project asks for against an element it controls (playground#129).
+  const ownsElement = (el) => !!el && container.contains(el);
+
+  return { run, stop, mount, ownsElement, uiTree, drive, logs: () => (lines.length ? lines.join("\n") : "(no log output yet)") };
 }
