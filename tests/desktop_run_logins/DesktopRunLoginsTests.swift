@@ -62,14 +62,16 @@ final class DesktopRunLoginsTests: XCTestCase {
         var sharedGone = false
         do { _ = try await shared.get(key: "token") } catch { sharedGone = true }
         XCTAssertTrue(sharedGone, "the shared store's login is gone")
-        XCTAssertEqual(try await own.get(key: "token"), Array("project-secret".utf8), "a project's own login is kept")
+        let ownToken = try await own.get(key: "token")
+        XCTAssertEqual(ownToken, Array("project-secret".utf8), "a project's own login is kept")
         XCTAssertTrue(fileManager.fileExists(atPath: other.path), "other data is untouched")
         XCTAssertTrue(fileManager.fileExists(atPath: marker.path), "the done mark is written")
 
         // Second launch: a shared store that reappears is left alone.
         try await shared.set(value: Array("again".utf8), for: "token")
         XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: support))
-        XCTAssertEqual(try await shared.get(key: "token"), Array("again".utf8),
+        let sharedAgain = try await shared.get(key: "token")
+        XCTAssertEqual(sharedAgain, Array("again".utf8),
                        "once marked done, a later launch removes nothing more")
 
         // A crash that lost the mark: a later launch clears again and re-marks.
