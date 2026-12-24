@@ -5,8 +5,8 @@ const toBase64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i +=
 const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /** The keychain of one project's run. The project is fixed as the run
- *  starts: a run that ended can still finish what it had begun, and must
- *  find its own items then, not the next run's. */
+ *  starts, so whatever still calls it once another project runs finds its
+ *  own items, not that project's. */
 export function projectKeychain(storage, project) {
   const item = (key) => page + "project-keychain:" + JSON.stringify([project, key]);
   return {

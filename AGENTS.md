@@ -188,8 +188,8 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 ## Verifying
 
 - `bazel test //...`: the site-import tests (a page with a missing module
-  is silently blank; CI runs them), `project_runs_test` (what a stopped run
-  of the web page can still reach; CI too) and `templates_compile_test` (every
+  is silently blank; CI runs them), `project_runs_test` (the web page's
+  runs keep apart; CI too) and `templates_compile_test` (every
   template compiles and links against the Playground SDK with the host
   toolchain: a Mac's, so not in CI's container). On every change of isomer
   or a dependency.
