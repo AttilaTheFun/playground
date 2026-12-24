@@ -1,0 +1,13 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# The desktop run keychain (shared/desktop_host/DesktopRunLogins.swift): one
+# namespace per project id, and the crash-safe one-time removal of the old
+# shared store. Pure, so tested alone on Linux with a temporary folder, on
+# every pull request.
+swift_test(
+    name = "desktop_run_logins_test",
+    srcs = [
+        "DesktopRunLoginsTests.swift",
+        "//shared/desktop_host:DesktopRunLogins.swift",
+    ],
+)

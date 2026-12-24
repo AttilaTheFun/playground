@@ -7,6 +7,7 @@ import SwiftUI
 struct PlaygroundDesktopApp: App {
     init() {
         PlaygroundHost.service = DesktopHost()
+        DesktopRunLogins.clearSharedStoreOnce()
         // Isomer's desktop hosts have no bundle info yet: the About row's version.
         AppInfo.packagedVersion = DesktopFiles.version
         PlaygroundSurfaces.run = { onStopped in AnyView(DesktopRunSurface(onStopped: onStopped)) }
