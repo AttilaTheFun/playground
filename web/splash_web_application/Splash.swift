@@ -127,8 +127,8 @@ struct Para: View {
 }
 
 /// An example app embedded inline: the screen inside a phone-sized, rounded,
-/// bordered card with a shadow, usable in place, with a pencil that opens
-/// its source in the Playground.
+/// bordered card, usable in place, with a pencil that opens its source in
+/// the Playground.
 struct DemoCard<Content: View>: View {
     let title: String
     let template: String
@@ -150,8 +150,10 @@ struct DemoCard<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .frame(height: 560)
                 .clipShape(RoundedRectangle(cornerRadius: 28))
+                // No shadow for now: isomer (to 0.76) draws it with a filter, for
+                // which the iPhone's Safari paints a stray rectangle over
+                // the page's headline (#120).
                 .overlay(RoundedRectangle(cornerRadius: 28).stroke(Color.gray.opacity(0.35), lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.25), radius: 24, x: 0, y: 12)
                 .frame(maxWidth: 400)
             // The pencil sits beside the note, not over the example: the
             // example's own bar has the top-trailing corner (2048's new-game
