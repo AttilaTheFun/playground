@@ -68,7 +68,7 @@ struct SplashPage: View {
                 section("Get the apps") {
                     Para("The Playground is also an app of its own, and Isomer's Storybook shows what the framework draws, component by component. Both are free and open source.")
                     GetRow(platform: "Web", note: "Nothing to install.",
-                           title: "Open the Storybook", address: "https://attilathefun.github.io/isomer/app/")
+                           title: "Open the Storybook", address: "https://attilathefun.github.io/isomer/")
                     GetRow(platform: "Mac", note: "A signed and notarized disk image comes with each release.",
                            title: "Playground releases", address: "https://github.com/AttilaTheFun/playground/releases/latest")
                     GetRow(platform: "Android", note: "Not on Google Play. Each release has an APK, which Android asks you to allow.",
