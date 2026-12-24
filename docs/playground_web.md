@@ -234,23 +234,19 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 ## The site (`web/splash_web_application`)
 
-`Splash.swift` is the front page, a post headed "Your Swift App Everywhere":
-the goal (an iPhone or Mac app built for every platform, ideally unchanged),
-Apple's frameworks off Apple, the two kinds of renderer, Metal, compiled or
-WebAssembly, and what isn't there yet, with the example apps'
-own screens (`Counter.swift`, `Game2048.swift`, `Pokedex.swift` from
-`shared/sample_sources`, isomer's examples' `shared/example_application`,
-compiled into the splash) embedded INLINE as
-subviews in `DemoCard`s: a 400×560 rounded, bordered, shadowed frame you
-use in place and scroll past, with a pencil that opens that example's
-source in the Playground. The page's own pencil (top-right overlay) opens
-`Splash.swift`. Commands go through `platformCommand("splash", …)` (boot.js
-forwards unknown platform commands to `window.isoPlatformCommand`):
-`playground` opens `playground/`; `edit` opens
-`playground/?ISO_PLAYGROUND_TEMPLATE=This%20website`; `template:<name>` opens the
-Playground on that template (the Playground links OUT — it is not embedded
-in the page). The page's host injects the same browser services a
-Playground build gets (the Pokédex's network + file service).
+`Splash.swift` is the front page: a short page headed "Playground" saying
+what the repository is — an interactive development environment for Swift
+apps built with Isomer — with a primary button that opens the Playground at
+`app/`, a link to the GitHub repository, and one entry each for the Web,
+iPhone and iPad, Mac and Android builds (the latter three on the releases
+page). It is itself a small Isomer SwiftUI app compiled to wasm; the
+top-right pencil opens `Splash.swift` in the Playground, so it is also the
+"This website" template. Commands go through `platformCommand("splash", …)`
+(boot.js forwards unknown platform commands to `window.isoPlatformCommand`):
+`playground` opens `app/`; `edit` opens
+`app/?ISO_PLAYGROUND_TEMPLATE=This%20website`. The Playground links OUT — it
+is not embedded in the page, and the page needs no platform services of its
+own.
 
 Two phone reports fixed 2026-09-10: the page could not be touch-scrolled
 because `.overlay` / `.background` layers on the web were full-size
@@ -393,7 +389,7 @@ compile too (`@Observable`: tools/browser_toolchain/README.md "Macros").
   (`ui_tree`/`tap`/`type_text`/`submit`/`swipe` — `hot_runner.js` reads the
   hot host's retained tree and sends node events; verified with
   `tools/playground/cdp_eval.js` against `window.__playgroundHost`).
-- The splash page: demos + "edit this page".
+- The splash page: a short page linking to the apps, with "edit this page".
 - Sharing more of the Playground: the agent session + LLM client (iOS
   streams SSE over URLSession, the web goes through the host's `chat`),
   the composer with attachments, Settings.
