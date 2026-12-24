@@ -1,38 +1,19 @@
 import Foundation
 import XCTest
 
+#if !canImport(Security)
+import IsomerNativePlatformServices
+#endif
+
 /// `DesktopRunLogins` keeps each project's run logins under its own keychain
-/// namespace and removes the old shared "playground_run" store once. These
-/// check the per-project namespaces and that the one-time removal is
-/// crash-safe: it takes only the shared store, leaves every other keychain
-/// and file alone, and a second run (or one after a crash) removes nothing
-/// more.
+/// namespace and removes the old shared "playground_run" store once. The
+/// removal is checked against Isomer's own keychain service — not a folder
+/// the test makes — so a change to where Isomer stores logins can't let the
+/// test pass while deleting nothing. (Isomer's desktop keychain is file-based
+/// off Apple; on Apple it is the system keychain, and the desktop host does
+/// not run there, so the removal test is skipped under `canImport(Security)`.)
 final class DesktopRunLoginsTests: XCTestCase {
-    var base = URL(fileURLWithPath: "/")
-
-    override func setUpWithError() throws {
-        base = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("desktop-run-logins-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-    }
-
-    override func tearDownWithError() throws { try? FileManager.default.removeItem(at: base) }
-
-    private func makeKeychain(_ namespace: String, key: String = "token", value: String = "secret") throws {
-        let directory = DesktopRunLogins.keychainDirectory(in: base, namespace: namespace)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try value.write(to: directory.appendingPathComponent(key), atomically: true, encoding: .utf8)
-    }
-
-    private func exists(_ namespace: String) -> Bool {
-        FileManager.default.fileExists(atPath: DesktopRunLogins.keychainDirectory(in: base, namespace: namespace).path)
-    }
-
-    private var markerExists: Bool {
-        FileManager.default.fileExists(atPath: base.appendingPathComponent(".playground-cleared-shared-run-logins").path)
-    }
-
-    // MARK: namespaces — one per project id
+    // MARK: namespaces — one per project id, never the shared name
 
     func testEachProjectHasItsOwnNamespace() {
         let a = DesktopRunLogins.runKeychainNamespace(forProject: "11111111-A")
@@ -40,44 +21,64 @@ final class DesktopRunLoginsTests: XCTestCase {
         XCTAssertEqual(a, "playground_run.11111111-A")
         XCTAssertEqual(b, "playground_run.22222222-B")
         XCTAssertNotEqual(a, b, "two projects (even with the same name) run under different namespaces")
-        XCTAssertEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "playground_run")
+        // An empty id never resurrects the shared "playground_run" store.
+        XCTAssertEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "playground_run.unknown")
+        XCTAssertNotEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "playground_run")
     }
 
-    // MARK: the one-time removal
+    #if !canImport(Security)
+    // MARK: the one-time removal, against Isomer's real keychain service
 
-    func testRemovesOnlyTheSharedStoreAndMarksDone() throws {
-        try makeKeychain("playground_run")                 // the shared store
-        try makeKeychain("playground_run.project-a")        // a project's own
-        try "keep".write(to: base.appendingPathComponent("projects.json"), atomically: true, encoding: .utf8)
+    func testClearRemovesIsomersSharedStoreOnceAndKeepsEverythingElse() async throws {
+        let fileManager = FileManager.default
+        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+        let marker = support.appendingPathComponent(".playground-cleared-shared-run-logins")
+        let other = support.appendingPathComponent("run-logins-test-other.json")
+        let project = "playground_run.run-logins-test-\(UUID().uuidString)"
+        let shared = NativeKeychainService(namespace: "playground_run")
+        let own = NativeKeychainService(namespace: project)
 
-        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: base))
-        XCTAssertFalse(exists("playground_run"), "the shared store is gone")
-        XCTAssertTrue(exists("playground_run.project-a"), "a project's own store is untouched")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: base.appendingPathComponent("projects.json").path),
-                      "other data is untouched")
-        XCTAssertTrue(markerExists, "the done mark is written")
+        // Clean slate for the parts this test owns.
+        try? fileManager.removeItem(at: marker)
+        try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: "playground_run"))
+        try? await own.delete(key: "token")
+        defer {
+            try? fileManager.removeItem(at: marker)
+            try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: "playground_run"))
+            try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: project))
+            try? fileManager.removeItem(at: other)
+        }
+
+        // A login in the shared store, a login in a project's own store, and
+        // some other file — all through the real services / disk.
+        try await shared.set(value: Array("shared-secret".utf8), for: "token")
+        try await own.set(value: Array("project-secret".utf8), for: "token")
+        try "{}".write(to: other, atomically: true, encoding: .utf8)
+        _ = try await shared.get(key: "token")   // it is there to begin with
+
+        // First launch: the shared store goes; nothing else does.
+        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: support))
+        var sharedGone = false
+        do { _ = try await shared.get(key: "token") } catch { sharedGone = true }
+        XCTAssertTrue(sharedGone, "the shared store's login is gone")
+        XCTAssertEqual(try await own.get(key: "token"), Array("project-secret".utf8), "a project's own login is kept")
+        XCTAssertTrue(fileManager.fileExists(atPath: other.path), "other data is untouched")
+        XCTAssertTrue(fileManager.fileExists(atPath: marker.path), "the done mark is written")
+
+        // Second launch: a shared store that reappears is left alone.
+        try await shared.set(value: Array("again".utf8), for: "token")
+        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: support))
+        XCTAssertEqual(try await shared.get(key: "token"), Array("again".utf8),
+                       "once marked done, a later launch removes nothing more")
+
+        // A crash that lost the mark: a later launch clears again and re-marks.
+        try fileManager.removeItem(at: marker)
+        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: support))
+        var clearedAgain = false
+        do { _ = try await shared.get(key: "token") } catch { clearedAgain = true }
+        XCTAssertTrue(clearedAgain, "with the mark lost, a later launch removes the shared store again")
+        XCTAssertTrue(fileManager.fileExists(atPath: marker.path), "and re-writes the mark")
     }
-
-    func testSecondRunRemovesNothingMore() throws {
-        try makeKeychain("playground_run")
-        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: base))
-        XCTAssertFalse(exists("playground_run"))
-
-        // A shared store reappearing after the mark is set must be left alone:
-        // the one-time deletion has run, so a second launch deletes nothing.
-        try makeKeychain("playground_run", value: "new")
-        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: base))
-        XCTAssertTrue(exists("playground_run"), "once marked done, a later launch removes nothing more")
-    }
-
-    func testMarkIsSetOnlyAfterTheStoreIsGone() throws {
-        // A crash after the store was removed but before the mark was written:
-        // the next launch sees no mark, finds the store already gone, and just
-        // writes the mark — nothing else is touched.
-        try makeKeychain("playground_run.project-a")
-        XCTAssertFalse(markerExists)
-        XCTAssertTrue(DesktopRunLogins.clearSharedStore(in: base), "an absent shared store counts as cleared")
-        XCTAssertTrue(markerExists, "the mark is written once the store is gone")
-        XCTAssertTrue(exists("playground_run.project-a"), "a project's own store is untouched")
-    }
+    #endif
 }

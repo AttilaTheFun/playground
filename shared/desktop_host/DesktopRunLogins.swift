@@ -6,10 +6,12 @@ import Foundation
 
 enum DesktopRunLogins {
     /// The keychain namespace a project's run uses: its own, so one project's
-    /// run logins stay apart from another's. Empty id (no project) keeps the
-    /// old shared name, which `clearSharedStore` then removes.
+    /// run logins stay apart from another's. A run always has a project id; an
+    /// empty one (which shouldn't happen) gets a reserved name, never the old
+    /// shared "playground_run", so `clearSharedStore`'s deletion can't be
+    /// undone by a later run writing there again.
     static func runKeychainNamespace(forProject project: String) -> String {
-        project.isEmpty ? "playground_run" : "playground_run." + project
+        project.isEmpty ? "playground_run.unknown" : "playground_run." + project
     }
 
     /// The keychain directory a namespace's items live in (isomer's

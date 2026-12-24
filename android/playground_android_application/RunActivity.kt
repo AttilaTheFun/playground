@@ -82,7 +82,10 @@ class RunActivity : ComponentActivity() {
         // are its own (the pre-per-project shared "playground_run" store is
         // deleted once at first launch; see PlaygroundAndroidServices).
         val project = intent.getStringExtra(EXTRA_PROJECT) ?: ""
-        val namespace = if (project.isEmpty()) "playground_run" else "playground_run.$project"
+        // A run always has a project id; an empty one (which shouldn't happen)
+        // gets a reserved name, never the old shared "playground_run", so the
+        // deleted shared store can't come back.
+        val namespace = if (project.isEmpty()) "playground_run.unknown" else "playground_run.$project"
         val dependencies = PlatformServicesWasm.all(
             main, namespace, applicationContext,
             pickImage = ImagePickerHost::pick,
