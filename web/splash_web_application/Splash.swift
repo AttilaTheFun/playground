@@ -68,7 +68,8 @@ struct SplashPage: View {
                 section("Get the apps") {
                     Para("The Playground is also an app of its own, and Isomer's Storybook shows what the framework draws, component by component. Both are free and open source.")
                     GetRow(platform: "Web", note: "Nothing to install.",
-                           title: "Open the Storybook", address: "https://attilathefun.github.io/isomer/")
+                           title: "Open the Storybook", address: "https://attilathefun.github.io/isomer/",
+                           openPlayground: { send("playground") })
                     GetRow(platform: "Mac", note: "A signed and notarized disk image comes with each release.",
                            title: "Playground releases", address: "https://github.com/AttilaTheFun/playground/releases/latest")
                     GetRow(platform: "Android", note: "Not on Google Play. Each release has an APK, which Android asks you to allow.",
@@ -153,11 +154,18 @@ struct GetRow: View {
     let note: String
     let title: String
     let address: String
+    /// Opens the Playground beside this page, where it is one of the choices.
+    var openPlayground: (() -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(platform).font(.system(size: 17, weight: .semibold))
             Text(note).font(.system(size: 15)).foregroundColor(.secondary)
+            if let openPlayground {
+                Button("Open the Playground", action: openPlayground)
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 15))
+            }
             Link(title, destination: URL(string: address)!).font(.system(size: 15))
         }
     }
