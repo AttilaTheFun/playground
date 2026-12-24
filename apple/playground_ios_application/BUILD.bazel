@@ -99,6 +99,8 @@ assemble_directory(
         "@isomer//wasm/libraries/swift_ui:runtime/file_system.js": "runtime/file_system.js",
         "@isomer//wasm/libraries/swift_ui:runtime/network.js": "runtime/network.js",
         "@isomer//wasm/libraries/swift_ui:runtime/haptics.js": "runtime/haptics.js",
+        # The maps the page draws for a build (isomer 0.76).
+        "@isomer//wasm/libraries/swift_ui:runtime/map_surface.js": "runtime/map_surface.js",
         # Image sources the renderer resolves (decoded images, isomer 0.19).
         "@isomer//wasm/libraries/swift_ui:runtime/raster.js": "runtime/raster.js",
     },

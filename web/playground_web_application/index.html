@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="isomer-version" content="0.59.0">
+  <meta name="isomer-version" content="0.60.0">
   <title>Isomer Playground</title>
   <link rel="icon" type="image/png" href="./assets/Playground-1024.png">
   <link rel="apple-touch-icon" href="./assets/Playground-1024.png">
@@ -113,11 +113,14 @@
     // The services the USER's build sees while it runs. Its network and files
     // are Foundation's (the runtime's fetch and IndexedDB), its home its
     // project's (hot_runner.js passes the bundle identifier).
+    // Its keychain is its project's too.
+    const runKeychain = (key) => sandbox + "project-keychain:" + JSON.stringify([runProject, key]);
+    let runProject = "";
     const runDependencies = {
       keychain: Dependencies.keychainService(() => ({
-        async get(key) { const v = localStorage.getItem(sandbox + "run-keychain:" + key); if (v === null) throw new Error("absent"); return fromBase64(v); },
-        async set(value, key) { localStorage.setItem(sandbox + "run-keychain:" + key, toBase64(value)); },
-        async delete(key) { localStorage.removeItem(sandbox + "run-keychain:" + key); },
+        async get(key) { const v = localStorage.getItem(runKeychain(key)); if (v === null) throw new Error("absent"); return fromBase64(v); },
+        async set(value, key) { localStorage.setItem(runKeychain(key), toBase64(value)); },
+        async delete(key) { localStorage.removeItem(runKeychain(key)); },
       })),
       analytics: Dependencies.analyticsService(() => ({ track(event) { console.log("[analytics]", event); } })),
       configuration: Dependencies.configurationService(() => ({ flag(key) { return key === "promo_banner"; } })),
@@ -193,9 +196,11 @@
         if (!lastBuild) throw new Error("no successful build yet");
         // The page's ISO_ variables (its ?ISO_… query: a proof's launch,
         // ISO_PLAYGROUND_CANNED_NETWORK among them) go on to the run, as
-        // the other hosts hand a run the app's own.
-        const environment = Object.fromEntries(
-          [...new URLSearchParams(location.search)].filter(([name]) => name.startsWith("ISO_")));
+        // the other hosts hand a run the app's own, less any named for a
+        // secret (GuestAccess in isomer has the same rule).
+        const environment = Object.fromEntries([...new URLSearchParams(location.search)]
+          .filter(([name]) => name.startsWith("ISO_") && !/token|key|secret|password/i.test(name)));
+        runProject = project;
         return runner.run(lastBuild, "dev.isomer.playground.run." + project, environment);
       },
       stop() { runner.stop(); },
