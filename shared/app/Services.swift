@@ -40,9 +40,6 @@ public protocol PlaygroundHostService {
     func webRunSite() -> String
     /// The last successful build's wasm file, "" before one.
     func lastBuildPath() -> String
-    /// The running build's file sandbox, which a web run serves read-only
-    /// (its imported assets), "" when it has none.
-    func runSandboxPath() -> String
     /// The running build's log lines (load status, print() output).
     func logs() -> String
     /// "wasm" (in-browser toolchain), "dev" (compile server), or "none: <why>".

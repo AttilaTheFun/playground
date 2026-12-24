@@ -1,0 +1,11 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# Which file a web-run request maps to (shared/app/WebRunPath.swift): pure,
+# so tested alone on Linux with a temporary folder, on every pull request.
+swift_test(
+    name = "web_run_server_test",
+    srcs = [
+        "WebRunPathTests.swift",
+        "//shared/app:WebRunPath.swift",
+    ],
+)

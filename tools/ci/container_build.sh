@@ -131,7 +131,8 @@ tests=()
 has web && tests+=(//apple/playground_ios_application:playground_site_imports_test
                    //web/splash_web_application:site_imports_test
                    //tests/project_runs:project_runs_test
-                   //tests/template_arrivals:template_arrivals_test)
+                   //tests/template_arrivals:template_arrivals_test
+                   //tests/web_run_server:web_run_server_test)
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"

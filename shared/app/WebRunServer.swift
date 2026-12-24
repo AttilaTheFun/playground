@@ -1,8 +1,8 @@
 // "Run on the web": a tiny HTTP server on this device's loopback interface,
 // the same on the iPhone, the Mac and Android. It serves the host's bundled
 // web-run site (index.html, the DOM renderer, the generic iso_hot host,
-// hot_host.js; `PlaygroundHostService.webRunSite`), the last build as
-// /app.wasm and the run's sandbox read-only under /sandbox/. The shell shows
+// hot_host.js; `PlaygroundHostService.webRunSite`) and the current build as
+// /app.wasm, each run at its own address, and nothing else. The shell shows
 // the page in its web-run sheet (WebRunSheet, the Isomer module's WebView),
 // whose engine instantiates the reactor with its own WebAssembly and mounts
 // it as real DOM. The iPhone's and the Mac's web view engine (WebViewEngine)
@@ -23,12 +23,10 @@ extension PlaygroundHostService {
         }
         let site = webRunSite()
         guard !site.isEmpty else { throw WebRunError("this app carries no web-run page") }
-        let sandbox = runSandboxPath()
-        guard let page = WebRunServer.shared.publish(
-            wasm: wasm, site: URL(fileURLWithPath: site),
-            sandbox: sandbox.isEmpty ? nil : URL(fileURLWithPath: sandbox))
+        guard let page = WebRunServer.shared.publish(wasm: wasm, site: URL(fileURLWithPath: site))
         else { throw WebRunError("the in-app web server did not start") }
-        playgroundLog("[web-run] \(page.absoluteString)")
+        // The port only: the address carries the run's own secret.
+        playgroundLog("[web-run] serving on port \(page.port ?? 0)")
         return page
     }
 }
@@ -54,22 +52,26 @@ final class WebRunServer: @unchecked Sendable {
     private let lock = NSLock()
     private var wasm = Data()
     private var site: URL?
-    private var sandbox: URL?
+    /// The current run's own path prefix, the first component of every URL the
+    /// page is given. A fresh one each publish, so only the page this server is
+    /// serving now is answered and an earlier run's page, or another program on
+    /// this device that reaches the loopback port, is not.
+    private var secret = ""
     /// The listening socket's port, 0 while none listens.
     private var port: UInt16 = 0
 
-    /// Serves `wasm` as /app.wasm beside `site`'s files (and `sandbox`'s under
-    /// /sandbox/), listening first if no listener is up; answers the page's URL.
-    func publish(wasm: Data, site: URL, sandbox: URL? = nil) -> URL? {
-        let port = lock.withLock {
+    /// Serves `wasm` as /app.wasm beside `site`'s files, listening first if no
+    /// listener is up; answers the page's URL, carrying the run's own prefix.
+    func publish(wasm: Data, site: URL) -> URL? {
+        let (port, secret) = lock.withLock { () -> (UInt16, String) in
             self.wasm = wasm
             self.site = site
-            self.sandbox = sandbox
+            self.secret = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             if self.port == 0 { self.port = Self.startListening(serving: self) }
-            return self.port
+            return (self.port, self.secret)
         }
         guard port != 0 else { return nil }
-        return URL(string: "http://127.0.0.1:\(port)/index.html")
+        return URL(string: "http://127.0.0.1:\(port)/\(secret)/index.html")
     }
 
     /// The listener stopped (iOS reclaims a suspended app's sockets): the next
@@ -90,28 +92,19 @@ final class WebRunServer: @unchecked Sendable {
         }
     }
 
-    /// The answer to a request's target (its path, and any query).
+    /// The answer to a request's target (its path, and any query). Which file
+    /// (if any) the target names is decided by `WebRunPath.route`, so that a
+    /// request reaches only the bundled page's files or the current build.
     fileprivate func respond(to target: String) -> Response {
-        let path = target == "/" ? "/index.html" : String(target.prefix { $0 != "?" })
-        guard !path.contains("..") else { return Response(status: "400 Bad Request") }
-        let (wasm, site, sandbox) = lock.withLock { (self.wasm, self.site, self.sandbox) }
-        if path == "/app.wasm" {
+        let (wasm, site, secret) = lock.withLock { (self.wasm, self.site, self.secret) }
+        switch WebRunPath.route(target: target, secret: secret, site: site) {
+        case .build:
             return wasm.isEmpty ? .notFound("no build") : Response(type: "application/wasm", body: wasm)
+        case .file(let url):
+            return Self.file(url)
+        case .notFound:
+            return .notFound()
         }
-        // The project sandbox (imported assets): /sandbox/<path>, and
-        // /sandbox-list/<dir> as newline-separated names.
-        for (prefix, listing) in [("/sandbox/", false), ("/sandbox-list/", true)] where path.hasPrefix(prefix) {
-            guard let sandbox else { return .notFound("no sandbox") }
-            let relative = String(path.dropFirst(prefix.count)).removingPercentEncoding ?? ""
-            let file = sandbox.appendingPathComponent(relative)
-            if listing {
-                let names = ((try? FileManager.default.contentsOfDirectory(atPath: file.path)) ?? []).sorted()
-                return Response(body: Data(names.joined(separator: "\n").utf8))
-            }
-            return Self.file(file)
-        }
-        guard let site else { return .notFound() }
-        return Self.file(site.appendingPathComponent(String(path.dropFirst())))
     }
 
     private static func file(_ url: URL) -> Response {
@@ -242,7 +235,7 @@ private extension Array where Element == UInt8 {
 final class WebRunServer: Sendable {
     static let shared = WebRunServer()
 
-    func publish(wasm: Data, site: URL, sandbox: URL? = nil) -> URL? { nil }
+    func publish(wasm: Data, site: URL) -> URL? { nil }
 }
 
 #endif

@@ -64,7 +64,6 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
     func signIn() async throws -> String { throw HostError("no sign-in here") }
     func webRunSite() -> String { "" }
     func lastBuildPath() -> String { "" }
-    func runSandboxPath() -> String { "" }
     func legacyFiles() -> String { "{}" }
     func legacyKey() -> String { "" }
     func forgetLegacyKey() {}
