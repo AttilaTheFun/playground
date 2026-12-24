@@ -133,6 +133,8 @@ has web && tests+=(//apple/playground_ios_application:playground_site_imports_te
                    //tests/project_runs:project_runs_test
                    //tests/template_arrivals:template_arrivals_test
                    //tests/web_run_server:web_run_server_test)
+# Pure, builds on Linux regardless of platform: the desktop run keychain.
+tests+=(//tests/desktop_run_logins:desktop_run_logins_test)
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"

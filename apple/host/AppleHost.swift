@@ -89,7 +89,7 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     func run(project: String) async throws -> String {
         guard let wasm = lastBuild else { throw HostError("nothing built yet") }
         await MainActor.run {
-            AppleRun.shared.start(.init(wasm: wasm, label: "run", name: project, environment: [:]))
+            AppleRun.shared.start(.init(wasm: wasm, label: "run", projectID: project, environment: [:]))
         }
         return "running"
     }

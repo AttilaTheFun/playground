@@ -22,8 +22,9 @@ final class AppleRun {
         let id = UUID()
         var wasm: Data
         var label: String
-        /// Names the guest's home and its keychain namespace.
-        var name: String
+        /// The project's id: names the guest's home, bundle id and keychain
+        /// namespace, so each project's run keeps its files and logins apart.
+        var projectID: String
         /// KEY=VALUE variables the guest is given (WasmKitRuntime forwards
         /// the process's ISO_ ones when it instantiates).
         var environment: [String: String]
@@ -66,9 +67,9 @@ final class AppleRun {
         }
         let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("runs", isDirectory: true)
-            .appendingPathComponent(run.name, isDirectory: true)
+            .appendingPathComponent(run.projectID, isDirectory: true)
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        let bundleIdentifier = "dev.isomer.playground.run." + run.name
+        let bundleIdentifier = "dev.isomer.playground.run." + run.projectID
         let engine = Engine.chosen
         timings = nil
         // The engine, timed (TimedEngine) whichever it is. WasmKit's gets the
@@ -259,7 +260,7 @@ struct AppleRunSurface: View {
                     provider: DataBundleProvider(wasm: current.wasm, label: current.label),
                     ffiModulePrefix: platformServicesFFIPrefix,
                     dependencies: applePlatformDependencies(
-                        namespace: "playground." + current.name,
+                        namespace: "playground." + current.projectID,
                         flags: ["promo_banner": true],
                         analytics: { NSLog("[playground] analytics %@", $0) }),
                     renderer: run.renderer

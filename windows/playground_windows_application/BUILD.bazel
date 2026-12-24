@@ -42,7 +42,7 @@ swift_binary(
 # A build's window (WindowsWasmApp: WasmKit, MetalRenderer over Direct3D 11).
 swift_binary(
     name = "playground_wasm_loader",
-    srcs = ["//shared/desktop_host:PlaygroundWasmLoader.swift"],
+    srcs = ["//shared/desktop_host:loader_srcs"],
     copts = ["-parse-as-library"],
     linkopts = _GUI_LINKOPTS,
     module_name = "PlaygroundWasmLoader",

@@ -10,7 +10,20 @@ filegroup(
     srcs = [
         "DesktopApp.swift",
         "DesktopHost.swift",
+        "DesktopRunLogins.swift",
     ],
 )
 
-exports_files(["PlaygroundWasmLoader.swift"])
+# The loader (a separate binary) needs the run-keychain namespace helper too.
+filegroup(
+    name = "loader_srcs",
+    srcs = [
+        "DesktopRunLogins.swift",
+        "PlaygroundWasmLoader.swift",
+    ],
+)
+
+exports_files([
+    "DesktopRunLogins.swift",
+    "PlaygroundWasmLoader.swift",
+])

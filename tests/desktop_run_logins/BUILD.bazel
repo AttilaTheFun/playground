@@ -1,0 +1,23 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+# The desktop run keychain (shared/desktop_host/DesktopRunLogins.swift): one
+# namespace per project id, and the crash-safe one-time removal of the old
+# shared store. The removal is checked against Isomer's own keychain service
+# (IsomerNativePlatformServices), not a folder the test makes, so a change to
+# where Isomer stores logins can't let the test pass while deleting nothing.
+# Desktop-only (that service is linux/macos/windows); run on Linux on every
+# pull request.
+swift_test(
+    name = "desktop_run_logins_test",
+    srcs = [
+        "DesktopRunLoginsTests.swift",
+        "//shared/desktop_host:DesktopRunLogins.swift",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:macos": [],
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["@isomer//shared/platform_services:native_dependencies"],
+)

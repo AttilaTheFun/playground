@@ -12,13 +12,18 @@ struct PlaygroundWasmLoader {
     static func main() {
         let arguments = CommandLine.arguments
         guard arguments.count >= 2, let data = FileManager.default.contents(atPath: arguments[1]) else {
-            print("usage: \(arguments.first ?? "playground_wasm_loader") <reactor.wasm>")
+            print("usage: \(arguments.first ?? "playground_wasm_loader") <reactor.wasm> [project-id]")
             exit(2)
         }
+        // One keychain namespace per project id, so a project's run logins are
+        // its own. The shared "playground_run" store from before this is
+        // deleted once by the app (DesktopRunLogins).
+        let project = arguments.count >= 3 ? arguments[2] : ""
+        let namespace = DesktopRunLogins.runKeychainNamespace(forProject: project)
         #if os(Windows)
-        WindowsWasmApp.run(wasmBytes: [UInt8](data), namespace: "playground_run")
+        WindowsWasmApp.run(wasmBytes: [UInt8](data), namespace: namespace)
         #else
-        LinuxWasmApp.run(wasmBytes: [UInt8](data), namespace: "playground_run")
+        LinuxWasmApp.run(wasmBytes: [UInt8](data), namespace: namespace)
         #endif
     }
 }
