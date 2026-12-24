@@ -111,6 +111,9 @@ struct SplashPage: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundColor(.accentColor)
                 .padding(.top, 4)
+            Button { send("playground") } label: { Label("Open the Playground", systemImage: "play.fill") }
+                .buttonStyle(.borderedProminent)
+                .padding(.vertical, 4)
             HStack(spacing: 20) {
                 Link("Isomer on GitHub", destination: URL(string: "https://github.com/AttilaTheFun/isomer")!)
                 Link("Playground on GitHub", destination: URL(string: "https://github.com/AttilaTheFun/playground")!)
