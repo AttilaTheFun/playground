@@ -1,12 +1,16 @@
-"""A static site of one page, for combine_sites."""
+"""A small static site, for combine_sites."""
 
 def _page_site_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run_shell(
-        inputs = [ctx.file.page],
+        inputs = [ctx.file.page] + [target.files.to_list()[0] for target in ctx.attr.files],
         outputs = [out],
-        arguments = [ctx.file.page.path, out.path],
-        command = 'cp "$1" "$2/index.html"',
+        arguments = [out.path, ctx.file.page.path, "index.html"] + [
+            argument
+            for target, name in ctx.attr.files.items()
+            for argument in (target.files.to_list()[0].path, name)
+        ],
+        command = 'out="$1"; shift; while [ $# -gt 0 ]; do cp "$1" "$out/$2" || exit 1; shift 2; done',
         mnemonic = "PageSite",
     )
     return [DefaultInfo(files = depset([out]))]
@@ -19,6 +23,10 @@ page_site = rule(
             mandatory = True,
             doc = "The page, the site's index.html.",
         ),
+        "files": attr.label_keyed_string_dict(
+            allow_files = True,
+            doc = "Other files (one each) and their names in the site.",
+        ),
     },
-    doc = "A site directory whose index.html is `page`.",
+    doc = "A site directory whose index.html is `page`, with `files` beside it.",
 )

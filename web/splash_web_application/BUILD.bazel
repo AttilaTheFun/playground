@@ -41,9 +41,11 @@ isomer_web_app(
     swift_library = ":splash_lib",
 )
 
-# The Playground's address until 0.60, which sends its links on to app/.
+# The Playground's address until 0.60, which sends its links on to app/ and
+# tells a page still open from before to reload.
 page_site(
     name = "moved",
+    files = {"moved_compiler_worker.js": "compiler_worker.js"},
     page = "moved.html",
 )
 
