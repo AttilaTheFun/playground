@@ -525,7 +525,7 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/playground-site.tar.gz" \
             "https://github.com/$GITHUB_REPOSITORY/releases/$path/playground-site.tar.gz"
           tar -xzf "$RUNNER_TEMP/playground-site.tar.gz" -C "$RUNNER_TEMP/site"
-          test -f "$RUNNER_TEMP/site/index.html" && test -f "$RUNNER_TEMP/site/playground/index.html" && test -f "$RUNNER_TEMP/site/playground/toolchain/manifest.json"
+          test -f "$RUNNER_TEMP/site/index.html" && test -f "$RUNNER_TEMP/site/app/index.html" && test -f "$RUNNER_TEMP/site/app/toolchain/manifest.json"
           # What upload-pages-artifact makes: the site as one plain tar in
           # an artifact named github-pages, which deploy-pages takes.
           tar -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/site" --exclude=.git --exclude=.github .
@@ -537,5 +537,15 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: The site deployed
+        id: deploy
         if: env.PAGES == 'true'
+        # GitHub may not list the site just uploaded for a second or so,
+        # and deploy-pages asks only once: the steps below try again.
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: A moment, for GitHub to list the uploaded site
+        if: ${{ env.PAGES == 'true' && steps.deploy.outcome == 'failure' }}
+        run: sleep 30
+      - name: The site deployed, tried again
+        if: ${{ env.PAGES == 'true' && steps.deploy.outcome == 'failure' }}
         uses: actions/deploy-pages@v4

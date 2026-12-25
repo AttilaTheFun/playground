@@ -1,10 +1,10 @@
-// The Isomer site's front page — a post about the framework, written in
-// Isomer's SwiftUI and compiled to wasm, with the example apps embedded
-// INLINE as subviews (the same Counter / 2048 / Pokédex sources every example
-// app ships) inside framed cards you can use and scroll past. The pencil in
-// each card's corner (and in the page's corner) opens the Playground on that
-// source; the page's host handles the commands (`template:<name>`, `edit`,
-// `playground`).
+// The Playground site's front page: a short page saying what the repository
+// is — an interactive development environment for Swift apps built with
+// Isomer — with a link to the repository and to each Playground app (the web
+// client at app/, and the iPhone, Mac and Android builds on the releases
+// page). It is itself a small Swift app compiled to wasm; the pencil opens it
+// in the Playground, so it is also the "This website" template. Commands go
+// through platformCommand("splash", …) (index.html handles them).
 
 import SwiftUI
 import Isomer
@@ -17,60 +17,33 @@ struct SplashApp: App {
 struct SplashPage: View {
     @State private var command = ""
     @State private var commandCount = 0
-    /// The Pokédex's caught record (kept in the app's Application Support).
-    @State private var pokedex = PokedexStore()
+
+    private let repository = "https://github.com/AttilaTheFun/playground"
+    private let releasesLatest = "https://github.com/AttilaTheFun/playground/releases/latest"
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 36) {
+            VStack(alignment: .leading, spacing: 28) {
                 header
-                section("What it is") {
-                    Para("Isomer is a reimplementation of SwiftUI. Apps are written against Apple's SwiftUI API — `import SwiftUI`, `@State`, `NavigationStack`, `List`, gestures, animations — and the same source compiles for every platform: on iOS and macOS it is Apple's SwiftUI, and everywhere else (the web, Android, Linux, Windows) it is this reimplementation, which turns the view tree into a compact render tree and hands it to a renderer.")
-                    Para("The whole page you are reading is one of those apps, running as WebAssembly in your browser. So are the examples below — they are the example apps' own screens, embedded here as ordinary subviews. Try them; then press the pencil to open the source in the Playground.")
-                    DemoCard(title: "Counter", template: "Counter", note: "State and a button — the smallest app.", send: send) {
-                        NavigationStack { CounterScreen() }
-                    }
-                }
-                section("How it works: one tree, pluggable renderers") {
-                    Para("Every frame, the app's SwiftUI body builds a render tree: stacks, text, images, shapes, scroll views, inputs, navigation chrome. It is diffed and serialized as patches in a small protobuf wire format, and a renderer applies it. Renderers are pluggable and come in two kinds.")
-                    Para("Component-system renderers build the platform's own components from the tree — the DOM on the web (this page), Jetpack Compose or classic Views on Android, SwiftUI or UIKit views on Apple when a feature runs as a bundle inside a native app. They get the platform's native feel for free: real text fields, real scrolling, real navigation bars.")
-                    Para("The self-drawing renderer, MetalRenderer, draws everything itself — layout, text, chrome — identically on every backend, for hosts without a component system or for pixel-identical output across platforms.")
-                    DemoCard(title: "2048", template: "2048", note: "Drag gestures, GeometryReader layout, withAnimation — swipe the board.", send: send) {
-                        NavigationStack { Game2048Screen() }
-                    }
-                }
-                section("Compiled, or WebAssembly") {
-                    Para("The same Swift ships two ways. Compiled, it links straight into the app for the platform's native performance. As WebAssembly, it becomes a self-contained feature bundle a host runs in a wasm engine — WasmKit, JavaScriptCore, or the browser — which is what makes hot reload possible: a native iOS or Android app can swap a feature's bundle live, and a phone can pull new versions of an app as they are published.")
-                    Para("In the browser it goes one step further: the Playground compiles Swift itself, in the page, with swift-frontend and wasm-ld compiled to WebAssembly. Edit this page there and Run, and the site recompiles without leaving the browser.")
-                }
-                section("Pluggable GPUs") {
-                    Para("MetalRenderer draws through Metal's own API on every platform: Apple's Metal on Apple, and Isomer Metal elsewhere, on OpenGL ES on Android (with an OpenGL ES 2 fallback), WebGPU in the browser and Direct3D 11 on Windows. The same Metal drawing powers SwiftMap, an OpenStreetMap renderer that drops into Isomer apps as a map view on every platform.")
-                }
-                section("Apple's frameworks, everywhere") {
-                    Para("Apps reach the network and their files the way they do on Apple platforms: URLSession, FileManager and UserDefaults from Foundation, with models made @Observable. Off Apple those are Isomer's own Foundation and Observation, in Swift — URLSession over the browser's fetch here and Android's HTTP client there, an app's files in the browser's storage or on disk — so the same source runs everywhere.")
-                    Para("The Pokédex below loads its list and artwork with URLSession and remembers which Pokémon you have caught in a file in its Application Support — in your browser's storage here, on disk in the native apps.")
-                    DemoCard(title: "Pokédex", template: "Pokédex", note: "URLSession and a file kept in Application Support.", send: send) {
-                        NavigationStack { PokedexScreen() }.environment(pokedex)
-                    }
-                }
-                section("Try it") {
-                    Para("The Playground is a Swift compiler and an agent in a static web page: describe an app, and it writes the SwiftUI, compiles it in your browser, fixes its own errors, and runs it. Or open this page's source and change it.")
-                    HStack(spacing: 12) {
-                        Button { send("playground") } label: { Label("Open the Playground", systemImage: "play.fill") }
-                            .buttonStyle(.borderedProminent)
-                        Button { send("edit") } label: { Label("Edit this page", systemImage: "pencil") }
-                            .buttonStyle(.bordered)
-                    }
+                section("Get the Playground") {
+                    GetRow(platform: "Web", note: "Runs in your browser. Nothing to install.",
+                           action: ("Open in your browser", { send("playground") }))
+                    GetRow(platform: "iPhone and iPad", note: "Each release has an IPA. It isn't on the App Store, so you sign it yourself with your own Apple account before installing.",
+                           link: ("Latest release", releasesLatest))
+                    GetRow(platform: "Mac", note: "A signed, notarized disk image comes with each release.",
+                           link: ("Latest release", releasesLatest))
+                    GetRow(platform: "Android", note: "Not on Google Play. Each release has an APK, which Android asks you to allow.",
+                           link: ("Latest release", releasesLatest))
                 }
                 footer
             }
-            .frame(maxWidth: 760)
+            .frame(maxWidth: 680)
             .padding(.horizontal, 24)
             .padding(.vertical, 36)
             .frame(maxWidth: .infinity)
         }
         .overlay(alignment: .topTrailing) {
-            // The page's own pencil: this file, in the Playground.
+            // The page's own pencil: opens this file in the Playground.
             Button { send("edit") } label: { Image(systemName: "pencil") }
                 .buttonStyle(.bordered)
                 .accessibilityLabel("Edit this page")
@@ -89,12 +62,15 @@ struct SplashPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Isomer").font(.system(size: 44, weight: .bold))
-            Text("SwiftUI, everywhere.").font(.system(size: 26, weight: .semibold)).foregroundColor(.secondary)
-            Text("This website is written in SwiftUI. You can edit it and re-compile the code without leaving the page.")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(.accentColor)
-                .padding(.top, 4)
+            Text("Playground").font(.system(size: 44, weight: .bold))
+            Text("An interactive development environment for Swift apps built with Isomer.")
+                .font(.system(size: 20, weight: .semibold)).foregroundColor(.secondary)
+            Text("Write a Swift app and run it right in your browser, or get the app for your platform. Its agent can build and fix an app for you, or open any project and edit it yourself.")
+                .font(.system(size: 17)).lineSpacing(5)
+            Button { send("playground") } label: { Label("Open in your browser", systemImage: "play.fill") }
+                .buttonStyle(.borderedProminent)
+                .padding(.vertical, 4)
+            Link("Playground on GitHub", destination: URL(string: repository)!).font(.system(size: 15))
         }
     }
 
@@ -108,62 +84,32 @@ struct SplashPage: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
-            Text("Isomer · SwiftUI reimplementation · wasm, Android, Linux, Windows, Apple")
+            Text("Playground · an Isomer app for iPhone, iPad, Mac, Android and the web")
                 .font(.footnote).foregroundColor(.secondary)
         }
     }
 }
 
-/// A paragraph of the post.
-struct Para: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).font(.system(size: 17)).lineSpacing(5)
-    }
-}
-
-/// An example app embedded inline: the screen inside a phone-sized, rounded,
-/// bordered card with a shadow, usable in place, with a pencil that opens
-/// its source in the Playground.
-struct DemoCard<Content: View>: View {
-    let title: String
-    let template: String
+/// Where to get the Playground on one platform, and what to expect there. It
+/// shows either an in-page action (the web client) or a link (a release).
+struct GetRow: View {
+    let platform: String
     let note: String
-    let send: (String) -> Void
-    let content: Content
-
-    init(title: String, template: String, note: String, send: @escaping (String) -> Void, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.template = template
-        self.note = note
-        self.send = send
-        self.content = content()
-    }
+    var action: (title: String, run: () -> Void)? = nil
+    var link: (title: String, address: String)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .frame(height: 560)
-                .clipShape(RoundedRectangle(cornerRadius: 28))
-                .overlay(RoundedRectangle(cornerRadius: 28).stroke(Color.gray.opacity(0.35), lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.25), radius: 24, x: 0, y: 12)
-                .frame(maxWidth: 400)
-            // The pencil sits beside the note, not over the example: the
-            // example's own bar has the top-trailing corner (2048's new-game
-            // button lives there), and a page control laid over an app's
-            // control is two things in one place.
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(note).font(.footnote).foregroundColor(.secondary)
-                Spacer(minLength: 0)
-                Button { send("template:" + template) } label: { Image(systemName: "pencil") }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Edit \(title) in the Playground")
-                    .accessibilityIdentifier("edit-" + template)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(platform).font(.system(size: 17, weight: .semibold))
+            Text(note).font(.system(size: 15)).foregroundColor(.secondary)
+            if let action {
+                Button(action.title, action: action.run)
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 15))
             }
-            .frame(maxWidth: 400)
+            if let link {
+                Link(link.title, destination: URL(string: link.address)!).font(.system(size: 15))
+            }
         }
-        .padding(.vertical, 6)
     }
 }

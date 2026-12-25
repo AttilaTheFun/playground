@@ -4,11 +4,15 @@
 // for the agent's `logs` tool.
 import { runHotBundle } from "./hot_host.js";
 
-export function createRunner({ dependencies, projectHost }) {
+// `dependencies(project)` makes a run's services; `onStop` runs as a run
+// ends, before the next one starts.
+export function createRunner({ dependencies, projectHost, onStop }) {
   let overlay = null;
   let handle = null;
   let lines = [];
-  const log = (line) => { lines.push(line); if (lines.length > 400) lines.shift(); };
+  // Counts the stops, so a run that was loading knows it has been stopped.
+  let stops = 0;
+  let loading = null;
   // The build's DOM lives in `container`; it is parked in the app's run
   // surface (the Playground's full-screen cover) when one is mounted, and
   // in the fallback overlay (its own Stop bar) otherwise — the headless
@@ -60,26 +64,37 @@ export function createRunner({ dependencies, projectHost }) {
     return overlay;
   }
 
-  // `bundleIdentifier` names the build's home: its files (FileManager's,
-  // kept in IndexedDB) and UserDefaults, one per project; `environment`
-  // is the guest's added variables.
-  async function run(wasm, bundleIdentifier, environment = {}) {
+  // The project names the build's home: its files (FileManager's, kept in
+  // IndexedDB), UserDefaults and secure items; `environment` is the guest's
+  // added variables.
+  async function run(wasm, project, environment = {}) {
     stop();
-    lines = [];
-    container.innerHTML = "";
+    const started = stops;
+    const own = lines = [];
+    const log = (line) => { own.push(line); if (own.length > 400) own.shift(); };
+    // One run loads at a time, as they share the container: one stopped as
+    // it loaded is ended here once it's up, before the next one starts.
+    const stillWanted = () => { if (started !== stops) throw new Error("the run was stopped as it started"); };
+    while (loading) await loading;
+    stillWanted();
     if (!surface) fallbackTimer = setTimeout(() => { fallbackTimer = null; if (handle && !surface) showFallback(); }, 800);
+    let loaded;
+    loading = new Promise((resolve) => { loaded = resolve; });
     try {
-      handle = await runHotBundle({
+      const running = await runHotBundle({
         wasm,
         // The shell and the project have independent rendering surfaces.
         webGPUHost: await projectHost?.(),
         container,
-        dependencies,
-        bundleIdentifier,
+        dependencies: dependencies(project),
+        bundleIdentifier: "dev.isomer.playground.run." + project,
         environment,
         onLog: (line) => log(line),
         onStatus: (status) => log("[status] " + status),
       });
+      if (started !== stops) { running.stop(); container.innerHTML = ""; }
+      stillWanted();
+      handle = running;
       log("[status] Loaded run");
       const resize = () => handle && handle.resize(container.clientWidth, container.clientHeight);
       resize();
@@ -91,10 +106,14 @@ export function createRunner({ dependencies, projectHost }) {
     } catch (error) {
       log("[status] Load failed: " + error);
       throw error;
+    } finally {
+      loading = null;
+      loaded();
     }
   }
 
   function stop() {
+    stops += 1;
     if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
     const wasRunning = !!handle;
     if (handle) {
@@ -103,6 +122,7 @@ export function createRunner({ dependencies, projectHost }) {
     }
     container.innerHTML = "";
     if (overlay) overlay.style.display = "none";
+    onStop?.();
     if (wasRunning && surfaceSend) surfaceSend("stopped");
   }
 

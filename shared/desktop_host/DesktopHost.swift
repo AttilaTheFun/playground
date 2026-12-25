@@ -42,13 +42,15 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
 
     func toolchainStatus() -> String { DesktopCompiler.status }
 
-    /// A build in the loader's window: its bytes in a file of their own.
+    /// A build in the loader's window: its bytes in a file of their own. The
+    /// project id names the run's keychain namespace, so each project's run
+    /// logins stay apart.
     private func start(_ bytes: Data, project: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("playground-runs", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(project.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".wasm")
         try bytes.write(to: file)
-        try await MainActor.run { try DesktopRun.shared.start(reactor: file, environment: [:]) }
+        try await MainActor.run { try DesktopRun.shared.start(reactor: file, project: project, environment: [:]) }
     }
 
     func run(project: String) async throws -> String {
@@ -64,7 +66,6 @@ final class DesktopHost: PlaygroundHostService, @unchecked Sendable {
     func signIn() async throws -> String { throw HostError("no sign-in here") }
     func webRunSite() -> String { "" }
     func lastBuildPath() -> String { "" }
-    func runSandboxPath() -> String { "" }
     func legacyFiles() -> String { "{}" }
     func legacyKey() -> String { "" }
     func forgetLegacyKey() {}
@@ -103,7 +104,7 @@ enum DesktopFiles {
     /// is packaged), else the version this source was committed at.
     static var version: String {
         resource("version.txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.59.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.61.0"
     }
 }
 
@@ -152,7 +153,7 @@ final class DesktopRun {
     @ObservationIgnored private var process: Process?
     @ObservationIgnored private(set) var log = ""
 
-    func start(reactor: URL, environment: [String: String]) throws {
+    func start(reactor: URL, project: String, environment: [String: String]) throws {
         stop()
         #if os(Windows)
         let loaderName = "playground_wasm_loader.exe"
@@ -162,7 +163,7 @@ final class DesktopRun {
         guard let loader = DesktopFiles.resource(loaderName) else { throw HostError("\(loaderName) is not beside the app") }
         let process = Process()
         process.executableURL = loader
-        process.arguments = [reactor.path]
+        process.arguments = [reactor.path, project]
         process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         process.terminationHandler = { [weak self] finished in
             let status = finished.terminationStatus

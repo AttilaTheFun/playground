@@ -126,11 +126,15 @@ root=$1 mode=$2 out=$3 platforms=$4; shift 4
 has() { [[ $platforms == *" $1 "* ]]; }
 cd "$root"
 # The tests without a GUI (above): the web-run site the iPhone and Android
-# apps serve, and the whole web site.
+# apps serve, the whole web site, and the page running projects (Node).
 tests=()
 has web && tests+=(//apple/playground_ios_application:playground_site_imports_test
                    //web/splash_web_application:site_imports_test
-                   //tests/template_arrivals:template_arrivals_test)
+                   //tests/project_runs:project_runs_test
+                   //tests/template_arrivals:template_arrivals_test
+                   //tests/web_run_server:web_run_server_test)
+# Pure, builds on Linux regardless of platform: the desktop run keychain.
+tests+=(//tests/desktop_run_logins:desktop_run_logins_test)
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"

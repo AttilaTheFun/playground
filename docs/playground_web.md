@@ -106,8 +106,8 @@ a `codeeditor` host view the React renderer draws as a transparent
 textarea over a syntax-highlighted `<pre>` underlay, Swift tokenized by
 a small regex highlighter, Tab inserting spaces), the
 run cover shell (`ShakeToLeave`: the surface is injected — `WasmView` on
-iOS, the page's run surface on the web — and a shake asks "Leave the
-app?"), and New Project (`NewProjectSheet` over the app's templates). The chat screen has the iOS shape everywhere: Edit and
+iOS, the page's run surface on the web — and, off the web, a shake asks
+"Leave the app?"), and New Project (`NewProjectSheet` over the app's templates). The chat screen has the iOS shape everywhere: Edit and
 Run are navigation-bar items that open modals; there is no Chat/Code
 toggle. Platform-bound pieces stay in the apps: the agent session, the
 composer (iOS has attachments + model/effort pills), settings, the store.
@@ -115,24 +115,26 @@ composer (iOS has attachments + model/effort pills), settings, the store.
 The **run cover** on the web hosts a `RunSurface` in a `fullScreenCover`.
 The DOM and MetalRenderer hosts pass its element to `window.isoSurfaceMount`.
 The runner mounts the project there. Browsers with a coarse pointer show
-a Stop bar above the project so touch users can leave even when motion
-access is denied. Esc and the shake alert still work. Stop reports
+a Stop bar above the project so touch users can leave; Esc works too, and
+a shake does nothing there. Stop reports
 `"stopped"` through the surface to dismiss the cover. Without a mounted
 cover the runner uses a separate overlay that always shows the bar.
 
-To check either shell, deny motion access in a touch browser and run Counter.
-Tap the counter, then Stop. Verify that the editor returns. Run it again
+To check either shell, run Counter in a touch browser. Tap the counter
+(iOS's Safari must not ask for motion access), then Stop. Verify that the
+editor returns. Run it again
 and check that exactly one Stop button is visible and still dismisses the
 project. With a fine pointer only, check that Esc returns to the editor.
 
-**Shake**: the run cover is left by Isomer's `.onShake` (since isomer
-0.69, when it came to a phone's browser: the runtime's `runtime/shake.js`,
-`devicemotion`, iOS Safari's permission asked on the first touch; iOS's
-shake gesture, Android's accelerometer). A run's own shakes are a platform
+**Shake**: the run cover is left by Isomer's `.onShake` in the apps (iOS's
+shake gesture, Android's accelerometer), not on the page
+(`leavesRunOnShake`, PlatformAdaptations.swift): iOS's Safari would ask
+every reader for motion access at their first tap. A run's own shakes are a platform
 service, `DeviceMotionService.nextShake() async throws` in
 `shared/platform_services` (installed separately, like the image picker):
 UIKit's `motionEnded` on iOS (`NativeDeviceMotionService`), `devicemotion`
-on the web (`window.__playgroundShake()` for tests). The Playground's own
+on the web (read, and Safari's permission asked for at the next touch, only
+once a run waits for one; `window.__playgroundShake()` for tests). The Playground's own
 `Shake.swift`, a `nextShake` loop over that service, went with isomer 0.69.
 
 **Renderer setting (2026-09-10; removed in 0.38, one renderer a platform: what follows is history).** Settings on both Playgrounds carry the
@@ -210,7 +212,9 @@ above it) and alert actions sit side by side.
 - **Run surface** (`hot_runner.js`): `hot_host.js` — the generic `iso_hot`
   browser host, shipped at the site root beside the ffi runtime it imports —
   mounts the reactor into the app's run cover (or its own overlay with a
-  Stop bar when none is up) and keeps a log for the agent.
+  Stop bar when none is up) and keeps a log for the agent. One run loads at
+  a time, and each has its project's own keychain (`run_services.js`),
+  fixed as it starts.
 
 ## Developing
 
@@ -232,23 +236,19 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 ## The site (`web/splash_web_application`)
 
-`Splash.swift` is the front page (rewritten 2026-09-10 as a post): what
-Isomer is, how it works — one render tree and pluggable renderers
-(component systems vs the self-drawing MetalRenderer), compiled or
-WebAssembly, pluggable GPUs, dependency injection — with the example apps'
-own screens (`Counter.swift`, `Game2048.swift`, `Pokedex.swift` from
-`shared/sample_sources`, isomer's examples' `shared/example_application`,
-compiled into the splash) embedded INLINE as
-subviews in `DemoCard`s: a 400×560 rounded, bordered, shadowed frame you
-use in place and scroll past, with a pencil that opens that example's
-source in the Playground. The page's own pencil (top-right overlay) opens
-`Splash.swift`. Commands go through `platformCommand("splash", …)` (boot.js
-forwards unknown platform commands to `window.isoPlatformCommand`):
-`playground` opens `playground/`; `edit` opens
-`playground/?ISO_PLAYGROUND_TEMPLATE=This%20website`; `template:<name>` opens the
-Playground on that template (the Playground links OUT — it is not embedded
-in the page). The page's host injects the same browser services a
-Playground build gets (the Pokédex's network + file service).
+`Splash.swift` is the front page: a short page headed "Playground" saying
+what the repository is — an interactive development environment for Swift
+apps built with Isomer — with a primary button that opens the Playground at
+`app/`, a link to the GitHub repository, and one entry each for the Web,
+iPhone and iPad, Mac and Android builds (the latter three on the releases
+page). It is itself a small Isomer SwiftUI app compiled to wasm; the
+top-right pencil opens `Splash.swift` in the Playground, so it is also the
+"This website" template. Commands go through `platformCommand("splash", …)`
+(boot.js forwards unknown platform commands to `window.isoPlatformCommand`):
+`playground` opens `app/`; `edit` opens
+`app/?ISO_PLAYGROUND_TEMPLATE=This%20website`. The Playground links OUT — it
+is not embedded in the page, and the page needs no platform services of its
+own.
 
 Two phone reports fixed 2026-09-10: the page could not be touch-scrolled
 because `.overlay` / `.background` layers on the web were full-size
@@ -299,7 +299,8 @@ still to be confirmed then.
 ## Publishing
 
 The site is https://attilathefun.github.io/playground/ (the Playground at
-`playground/`), deployed to GitHub Pages by this repository's Build
+`app/`, at `playground/` until 0.60: that address sends its links on, with
+their query and fragment), deployed to GitHub Pages by this repository's Build
 workflow (its release job) from an asset of a GitHub release (isomer's,
 at https://attilathefun.github.io/isomer/, until 0.47). No compiled output
 goes into git: the site is about 115 MB with the in-browser toolchain, and
@@ -316,11 +317,11 @@ hand, the same:
 `//apple/playground_ios_application:playground_sdk`, stages the toolchain
 with `stage_bundle.sh` against that SDK and the Swift SDK's
 `wasm32-unknown-wasip1` slice (from the module's output base), puts what the
-page fetches in `playground/toolchain/`, and writes `playground-site.tar.gz`:
+page fetches in `app/toolchain/`, and writes `playground-site.tar.gz`:
 the site at the archive's root, dereferenced (Bazel's site is a symlink
 tree), with a `.nojekyll`, every file under 95 MB. The compiler, the linker
 and the macro plugins don't depend on Isomer, so they come from an earlier
-toolchain (`--toolchain-from`: a deployed site's `playground/toolchain`, or
+toolchain (`--toolchain-from`: a deployed site's `app/toolchain`, `playground/toolchain` before 0.60, or
 a directory `stage_bundle.sh` staged from a fresh compiler build); the
 script unpacks them (the binaries' gzipped parts joined as the manifest
 lists them, the plugins sliced out of `bundle.bin.gz` at the manifest's
@@ -335,6 +336,10 @@ it (or to redeploy one) run it by hand: `gh workflow run build.yml
 source set to "GitHub Actions", and a tag rule (`v*`) on the `github-pages`
 environment: a release's run is on its tag, and the environment's default
 rule lets only `main` deploy.
+
+What the Playground keeps in the browser (projects, settings, the key) is
+under its bundle identifier, `dev.isomer.playground`, or a fixed name, never
+its address, so moving it loses nothing but its caches. Keep that so.
 
 Every URL in the site is relative, so it runs under Pages' `/playground/`
 prefix (or any other: it was `/isomer/` until 0.47). Verified 2026-10-19 by serving the unpacked archive
@@ -370,7 +375,7 @@ lld to `wasm32-wasip1`: swift-frontend.wasm 97.6 MB (31 MB gzip), wasm-ld
 bundle the worker loads: `manifest.json`, `bundle.bin.gz` (the pruned
 resource dir, sysroot subset and Playground SDK — 91 MB raw, 21 MB gzip —
 sliced by offsets into the MemFS), and the two binaries gzipped, split into
-<90 MB parts when needed. Copy those into `<site>/playground/toolchain/`
+<90 MB parts when needed. Copy those into `<site>/app/toolchain/`
 (`tools/playground/package_site.sh` does). Verified in headless Chrome: the
 worker streams-compiles the frontend from the Cache API (Chrome's code cache
 makes later loads instant), the Counter compiles in ~1 s and re-compiles in
@@ -386,7 +391,7 @@ compile too (`@Observable`: tools/browser_toolchain/README.md "Macros").
   (`ui_tree`/`tap`/`type_text`/`submit`/`swipe` — `hot_runner.js` reads the
   hot host's retained tree and sends node events; verified with
   `tools/playground/cdp_eval.js` against `window.__playgroundHost`).
-- The splash page: demos + "edit this page".
+- The splash page: a short page linking to the apps, with "edit this page".
 - Sharing more of the Playground: the agent session + LLM client (iOS
   streams SSE over URLSession, the web goes through the host's `chat`),
   the composer with attachments, Settings.

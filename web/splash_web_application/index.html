@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Isomer</title>
+  <title>Playground</title>
+  <meta name="description" content="An interactive development environment for Swift apps built with Isomer. Runs in your browser, with apps for iPhone, iPad, Mac and Android.">
   <link rel="icon" type="image/png" href="./assets/Playground-1024.png">
   <link rel="apple-touch-icon" href="./assets/Playground-1024.png">
   <style>
@@ -24,36 +25,17 @@
     window.addEventListener("error", (e) => showError((e.message || String(e.error)) + (e.error && e.error.stack ? "\n" + String(e.error.stack).split("\n").slice(0, 6).join("\n") : "")));
     window.addEventListener("unhandledrejection", (e) => showError("unhandled: " + (e.reason && e.reason.stack ? String(e.reason.stack).split("\n").slice(0, 6).join("\n") : String(e.reason))));
     import { boot } from "./runtime/boot.js";
-    // The demo runs use the Playground's service builders (its bridge links
-    // the platform services; the splash's own does not).
-    import { Dependencies } from "./playground/app_bridge.js";
 
-    // The inline examples reach the network and their files through Foundation
-    // (URLSession over fetch, FileManager over IndexedDB: the runtime's own);
-    // the services left are the keychain, analytics and flags.
-    const prefix = "isomer.splash.";
-    const b64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
-    const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-    const runDependencies = {
-      keychain: Dependencies.keychainService(() => ({
-        async get(key) { const v = localStorage.getItem(prefix + "keychain:" + key); if (v === null) throw new Error("absent"); return unb64(v); },
-        async set(value, key) { localStorage.setItem(prefix + "keychain:" + key, b64(value)); },
-        async delete(key) { localStorage.removeItem(prefix + "keychain:" + key); },
-      })),
-      analytics: Dependencies.analyticsService(() => ({ track(event) { console.log("[analytics]", event); } })),
-      configuration: Dependencies.configurationService(() => ({ flag(key) { return key === "promo_banner"; } })),
-    };
-    // The page's commands (Splash.swift → platformCommand("splash", …)):
-    // the Playground, or the Playground opened on one of the examples' source.
+    // The page's commands (Splash.swift → platformCommand("splash", …)): open
+    // the Playground, or the Playground on this page's own source.
     window.isoPlatformCommand = (key, value) => {
       if (key !== "splash") return;
       const command = value.split("#")[0];
-      if (command === "playground") location.href = "./playground/";
-      else if (command === "edit") location.href = "./playground/?ISO_PLAYGROUND_TEMPLATE=This%20website";
-      else if (command.startsWith("template:")) location.href = "./playground/?ISO_PLAYGROUND_TEMPLATE=" + encodeURIComponent(command.slice(9));
+      if (command === "playground") location.href = "./app/";
+      else if (command === "edit") location.href = "./app/?ISO_PLAYGROUND_TEMPLATE=This%20website";
     };
 
-    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "react", dependencies: runDependencies, bundleIdentifier: "dev.isomer.splash" })
+    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "react", dependencies: {}, bundleIdentifier: "dev.isomer.splash" })
       .catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
   </script>
 </body>

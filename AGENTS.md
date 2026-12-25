@@ -34,7 +34,7 @@ of SwiftUI. Other platforms still compile `//shared/app:srcs` as a unit.
 | iOS | `apple/playground_ios_application` | `apple/host` (AppleHost: the embedded compiler, the web-run site, OpenRouter sign-in) | WasmView on WasmKit, SwiftUI or Metal |
 | macOS | `apple/playground_macos_application` | `apple/host` (AppleHost: the compiler it carries, run as processes, the web-run site) | WasmView on WasmKit or a web view (a sheet) |
 | Android | `android/playground_android_application` | Kotlin (PlaygroundServices.kt) | RunActivity (a process of its own), WasmView on WasmKit |
-| Web | `web/playground_web_application` | index.html | the page's runner (hot_runner.js), the browser's engine |
+| Web | `web/playground_web_application` | index.html | the page's runner (hot_runner.js, run_services.js), the browser's engine |
 | Linux | `linux/playground_linux_application` | `shared/desktop_host` (the compiler beside the app, run as processes) | the WasmKit loader's window (`playground_wasm_loader`) |
 | Windows | `windows/playground_windows_application` | `shared/desktop_host` (the same) | the WasmKit loader's window |
 
@@ -61,7 +61,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 | `linux/`, `windows/` | the desktop apps (built in a Linux container on a Mac, and on Windows) |
 | `shared/` | `app` (the shell), `compiler` (what every Playground that carries its compiler shares: the build's arguments, the SDK, the build with a compiler carried as files, and that compiler assembled for the app, toolchain.bzl), `desktop_host` (Linux and Windows), `sample_sources` (the templates' sources), `transcript_stress_application` |
 | `tools/` | `playground_toolchain` (the iOS and Android compilers), `browser_toolchain` (the compiler as WebAssembly), `playground` (dev compile server, headless Chrome drivers, the site's packaging and the hot-reload publish scripts, template history), `ci` (CI's scripts), `proof` (the release's proof), `testing` (cdp.py, isomer's headless Chrome driver), `signing`, `variant`, `ci_device` |
-| `tests/` | `templates` (every template compiles), `e2e` (what a reader does, on an emulator and a simulator), `ios_ui_probe` (a manual XCUITest); the release's proof is `tools/proof/proof.py` |
+| `tests/` | `templates` (every template compiles), `project_runs` (the web page's runs, under Node), `e2e` (what a reader does, on an emulator and a simulator), `ios_ui_probe` (a manual XCUITest); the release's proof is `tools/proof/proof.py` |
 | `.github/` | CI (`workflows/build.yml`: its release job also deploys the site and its main and release jobs check the pins), CODEOWNERS |
 | `docs/` | `playground.md` (the iOS app), `playground_web.md` (the web app, the site, publishing), `platforms.md` (every `#if` left in the Playground's Swift, and why it stays: keep it current) |
 
@@ -188,7 +188,8 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 ## Verifying
 
 - `bazel test //...`: the site-import tests (a page with a missing module
-  is silently blank; CI runs them) and `templates_compile_test` (every
+  is silently blank; CI runs them), `project_runs_test` (the web page's
+  runs keep apart; CI too) and `templates_compile_test` (every
   template compiles and links against the Playground SDK with the host
   toolchain: a Mac's, so not in CI's container). On every change of isomer
   or a dependency.
@@ -230,7 +231,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   commit has one. Run by hand elsewhere, stamp the build's version into the
   working tree first (`tools/playground/stamp.py 0.47.N`) and check the
   files out after; the web Playground's compiler is the in-browser one an
-  earlier site staged (`--web-toolchain <its playground/toolchain>`).
+  earlier site staged (`--web-toolchain <its app/toolchain>`).
   `tests/e2e/run.py` still drives what a reader does on an emulator and a
   simulator before a build goes to a phone.
 - iOS: on a simulator. `bazel run //apple/playground_ios_application:run`

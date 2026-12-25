@@ -1,0 +1,20 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+# The web page's runs (hot_runner.js, run_services.js), under Node: a stopped
+# run keeps to its own project's keychain, and one stopped as it loads never
+# comes up.
+sh_test(
+    name = "project_runs_test",
+    size = "small",
+    srcs = ["project_runs_test.sh"],
+    args = [
+        "$(rootpath project_runs_test.mjs)",
+        "$(rootpath //web/playground_web_application:hot_runner.js)",
+        "$(rootpath //web/playground_web_application:run_services.js)",
+    ],
+    data = [
+        "project_runs_test.mjs",
+        "//web/playground_web_application:hot_runner.js",
+        "//web/playground_web_application:run_services.js",
+    ],
+)

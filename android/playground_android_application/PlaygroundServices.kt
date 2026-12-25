@@ -44,6 +44,16 @@ object PlaygroundAndroidServices {
         // renderer preference for the next process launch.
         context.getSharedPreferences("isomer", Context.MODE_PRIVATE).edit().remove("renderer").apply()
         val preferences = context.getSharedPreferences("playground", Context.MODE_PRIVATE)
+        // Runs now keep their logins under one namespace per project id. The
+        // old shared "playground_run" store, keyed by no project, can't be
+        // moved to one, so delete it once. Crash-safe: the mark is set only
+        // after the clear commits, and clearing an already-empty store is a
+        // no-op, so a second launch deletes nothing more.
+        if (!preferences.getBoolean("cleared_shared_run_logins", false)) {
+            val cleared = context.getSharedPreferences("iso-keychain-playground_run", Context.MODE_PRIVATE)
+                .edit().clear().commit()
+            if (cleared) preferences.edit().putBoolean("cleared_shared_run_logins", true).commit()
+        }
         SwiftUIBridge.installPlaygroundHost(host = AndroidPlaygroundHost(context, preferences))
         PlaygroundRun.listen(context)
         AppHostViews.factories["surface"] = { _, modifier, edit -> RunSurfaceView(modifier, edit) }
@@ -278,7 +288,7 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     // guest none (its files are not kept).
     override suspend fun run(project: String): String {
         val wasm = lastBuild ?: throw IllegalStateException("nothing built yet")
-        start(wasm, launchEnvironment())
+        start(wasm, launchEnvironment(), project)
         return "running"
     }
 
@@ -290,14 +300,16 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
     private fun launchEnvironment(): String =
         android.system.Os.environ().filter { it.startsWith("ISO_") && '\n' !in it }.joinToString("\n")
 
-    /** The run's window (RunActivity, a process of its own) over [wasm]. */
-    private fun start(wasm: File, environment: String) {
+    /** The run's window (RunActivity, a process of its own) over [wasm], for
+     *  the project [project] (names its run's keychain namespace). */
+    private fun start(wasm: File, environment: String, project: String) {
         Handler(Looper.getMainLooper()).post {
             PlaygroundRun.running = true
             context.startActivity(
                 android.content.Intent(context, RunActivity::class.java)
                     .putExtra(RunActivity.EXTRA_WASM, wasm.absolutePath)
                     .putExtra(RunActivity.EXTRA_ENVIRONMENT, environment)
+                    .putExtra(RunActivity.EXTRA_PROJECT, project)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
@@ -321,11 +333,10 @@ class AndroidPlaygroundHost(private val context: Context, private val preference
 
     override fun logs(): String = ""
 
-    /** What a web run serves (the shared app's WebRunServer): the site, the
-     *  build, and the run's sandbox (its imported assets). */
+    /** What a web run serves (the shared app's WebRunServer): the site and
+     *  the current build. */
     override fun webRunSite(): String = webSite.directory()
     override fun lastBuildPath(): String = lastBuild?.path ?: ""
-    override fun runSandboxPath(): String = File(context.filesDir, "sandbox/playground_run").path
 
     /** The OpenRouter key as this app kept it before the shared app kept its
      *  own (in SecureStore), and its deletion once the app's store has it. */

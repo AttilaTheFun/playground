@@ -40,6 +40,9 @@ class RunActivity : ComponentActivity() {
         /** KEY=VALUE lines for the guest (the engine forwards a process's
          *  ISO_ variables): this process is the run's alone. */
         const val EXTRA_ENVIRONMENT = "environment"
+        /** The project's id: its run's keychain namespace is its own, so one
+         *  project's run logins stay apart from another's. */
+        const val EXTRA_PROJECT = "project"
         const val ACTION_STOPPED = "dev.isomer.playground.RUN_STOPPED"
     }
 
@@ -75,8 +78,16 @@ class RunActivity : ComponentActivity() {
             if (equals > 0) android.system.Os.setenv(line.substring(0, equals).trim(), line.substring(equals + 1), true)
         }
         val main = Handler(Looper.getMainLooper())
+        // One keychain namespace per project id, so a project's run logins
+        // are its own (the pre-per-project shared "playground_run" store is
+        // deleted once at first launch; see PlaygroundAndroidServices).
+        val project = intent.getStringExtra(EXTRA_PROJECT) ?: ""
+        // A run always has a project id; an empty one (which shouldn't happen)
+        // gets a reserved name, never the old shared "playground_run", so the
+        // deleted shared store can't come back.
+        val namespace = if (project.isEmpty()) "playground_run.unknown" else "playground_run.$project"
         val dependencies = PlatformServicesWasm.all(
-            main, "playground_run", applicationContext,
+            main, namespace, applicationContext,
             pickImage = ImagePickerHost::pick,
         )
         setContent {
