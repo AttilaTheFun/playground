@@ -32,12 +32,10 @@ struct PlaygroundApp: App {
     /// longer than its one-minute Auto-Lock, which then darkens and locks it:
     /// with ISO_PLAYGROUND_KEEP_AWAKE=1 in the launch environment, which
     /// only a test or a debugger sets, the app keeps the screen on while it is
-    /// in front. Never in a Production build (its Info.plist's BuildVariant,
-    /// which signing writes).
+    /// in front. In every build, so that the tests can drive the one that is
+    /// released.
     private static func keepAwakeForTests() {
-        guard ProcessInfo.processInfo.environment["ISO_PLAYGROUND_KEEP_AWAKE"] == "1",
-              (Bundle.main.object(forInfoDictionaryKey: "BuildVariant") as? String)?.lowercased() != "production"
-        else { return }
+        guard ProcessInfo.processInfo.environment["ISO_PLAYGROUND_KEEP_AWAKE"] == "1" else { return }
         UIApplication.shared.isIdleTimerDisabled = true
         NSLog("[playground] idle timer off for a test (ISO_PLAYGROUND_KEEP_AWAKE)")
     }
