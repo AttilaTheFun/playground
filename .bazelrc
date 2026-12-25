@@ -193,9 +193,10 @@ build:windows_on_linux --@isomer//tools/windows:on_linux
 
 # Which of an app's builds (the private AttilaTheFun/applications' docs/VARIANTS.md):
 # Alpha, the default (every main and pull request build), Beta (TestFlight's,
-# for later), Production, which only CI's release job builds, on a release
-# branch, or AdHoc, a pull request's branch built by hand. One bundle id,
-# name and link scheme for all of them; the build says which it is in its
+# for later), Production, which main and CI's release job build and sign
+# (Applications calls it Alpha until its release is published), or AdHoc, a
+# pull request's branch built by hand. One bundle id, name and link scheme
+# for all of them; the build says which it is in its
 # Info.plist's BuildVariant (//tools/variant). The Storybook's and the
 # Playground's iPhone, iPad and Mac apps alone so far: Android, the web,
 # Linux and Windows are built the same whatever the config.

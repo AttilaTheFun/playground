@@ -172,13 +172,13 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   cache alone). By hand (`run:`):
   `verify` (the builds and the tests, no proof), `proof` (the screenshot
   proof alone, ahead of a release), `prerelease` and `release` (the
-  release's with verify and the proof; the Alphas, signed in the job with
+  release's with verify and the proof; the builds, signed in the job with
   the `release` environment's keys by AttilaTheFun/build_tools' `sign`,
   built before the keys are in a step's environment (`//tools/ci_tools`),
   which names them and writes builds.json, and a draft
-  release: CI's, never an agent's). Publishing a release signs its Alphas
-  again as Production, Android's built for production, and attaches its
-  assets. There is no adhoc run.
+  release: CI's, never an agent's). One build a platform, signed
+  once: an Alpha while its release isn't published, Production once it is,
+  so publishing changes no file. There is no adhoc run.
 - **A person's own phone is not a test device.** Install a build there only
   when its owner asks, read the installed version back, and stop: no
   launching, tapping, screenshots or autorun hooks unless they ask for
