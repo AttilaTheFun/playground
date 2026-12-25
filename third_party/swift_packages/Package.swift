@@ -26,6 +26,6 @@ let package = Package(
         // jobs: `sign` (an APK, a Mac app, an iPhone app, with the release
         // environment's keys), `release` (a draft's files attached) and `proof-diff`. CI's alone: no app depends
         // on it.
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", revision: "977b9242486b9c5519dd9eeae830a862b8951a0e"),
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.12.0"),
     ]
 )
