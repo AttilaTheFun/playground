@@ -16,11 +16,11 @@
 # - release: by hand (`run:`). verify: every build and test; proof: the
 #   screenshot proof alone (the web in Chrome and Android under Waydroid in
 #   the job, the iPhone and the Mac in a macOS VM the job leases);
-#   prerelease: the Alphas signed and drafted; release: verify, the proof,
-#   then the Alphas and the Production builds signed into one draft, so
-#   publishing it needs no job (the owner's rule: Applications reads a
-#   draft's builds as beta, a published release's Production ones as
-#   production). Each mode that drafts (prerelease, release) first checks
+#   prerelease: the builds signed and drafted; release: verify, the proof,
+#   then the builds signed and drafted. One build a platform, signed once:
+#   Alpha is what Applications calls a draft's or a pre-release's, Production
+#   a published release's, so publishing changes no file and needs no job
+#   (the owner, 2026-12-25). Each mode that drafts (prerelease, release) first checks
 #   that every dependency is pinned to a released version
 #   (tools/released_pins.sh; main says it too, as a warning, since main may
 #   pin a revision between releases). And when a release is published (or
@@ -47,7 +47,7 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), prerelease or release on main (release: verify, the proof, then Alpha and Production signed into a draft), pages on main (a release's site deployed again: tag below)"
+        description: "verify (every build and test), proof (the screenshot proof), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), pages on main (a release's site deployed again: tag below)"
         type: choice
         options: [verify, proof, prerelease, release, pages]
         default: verify
@@ -166,7 +166,7 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: |
           tools/ci/stage_playground_compilers.sh ios-device
-          tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_APPLE
+          tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_APPLE
       # A mended main: the issue a broken one opened, closed by this job's
       # token (the one that opened it), with the passing run named.
       - name: A mended main, its issue closed
@@ -315,28 +315,21 @@ jobs:
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
 
-      # The packages: Android's at Alpha and the site, Android's again at
-      # Production (its own build); the Apple apps are built in the VM.
-      - name: The Android app and the site, for the Alphas
+      # The packages: Android's and the site; the Apple apps are built in
+      # the VM.
+      - name: The Android app and the site
         if: env.ALPHA == 'true'
         env:
           ISOMER_PLATFORMS: android web
         run: |
           tools/ci/stage_playground_compilers.sh android web
-          tools/ci/container_build.sh package .ci/packages --config=alpha $PUBLISHED_LINUX
+          tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
           tools/playground/package_site.sh --toolchain-from web/playground_web_application/staged_toolchain \
             --out "$GITHUB_WORKSPACE/.ci/playground-site.tar.gz"
-      - name: The Android app, for production
-        if: env.PRODUCTION == 'true'
-        env:
-          ISOMER_PLATFORMS: android
-        run: >-
-          tools/ci/container_build.sh package .ci/production --config=prod --compilation_mode=opt
-          //android/playground_android_application:playground_android_application_apk
 
       # Everything that needs macOS, in one VM with Xcode 27.2 leased from
       # Nimbus (no key goes in): the iPhone's and the Mac's pictures, the
-      # Alphas built with Xcode (its own icons; unsigned, stamped and signed
+      # apps built with Xcode (its own icons; unsigned, stamped and signed
       # below), and at a release the iPhone app for the simulator. The
       # compilers they carry staged here first and copied in.
       - name: The compilers the Apple builds carry, staged
@@ -365,7 +358,7 @@ jobs:
                 --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-parts/proof-part-macos" || failed=1
             fi
             if [ "$ALPHA" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=alpha $=PUBLISHED_APPLE || failed=1
+              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=prod $=PUBLISHED_APPLE || failed=1
             fi
             if [ "$PRODUCTION" = true ]; then
               ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
@@ -409,7 +402,7 @@ jobs:
         run: |
           bazel build //tools/ci_tools:all
           base="$(bazel info output_base)" root="$(bazel info execution_root)"
-          for tool in sign rcodesign dmg java apksigner aapt2; do
+          for tool in sign release rcodesign dmg java apksigner aapt2; do
             path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
             [ -n "$path" ] || { echo "::error::no $tool"; exit 1; }
             case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
@@ -463,32 +456,18 @@ jobs:
               keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
           "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
             --add-infoplist "$infoplist" --add-groups "$groups" \
-            --app Playground --ipa-kind ad-hoc,development --variant Alpha \
+            --app Playground --ipa-kind ad-hoc,development --dmg "$BUILD_TOOLS_DMG" \
             --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
             .ci/packages/*.ipa .ci/packages/*.zip
-          if [ "$PRODUCTION" = true ]; then
-            "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
-              --add-infoplist "$infoplist" --add-groups "$groups" \
-              --app Playground --ipa-kind ad-hoc,development --variant Production --dmg "$BUILD_TOOLS_DMG" \
-              --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
-              .ci/packages/*.ipa .ci/packages/*.zip
-          fi
           rm -f "$infoplist" "$groups"
       - name: Sign the Android app
         if: env.ALPHA == 'true'
         run: |
           "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
             --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
-            --name Playground --variant Alpha \
+            --name Playground \
             --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
             .ci/packages/*.apk
-          if [ "$PRODUCTION" = true ]; then
-            "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
-              --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
-              --name Playground --variant Production \
-              --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
-              .ci/production/*.apk
-          fi
       - name: The signing keys, removed
         if: always()
         run: '[ -z "$NIMBUS_KEYS" ] || rm -rf "$NIMBUS_KEYS"'
@@ -504,9 +483,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tools/ci/draft_release.sh "$VERSION" "$RUN" .ci/playground-site.tar.gz
-          tools/ci/attach_release.sh "v$VERSION" "$RUNNER_TEMP/assets"
-          if [ "$PRODUCTION" = true ]; then tools/ci/release_extras.sh upload "v$VERSION" .ci/simulator; fi
+          assets="$RUNNER_TEMP/assets"
+          # The site, which the release job deploys once the release is published.
+          mv .ci/playground-site.tar.gz "$assets/"
+          # The iPhone app for the simulator (an ipa is a zip: unzip it and
+          # `xcrun simctl install booted Payload/Playground.app`).
+          if [ "$PRODUCTION" = true ]; then mv .ci/simulator/*_sim_application.ipa "$assets/Playground-$VERSION-iOS-Simulator.zip"; fi
+          # What each build's app replaces, in its builds.json line.
+          swift tools/ci/builds_replaces.swift "$assets/builds.json" tools/ci/replaces.json
+          tools/ci/draft_release.sh "$VERSION" "$RUN"
+          # Three files at a time, builds.json last; two builds of one app for
+          # one platform are refused before anything is sent.
+          "$BUILD_TOOLS_RELEASE" attach "v$VERSION" "$assets" --together 3
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && env.PAGES != 'true' }}
         with:
