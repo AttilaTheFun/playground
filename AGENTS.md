@@ -224,12 +224,12 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   `web/desktop/pokedex`), its screen the capture's file name in
   `tools/proof/proof.py`. CI compares nothing: Reviews compares a release's
   proof with the previous release's, item by id, and a release's draft
-  carries it as proof.zip. The web's and Android's built in CI's Linux
-  container, the iPhone's and the Mac's on a `xcode-27` Mac; the iPhone and
-  the Mac pictured on GitHub's `xcode-27` runners, the web in Ubuntu's
-  Chrome, and Android on an emulator under the Ubuntu runner's KVM (the
-  x86_64 build, with the compiler's x86_64 build). Only CI's proof counts; Reviews holds a release until its
-  commit has one. Run by hand elsewhere, stamp the build's version into the
+  carries it as proof.zip. All of it in the one release job, on Nimbus' CI
+  image: the apps built on Linux, the web pictured in its Chrome, Android
+  under its Waydroid, and the iPhone and the Mac in juicebox, its own macOS
+  (`juicebox-ci run -- tools/ci/proof.sh --stage shoot …`; relative paths,
+  since macOS sees the checkout elsewhere). Only CI's proof counts; Reviews
+  holds a release until its commit has one. Run by hand elsewhere, stamp the build's version into the
   working tree first (`tools/playground/stamp.py 0.47.N`) and check the
   files out after; the web Playground's compiler is the in-browser one an
   earlier site staged (`--web-toolchain <its app/toolchain>`).
