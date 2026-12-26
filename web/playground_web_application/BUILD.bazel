@@ -10,6 +10,8 @@ load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
 exports_files(
     [
         "WebApp.swift",
+        # The front page reads this build's version for native downloads.
+        "index.html",
         # What tests/project_runs loads.
         "hot_runner.js",
         "run_services.js",

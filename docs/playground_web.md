@@ -234,19 +234,17 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 ## The site (`web/splash_web_application`)
 
-`Splash.swift` is the front page: a short page headed "Playground" saying
-what the repository is — an interactive development environment for Swift
-apps built with Isomer — with a primary button that opens the Playground at
-`app/`, a link to the GitHub repository, and one entry each for the Web,
-iPhone and iPad, Mac and Android builds (the latter three on the releases
-page). It is itself a small Isomer SwiftUI app compiled to wasm; the
-top-right pencil opens `Splash.swift` in the Playground, so it is also the
-"This website" template. Commands go through `platformCommand("splash", …)`
-(boot.js forwards unknown platform commands to `window.isoPlatformCommand`):
-`playground` opens `app/`; `edit` opens
-`app/?ISO_PLAYGROUND_TEMPLATE=This%20website`. The Playground links OUT — it
-is not embedded in the page, and the page needs no platform services of its
-own.
+The front page is a small SwiftUI app running in Isomer’s DOM renderer.
+The counter beside its Swift snippet runs in the page. **Open Playground**
+opens the editor at `app/`. The native links use the version already stamped
+into the web app’s HTML. An unstamped build links to the latest release.
+
+The pencil opens `Splash.swift` in the Playground as the “This website”
+template. Keep that file self-contained so a project can build it against
+the bundled SDK. The `splash` platform commands `playground` and `edit`
+open `app/` and `app/?ISO_PLAYGROUND_TEMPLATE=This%20website` respectively.
+The page links to the Three and Isomer sites. The project SDK does not yet
+include Three.
 
 Two phone reports fixed 2026-09-10: the page could not be touch-scrolled
 because `.overlay` / `.background` layers on the web were full-size
