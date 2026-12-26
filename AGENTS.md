@@ -159,8 +159,9 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
     (no Nimbus runner takes one), and GitHub counts its skipped `pr` as
     passed: nobody merges one directly, a branch of this repository carries
     it.
-  - `main`: the same at each merge, into main's cache; a failure opens an
-    issue (or comments on the open one).
+  - `main`, at each merge: every target and the published Apple apps built,
+    into main's cache, no test run; a failure opens an issue (or comments on
+    the open one).
   - `release`, by hand (`run:`). On any branch: `verify` (the builds and the
     tests, no proof), `proof` (the screenshot proof alone, ahead of a
     release), `packages` (the published Apple apps, unsigned) and `icons`
