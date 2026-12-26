@@ -303,6 +303,7 @@ jobs:
       # without stopping the other. proof.py crops with Pillow, which
       # juicebox's Python has from the image after ci:22; until then the
       # wheel is Nimbus' file, by its SHA-256.
+      # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
       - name: The iPhone and the Mac pictured (juicebox)
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         env:
@@ -319,7 +320,7 @@ jobs:
           fi
           failed=0
           for platform in ios macos; do
-            juicebox-ci run --timeout 1500 -- env PYTHONPATH=.ci/python tools/ci/proof.sh --stage shoot --platform "$platform" \
+            juicebox-ci run --timeout 1500 -- env -u RUNNER_TEMP PYTHONPATH=.ci/python tools/ci/proof.sh --stage shoot --platform "$platform" \
               --kind "$PROOF_KIND" --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || failed=1
           done
           exit $failed
