@@ -18,6 +18,10 @@
 # - release: by hand (`run:`). verify: every build and test; proof: the
 #   screenshot proof alone (the web in Chrome and Android under Waydroid in
 #   the job, the iPhone and the Mac in juicebox, the image's own macOS);
+#   packages: the published Apple apps built as a release builds them, their
+#   icon put in, signed by nobody (an artifact); icons: the icon drawn again
+#   by Xcode in a leased macOS VM (an artifact to commit:
+#   artwork/playground_icon/README.md);
 #   prerelease: the builds signed and drafted; release: verify, the proof,
 #   then the builds signed and drafted. One build a platform, signed once:
 #   Alpha is what Applications calls a draft's or a pre-release's, Production
@@ -37,7 +41,7 @@
 # Signing: Nimbus' secret service (`nimbus job secrets-fetch`, its CI
 # grants naming this workflow, the release job, main and workflow_dispatch),
 # into a tmpfs folder build_tools' `sign --keys` reads, removed however the
-# job ends; the keys reach no other job and no macOS VM.
+# job ends; the keys reach no other job.
 name: Build
 on:
   push:
@@ -49,9 +53,9 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify (every build and test), proof (the screenshot proof), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), pages on main (a release's site deployed again: tag below)"
+        description: "verify (every build and test), proof (the screenshot proof), packages (the published Apple apps, unsigned), icons (the icon drawn again by Xcode on a Mac), prerelease or release on main (release: verify, the proof, then the builds signed into a draft), pages on main (a release's site deployed again: tag below)"
         type: choice
-        options: [verify, proof, prerelease, release, pages]
+        options: [verify, proof, packages, icons, prerelease, release, pages]
         default: verify
       tag:
         description: "pages: the release whose playground-site.tar.gz to deploy (empty: the latest release)"
@@ -195,10 +199,9 @@ jobs:
       ((inputs.run != 'prerelease' && inputs.run != 'release' && inputs.run != 'pages') || github.ref == 'refs/heads/main'))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
     # Rosetta for Android's x86_64 tools, and juicebox, the image's own macOS,
-    # for the iPhone's and the Mac's pictures. The published Apple apps are
-    # built in a macOS VM leased from inside it (.github/actions/mac_vm).
-    # Deploying a site needs none of that: the plain runner.
-    runs-on: ${{ (github.event_name == 'release' || inputs.run == 'pages') && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
+    # for the iPhone's and the Mac's pictures and the published Apple apps.
+    # Deploying a site and drawing the icon need none of that: the plain runner.
+    runs-on: ${{ (github.event_name == 'release' || inputs.run == 'pages' || inputs.run == 'icons') && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
     timeout-minutes: 345
     # Pages' environment (its rule lets main and `v*` tags deploy) only
     # when deploying.
@@ -225,6 +228,10 @@ jobs:
       PROOF: ${{ (inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
       ALPHA: ${{ (inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
       PRODUCTION: ${{ inputs.run == 'release' && 'true' || 'false' }}
+      # The published Apple apps, and the iPhone's for the simulator.
+      APPLE: ${{ (inputs.run == 'packages' || inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
+      SIMULATOR: ${{ (inputs.run == 'packages' || inputs.run == 'release') && 'true' || 'false' }}
+      ICON: artwork/playground_icon/Playground.icon
       PROOF_KIND: ${{ inputs.kind || 'full' }}
       PARTS: ${{ github.workspace }}/.ci/proof-parts
       APPS: ${{ github.workspace }}/.ci/proof-apps
@@ -232,7 +239,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          # No token kept in .git: it goes into the macOS VM.
+          # No token kept in .git: the builds and macOS see it.
           persist-credentials: false
       - name: The job's tools
         if: env.PAGES != 'true'
@@ -266,7 +273,7 @@ jobs:
         run: tools/ci/check_version_line.sh "$VERSION"
       # The Mac's compiler, for every Apple build on Linux below.
       - name: The Mac's compiler, staged
-        if: env.PAGES != 'true'
+        if: env.PAGES != 'true' && inputs.run != 'icons'
         run: tools/ci/stage_playground_compilers.sh macos
 
       # verify: every build and the tests without a GUI.
@@ -324,6 +331,67 @@ jobs:
               --kind "$PROOF_KIND" --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || failed=1
           done
           exit $failed
+      # The published Apple apps, built there with its Xcode (unsigned, stamped
+      # and signed below), and at a release the iPhone app for the simulator,
+      # each with the compiler it carries staged. In a folder of their own:
+      # package empties the one it's given, and Android's comes later. Then
+      # their icon exactly as Xcode draws it on a Mac, which juicebox's
+      # emulated GPU does to a level or two: the images kept in the repository,
+      # put in by build_tools' `icons`, which refuses any other difference
+      # (artwork/playground_icon/README.md).
+      # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
+      - name: The published Apple apps, built (juicebox)
+        if: ${{ !cancelled() && env.APPLE == 'true' }}
+        run: |
+          tools/ci/stage_playground_compilers.sh ios-device
+          if [ "$SIMULATOR" = true ]; then tools/ci/stage_playground_compilers.sh ios-simulator; fi
+          bazel build //tools/ci_tools:icons //tools/ci_tools:actool
+          base="$(bazel info output_base)" root="$(bazel info execution_root)"
+          for tool in icons actool; do
+            path="$(bazel cquery --output=files "//tools/ci_tools:$tool" | head -1)"
+            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
+            cp -L "$path" "$RUNNER_TEMP/$tool"
+          done
+          bazel shutdown
+          # Xcode's own toolchain there, not rules_applecross's: its settings while it builds, this job's back after.
+          cp .bazelrc.user "$RUNNER_TEMP/bazelrc.user"
+          trap 'cp "$RUNNER_TEMP/bazelrc.user" .bazelrc.user' EXIT
+          rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux --dir "$RUNNER_TEMP/nimbus-juicebox")"
+          printf '%s\n' "import $rc" "common --experimental_convenience_symlinks=ignore" \
+            "common --experimental_repository_downloader_retries=5" > .bazelrc.user
+          juicebox-ci up
+          package() { juicebox-ci run --timeout 5400 -- env -u RUNNER_TEMP ISOMER_PLATFORMS=apple tools/ci/container_build.sh package "$@"; }
+          package .ci/apple-packages --config=prod $PUBLISHED_APPLE
+          "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" .ci/apple-packages/*
+          if [ "$SIMULATOR" = true ]; then
+            package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
+              --define=iso_playground_embedded=1 //apple/playground_ios_application:playground_ios_sim_application
+            "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" \
+              --codesign "juicebox-ci run --root -- codesign" .ci/simulator/*
+          fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.run == 'packages' }}
+        with:
+          name: packages
+          path: |
+            .ci/apple-packages
+            .ci/simulator
+          include-hidden-files: true
+          retention-days: 1
+      # The icon's images, made again (run: icons): the one step on a leased
+      # macOS VM, since juicebox can't draw them exactly.
+      - name: The icon drawn by Xcode, in a macOS VM
+        if: inputs.run == 'icons'
+        uses: ./.github/actions/mac_vm
+        with:
+          run: bazel run //tools/ci_tools:icons -- render ${{ env.ICON }}
+          out: ${{ env.ICON }}/Flattened
+      - uses: actions/upload-artifact@v4
+        if: inputs.run == 'icons'
+        with:
+          name: icon
+          path: ${{ env.ICON }}/Flattened
+          retention-days: 1
       - if: always()
         run: juicebox-ci down || true
       - name: The web pictured, in Chrome
@@ -333,8 +401,7 @@ jobs:
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
 
-      # The packages: Android's and the site; the Apple apps are built in
-      # the VM.
+      # The packages: Android's and the site, and the Apple apps' (above).
       - name: The Android app and the site
         if: env.ALPHA == 'true'
         env:
@@ -342,35 +409,9 @@ jobs:
         run: |
           tools/ci/stage_playground_compilers.sh android web
           tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
+          mv .ci/apple-packages/* .ci/packages/
           tools/playground/package_site.sh --toolchain-from web/playground_web_application/staged_toolchain \
             --out "$GITHUB_WORKSPACE/.ci/playground-site.tar.gz"
-
-      # The apps built with Xcode (its own icons; unsigned, stamped and signed
-      # below), in a macOS VM with Xcode 27.2 leased from Nimbus (no key goes
-      # in), and at a release the iPhone app for the simulator. The
-      # compilers they carry staged here first and copied in.
-      - name: The compilers the Apple builds carry, staged
-        if: ${{ !cancelled() && env.ALPHA == 'true' }}
-        run: |
-          tools/ci/stage_playground_compilers.sh ios-device
-          if [ "$PRODUCTION" = true ]; then tools/ci/stage_playground_compilers.sh ios-simulator; fi
-      - name: The Apple builds, in a macOS VM
-        if: ${{ !cancelled() && env.ALPHA == 'true' }}
-        uses: ./.github/actions/mac_vm
-        with:
-          git: "true"
-          env: |
-            PRODUCTION=${{ env.PRODUCTION }}
-            PUBLISHED_APPLE=${{ env.PUBLISHED_APPLE }}
-          out: .ci/packages .ci/simulator
-          run: |
-            failed=0
-            ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=prod $=PUBLISHED_APPLE || failed=1
-            if [ "$PRODUCTION" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
-                --define=iso_playground_embedded=1 //apple/playground_ios_application:playground_ios_sim_application || failed=1
-            fi
-            exit $failed
 
       # The proof (Reviews' format 2) from every part that came back (a
       # missing platform's pictures fail it), and its comparison with the
