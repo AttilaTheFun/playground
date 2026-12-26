@@ -16,7 +16,19 @@
 <body>
   <canvas id="canvas"></canvas>
   <script type="module">
-    import { boot } from "./runtime/boot.js";
+    function showError(error) {
+      let box = document.getElementById("iso-error");
+      if (!box) {
+        box = document.createElement("pre");
+        box.id = "iso-error";
+        box.setAttribute("role", "alert");
+        box.style.cssText = "position:fixed;inset:auto 8px 8px;z-index:2000;max-height:40%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;color:white;background:#a00";
+        document.body.append(box);
+      }
+      box.textContent = error?.message ?? String(error);
+    }
+    window.addEventListener("error", event => showError(event.error ?? event.message));
+    window.addEventListener("unhandledrejection", event => showError(event.reason));
 
     // The page's commands (Splash.swift → platformCommand("splash", …)): open
     // the Playground, or the Playground on this page's own source.
@@ -27,8 +39,12 @@
       else if (command === "edit") location.href = "./app/?ISO_PLAYGROUND_TEMPLATE=This%20website";
     };
 
-    boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "dom", bundleVersion: "@VERSION@", dependencies: {}, bundleIdentifier: "dev.isomer.splash" })
-      .catch(error => { document.body.textContent = "Couldn’t start Playground. " + error.message; });
+    try {
+      const { boot } = await import("./runtime/boot.js");
+      await boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "dom", bundleVersion: "@VERSION@", dependencies: {}, bundleIdentifier: "dev.isomer.splash" });
+    } catch (error) {
+      showError("Couldn’t start Playground. " + (error?.message ?? String(error)));
+    }
   </script>
 </body>
 </html>

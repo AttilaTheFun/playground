@@ -93,17 +93,19 @@ struct SplashPage: View {
         let keyword = Color(red: 1, green: 0.52, blue: 0.69)
         let type = Color(red: 0.48, green: 0.85, blue: 1)
         let literal = Color(red: 1, green: 0.78, blue: 0.49)
+        func token(_ source: String, _ color: Color = .white) -> Text {
+            Text(verbatim: source).foregroundColor(color)
+        }
         let inset: CGFloat = width < 420 ? 17 : 30
         return VStack(alignment: .leading, spacing: 0) {
             Text("Counter.swift").font(.system(size: 14, weight: .semibold)).opacity(0.8)
                 .padding(inset)
             Rectangle().fill(Color.white.opacity(0.16)).frame(height: 1)
-            (Text("@State").foregroundColor(literal) + Text(" var").foregroundColor(keyword) +
-                Text(" count = 0\n\n") + Text("var ").foregroundColor(keyword) + Text("body: ") +
-                Text("some ").foregroundColor(keyword) + Text("View").foregroundColor(type) +
-                Text(" {\n    ") + Text("Button").foregroundColor(type) + Text("(") +
-                Text("\"Taps: \\(count)\"").foregroundColor(literal) +
-                Text(") {\n        count += 1\n    }\n}"))
+            (token("@State", literal) + token(" var", keyword) + token(" count = 0\n\n") +
+                token("var ", keyword) + token("body: ") + token("some ", keyword) +
+                token("View", type) + token(" {\n    ") + token("Button", type) +
+                token("(") + token(#""Taps: \(count)""#, literal) +
+                token(") {\n        count += 1\n    }\n}"))
                 .font(.system(size: min(19, width / 26), design: .monospaced)).lineSpacing(6).padding(inset)
             HStack {
                 Text("Preview").font(.system(size: 14, weight: .semibold))
