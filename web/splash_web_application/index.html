@@ -16,14 +16,6 @@
 <body>
   <canvas id="canvas"></canvas>
   <script type="module">
-    // Surface uncaught errors on the page (no devtools on a phone).
-    const showError = (message) => {
-      let box = document.getElementById("iso-error");
-      if (!box) { box = document.createElement("pre"); box.id = "iso-error"; box.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;max-height:40%;overflow:auto;margin:0;padding:10px;font:12px monospace;color:#fff;background:#b00;border-radius:8px;z-index:2000;white-space:pre-wrap"; document.body.appendChild(box); }
-      box.textContent += message + "\n";
-    };
-    window.addEventListener("error", (e) => showError((e.message || String(e.error)) + (e.error && e.error.stack ? "\n" + String(e.error.stack).split("\n").slice(0, 6).join("\n") : "")));
-    window.addEventListener("unhandledrejection", (e) => showError("unhandled: " + (e.reason && e.reason.stack ? String(e.reason.stack).split("\n").slice(0, 6).join("\n") : String(e.reason))));
     import { boot } from "./runtime/boot.js";
 
     // The page's commands (Splash.swift → platformCommand("splash", …)): open
@@ -36,7 +28,7 @@
     };
 
     boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "dom", bundleVersion: "@VERSION@", dependencies: {}, bundleIdentifier: "dev.isomer.splash" })
-      .catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
+      .catch(error => { document.body.textContent = "Couldn’t start Playground. " + error.message; });
   </script>
 </body>
 </html>
