@@ -8,9 +8,11 @@
 #   then the iPhone and Mac apps on Linux (rules_applecross, the Mac's
 #   compiler staged). A branch of this repository builds on Nimbus
 #   (`[self-hosted, ci]`, its cache's pull-request partition
-#   written, main's read); a fork's on GitHub's Ubuntu runner in Swift's
-#   image (no secret, no Nimbus, built cold), the Apple step skipped. One
-#   job, one check (`pr`).
+#   written, main's read). A fork's pull request has no CI: no job runs on
+#   GitHub's runners and no Nimbus runner takes a fork's. GitHub counts its
+#   skipped `pr` as passed, so nobody merges one directly: a branch of this
+#   repository carries it, and that branch's `pr` must be green. One job,
+#   one check (`pr`).
 # - main: each push to main. Every target built into Nimbus' cache (main's
 #   partition), and the published Apple apps; a failure is said in an issue.
 # - release: by hand (`run:`). verify: every build and test; proof: the
@@ -80,28 +82,16 @@ jobs:
   # --- pr ------------------------------------------------------------------
 
   pr:
-    if: github.event_name == 'pull_request'
-    # A branch of this repository on Nimbus; a fork's on GitHub's runner, in
-    # Swift's image (an empty image runs the job on the runner itself).
-    runs-on: ${{ github.event.pull_request.head.repo.full_name == github.repository && fromJSON('["self-hosted","ci"]') || 'ubuntu-24.04' }}
-    container:
-      image: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'swift:6.4.2-noble@sha256:23d9b28ad97fb1cf1999edc3a0cb265ee915ed42299a9344e7173d5a6d2b05f4' || '' }}
-      volumes: ["/mnt:/mnt"]
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ci]
     timeout-minutes: 240
     env:
       ISOMER_PLATFORMS: web linux android
-      # A fork's Bazel tree on GitHub's runner's second disk.
-      ISOMER_BAZEL_ROOT: ${{ github.event.pull_request.head.repo.full_name != github.repository && '/mnt/bazel' || '' }}
     steps:
       - uses: actions/checkout@v5
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
-        if: runner.environment == 'self-hosted'
-      - uses: ./.github/actions/bazel_cache
-        if: runner.environment != 'self-hosted'
-        with:
-          group: ubuntu
       - name: Every target built, and the tests that draw nothing
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
@@ -110,7 +100,6 @@ jobs:
       # own runners alone. The Mac's compiler staged first (a Mac app built
       # on Linux carries a Mac's).
       - name: The iPhone and Mac apps built, on Linux
-        if: runner.environment == 'self-hosted'
         env:
           ISOMER_PLATFORMS: apple
         run: |
