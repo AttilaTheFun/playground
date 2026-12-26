@@ -167,8 +167,10 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   (`tools/ci/ci_bazel.sh`: the BUILDBUDDY_API_KEY secret reaches every job
   on GitHub's runners, a pull request's too, each reading and writing, a
   pull request's and a branch's in an instance of their own so nothing
-  unreviewed reaches the signed builds' cache; a fork's pull request, which GitHub gives no secrets, builds on GitHub's
-  cache alone). By hand (`run:`):
+  unreviewed reaches the signed builds' cache). A fork's pull request has
+  no CI (no Nimbus runner takes one), and GitHub counts its skipped `pr`
+  as passed: nobody merges one directly, a branch of this repository
+  carries it. By hand (`run:`):
   `verify` (the builds and the tests, no proof), `proof` (the screenshot
   proof alone, ahead of a release), `prerelease` and `release` (the
   release's with verify and the proof; the builds, signed in the job with
