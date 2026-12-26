@@ -17,7 +17,7 @@
 #   partition), and the published Apple apps; a failure is said in an issue.
 # - release: by hand (`run:`). verify: every build and test; proof: the
 #   screenshot proof alone (the web in Chrome and Android under Waydroid in
-#   the job, the iPhone and the Mac in a macOS VM the job leases);
+#   the job, the iPhone and the Mac in juicebox, the image's own macOS);
 #   prerelease: the builds signed and drafted; release: verify, the proof,
 #   then the builds signed and drafted. One build a platform, signed once:
 #   Alpha is what Applications calls a draft's or a pre-release's, Production
@@ -194,9 +194,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
       ((inputs.run != 'prerelease' && inputs.run != 'release' && inputs.run != 'pages') || github.ref == 'refs/heads/main'))
     # Nimbus' ci image with Waydroid (Android 13) in the job (`ci-android`),
-    # Rosetta for Android's x86_64 tools; the iPhone's and the Mac's tests
-    # and pictures in a macOS VM leased from inside it (.github/actions/mac_vm)
-    # until the image's own iPhone simulator runs on that runner's kernel.
+    # Rosetta for Android's x86_64 tools, and juicebox, the image's own macOS,
+    # for the iPhone's and the Mac's pictures. The published Apple apps are
+    # built in a macOS VM leased from inside it (.github/actions/mac_vm).
     # Deploying a site needs none of that: the plain runner.
     runs-on: ${{ (github.event_name == 'release' || inputs.run == 'pages') && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","ci-android"]') }}
     timeout-minutes: 345
@@ -285,7 +285,7 @@ jobs:
       # The proof's apps (each with the compiler it carries staged by
       # proof.sh): the web, Android (arm64, for Waydroid here), and the
       # iPhone's and the Mac's on Linux; the web and Android pictured here,
-      # the iPhone and the Mac in the macOS VM below.
+      # the iPhone and the Mac in juicebox.
       - name: The proof's web and Android apps built
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         env:
@@ -297,6 +297,34 @@ jobs:
         env:
           ISOMER_PLATFORMS: apple
         run: tools/ci/proof.sh --stage build --platform ios,macos --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-apple"
+      # Apple's macOS in this container, which sees the checkout: before
+      # Android, so that the simulator and Waydroid never share the job's
+      # memory (Bazel's server stopped for the same reason). The one fails
+      # without stopping the other. proof.py crops with Pillow, which
+      # juicebox's Python has from the image after ci:22; until then the
+      # wheel is Nimbus' file, by its SHA-256.
+      - name: The iPhone and the Mac pictured (juicebox)
+        if: ${{ !cancelled() && env.PROOF == 'true' }}
+        env:
+          # pillow-11.3.0-cp39-cp39-macosx_11_0_arm64.whl, as on pypi.org.
+          PILLOW_SHA256: 7aee118e30a4cf54fdd873bd3a29de51e29105ab11f9aad8c32123f58c8f8081
+        run: |
+          bazel shutdown
+          juicebox-ci up
+          mkdir -p .ci/python
+          if ! juicebox-ci run --timeout 120 -- python3 -c 'import PIL' 2> /dev/null; then
+            curl -fsS --netrc --retry 3 -o "$RUNNER_TEMP/pillow.whl" "$(/opt/nimbus/bin/nimbus job files-url "$PILLOW_SHA256")"
+            echo "$PILLOW_SHA256  $RUNNER_TEMP/pillow.whl" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/pillow.whl" -d .ci/python
+          fi
+          failed=0
+          for platform in ios macos; do
+            juicebox-ci run --timeout 1500 -- env PYTHONPATH=.ci/python tools/ci/proof.sh --stage shoot --platform "$platform" \
+              --kind "$PROOF_KIND" --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || failed=1
+          done
+          exit $failed
+      - if: always()
+        run: juicebox-ci down || true
       - name: The web pictured, in Chrome
         if: ${{ !cancelled() && env.PROOF == 'true' }}
         run: tools/ci/proof.sh --stage shoot --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-web"
@@ -316,39 +344,27 @@ jobs:
           tools/playground/package_site.sh --toolchain-from web/playground_web_application/staged_toolchain \
             --out "$GITHUB_WORKSPACE/.ci/playground-site.tar.gz"
 
-      # Everything that needs macOS, in one VM with Xcode 27.2 leased from
-      # Nimbus (no key goes in): the iPhone's and the Mac's pictures, the
-      # apps built with Xcode (its own icons; unsigned, stamped and signed
-      # below), and at a release the iPhone app for the simulator. The
+      # The apps built with Xcode (its own icons; unsigned, stamped and signed
+      # below), in a macOS VM with Xcode 27.2 leased from Nimbus (no key goes
+      # in), and at a release the iPhone app for the simulator. The
       # compilers they carry staged here first and copied in.
       - name: The compilers the Apple builds carry, staged
         if: ${{ !cancelled() && env.ALPHA == 'true' }}
         run: |
           tools/ci/stage_playground_compilers.sh ios-device
           if [ "$PRODUCTION" = true ]; then tools/ci/stage_playground_compilers.sh ios-simulator; fi
-      - name: The iPhone's and the Mac's pictures, and the Apple builds, in a macOS VM
-        if: ${{ !cancelled() && (env.PROOF == 'true' || env.ALPHA == 'true') }}
+      - name: The Apple builds, in a macOS VM
+        if: ${{ !cancelled() && env.ALPHA == 'true' }}
         uses: ./.github/actions/mac_vm
         with:
           git: "true"
           env: |
-            PROOF=${{ env.PROOF }}
-            ALPHA=${{ env.ALPHA }}
             PRODUCTION=${{ env.PRODUCTION }}
-            PROOF_KIND=${{ env.PROOF_KIND }}
             PUBLISHED_APPLE=${{ env.PUBLISHED_APPLE }}
-          out: .ci/proof-parts/proof-part-ios .ci/proof-parts/proof-part-macos .ci/packages .ci/simulator
+          out: .ci/packages .ci/simulator
           run: |
             failed=0
-            if [ "$PROOF" = true ]; then
-              tools/ci/proof.sh --stage shoot --platform ios --kind "$PROOF_KIND" \
-                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-parts/proof-part-ios" || failed=1
-              tools/ci/proof.sh --stage shoot --platform macos --kind "$PROOF_KIND" \
-                --apps "$PWD/.ci/proof-apps" --review "$PWD/.ci/proof-parts/proof-part-macos" || failed=1
-            fi
-            if [ "$ALPHA" = true ]; then
-              ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=prod $=PUBLISHED_APPLE || failed=1
-            fi
+            ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/packages --config=prod $=PUBLISHED_APPLE || failed=1
             if [ "$PRODUCTION" = true ]; then
               ISOMER_PLATFORMS=apple tools/ci/container_build.sh package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
                 --define=iso_playground_embedded=1 //apple/playground_ios_application:playground_ios_sim_application || failed=1
