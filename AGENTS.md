@@ -69,9 +69,8 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   examples' module before): labels here are `//...`, isomer's
   `@isomer//...`. isomer comes from the project's registry by version
   (`.bazelrc` lists it before the BCR); its Swift, AgentUI and UpdateKit
-  through `third_party/swift_packages/Package.swift` (isomer by its
-  release's tag, the others by exact version: `tools/released_pins.sh`
-  checks them). AgentUI's targets that import SwiftUI depend on
+  through `third_party/swift_packages/Package.swift` (by exact
+  version: `tools/released_pins.sh` checks them). AgentUI's targets that import SwiftUI depend on
   `@isomer//:swift_ui` (`configure_package` in MODULE.bazel): Isomer's on
   wasm and Android, nothing on Apple. Foundation there is the Swift SDK's
   (since isomer 0.56: MODULE.bazel registers Isomer's Swift SDKs, the plain
@@ -168,17 +167,19 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   (`tools/ci/ci_bazel.sh`: the BUILDBUDDY_API_KEY secret reaches every job
   on GitHub's runners, a pull request's too, each reading and writing, a
   pull request's and a branch's in an instance of their own so nothing
-  unreviewed reaches the signed builds' cache; a fork's pull request, which GitHub gives no secrets, builds on GitHub's
-  cache alone). By hand (`run:`):
+  unreviewed reaches the signed builds' cache). A fork's pull request has
+  no CI (no Nimbus runner takes one), and GitHub counts its skipped `pr`
+  as passed: nobody merges one directly, a branch of this repository
+  carries it. By hand (`run:`):
   `verify` (the builds and the tests, no proof), `proof` (the screenshot
   proof alone, ahead of a release), `prerelease` and `release` (the
-  release's with verify and the proof; the Alphas, signed in the job with
+  release's with verify and the proof; the builds, signed in the job with
   the `release` environment's keys by AttilaTheFun/build_tools' `sign`,
   built before the keys are in a step's environment (`//tools/ci_tools`),
   which names them and writes builds.json, and a draft
-  release: CI's, never an agent's). Publishing a release signs its Alphas
-  again as Production, Android's built for production, and attaches its
-  assets. There is no adhoc run.
+  release: CI's, never an agent's). One build a platform, signed
+  once: an Alpha while its release isn't published, Production once it is,
+  so publishing changes no file. There is no adhoc run.
 - **A person's own phone is not a test device.** Install a build there only
   when its owner asks, read the installed version back, and stop: no
   launching, tapping, screenshots or autorun hooks unless they ask for

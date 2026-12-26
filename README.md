@@ -37,8 +37,7 @@ This repository is a Bazel module of its own, `playground`, an application
 on Isomer: isomer by version from the project's registry
 (AttilaTheFun/bazel_registry, listed before the BCR in `.bazelrc`), and
 isomer's Swift, AgentUI and UpdateKit through
-`third_party/swift_packages/Package.swift` (isomer by its release's tag, the
-others by version). Run Bazel from the repository's root:
+`third_party/swift_packages/Package.swift` (by version). Run Bazel from the repository's root:
 
 ```sh
 # iOS simulator, compiling with the host toolchain
@@ -76,8 +75,8 @@ this repository's `compilers` release (`tools/ci/stage_playground_compilers.sh`)
   toolchains and SDKs, the Android and Apple toolchains), as isomer's
   `examples/MODULE.bazel` does; keep the two in step when isomer's change.
 - `.github/workflows/build.yml` and `tools/ci`: CI (a pull request's build
-  and tests without a GUI, main's cache, and by hand the proof, the Alphas
-  and a release); `tools/proof/proof.py` pictures the apps for the proof.
+  and tests without a GUI, main's cache, and by hand the proof, a
+  pre-release and a release); `tools/proof/proof.py` pictures the apps for the proof.
 - `AGENTS.md`: how the module is laid out, built and tested, and its rules.
 
 The web site is https://attilathefun.github.io/playground/ (the Playground

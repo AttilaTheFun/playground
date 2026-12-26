@@ -4,28 +4,28 @@ and AgentUI, as Visor is (docs/: what it is and how it's built; AGENTS.md its
 guide). It was isomer's examples/playground until 0.47.
 
 isomer comes from the project's registry by version (.bazelrc lists it before
-the BCR), and its Swift through third_party/swift_packages' Package.swift by
-the release's tag; AgentUI and Shireworks' kit by version there too.
+the BCR), and its Swift through third_party/swift_packages' Package.swift, by
+version too, as AgentUI and Shireworks' kit are.
 
     bazel build //apple/playground_ios_application //web/playground_web_application
 """
 
 module(
     name = "playground",
-    version = "0.61.0",
+    version = "0.63.0",
 )
 
-bazel_dep(name = "isomer", version = "0.78.1")
+bazel_dep(name = "isomer", version = "0.80.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
 # docs/android_maven.md): the Playground's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
-bazel_dep(name = "isomer_android_maven", version = "0.78.1")
+bazel_dep(name = "isomer_android_maven", version = "0.80.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
 # isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
-bazel_dep(name = "isomer_android", version = "0.78.1")
+bazel_dep(name = "isomer_android", version = "0.80.1")
 
 # --- What isomer needs from its consumer -------------------------------
 
@@ -255,7 +255,7 @@ bazel_dep(name = "rules_go", version = "0.61.1")
 
 # rules_swift_package_manager's own extension, which isomer uses too: one
 # graph for this module's packages and Isomer's (Package.swift lists isomer by
-# the release's tag).
+# version).
 swift_deps = use_extension("@rules_swift_package_manager//:extensions.bzl", "swift_deps")
 swift_deps.from_package(
     resolved = "//third_party/swift_packages:Package.resolved",

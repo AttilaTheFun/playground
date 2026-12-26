@@ -74,7 +74,7 @@ BOARD = "Swipe the board to merge tiles."
 # first; the iOS app seeds the same but "This website".
 TEMPLATES = {"Counter": "Tapped 0 times", "Living Typography": "Pause", "2048": BOARD, "Hacker News": "Hacker News", "Meme Creator": "Meme Creator",
              "Pokédex": "Pokédex", "Date Planner": "Date Planner", "Map Explorer": "Map", "Floating Menu": "Floating Menu",
-             "This website": "What it is"}
+             "This website": "Open Playground"}
 
 failures = []
 proof = None

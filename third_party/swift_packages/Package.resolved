@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/build_tools.git",
       "state" : {
-        "revision" : "cc86d4f98ed848fdd326ffc2a076aadf4a36b43f",
-        "version" : "0.11.3"
+        "revision" : "977b9242486b9c5519dd9eeae830a862b8951a0e",
+        "version" : "0.12.0"
       }
     },
     {
@@ -41,8 +41,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
-        "branch" : "v0.77.1",
-        "revision" : "8bd3f895343f91158ebdec59c9abdeac0d79bde5"
+        "revision" : "53fdb73e6803088bfd05a8cc87628e0952fad58a",
+        "version" : "0.80.1"
       }
     },
     {
@@ -248,8 +248,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-syntax",
       "state" : {
-        "branch" : "release/6.4.x",
-        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf"
+        "revision" : "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
+        "version" : "604.0.0"
       }
     },
     {

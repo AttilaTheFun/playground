@@ -1,7 +1,7 @@
 // swift-tools-version: 5.9
 // The SwiftPM manifest rules_swift_package_manager consumes: isomer's Swift
-// (its Foundation and frameworks off Apple, SwiftUI) by the release's tag,
-// AgentUI (the agent page), by version, and Shireworks' kit (the iPhone and
+// (its Foundation and frameworks off Apple, SwiftUI) and AgentUI (the agent
+// page), by version, and Shireworks' kit (the iPhone and
 // Mac apps tell Applications the build they are, show its update sheet,
 // report crashes and file bug reports), at 0.3.0; build_tools, CI's.
 import PackageDescription
@@ -10,7 +10,7 @@ let package = Package(
     name: "playground_swift_packages",
     platforms: [.macOS("15.0")],
     dependencies: [
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.77.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.80.1"),
         // AgentUI, whose Markdown is a product of its own (MarkdownViews, since
         // 0.39), shared with the other apps that render Markdown. 0.57.2 for
         // isomer 0.72: its Quick Look preview is Apple's alone, as the files
@@ -24,8 +24,8 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/shireworks_kit.git", exact: "0.3.0"),
         // build_tools: CI's shared tools, built here and run by the release
         // jobs: `sign` (an APK, a Mac app, an iPhone app, with the release
-        // environment's keys) and `proof-diff`. CI's alone: no app depends
+        // environment's keys), `release` (a draft's files attached) and `proof-diff`. CI's alone: no app depends
         // on it.
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.11.3"),
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.12.0"),
     ]
 )
