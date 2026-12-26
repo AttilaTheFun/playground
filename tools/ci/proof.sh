@@ -26,9 +26,9 @@
 #       first (tools/ci/stage_playground_compilers.sh: the simulator's for
 #       ios, Android's for android, the browser's for web)
 #   --stage shoot --platform ios|macos|android|web --apps <dir> --review <dir>
-#       (GitHub's runner: `xcode-27` for the iPhone and the Mac, Ubuntu for
-#       Android, on its KVM, and the web) one platform's app pictured on
-#       that machine (proof.py --here), into <review>
+#       (the iPhone and the Mac in a macOS, CI's in juicebox; Android and
+#       the web on Linux) one platform's app pictured on that machine
+#       (proof.py --here), into <review>
 #   --stage compare --parts <dir> --proof <dir>
 #       (CI's container) the stages' <review> folders, as subfolders of
 #       <parts>, written into the proof
@@ -217,18 +217,21 @@ shoot_setup() {
             fi
             xcrun simctl list runtimes ;;
         macos)
-            brew install displayplacer > /dev/null 2>&1 || true
-            local screen
-            screen="$(displayplacer list 2> /dev/null | sed -n 's/^Persistent screen id: //p' | head -1 || true)"
             # The screen the proof's Mac pictures have always had (1920 by
-            # 1200 at 1x, Shireworks' mac slots'), so the app opens its
-            # window at the size it always has; else the nearest the
-            # runner's display has.
-            if [ -z "$screen" ] || ! { displayplacer "id:$screen res:1920x1200 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1 ||
-                displayplacer "id:$screen res:1920x1080 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1; }; then
-                echo "::warning::the runner's screen stayed as it was (displayplacer)"
+            # 1200 at 1x, as juicebox's is), so the app opens its window at
+            # the size it always has; else the nearest the machine's display
+            # has.
+            mac_screen() { osascript -l JavaScript -e 'ObjC.import("AppKit"); const f = $.NSScreen.mainScreen.frame; `screen ${f.size.width}x${f.size.height}`'; }
+            if [ "$(mac_screen)" != "screen 1920x1200" ]; then
+                brew install displayplacer > /dev/null 2>&1 || true
+                local screen
+                screen="$(displayplacer list 2> /dev/null | sed -n 's/^Persistent screen id: //p' | head -1 || true)"
+                if [ -z "$screen" ] || ! { displayplacer "id:$screen res:1920x1200 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1 ||
+                    displayplacer "id:$screen res:1920x1080 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1; }; then
+                    echo "::warning::the runner's screen stayed as it was (displayplacer)"
+                fi
             fi
-            osascript -l JavaScript -e 'ObjC.import("AppKit"); const f = $.NSScreen.mainScreen.frame; `screen ${f.size.width}x${f.size.height}`' ;;
+            mac_screen ;;
         android)
             # The SDK's adb on GitHub's runner; the image's own on a Nimbus
             # Android runner, which has no SDK.

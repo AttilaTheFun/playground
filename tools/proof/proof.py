@@ -177,6 +177,21 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
             return
 
 
+def has_drawn(path, home):
+    """Whether an iPhone's shot shows an app that has drawn: neither the home
+    screen it was launched from (`home`, a shot of it) nor the one-colour
+    launch screen, on which two shots in a row are the same too."""
+    from PIL import Image, ImageChops, ImageStat
+    def small(name):
+        return Image.open(name).convert("L").resize((60, 130))
+    shot = small(path)
+    if ImageStat.Stat(ImageChops.difference(shot, small(home))).mean[0] < 8:
+        return False
+    # Below the status bar and clear of the screen's round corners.
+    low, high = shot.crop((8, 16, 52, 114)).getextrema()
+    return high - low > 8
+
+
 def wait_until(check, seconds):
     """Whether `check()` came true within `seconds`."""
     deadline = time.time() + seconds
@@ -434,7 +449,25 @@ def ios(review, ipa):
             # Closed first: launched with another app in front, iOS shows a
             # "◀ <that app>" link in the status bar.
             simulator.terminate(APP["bundle"])
+            home = path + ".home.png"
+            simulator.screenshot(home)
             simulator.launch(APP["bundle"], {**HELD_ENVIRONMENT, **environment})
+            # `wait` counts from the app's first picture of its own: on a busy
+            # machine that alone can take longer. Two in a row: one can be of
+            # the app opening over the home screen, its launch screen next.
+            def drawn():
+                for _ in range(2):
+                    simulator.screenshot(path)
+                    if not has_drawn(path, home):
+                        return False
+                return True
+            started = time.time()
+            shown = wait_until(drawn, 120)
+            os.remove(home)
+            if not shown:
+                os.remove(path)
+                raise RuntimeError(f"{APP['name']} drew nothing in 2 minutes")
+            log(f"{os.path.basename(path)}: drawn {time.time() - started:.0f} s after its launch")
             time.sleep(wait)
             steady_shot(simulator.screenshot, path)
 
