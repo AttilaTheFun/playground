@@ -21,13 +21,26 @@ swift_library(
 
 exports_files(["Splash.swift"])
 
+# The release stamp already sets the web app's version. Reuse it for
+# download links without hardcoding a tag into the editable Swift template.
+genrule(
+    name = "splash_index",
+    srcs = ["index.html", "//web/playground_web_application:index.html"],
+    outs = ["splash.html"],
+    cmd = """
+        version=$$(grep -o 'name="isomer-version" content="[^"]*' $(location //web/playground_web_application:index.html) | cut -d'"' -f4)
+        test -n "$$version"
+        sed "s/@VERSION@/$$version/g" $(location index.html) > "$@"
+    """,
+)
+
 isomer_web_app(
     name = "splash_web_application",
     # Its page imports the Playground's bridge, which the combined site has.
     check_site_imports = False,
     assets = ["//artwork/playground_icon:web_icon"],
-    index = "index.html",
-    query = "renderer=react",
+    index = ":splash_index",
+    query = "renderer=dom",
     site_visibility = ["//visibility:public"],
     swift_library = ":splash_lib",
 )

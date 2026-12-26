@@ -1,11 +1,6 @@
-// The Playground site's front page: a short page saying what the repository
-// is — an interactive development environment for Swift apps built with
-// Isomer — with a link to the repository and to each Playground app (the web
-// client at app/, and the iPhone, Mac and Android builds on the releases
-// page). It is itself a small Swift app compiled to wasm; the pencil opens it
-// in the Playground, so it is also the "This website" template. Commands go
-// through platformCommand("splash", …) (index.html handles them).
-
+// Also the editable “This website” template. Keep the page self-contained
+// so it runs in the same SDK as a reader's projects.
+import Foundation
 import SwiftUI
 import Isomer
 
@@ -15,101 +10,144 @@ struct SplashApp: App {
 }
 
 struct SplashPage: View {
+    @Environment(\.colorScheme) private var scheme
     @State private var command = ""
     @State private var commandCount = 0
+    @State private var count = 0
+    @State private var icon: URL?
 
     private let repository = "https://github.com/AttilaTheFun/playground"
-    private let releasesLatest = "https://github.com/AttilaTheFun/playground/releases/latest"
+    private var dark: Bool { scheme == .dark }
+    private var background: Color {
+        dark ? Color(red: 0.09, green: 0.095, blue: 0.13) : Color(red: 0.89, green: 0.87, blue: 0.88)
+    }
+    private var ink: Color { dark ? .white : Color(red: 0.10, green: 0.10, blue: 0.15) }
+    private var accent: Color {
+        dark ? Color(red: 0.55, green: 0.80, blue: 1) : Color(red: 0.04, green: 0.30, blue: 0.65)
+    }
+    private var rule: some View { Rectangle().fill(ink.opacity(0.17)).frame(height: 1) }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                section("Get the Playground") {
-                    GetRow(platform: "Web", note: "Runs in your browser. Nothing to install.",
-                           action: ("Open in your browser", { send("playground") }))
-                    GetRow(platform: "iPhone and iPad", note: "Each release has an IPA. It isn't on the App Store, so you sign it yourself with your own Apple account before installing.",
-                           link: ("Latest release", releasesLatest))
-                    GetRow(platform: "Mac", note: "A signed, notarized disk image comes with each release.",
-                           link: ("Latest release", releasesLatest))
-                    GetRow(platform: "Android", note: "Not on Google Play. Each release has an APK, which Android asks you to allow.",
-                           link: ("Latest release", releasesLatest))
-                }
-                footer
-            }
-            .frame(maxWidth: 680)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 36)
-            .frame(maxWidth: .infinity)
-        }
-        .overlay(alignment: .topTrailing) {
-            // The page's own pencil: opens this file in the Playground.
-            Button { send("edit") } label: { Image(systemName: "pencil") }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Edit this page")
-                .accessibilityIdentifier("edit-page")
-                .padding(14)
-        }
-        .platformCommand("splash", command, on: .wasm)
+    private func download(_ file: String) -> String {
+        // A local build or a project running in the editor has no release of its own.
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["ISOMER_BUNDLE_IDENTIFIER"] == "dev.isomer.splash",
+              let version = environment["ISOMER_BUNDLE_SHORT_VERSION"],
+              !version.isEmpty, !version.hasSuffix(".0") else { return repository + "/releases/latest" }
+        return repository + "/releases/download/v\(version)/Playground-\(version)-\(file)"
     }
 
     private func send(_ value: String) {
-        // A distinct value each time, so repeated commands are delivered.
-        // (A counter, not the epoch in ms: Int is 32-bit on wasm.)
         commandCount += 1
         command = value + "#" + String(commandCount)
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Playground").font(.system(size: 44, weight: .bold))
-            Text("An interactive development environment for Swift apps built with Isomer.")
-                .font(.system(size: 20, weight: .semibold)).foregroundColor(.secondary)
-            Text("Write a Swift app and run it right in your browser, or get the app for your platform. Its agent can build and fix an app for you, or open any project and edit it yourself.")
-                .font(.system(size: 17)).lineSpacing(5)
-            Button { send("playground") } label: { Label("Open in your browser", systemImage: "play.fill") }
-                .buttonStyle(.borderedProminent)
-                .padding(.vertical, 4)
-            Link("Playground on GitHub", destination: URL(string: repository)!).font(.system(size: 15))
-        }
+    private func link(_ title: String, _ address: String) -> some View {
+        Link(destination: URL(string: address)!) {
+            Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(ink).padding(.vertical, 12)
+        }.buttonStyle(.plain)
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.system(size: 26, weight: .bold))
-            content()
-        }
+    private func header(_ compact: Bool) -> some View {
+        HStack(spacing: 10) {
+            if !compact, let icon {
+                AsyncImage(url: icon) { $0.resizable() } placeholder: { Color.clear }
+                    .frame(width: 38, height: 38).cornerRadius(10)
+            }
+            Text("Playground").font(.system(size: compact ? 21 : 25, weight: .bold)).tracking(-0.8)
+            Spacer()
+            link("GitHub", repository)
+            Button { send("edit") } label: {
+                Image(systemName: "pencil").font(.system(size: 18)).frame(width: 40, height: 44)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Edit this page").accessibilityIdentifier("edit-page")
+        }.frame(height: compact ? 66 : 86)
     }
 
-    private var footer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Divider()
-            Text("Playground · an Isomer app for iPhone, iPad, Mac, Android and the web")
-                .font(.footnote).foregroundColor(.secondary)
-        }
+    private func introduction(_ width: CGFloat, compact: Bool) -> some View {
+        let size: CGFloat = min(compact ? 54 : 86, width * 0.15)
+        return VStack(alignment: .leading, spacing: compact ? 14 : 23) {
+            (Text("Swift in your\nbrowser") + Text(".").foregroundColor(accent))
+                .font(.system(size: size, weight: .bold)).tracking(-size * 0.05)
+                .accessibilityAddTraits(.isHeader)
+            Text("Write, build and run SwiftUI apps in a small IDE powered by Isomer. The Swift compiler runs on your device.")
+                .font(.system(size: compact ? 17 : 20)).lineSpacing(4)
+            Button { send("playground") } label: {
+                Text("Open Playground →").font(.system(size: 17, weight: .semibold))
+                    .foregroundColor(background).padding(.horizontal, 22).padding(.vertical, 15)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(ink))
+            }.buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: width < 340 ? 12 : 22) {
+                    link("iPhone & iPad", download("ios.ipa"))
+                    link("Mac", download("macos.dmg"))
+                    link("Android", download("android.apk"))
+                }
+                Text("Re-sign the IPA with your Apple ID to install on your own iPhone or iPad.")
+                    .font(.system(size: 13)).foregroundColor(ink.opacity(0.72))
+            }
+        }.frame(width: width, alignment: .leading)
     }
-}
 
-/// Where to get the Playground on one platform, and what to expect there. It
-/// shows either an in-page action (the web client) or a link (a release).
-struct GetRow: View {
-    let platform: String
-    let note: String
-    var action: (title: String, run: () -> Void)? = nil
-    var link: (title: String, address: String)? = nil
+    // The button below runs exactly the counter shown in the snippet.
+    private func preview(_ width: CGFloat) -> some View {
+        let keyword = Color(red: 1, green: 0.52, blue: 0.69)
+        let type = Color(red: 0.48, green: 0.85, blue: 1)
+        let literal = Color(red: 1, green: 0.78, blue: 0.49)
+        let inset: CGFloat = width < 420 ? 17 : 30
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Counter.swift").font(.system(size: 14, weight: .semibold)).opacity(0.8)
+                .padding(inset)
+            Rectangle().fill(Color.white.opacity(0.16)).frame(height: 1)
+            (Text("@State").foregroundColor(literal) + Text(" var").foregroundColor(keyword) +
+                Text(" count = 0\n\n") + Text("var ").foregroundColor(keyword) + Text("body: ") +
+                Text("some ").foregroundColor(keyword) + Text("View").foregroundColor(type) +
+                Text(" {\n    ") + Text("Button").foregroundColor(type) + Text("(") +
+                Text("\"Taps: \\(count)\"").foregroundColor(literal) +
+                Text(") {\n        count += 1\n    }\n}"))
+                .font(.system(size: min(19, width / 26), design: .monospaced)).lineSpacing(6).padding(inset)
+            HStack {
+                Text("Preview").font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Button("Taps: \(count)") { count += 1 }.buttonStyle(.borderedProminent)
+            }
+            .padding(inset).background(Color.white.opacity(0.08))
+        }
+        .frame(width: width, alignment: .leading).foregroundColor(.white)
+        .background(Color(red: 0.105, green: 0.13, blue: 0.21)).cornerRadius(22)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(platform).font(.system(size: 17, weight: .semibold))
-            Text(note).font(.system(size: 15)).foregroundColor(.secondary)
-            if let action {
-                Button(action.title, action: action.run)
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 15))
-            }
-            if let link {
-                Link(link.title, destination: URL(string: link.address)!).font(.system(size: 15))
+        GeometryReader { proxy in
+            let width = min(1200, proxy.size.width * (proxy.size.width < 650 ? 0.91 : 0.88))
+            let compact = width < 800
+            ZStack {
+                background
+                ScrollView {
+                    VStack(spacing: 0) {
+                        header(compact)
+                        rule
+                        if compact {
+                            let column = min(width, 530)
+                            introduction(column, compact: true).padding(.vertical, 26)
+                            preview(column).padding(.bottom, 32)
+                        } else {
+                            HStack(spacing: width * 0.07) {
+                                introduction(width * 0.46, compact: false)
+                                preview(width * 0.47)
+                            }.padding(.vertical, min(85, width * 0.06))
+                        }
+                        rule
+                        HStack(spacing: 16) {
+                            link("Three · 3D graphics ↗", "https://attilathefun.github.io/three/")
+                            Spacer()
+                            link("Isomer · SwiftUI ↗", "https://attilathefun.github.io/isomer/")
+                        }.padding(.vertical, 9)
+                    }.frame(width: width).frame(maxWidth: .infinity)
+                }
             }
         }
+        .foregroundColor(ink)
+        .onOpenURL { icon = URL(string: "assets/Playground-1024.png", relativeTo: $0)?.absoluteURL }
+        .platformCommand("splash", command, on: .wasm)
     }
 }
