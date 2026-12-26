@@ -6,9 +6,9 @@ import SwiftUI
 struct LivingTypography: View {
     @State private var document = Reflow.Document(Self.article)
     @State private var editing = false
-    @State private var x: CGFloat = 0.43
-    @State private var y: CGFloat = 0.42
-    @GestureState private var drag: CGSize = .zero
+    @State private var motion = OrbMotion()
+    @State private var paused = false
+    @GestureState private var drag: CGSize? = nil
     @State private var page = 0
 
     private let paper = Color(red: 0.979, green: 0.969, blue: 0.935)
@@ -27,6 +27,7 @@ struct LivingTypography: View {
                         .font(.system(size: width < 400 ? 22 : 32, weight: .bold, design: .serif))
                     Spacer()
                     Button(editing ? "Done" : "Edit text") {
+                        motion.settle()
                         editing.toggle()
                         page = 0
                     }
@@ -56,33 +57,42 @@ struct LivingTypography: View {
     }
 
     private func spread(width: CGFloat, height: CGFloat) -> some View {
-        let radius = min(79, min(width, height) * 0.17)
+        let size: CGFloat = width < 580 ? 15 : (width < 850 ? 16 : 17)
+        let leading = size * 1.45
+        // Even on a three-line spread leave a full row for the reader.
+        let clearance = max(0, (floor(height / leading) - 2) * leading / 2)
+        let radius = min(79, min(width, height) * 0.17, max(8, clearance - 10))
         let dx = max(1, width - 2 * radius)
         let dy = max(1, height - 2 * radius)
-        let cx = radius + bounded(x * dx + drag.width, dx)
-        let cy = radius + bounded(y * dy + drag.height, dy)
+        let area = CGSize(width: dx, height: dy)
+        // Wait for a real spread before advancing the normalized position.
+        let moving = width > 100 && height > 80 && !paused && !editing && drag == nil
+        let cx = radius + motion.x.offset(drag?.width ?? 0, within: dx)
+        let cy = radius + motion.y.offset(drag?.height ?? 0, within: dy)
         // Keep the type size stable during a drag. Smaller spreads paginate
         // rather than shrinking the article below a comfortable reading size.
-        let size: CGFloat = width < 580 ? 15 : (width < 850 ? 16 : 17)
         let layout = Reflow(document: document, width: width, height: height, size: size,
-                            x: cx, y: cy, radius: radius + 10, page: page)
+                            x: cx, y: cy, radius: min(clearance, radius + 10), page: page)
         return VStack(spacing: 10) {
             ZStack(alignment: .topLeading) {
                 ForEach(0..<layout.lines.count, id: \.self) { i in
                     let line = layout.lines[i]
                     Text(line.text)
                         .font(.system(size: size, design: .serif))
+                        .textSelection(.enabled)
                         .lineLimit(1)
                         .minimumScaleFactor(0.9)
                         .frame(width: line.width, height: size * 1.45, alignment: .leading)
                         .offset(x: line.x, y: line.y)
                 }
                 sphere(radius)
-                    .gesture(DragGesture(minimumDistance: 2)
+                    .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
                         .updating($drag) { value, offset, _ in offset = value.translation }
                         .onEnded { value in
-                            x = bounded(x * dx + value.translation.width, dx) / dx
-                            y = bounded(y * dy + value.translation.height, dy) / dy
+                            var next = motion
+                            next.x.release(value.translation.width, velocity: value.velocity.width, within: dx)
+                            next.y.release(value.translation.height, velocity: value.velocity.height, within: dy)
+                            motion = next
                         })
                     .accessibilityLabel("Glass orb")
                     .offset(x: cx - radius, y: cy - radius)
@@ -90,23 +100,39 @@ struct LivingTypography: View {
             .frame(width: width, height: height, alignment: .topLeading)
             .clipped()
             HStack {
-                Text("Drag the glass orb").font(.caption)
+                if !editing {
+                    Button(paused ? "Resume" : "Pause") {
+                        motion.settle()
+                        paused.toggle()
+                    }
+                }
+                if width >= 460 {
+                    Text("Drag the glass orb").font(.caption)
+                }
                 Spacer()
                 if layout.page > 0 {
-                    Button("Back") { page = layout.page - 1 }
+                    Button("Back") { paused = true; page = layout.page - 1 }
                 }
                 Text("Page \(layout.page + 1)").font(.caption)
                 if layout.more {
-                    Button("Next") { page = layout.page + 1 }
+                    Button("Next") { paused = true; page = layout.page + 1 }
                 }
             }
             .foregroundColor(blue)
             .frame(height: 32)
         }
-    }
-
-    private func bounded(_ position: CGFloat, _ limit: CGFloat) -> CGFloat {
-        min(limit, max(0, position))
+        .task(id: moving ? area : .zero) {
+            guard moving else { return }
+            var previous = Date().timeIntervalSince1970
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 16_666_667) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                let now = Date().timeIntervalSince1970
+                motion.advance(seconds: now - previous, within: area)
+                previous = now
+            }
+        }
     }
 
     private func sphere(_ r: CGFloat) -> some View {
@@ -144,8 +170,66 @@ struct LivingTypography: View {
 
     As the sphere glides across the central gutter, words flow smoothly around its curved silhouette with natural line breaks, as the page finds a new rhythm.
 
-    Set the sphere down and read around it. Good craft rarely announces itself — it simply makes every interaction feel lighter, clearer, and more alive than you expected.
+    Pause the sphere and read around it. Good craft rarely announces itself — it simply makes every interaction feel lighter, clearer, and more alive than you expected.
     """
+}
+
+// Positions are fractions of the space the centre can travel. Resizing
+// keeps the orb on the page. Speeds and throws are in points per second.
+private struct OrbMotion {
+    struct Axis {
+        var position: CGFloat
+        let cruise: CGFloat
+        var speed: CGFloat
+
+        init(_ position: CGFloat, cruise: CGFloat) {
+            self.position = position
+            self.cruise = cruise
+            speed = cruise
+        }
+
+        func offset(_ distance: CGFloat, within span: CGFloat) -> CGFloat {
+            min(span, max(0, position * span + distance))
+        }
+
+        mutating func release(_ distance: CGFloat, velocity: CGFloat, within span: CGFloat) {
+            position = offset(distance, within: span) / span
+            speed = velocity.isFinite ? max(-900, min(900, velocity)) : 0
+        }
+
+        mutating func advance(by time: CGFloat, within span: CGFloat) {
+            // Integrate a throw with drag towards a gentle drift. Reflect
+            // excess travel too, even across multiple edges on a tiny page.
+            let target = speed < 0 ? -cruise : cruise
+            let decay = exp(-3 * time)
+            let travel = target * time + (speed - target) * (1 - decay) / 3
+            speed = target + (speed - target) * decay
+            let period = 2 * span
+            var phase = (position * span + travel).truncatingRemainder(dividingBy: period)
+            if phase < 0 { phase += period }
+            if phase > span {
+                phase = period - phase
+                speed = -speed
+            }
+            position = phase / span
+        }
+    }
+
+    var x = Axis(0.43, cruise: 32)
+    var y = Axis(0.42, cruise: 21)
+
+    // A paused drag places the sphere. Never replay a throw after reading.
+    mutating func settle() {
+        x.speed = 0
+        y.speed = 0
+    }
+
+    mutating func advance(seconds: Double, within area: CGSize) {
+        // Don't catch up on time spent in a background tab.
+        let dt = CGFloat(min(0.08, max(0, seconds)))
+        x.advance(by: dt, within: area.width)
+        y.advance(by: dt, within: area.height)
+    }
 }
 
 // Lay out one or two columns in reading order. A row can contain two
@@ -165,6 +249,7 @@ private struct Reflow {
     struct Document {
         let text: String
         let words: [(text: String, ems: CGFloat)]
+        let longest: CGFloat
 
         init(_ text: String) {
             self.text = text
@@ -175,6 +260,7 @@ private struct Reflow {
                 }
                 tokens.append(("", 0))
             }
+            longest = tokens.map { $0.1 }.max() ?? 0
             words = tokens
         }
     }
@@ -185,102 +271,100 @@ private struct Reflow {
         let column = columns == 1 ? width : (width - 32) / 2
         let leading = size * 1.45
         let space = size * 0.34
-        let words = document.words
+        // A sphere can touch at most this many rows, including a partial
+        // row at either end. Reserve them before placing any words. Page
+        // and column boundaries then depend on the document and viewport
+        // alone. The spare rows let text flow down beside a moving sphere.
+        let rows = Int(height / leading)
+        let budget = max(1, rows - Int(ceil(2 * radius / leading)) - 1)
 
-        // Try a height for both columns. Keep the last word fragment in
-        // the cursor so that even a very long URL can cross a page boundary.
-        typealias Cursor = (index: Int, remainder: String)
-        func fill(from cursor: Cursor, limit: CGFloat, forceBreak: Bool = false) -> (lines: [Line], next: Cursor) {
-            var (index, remainder) = cursor
-            var lines: [Line] = []
+        // Split oversized words once, at grapheme boundaries. The same
+        // units are used to plan columns and to flow around the sphere.
+        var words = document.words
+        if document.longest * size > column {
+            words.removeAll(keepingCapacity: true)
+            for word in document.words {
+                if word.ems * size <= column {
+                    words.append(word)
+                    continue
+                }
+                var part = ""
+                var ems: CGFloat = 0
+                for letter in word.text {
+                    let advance = Self.em(letter)
+                    if (ems + advance) * size > column {
+                        words.append((part, ems))
+                        part = ""
+                        ems = 0
+                    }
+                    part.append(letter)
+                    ems += advance
+                }
+                words.append((part, ems))
+            }
+        }
+
+        func endOfLine(_ start: Int, _ end: Int, _ span: CGFloat) -> Int {
+            var index = start
+            var remaining = span
+            while index < end && !words[index].text.isEmpty {
+                let advance = words[index].ems * size
+                if advance > remaining { break }
+                remaining -= advance + space
+                index += 1
+            }
+            return index
+        }
+
+        // Plan only through the requested spread. Remember the starts
+        // of full lines so the final two columns can be balanced once.
+        var start = 0
+        while start < words.count && words[start].text.isEmpty { start += 1 }
+        while start < words.count {
+            var starts = [Int]()
+            var end = start
+            for _ in 0..<(columns * budget) where end < words.count {
+                starts.append(end)
+                end = endOfLine(end, words.count, column)
+                if end < words.count && words[end].text.isEmpty { end += 1 }
+            }
+            while end < words.count && words[end].text.isEmpty { end += 1 }
+            more = end < words.count
+            if page < requested && more {
+                start = end
+                page += 1
+                continue
+            }
+            let split = columns == 2 ? (starts.count + 1) / 2 : starts.count
+            let middle = split < starts.count ? starts[split] : end
             for c in 0..<columns {
+                var index = c == 0 ? start : middle
+                let stop = c == 0 ? middle : end
                 let left = CGFloat(c) * (column + 32)
                 let right = left + column
-                var top: CGFloat = 0
-                while top + leading <= limit && index < words.count {
+                for row in 0..<rows {
+                    guard index < stop else { break }
                     if words[index].text.isEmpty {
                         index += 1
-                        top += leading * 0.57
                         continue
                     }
-                    // Cut the circle at the closest edge of this line box.
+                    let top = CGFloat(row) * leading
                     let dy = max(0, abs(top + leading / 2 - y) - leading / 2)
                     let dx = max(0, radius * radius - dy * dy).squareRoot()
                     let spans = dx > 0 ? [(left, min(right, x - dx)), (max(left, x + dx), right)] : [(left, right)]
-                    let minimumSpan = size * (forceBreak ? 1.1 : 2)
-                    for (start, end) in spans where end - start >= minimumSpan {
-                        var run = ""
-                        var remaining = end - start
-                        while index < words.count && !words[index].text.isEmpty {
-                            let word = remainder.isEmpty ? words[index].text : remainder
-                            let advance = remainder.isEmpty ? words[index].ems * size : Self.advance(word[...]) * size
-                            if advance > remaining {
-                                // Split a long URL at a grapheme boundary, never in a scalar.
-                                if run.isEmpty && (advance > column || forceBreak) {
-                                    var prefix = ""
-                                    for letter in word {
-                                        let step = Self.em(letter) * size
-                                        if step > remaining { break }
-                                        prefix.append(letter)
-                                        remaining -= step
-                                    }
-                                    run = prefix
-                                    remainder = String(word.dropFirst(prefix.count))
-                                }
-                                break
-                            }
-                            run += (run.isEmpty ? "" : " ") + word
-                            remaining -= advance + space
-                            remainder = ""
-                            index += 1
-                        }
-                        if !run.isEmpty {
-                            lines.append(Line(text: run, x: start, y: top, width: end - start))
-                        }
-                        if index < words.count && words[index].text.isEmpty {
+                    for (a, b) in spans where b > a {
+                        let next = endOfLine(index, stop, b - a)
+                        guard next > index else { continue }
+                        let text = words[index..<next].map(\.text).joined(separator: " ")
+                        lines.append(Line(text: text, x: a, y: top, width: b - a))
+                        index = next
+                        if index < stop && words[index].text.isEmpty {
                             index += 1
                             break
                         }
                     }
-                    top += leading
                 }
             }
-            return (lines, (index, remainder))
-        }
-
-        var start: Cursor = (0, "")
-        while true {
-            var spread = fill(from: start, limit: height)
-            // If every row is split by the orb, even an ordinary word
-            // might not fit. Allow a grapheme break before giving up.
-            if spread.next == start {
-                spread = fill(from: start, limit: height, forceBreak: true)
-            }
-            more = spread.next.index < words.count
-            // Very narrow windows can leave no usable span around the orb.
-            if spread.next == start { more = false }
-            if page < requested && more {
-                start = spread.next
-                page += 1
-                continue
-            }
-            // On the final spread find the shallowest pair of columns
-            // containing all the remaining words. Always keep a fitting pass.
-            if columns == 2 && !more && spread.lines.count > 3 {
-                var low = leading
-                var high = height
-                while high - low > leading / 2 {
-                    let middle = (low + high) / 2
-                    let trial = fill(from: start, limit: middle)
-                    if trial.next.index == words.count {
-                        high = middle
-                        spread = trial
-                    } else {
-                        low = middle
-                    }
-                }
-            }
-            lines = spread.lines
             break
         }
     }

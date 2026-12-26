@@ -9,11 +9,13 @@ and open the result full screen on the same page.
 ## Living Typography
 
 Open **Living Typography** in the sidebar. If you already have projects,
-choose **New Project** and select the template. Press **Run**, then drag
-the glass orb through the text or across the gutter. Choose **Edit text**
-and type in the editor above the spread to watch the lines change. **Done**
-hides the editor. The spread uses one column on narrow screens, and **Next**
-and **Back** turn pages when the text needs more space.
+choose **New Project** and select the template. Press **Run** and watch the
+sphere drift through the text. Drag and release it to give it a push.
+Choose **Pause** to read or place it by hand, then **Resume** to start
+it moving again. **Edit text** holds the sphere still while you type in
+the editor above the spread. **Done** returns to the previous motion setting.
+Narrow screens use one column. **Next** and **Back** turn the page and
+pause the motion.
 
 Edits to the article during a run last for that run. To keep your own
 article, stop the project, edit `article` in the project's Swift source,

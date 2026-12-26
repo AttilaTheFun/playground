@@ -20,17 +20,39 @@
   const edited = "An edit from the browser";
   async function start() {
     await host.run("typography-smoke");
-    await until(() => host.uiTree().includes("Drag the glass orb") &&
+    await until(() => host.uiTree().includes("Pause") && host.uiTree().includes("Glass orb") &&
       document.querySelector(".run-host")?.clientWidth, "No spread");
     if (gpu) {
       await until(() => canvas()?.width && host.logs().includes("Project renderer: WebGPU"), "No WebGPU project");
     } else if (canvas()) throw new Error("Default run unexpectedly created a canvas");
   }
+  // Text can reflow even without a gesture. Check the orb itself and stop
+  // the clock before comparing the lines on either side of a drag.
+  function position() {
+    function find(node) {
+      if (node.ch?.some(child => child.drag)) return [node.offsetX ?? 0, node.offsetY ?? 0];
+      for (const child of node.ch ?? []) {
+        const point = find(child);
+        if (point) return point;
+      }
+    }
+    return JSON.stringify(find(JSON.parse(window.__isoLastTree)));
+  }
   try {
     await start();
+    const initial = position();
+    if (!initial) throw new Error("Missing orb");
+    await until(() => position() !== initial, "Orb never moved");
+    await host.tap("Pause");
+    await until(() => host.uiTree().includes("Resume"), "Pause did not register");
+    const still = position();
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (position() !== still) throw new Error("Orb moved while paused");
     const first = host.uiTree();
     await host.swipe("Glass orb", 230, 60);
     await until(() => host.uiTree() !== first, "Drag did not reflow text");
+    await host.tap("Resume");
+    await until(() => host.uiTree().includes("Pause"), "Resume did not register");
     await host.tap("Edit text");
     await until(() => host.uiTree().includes("Article text"), "Editor did not open");
     await host.typeText("Article text", edited);
