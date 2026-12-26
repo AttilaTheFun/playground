@@ -31,7 +31,7 @@ previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null 
         echo "Playground $version, a pre-release made by run $run on $sha (no tests or proof)."
     fi
     echo
-    echo "The Playground $version for the iPhone, the Mac and Android, in Applications: an Alpha until this release is published, the same build Production after. The web site (playground-site.tar.gz) goes to this repository's Pages when the release is published."
+    echo "The Playground $version for the iPhone, the Mac and Android, in Applications once this release is published. The web site (playground-site.tar.gz) goes to this repository's Pages when the release is published."
     if [ -n "$previous" ]; then
         echo
         echo "## Changes since $previous"

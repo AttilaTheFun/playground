@@ -69,9 +69,8 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   examples' module before): labels here are `//...`, isomer's
   `@isomer//...`. isomer comes from the project's registry by version
   (`.bazelrc` lists it before the BCR); its Swift, AgentUI and UpdateKit
-  through `third_party/swift_packages/Package.swift` (isomer by its
-  release's tag, the others by exact version: `tools/released_pins.sh`
-  checks them). AgentUI's targets that import SwiftUI depend on
+  through `third_party/swift_packages/Package.swift` (by exact
+  version: `tools/released_pins.sh` checks them). AgentUI's targets that import SwiftUI depend on
   `@isomer//:swift_ui` (`configure_package` in MODULE.bazel): Isomer's on
   wasm and Android, nothing on Apple. Foundation there is the Swift SDK's
   (since isomer 0.56: MODULE.bazel registers Isomer's Swift SDKs, the plain
