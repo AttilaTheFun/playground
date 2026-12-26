@@ -37,8 +37,7 @@ This repository is a Bazel module of its own, `playground`, an application
 on Isomer: isomer by version from the project's registry
 (AttilaTheFun/bazel_registry, listed before the BCR in `.bazelrc`), and
 isomer's Swift, AgentUI and UpdateKit through
-`third_party/swift_packages/Package.swift` (isomer by its release's tag, the
-others by version). Run Bazel from the repository's root:
+`third_party/swift_packages/Package.swift` (by version). Run Bazel from the repository's root:
 
 ```sh
 # iOS simulator, compiling with the host toolchain
