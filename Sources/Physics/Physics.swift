@@ -74,6 +74,10 @@ private struct Body: Sendable {
     var velocity: Vector3
     var angularVelocity: Vector3
     var resting = false
+    var contact: String?
+    var ticksWithoutSupport = 0
+    var anchor: (position: Vector3, rotation: Quaternion)?
+    var quietTicks = 0
 
     init(_ spawn: Spawn) throws {
         node = spawn.node
@@ -117,6 +121,11 @@ private struct Body: Sendable {
 
     mutating func step(dt: Float, gravity: Float, supports: [Support]) -> Impact? {
         if resting { return nil }
+        ticksWithoutSupport += 1
+        if ticksWithoutSupport > 2 {
+            contact = nil
+            anchor = nil
+        }
         velocity.y -= gravity * dt
         let previous = center
         center += velocity * dt
@@ -157,6 +166,9 @@ private struct Body: Sendable {
             let normal: Vector3 = [0, 1, 0]
             let incoming = velocity + cross(angularVelocity, arm)
             if incoming.y >= 0 { continue }
+            let justLanded = contact != s.id
+            contact = s.id
+            ticksWithoutSupport = 0
             let effective = inverseEffectiveMass(arm, normal)
             let energy = incoming.y * incoming.y / (2 * effective)
             let restitution: Float = incoming.y < -0.25 ? bounce : 0
@@ -170,12 +182,24 @@ private struct Body: Sendable {
                 impulse(-dir * min(maxImpulse, magnitude * friction), arm: arm)
             }
             angularVelocity *= max(0, 1 - 5 * dt)
-            if velocity.length < 0.012 && angularVelocity.length < 0.03 && abs(incoming.y) < 0.2 {
+            // A curved fragment can alternate between two neighbouring support
+            // points. Measure drift over a time window so contact jitter settles
+            // without freezing a slowly rolling or sliding object in one tick.
+            if !justLanded, let anchor,
+                (center - anchor.position).length < 0.003,
+                abs(dot(q.vector, anchor.rotation.vector) + q.scalar * anchor.rotation.scalar) > 0.9992
+            {
+                quietTicks += 1
+            } else {
+                anchor = (center, q)
+                quietTicks = 0
+            }
+            if quietTicks >= 24 {
                 velocity = .zero
                 angularVelocity = .zero
                 resting = true
             }
-            guard incoming.y < -0.18 else { return nil }
+            guard justLanded, incoming.y < -0.18 else { return nil }
             return Impact(
                 body: node.id, surface: s.id, point: center + arm, normal: normal, velocity: velocity,
                 angularVelocity: angularVelocity, mass: mass, energy: energy)
@@ -226,6 +250,7 @@ public struct PhysicsWorld: Sendable {
         guard let i = bodies.firstIndex(where: { $0.node.id == id }) else { throw SceneError.missingNode(id) }
         guard impulse.finite, point?.finite != false else { throw SceneError.invalidField("impulse") }
         let center = bodies[i].center
+        bodies[i].anchor = nil
         bodies[i].impulse(impulse, arm: (point ?? center) - center)
     }
     public func velocity(of id: String) -> Vector3? { bodies.first { $0.node.id == id }?.velocity }

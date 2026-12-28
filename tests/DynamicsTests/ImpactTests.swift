@@ -72,6 +72,23 @@ private func counterScene(_ body: Node) -> Scene {
         let moved = try mesh.transformed(by: node.transform)
         #expect(moved.bounds.minimum.y >= -0.0001)
     }
+    while world.tick < 720 { try world.step() }
+    let settled = world.scene
+    var eventCount = 0
+    for _ in 0..<120 {
+        try world.step()
+        eventCount += world.impacts.count
+    }
+    #expect(eventCount == 0)
+    for shard in settled.roots.dropFirst(2) {
+        let pose = world.scene.node(at: shard.id)?.transform
+        #expect(pose == shard.transform)
+    }
+    let shard = settled.roots[2]
+    try world.applyImpulse([0, 0.01, 0], to: shard.id)
+    try world.step()
+    let moved = world.scene.node(at: shard.id)?.transform
+    #expect(moved != shard.transform)
     #expect(authored == counterScene(model))
     #expect(try PhysicsWorld(authored).scene == authored)
 }
