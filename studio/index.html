@@ -12,8 +12,29 @@ body{margin:0;overflow:hidden}canvas{display:block}#canvas{width:100vw;height:10
 <div id="failure" hidden></div>
 <script type="module">
 import {boot} from "./runtime/boot.js";
+import {Dependencies} from "./app_bridge.js";
+import {RadiusHost} from "./RadiusHost.js";
+
+const enabled = new URLSearchParams(location.search).get("compiler") === "swift";
+let evaluator;
+const service = {
+    available() { return enabled; },
+    async sample(payload) {
+        try {
+            if (!enabled) throw Error("Compiler disabled");
+            if (!evaluator) {
+                const {FTLSCompiler} = await import("./compiler/compiler.js");
+                evaluator = new RadiusHost(new FTLSCompiler());
+            }
+            return JSON.stringify(await evaluator.sample(JSON.parse(payload)));
+        } catch (error) {
+            return "!" + (error.message || String(error));
+        }
+    }
+};
+window.addEventListener("pagehide", () => { evaluator?.close(); evaluator = null; });
 try {
-    await boot({canvas:document.querySelector("#canvas"),wasmURL:"./app.wasm",rendererName:"dom",dependencies:{}});
+    await boot({canvas:document.querySelector("#canvas"),wasmURL:"./app.wasm",rendererName:"dom",dependencies:{profiles:Dependencies.profileService(() => service)}});
 } catch(error) {
     const failure=document.querySelector("#failure");
     failure.textContent = String(error);

@@ -133,10 +133,28 @@ struct CodePanel: View {
     let session: Session
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Radius.swift").font(.system(size: 12, weight: .medium))
-            TextEditor(text: Binding(get: { session.source }, set: { session.source = $0 }))
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundColor(Ink.text)
+            HStack {
+                Text("Radius.swift").font(.system(size: 12, weight: .medium))
+                if let diagnostic = session.live.diagnostic {
+                    Text(diagnostic).foregroundColor(Ink.amber).lineLimit(2).font(.system(size: 11))
+                }
+                Spacer()
+                if session.hasCompiler {
+                    Action("Build", prominent: true) { session.applySource() }
+                } else {
+                    Text("Source preview").font(.system(size: 11)).foregroundColor(Ink.muted)
+                }
+            }
+            TextEditor(
+                text: Binding(
+                    get: { session.source },
+                    set: {
+                        session.compileTask?.cancel()
+                        session.source = $0
+                    })
+            )
+            .font(.system(size: 13, design: .monospaced))
+            .foregroundColor(Ink.text).disabled(!session.hasCompiler)
         }.padding(12).background(Ink.panel)
     }
 }

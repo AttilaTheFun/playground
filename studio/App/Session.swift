@@ -46,6 +46,8 @@ final class Session {
     var duration: Float { editor.document.animation?.duration ?? 2 }
     var source = LiveVase.defaultSource
     var live = LiveVase(path: "vase")
+    @ObservationIgnored var compileTask: Task<Void, Never>?
+    func clearSimulation() { simulation = nil }
     @ObservationIgnored private var cache = MeshCache()
     @ObservationIgnored private var index: RayIndex?
     @ObservationIgnored private var simulation: PhysicsWorld?
@@ -200,11 +202,16 @@ final class Session {
     func set(_ key: String, to value: Float) {
         guard let path else { return }
         change(.set(path: path, field: key, value: value), group: path + "/" + key)
+        if path == live.path && key.hasPrefix("geometry.") && live.active != nil {
+            compile()
+        }
     }
     func undo(_ redo: Bool = false) {
         attempt {
             if elapsed > 0 { seek(0) }
+            let previous = editor.document.sources["Radius.swift"]
             if redo { editor.redo() } else { editor.undo() }
+            syncCodeHistory(previous: previous)
             simulation = nil
             try refresh()
         }
