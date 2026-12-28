@@ -67,7 +67,7 @@ export function createRunner({ dependencies, projectHost, onStop }) {
   // The project names the build's home: its files (FileManager's, kept in
   // IndexedDB), UserDefaults and secure items; `environment` is the guest's
   // added variables.
-  async function run(wasm, project, environment = {}) {
+  async function run(wasm, project, environment = {}, additionalDependencies = {}) {
     stop();
     const started = stops;
     const own = lines = [];
@@ -86,7 +86,7 @@ export function createRunner({ dependencies, projectHost, onStop }) {
         // The shell and the project have independent rendering surfaces.
         webGPUHost: await projectHost?.(),
         container,
-        dependencies: dependencies(project),
+        dependencies: { ...dependencies(project), ...additionalDependencies },
         bundleIdentifier: "dev.isomer.playground.run." + project,
         environment,
         onLog: (line) => log(line),
