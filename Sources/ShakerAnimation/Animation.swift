@@ -58,7 +58,10 @@ public struct Track: Equatable, Codable, Sendable {
             guard axis.finite, axis.lengthSquared.isFinite, axis.lengthSquared > 1e-12 else {
                 throw SceneError.invalidField(path)
             }
-            node.transform.rotation = node.transform.rotation * Quaternion(axis: axis, radians: value)
+            // Avoid rounding the authored quaternion again at neutral keys.
+            if value != 0 {
+                node.transform.rotation = node.transform.rotation * Quaternion(axis: axis, radians: value)
+            }
         case .property(let key):
             try node.setProperty(key, to: value)
         }

@@ -30,7 +30,7 @@ The original vessel hits the floor and breaks. The heavier one stays on the coun
 
 ## Agent contract
 
-* Use `create blank` for an empty scene or `create vase` for a lit object study. Files are UTF-8 JSON. See [documents](documents.md). An input path or edit batch of `-` reads standard input. An existing output requires `--overwrite`.
+* Use `create blank` for an empty scene or `create vase` for a lit object study. Try `create livingRoom` for a [furnished interior](furniture.md) and `create watch` for the [animated pocket watch](meridian.md). Files are UTF-8 JSON. See [documents](documents.md). An input path or edit batch of `-` reads standard input. An existing output requires `--overwrite`.
 * `inspect` lists stable selection paths, local transforms, property identifiers, values, ranges, units, steps and system types. The optional geometry report includes local bounds, welded edge counts, area and signed volume. World bounds refer to the visible pose. `validate --closed` also checks hidden meshes. The edge checks cannot rule out self-intersections.
 * `edit` takes an ordered array of ShakerDocument.Edit values. An invalid operation fails the batch before writing. Inspect a scene first to discover its editable properties. Editing a saved procedural profile requires its live compiler.
 * `render` writes PNGs. Multiple angles append a zero-based suffix such as `-000.png`. Focus a subtree and use `--isolate` to hide other geometry while retaining the lights. Use `--bounces 1` with higher sample counts for indirect light. See [rendering](rendering.md).

@@ -63,7 +63,7 @@ extension Session {
         showingCode = false
         editingFinish = false
         tool = .orbit
-        filmGate = doc.scene.node(at: "seating/lounge/sofa") != nil
+        filmGate = doc.scene.node(at: "seating/lounge/sofa") != nil || doc.scene.node(at: "watch/dial") != nil
         playing = false
         elapsed = 0
         live = restored
@@ -115,6 +115,15 @@ struct Versions: View {
                     session.attempt {
                         try session.replace(ShakerDocument.Document(LivingRoom.scene()))
                         session.status = "Sunday afternoon"
+                        shown = false
+                    }
+                }
+                Action("Watch") {
+                    session.attempt {
+                        try session.replace(
+                            ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.clip()))
+                        session.expanded = ["watch"]
+                        session.status = "Meridian  ·  Five beats per second"
                         shown = false
                     }
                 }

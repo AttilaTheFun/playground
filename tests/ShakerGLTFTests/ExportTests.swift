@@ -114,3 +114,42 @@ private func manifest(_ data: Data) throws -> Manifest {
     let pose = try clip.pose(scene, at: 0.5)
     #expect(try GLTF.binary(pose) != GLTF.binary(scene))
 }
+
+@Test func fiveBeatsPerSecond() throws {
+    let scene = PocketWatch.scene()
+    let clip = PocketWatch.clip()
+    try clip.validate(for: scene)
+    let animation = try #require(try manifest(GLTF.binary(scene, animation: clip)).animations?.first)
+    #expect(animation.samplers.count == clip.tracks.count)
+    let gears = ["Barrel", "Third", "Fourth", "Transfer", "Escape", "Center", "Pinion"]
+    func wheel(_ name: String) throws -> (Vector3, SpurGear) {
+        let node = try #require(scene.node(at: "watch/movement/" + name))
+        guard case .spurGear(let g) = node.children.first?.geometry else { throw SceneError.missingNode(name) }
+        return (node.transform.position, g)
+    }
+    func angle(_ name: String, _ time: Float) throws -> Float {
+        let track = try #require(clip.tracks.first { $0.path == "watch/" + name })
+        return try track.sample(at: time)
+    }
+    for i in [0, 1, 2, 3, 5] {
+        let (a, x) = try wheel(gears[i])
+        let (b, y) = try wheel(gears[i + 1])
+        #expect(abs((a - b).length - x.pitchRadius - y.pitchRadius) < 0.00001)
+        #expect(x.module == y.module)
+        for t: Float in [0.182, 1.1, 5.573, 12] {
+            let u = try angle("movement/" + gears[i], t) * Float(x.teeth)
+            let v = try angle("movement/" + gears[i + 1], t) * Float(y.teeth)
+            #expect(abs(u + v) < 0.0001)
+        }
+    }
+    let (a, _) = try wheel("Third")
+    let (b, _) = try wheel("Pinion")
+    #expect(Vector3(a.x - b.x, a.y - b.y, 0).length < 0.00001)
+    #expect(try angle("movement/Pinion", 2.75) == angle("movement/Third", 2.75))
+    #expect(try angle("movement/Center", 5) == angle("hands/second", 5))
+    #expect(try angle("hands/second", 0.15) == 0)
+    #expect(try abs(angle("hands/second", 1) + .pi / 30) < 0.00001)
+    #expect(try abs(angle("hands/second", 12) + 0.4 * .pi) < 0.00001)
+    #expect(try clip.pose(scene, at: 1.33) != scene)
+    #expect(try clip.pose(scene, at: 0) == scene)
+}

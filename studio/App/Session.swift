@@ -321,8 +321,11 @@ final class Session {
         let delta = now - lastUpdate
         guard delta >= 1 / 60.0 else { return }
         lastUpdate = now
-        let speed: Float = editor.document.animation == nil ? 0.32 : 1
-        seek(elapsed + min(Float(delta), 0.10) * speed, manual: false)
+        // A keyframed pose is independent of the previous frame. Keep
+        // the clock running even if the GPU skipped a frame. The impact
+        // demonstration uses slow motion and bounded fixed-step catch-up.
+        let increment = editor.document.animation == nil ? min(Float(delta), 0.10) * 0.32 : Float(delta)
+        seek(elapsed + increment, manual: false)
         if elapsed >= duration { playing = false }
     }
 }
