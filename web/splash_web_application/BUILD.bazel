@@ -40,6 +40,8 @@ isomer_web_app(
     check_site_imports = False,
     assets = ["//artwork/playground_icon:web_icon"],
     index = ":splash_index",
+    # Its first screen is in the page as HTML, before the app has loaded.
+    prerender = True,
     query = "renderer=dom",
     site_visibility = ["//visibility:public"],
     swift_library = ":splash_lib",
