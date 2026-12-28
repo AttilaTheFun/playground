@@ -135,7 +135,12 @@ private func study() -> Document {
     var doc = study()
     let a = try store.save(doc)
     doc.scene.name = "../My / new room"
+    doc.drafts = ["Radius.swift": "func broken("]
     let b = try store.save(doc)
+    try Data([1, 2]).write(to: directory.appendingPathComponent(".unfinished.pending"))
+    var invalid = doc
+    invalid.drafts = ["../escape": "bad"]
+    #expect(throws: SceneError.invalidDocument) { try store.save(invalid) }
     #expect(a != b)
     #expect(try store.versions().count == 2)
     #expect(try store.open(a) == study())

@@ -51,9 +51,18 @@ async function loadCompiler() {
     }
     return api;
 }
+function warnBeforeClosing(event) {
+    event.preventDefault();
+    event.returnValue = true;
+}
 const service = {
     available() { return enabled; },
     supportsMetal() { return hasGPU; },
+    unsaved(value) {
+        if (value) window.addEventListener("beforeunload", warnBeforeClosing);
+        else window.removeEventListener("beforeunload", warnBeforeClosing);
+        return true;
+    },
     async pickDocument() {
         const picker = document.createElement("input");
         picker.type = "file";

@@ -16,7 +16,7 @@ Open [localhost](http://127.0.0.1:8200/). Stop the server with Control-C. On a M
 1. Drag in Orbit or Pan. Click an object or a hierarchy row to select it. Focus frames the selection. Reset restores the camera.
 2. Pick Move, Rotate or Scale and drag a colored axis. A single undo rolls back that drag. Use the inspector to change the profile or finish.
 3. Press Play to apply an impulse to the vase, then scrub over the impact. Start restores the authored scene. Try increasing the mass, raising the breaking energy or removing the destruction component. See [physics limits](dynamics.md).
-4. Save writes a local version including the last built profile and its samples. Open replaces the working document and starts fresh undo history. Save before switching. Browser storage belongs to this site and can be cleared. The native app writes under Application Support/Shaker Studio.
+4. Save writes a local version with the last built profile and its samples. Unbuilt Swift drafts are stored separately in that same version. A dot beside the title marks unsaved changes. Opening a different scene saves edits first and starts fresh undo history. If saving fails, the current scene stays open. The native app also attempts to save edits under Application Support/Shaker Studio when the window closes. Browsers can prompt before leaving a modified scene but may skip the prompt, especially on mobile. Save explicitly and export important work to a file. Browser storage belongs to this site and can be cleared.
 
 The layout puts the viewport first. At 970 points the hierarchy and inspector fit side by side. Below 720 points use a wider window to access the inspector and local versions.
 

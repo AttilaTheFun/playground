@@ -12,6 +12,9 @@ public struct Document: Equatable, Codable, Sendable {
     /// Editable source files keyed by project-relative name. Opening a
     /// document never evaluates these files.
     public var sources: [String: String]
+    /// Unbuilt editor buffers. These never replace the source used for the
+    /// current mesh, even if a draft contains a compiler error.
+    public var drafts: [String: String]?
 
     public init(_ scene: Scene, animation: Clip? = nil, sources: [String: String] = [:]) {
         version = Self.currentVersion
@@ -22,7 +25,7 @@ public struct Document: Equatable, Codable, Sendable {
 
     public func validate() throws {
         guard version == Self.currentVersion else { throw SceneError.invalidDocument }
-        for name in sources.keys {
+        for name in Set(sources.keys).union((drafts ?? [:]).keys) {
             guard !name.contains("\\"), !name.contains("\0"),
                 !name.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
                     $0.isEmpty || $0 == "." || $0 == ".."

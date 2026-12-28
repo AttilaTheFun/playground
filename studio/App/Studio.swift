@@ -6,6 +6,11 @@ import ShakerMetal
 import ShakerRendering
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+    import Combine
+#endif
+
 @MainActor
 final class Display {
     private var device: (any MTLDevice)?
@@ -96,7 +101,9 @@ struct Workspace: View {
                 Text("Shaker").font(.system(size: 17, weight: .bold))
                 if regular {
                     Text("/").foregroundColor(Ink.muted).padding(.horizontal, 4)
-                    Text(session.scene.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                    Text(session.scene.name + (session.isDirty ? " •" : "")).font(
+                        .system(size: 14, weight: .medium)
+                    ).lineLimit(1)
                 }
                 Spacer()
                 if regular {
@@ -165,6 +172,18 @@ struct StudioRoot: View {
         Group {
             if let session {
                 GeometryReader { geo in Workspace(width: geo.size.width, session: session) }
+                    #if os(WASI)
+                        .onChange(of: session.isDirty) { dirty in
+                            _ = profiles?.unsaved(value: dirty)
+                        }
+                    #elseif os(macOS)
+                        .onDisappear { session.attempt { try session.saveIfNeeded() } }
+                        .onReceive(
+                            NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
+                        ) { _ in
+                            session.attempt { try session.saveIfNeeded() }
+                        }
+                    #endif
             } else if !error.isEmpty {
                 Text(error)
             } else {

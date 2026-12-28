@@ -19,22 +19,36 @@ extension Session {
             }
         }
     }
+    func markSaved() {
+        savedRevision = editor.revision
+        savedRadius = source
+        savedFinish = finishSource
+    }
+    func saveIfNeeded() throws {
+        if isDirty { try saveVersion() }
+    }
     func snapshot() throws -> ShakerDocument.Document {
         var doc = editor.document
         if let active = live.active, case .vase = scene.node(at: live.path)?.geometry {
             doc.scene = try active.preview(in: scene)
         }
         if elapsed == 0 && !hasCameraTrack { doc.scene.camera = camera }
+        var drafts = doc.drafts ?? [:]
+        drafts["Radius.swift"] = source == (doc.sources["Radius.swift"] ?? LiveVase.defaultSource) ? nil : source
+        drafts["Finish.swift"] =
+            finishSource == (doc.sources["Finish.swift"] ?? Self.defaultFinish) ? nil : finishSource
+        doc.drafts = drafts.isEmpty ? nil : drafts
         return doc
     }
+    private func saveVersion() throws {
+        let doc = try snapshot()
+        let name = try library.save(doc)
+        currentVersion = name
+        markSaved()
+        status = "Saved " + doc.scene.name
+    }
     func save() {
-        attempt {
-            let doc = try snapshot()
-            let name = try library.save(doc)
-            versions = try library.versions()
-            currentVersion = name
-            status = "Saved " + doc.scene.name
-        }
+        attempt { try saveVersion() }
     }
     func open(_ name: String) {
         attempt {
@@ -58,6 +72,7 @@ extension Session {
         }
         // Resolve before replacing the current project, including world transforms.
         _ = try Frame(doc.scene)
+        try saveIfNeeded()
         compileTask?.cancel()
         currentVersion = nil
         showingCode = false
@@ -68,8 +83,8 @@ extension Session {
         elapsed = 0
         live = restored
         editor = next
-        source = code
-        finishSource = doc.sources["Finish.swift"] ?? Self.defaultFinish
+        source = doc.drafts?["Radius.swift"] ?? code
+        finishSource = doc.drafts?["Finish.swift"] ?? doc.sources["Finish.swift"] ?? Self.defaultFinish
         finishDiagnostic = nil
         blockedFinish = doc.sources["Finish.swift"] ?? Self.defaultFinish
         blockedProfile = code == LiveVase.defaultSource ? nil : code
@@ -77,6 +92,7 @@ extension Session {
         followingCamera = doc.animation?.camera != nil
         clearSimulation()
         expanded = []
+        markSaved()
         try refresh()
     }
 }
@@ -103,7 +119,11 @@ struct Versions: View {
                 Spacer()
                 Action("Close") { shown = false }
             }
-            Text("Opening a scene replaces your current edits.").font(.system(size: 12)).foregroundColor(Ink.muted)
+            Text(
+                session.isDirty
+                    ? "Your edits will be saved as a local version before opening."
+                    : "Choose a scene or import a Shaker project."
+            ).font(.system(size: 12)).foregroundColor(Ink.muted)
             HStack(spacing: 6) {
                 Action("Vase") {
                     session.attempt {
