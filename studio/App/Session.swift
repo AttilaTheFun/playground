@@ -1,0 +1,251 @@
+import Destruction
+import Foundation
+import Observation
+import Physics
+import ShakerAnimation
+import ShakerDocument
+import ShakerExamples
+import ShakerGeometry
+import ShakerLive
+import ShakerMaterials
+import ShakerRendering
+import ShakerScene
+
+enum Tool: String, CaseIterable {
+    case orbit, pan, move, rotate, scale
+    var transform: TransformTool? { TransformTool(rawValue: rawValue) }
+    var label: String {
+        switch self {
+        case .orbit: "Orbit"
+        case .pan: "Pan"
+        case .move: "Move"
+        case .rotate: "Rotate"
+        case .scale: "Scale"
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class Session {
+    var editor: Editor
+    var camera: Camera
+    var tool: Tool = .orbit
+    var showingCode = false
+    var status = ""
+    var failure = ""
+    var expanded: Set<String> = []
+    var elapsed: Float = 0
+    var playing = false
+    var frame: Frame
+    var invalidated: UInt64 = 1
+    var triangleCount: Int { frame.triangleCount }
+    var path: String? { editor.selection }
+    var node: Node? { editor.selected }
+    var scene: Scene { editor.document.scene }
+    var duration: Float { editor.document.animation?.duration ?? 2 }
+    var source = LiveVase.defaultSource
+    var live = LiveVase(path: "vase")
+    @ObservationIgnored private var cache = MeshCache()
+    @ObservationIgnored private var index: RayIndex?
+    @ObservationIgnored private var simulation: PhysicsWorld?
+    @ObservationIgnored private var lastUpdate: Double = 0
+    @ObservationIgnored private var navigation: Camera?
+    @ObservationIgnored private var drag: Handle?
+    @ObservationIgnored private var dragPath: String?
+
+    init() throws {
+        let source = LiveVase.defaultSource
+        var scene = Countertop.scene()
+        scene.camera = Countertop.camera(tick: 0)
+        try scene.edit("vase") { $0.name = "Lagoon vase" }
+        var editor = try Editor(Document(scene, sources: ["Radius.swift": source]))
+        try editor.select("vase")
+        self.editor = editor
+        camera = scene.camera
+        frame = try Frame(scene)
+    }
+
+    func attempt(_ body: () throws -> Void) {
+        do {
+            try body()
+            failure = ""
+        } catch {
+            failure = String(describing: error)
+        }
+    }
+
+    func refresh() throws {
+        var shown = scene
+        if let active = live.active, case .vase = scene.node(at: active.path)?.geometry {
+            shown = try active.preview(in: scene)
+        }
+        let tick = Int((elapsed * 120).rounded())
+        if let clip = editor.document.animation {
+            shown = try clip.pose(shown, at: elapsed)
+        } else if tick > 0, let vase = scene.node(at: "vase"), vase.component(RigidBody.type) != nil {
+            if simulation == nil || (simulation?.tick ?? 0) > tick {
+                var world = try PhysicsWorld(shown, systems: [FractureSystem()])
+                try world.applyImpulse([1.25, 0, 0], to: "vase")
+                simulation = world
+            }
+            while let t = simulation?.tick, t < tick { try simulation?.step() }
+            if let world = simulation { shown = world.scene }
+        }
+        frame = try Frame(shown, cache: &cache)
+        index = nil
+        invalidated &+= 1
+    }
+
+    func select(_ path: String?) {
+        attempt {
+            try editor.select(path)
+            if let path {
+                var prefix = ""
+                for part in path.split(separator: "/").dropLast() {
+                    prefix += (prefix.isEmpty ? "" : "/") + String(part)
+                    expanded.insert(prefix)
+                }
+            }
+            invalidated &+= 1
+        }
+    }
+
+    func pick(_ point: Point2, viewport: Point2) {
+        attempt {
+            let direction = camera.ray(at: point / viewport, aspect: viewport.x / viewport.y)
+            if index == nil { index = try RayIndex(frame) }
+            if let hit = index?.firstHit(direction) {
+                let path = frame.objects[hit.index].path
+                if scene.node(at: path) != nil { select(path) }
+            } else {
+                select(nil)
+            }
+        }
+    }
+
+    func focus(aspect: Float) {
+        if let path, let next = frame.focus(path, from: camera, aspect: aspect) { camera = next }
+    }
+
+    func resetView() { camera = scene.camera }
+    func zoom(_ factor: Float) { camera = camera.dolly(factor) }
+
+    func navigate(start: Point2, delta: Point2, viewport: Point2, finished: Bool) {
+        guard viewport.x > 1, viewport.y > 1 else { return }
+        // Test the original press against screen-space handles once. Keeping
+        // pointer capture on the viewport lets handles move under the cursor.
+        if let drag {
+            dragHandle(drag, delta: delta, finished: finished)
+            return
+        }
+        if navigation == nil {
+            for item in handles(viewport: viewport) {
+                let d = item.end - start
+                if d.x * d.x + d.y * d.y < 20 * 20 {
+                    dragHandle(item, delta: delta, finished: finished)
+                    return
+                }
+            }
+        }
+        defer { if finished { navigation = nil } }
+        guard delta.x * delta.x + delta.y * delta.y > 9 else {
+            if finished && navigation == nil { pick(start, viewport: viewport) }
+            return
+        }
+        if navigation == nil { navigation = camera }
+        guard let begin = navigation else { return }
+        let amount = delta / viewport.y
+        camera = tool == .pan ? begin.pan(amount) : begin.orbit(amount)
+    }
+
+    func handles(viewport: Point2) -> [Handle] {
+        guard elapsed == 0, let tool = tool.transform, let node, let path, !node.hidden else { return [] }
+        var parent = Basis()
+        var children = scene.roots
+        for part in path.split(separator: "/").dropLast() {
+            guard let n = children.first(where: { $0.id == part }) else { return [] }
+            parent = parent.appending(n.transform)
+            children = n.children
+        }
+        return (0..<3).compactMap {
+            Handle(axis: $0, tool: tool, node: node.transform, parent: parent, camera: camera, viewport: viewport)
+        }
+    }
+
+    func dragHandle(_ handle: Handle, delta: Point2, finished: Bool) {
+        if drag == nil {
+            drag = handle
+            dragPath = path
+        }
+        if let path, let drag, path == dragPath {
+            change(.transform(path: path, transform: drag.applying(delta)), group: "handle")
+        }
+        if finished {
+            drag = nil
+            dragPath = nil
+            editor.endGesture()
+        }
+    }
+
+    func change(_ edit: Edit, group: String? = nil) {
+        attempt {
+            if elapsed > 0 { seek(0) }
+            try editor.apply([edit], group: group)
+            simulation = nil
+            try refresh()
+        }
+    }
+
+    func set(_ key: String, to value: Float) {
+        guard let path else { return }
+        change(.set(path: path, field: key, value: value), group: path + "/" + key)
+    }
+    func undo(_ redo: Bool = false) {
+        attempt {
+            if elapsed > 0 { seek(0) }
+            if redo { editor.redo() } else { editor.undo() }
+            simulation = nil
+            try refresh()
+        }
+    }
+    func add(_ geometry: Geometry, name: String) {
+        var i = 1
+        while scene.node(at: "model-" + String(i)) != nil { i += 1 }
+        let id = "model-" + String(i)
+        let node = Node(id, name: name, geometry: geometry, material: .porcelain).positioned([0.0, 1.05, 0.2])
+        change(.add(parent: nil, node: node))
+        select(id)
+    }
+
+    func seek(_ seconds: Float, manual: Bool = true) {
+        if manual { playing = false }
+        elapsed = min(duration, max(0, seconds))
+        if editor.document.animation == nil {
+            camera = elapsed == 0 ? scene.camera : Countertop.camera(tick: Int(elapsed * 120))
+        }
+        attempt { try refresh() }
+        if !failure.isEmpty { playing = false }
+    }
+
+    func toggle() {
+        if playing {
+            playing = false
+            return
+        }
+        if elapsed >= duration { seek(0) }
+        lastUpdate = ProcessInfo.processInfo.systemUptime
+        playing = true
+    }
+
+    func advance() {
+        guard playing else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let delta = now - lastUpdate
+        guard delta >= 1 / 60.0 else { return }
+        lastUpdate = now
+        let speed: Float = editor.document.animation == nil ? 0.32 : 1
+        seek(elapsed + min(Float(delta), 0.10) * speed, manual: false)
+        if elapsed >= duration { playing = false }
+    }
+}

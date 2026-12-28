@@ -1,44 +1,156 @@
 import Foundation
 import Isomer
 import Metal
-import ShakerExamples
+import ShakerGeometry
 import ShakerMetal
 import ShakerRendering
 import SwiftUI
 
 @MainActor
 final class Display {
-    var viewport: MetalViewport?
-    func draw(_ frame: MetalViewFrame) throws {
-        if viewport == nil {
-            let candidate = try MetalViewport(device: frame.device, format: frame.texture.pixelFormat)
-            try candidate.update(Frame(Countertop.scene()), selection: nil)
-            viewport = candidate
+    private var device: (any MTLDevice)?
+    private var viewport: MetalViewport?
+    private var uploaded: UInt64?
+    func draw(_ frame: MetalViewFrame, session: Session) throws {
+        if device !== frame.device || viewport?.format != frame.texture.pixelFormat {
+            viewport = try MetalViewport(device: frame.device, format: frame.texture.pixelFormat)
+            device = frame.device
+            uploaded = nil
         }
-        guard let command = frame.commandQueue.makeCommandBuffer(), let viewport else { return }
+        guard let viewport else { return }
+        session.advance()
+        if uploaded != session.invalidated {
+            try viewport.update(session.frame, selection: session.path)
+            uploaded = session.invalidated
+        }
+        guard let command = frame.commandQueue.makeCommandBuffer() else { throw ViewportError.pass }
         try viewport.encode(
-            camera: Countertop.camera(tick: 0), target: frame.texture, pass: frame.currentRenderPassDescriptor,
+            camera: session.camera, target: frame.texture, pass: frame.currentRenderPassDescriptor,
             command: command)
         command.present(frame.currentDrawable)
         command.commit()
     }
 }
 
-struct Workspace: View {
-    @State private var display = Display()
-    @State private var failure = ""
+enum Ink {
+    static let backdrop = Color(red: 0.064, green: 0.070, blue: 0.084)
+    static let panel = Color(red: 0.103, green: 0.111, blue: 0.132)
+    static let raised = Color(red: 0.15, green: 0.163, blue: 0.194)
+    static let separator = Color(red: 0.20, green: 0.21, blue: 0.25)
+    static let text = Color(red: 0.94, green: 0.95, blue: 0.98)
+    static let muted = Color(red: 0.62, green: 0.657, blue: 0.72)
+    static let accent = Color(red: 0.48, green: 0.76, blue: 1)
+    static let selected = Color(red: 0.14, green: 0.235, blue: 0.335)
+    static let green = Color(red: 0.43, green: 0.86, blue: 0.67)
+    static let amber = Color(red: 1, green: 0.72, blue: 0.35)
+    static func axis(_ i: Int) -> Color {
+        i == 0 ? Color(red: 1, green: 0.42, blue: 0.43) : i == 1 ? green : accent
+    }
+}
+
+struct Action: View {
+    let name: String
+    var active = false
+    var prominent = false
+    let perform: () -> Void
+    init(_ name: String, active: Bool = false, prominent: Bool = false, perform: @escaping () -> Void) {
+        self.name = name
+        self.active = active
+        self.prominent = prominent
+        self.perform = perform
+    }
     var body: some View {
-        if failure.isEmpty {
-            MetalView { frame in
-                do { try display.draw(frame) } catch { failure = String(describing: error) }
+        Button(action: perform) {
+            Text(name).font(.system(size: 12, weight: .semibold))
+                .foregroundColor(prominent ? Ink.backdrop : active ? Ink.accent : Ink.text)
+                .lineLimit(1).padding(.horizontal, 10).frame(height: 29)
+                .background(prominent ? Ink.accent : active ? Ink.selected : Ink.raised)
+                .cornerRadius(6)
+        }.buttonStyle(.plain)
+    }
+}
+
+struct Header: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text.uppercased()).font(.system(size: 10, weight: .bold))
+            .foregroundColor(Ink.muted)
+    }
+}
+
+struct Workspace: View {
+    let width: CGFloat
+    let session: Session
+    @State private var showNavigator = true
+    @State private var showInspector = true
+
+    var body: some View {
+        let wide = width >= 970
+        let regular = width >= 720
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("◈").font(.system(size: 24, weight: .bold)).foregroundColor(Ink.accent)
+                Text("Shaker").font(.system(size: 17, weight: .bold))
+                if regular {
+                    Text("/").foregroundColor(Ink.muted).padding(.horizontal, 4)
+                    Text(session.scene.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                }
+                Spacer()
+                if wide {
+                    Action("Scene", active: showNavigator) { showNavigator.toggle() }
+                }
+                Action("Swift", active: session.showingCode) { session.showingCode.toggle() }
+                if regular { Action("Inspector", active: showInspector) { showInspector.toggle() } }
+                Action("↶") { session.undo() }.disabled(!session.editor.canUndo)
+                Action("↷") { session.undo(true) }.disabled(!session.editor.canRedo)
+            }.padding(.horizontal, 16).frame(height: 52).background(Ink.panel)
+            Ink.separator.frame(height: 1)
+            HStack(spacing: 1) {
+                if wide && showNavigator { Hierarchy(session: session).frame(width: 214) }
+                VStack(spacing: 1) {
+                    Viewport(session: session)
+                    if session.showingCode { CodePanel(session: session).frame(height: 211) }
+                    Timeline(session: session).frame(height: 85)
+                }
+                if regular && showInspector { Inspector(session: session).frame(width: wide ? 275 : 237) }
             }
-        } else {
-            Text(failure)
-        }
+            HStack(spacing: 10) {
+                Circle().fill(session.failure.isEmpty ? Ink.green : Ink.amber).frame(width: 6, height: 6)
+                Text(
+                    session.failure.isEmpty
+                        ? session.status.isEmpty ? "Metal" : session.status : session.failure
+                )
+                .lineLimit(1).foregroundColor(session.failure.isEmpty ? Ink.muted : Ink.amber)
+                Spacer()
+                Text(String(session.frame.objects.count) + " meshes")
+                Text(String(session.triangleCount) + " triangles")
+            }.font(.system(size: 11)).padding(.horizontal, 14).frame(height: 25)
+                .foregroundColor(Ink.muted).background(Ink.backdrop)
+        }.background(Ink.backdrop).foregroundColor(Ink.text)
+    }
+}
+
+struct StudioRoot: View {
+    @State private var session: Session?
+    @State private var error = ""
+    var body: some View {
+        Group {
+            if let session {
+                GeometryReader { geo in Workspace(width: geo.size.width, session: session) }
+            } else if !error.isEmpty {
+                Text(error)
+            } else {
+                ProgressView()
+            }
+        }.task {
+            guard session == nil else { return }
+            do { session = try Session() } catch { self.error = String(describing: error) }
+        }.preferredColorScheme(.dark)
     }
 }
 
 @main
 struct Studio: App {
-    var body: some Scene { WindowGroup("Shaker Studio") { Workspace() } }
+    var body: some Scene { WindowGroup("Shaker Studio") { StudioRoot() } }
 }
