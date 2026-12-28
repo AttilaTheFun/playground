@@ -46,6 +46,19 @@ private struct Manifest: Decodable {
         }
         let samplers: [Sampler]
     }
+    struct Mesh: Decodable {
+        struct Primitive: Decodable {
+            let material: Int
+            let attributes: [String: Int]
+        }
+        let primitives: [Primitive]
+    }
+    struct Paint: Decodable {
+        struct PBR: Decodable { let baseColorFactor: [Float] }
+        let pbrMetallicRoughness: PBR
+    }
+    let meshes: [Mesh]?
+    let materials: [Paint]?
     let nodes: [Item]
     let animations: [Animation]?
     let bufferViews: [[String: Int]]
@@ -171,4 +184,36 @@ private func manifest(_ data: Data) throws -> Manifest {
     #expect(throws: GLTFError.unsupportedTrack("camera.verticalFOV")) { try GLTF.binary(scene, animation: zoom) }
     let omitted = try manifest(GLTF.binary(scene, animation: zoom, includeCamera: false))
     #expect(omitted.animations == nil)
+}
+
+@Test func sharedPaintRetainsTintAndFullVertexColor() throws {
+    let a = Node("a", geometry: .box(size: [1, 2, 3])).oak()
+    let b = Node("b", geometry: .box(size: [5, 4, 1])).oak()
+    let file = try GLTF.binary(
+        Scene("Grain") {
+            a
+            b
+        })
+    let m = try manifest(file)
+    let paints = try #require(m.materials)
+    #expect(paints.count == 1)
+    let rgb = paints[0].pbrMetallicRoughness.baseColorFactor
+    #expect(rgb[0] > rgb[1] && rgb[1] > rgb[2])
+    for (index, node) in [a, b].enumerated() {
+        let primitive = try #require(m.meshes?[index].primitives.first)
+        #expect(primitive.material == 0)
+        let attribute = try #require(primitive.attributes["COLOR_0"])
+        let accessor = m.accessors[attribute]
+        let offset = try #require(m.bufferViews[accessor.bufferView]["byteOffset"])
+        let start = 28 + word(file, 12) + offset
+        let mesh = try #require(try node.mesh())
+        for (i, v) in mesh.vertices.enumerated() {
+            let sample = node.material.sample(at: v.position, normal: v.normal)
+            for c in 0..<3 {
+                let value = Float(bitPattern: UInt32(word(file, start + i * 12 + c * 4)))
+                #expect((0...1).contains(value))
+                #expect(abs(value * rgb[c] - sample.color[c]) < 0.000001)
+            }
+        }
+    }
 }
