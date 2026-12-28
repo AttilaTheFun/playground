@@ -82,3 +82,23 @@ import Testing
         }
     }
 }
+
+@Test func weatheringIsStableAndVariesInObjectSpace() throws {
+    let steel = Vase().steel().material
+    let dry = Vase().steel().rusty(amount: 0.5).material
+    let wet = Vase().steel().rusty(amount: 0.5).wet().material
+    var low: Float = 1
+    var high: Float = 0
+    for i in 0..<64 {
+        let p = Vector3(Float(i) * 0.017, 0.12, 0.02)
+        let n = Vector3(0, 1, 0)
+        let s = dry.sample(at: p, normal: n)
+        #expect(s.isValid)
+        #expect(s == dry.sample(at: p, normal: n))
+        #expect(wet.sample(at: p, normal: n).roughness < s.roughness)
+        #expect(steel.sample(at: p, normal: n).metallic == 1)
+        low = min(low, s.metallic)
+        high = max(high, s.metallic)
+    }
+    #expect(low == 0 && high == 1)
+}

@@ -54,6 +54,7 @@ public final class MetalViewport {
     private var depth: (any MTLTexture)?
     private var meshes: [MeshKey: Primitive] = [:]
     private var batches: [Batch] = []
+    private var layers: (any MTLBuffer)?
     private var lamps: [Row] = []
     public var drawCount: Int { batches.count }
     public let format: MTLPixelFormat
@@ -84,6 +85,8 @@ public final class MetalViewport {
         var geometry: [MeshKey: Primitive] = [:]
         var groups: [MeshKey: [Row]] = [:]
         var order: [MeshKey] = []
+        var finishes: [Row] = [.zero]
+        var positions: [Material: Int] = [:]
         for item in frame.objects {
             if geometry[item.key] == nil {
                 geometry[item.key] = try meshes[item.key] ?? Primitive(item.mesh, device: device)
@@ -93,8 +96,23 @@ public final class MetalViewport {
             let b = item.basis
             let sign: Float = b.determinant < 0 ? -1 : 1
             let m = item.material
-            var surface = m.sample(at: .zero, normal: [0, 1, 0])
-            if m.layers.isEmpty { surface = m.base }
+            let surface = m.base
+            let offset = positions[m] ?? finishes.count
+            if positions[m] == nil {
+                positions[m] = offset
+                for layer in m.layers {
+                    let code: Float
+                    switch layer.finish {
+                    case .varnish: code = 1
+                    case .scratches: code = 2
+                    case .dust: code = 3
+                    case .rust: code = 4
+                    case .wet: code = 5
+                    case .dirt: code = 6
+                    }
+                    finishes.append(Row(code, layer.amount, 0, 0))
+                }
+            }
             let pattern: Float
             switch m.pattern {
             case .wood: pattern = 1
@@ -102,13 +120,14 @@ public final class MetalViewport {
             case .marble: pattern = 3
             case .leather: pattern = 4
             case .brushed: pattern = 5
-            default: pattern = 0
+            case .ceramic: pattern = 6
+            case .solid: pattern = 0
             }
             let rows: [Row] = [
                 Row(b.x, 0), Row(b.y, 0), Row(b.z, 0), Row(b.origin, selected ? 1 : 0),
                 Row(cross(b.y, b.z) * sign, 0), Row(cross(b.z, b.x) * sign, 0), Row(cross(b.x, b.y) * sign, 0),
                 Row(surface.color, surface.metallic), Row(surface.emission, surface.roughness),
-                Row(pattern, m.frequency, 0, 0),
+                Row(pattern, m.frequency, Float(offset), Float(m.layers.count)),
             ]
             groups[item.key, default: []].append(contentsOf: rows)
         }
@@ -133,6 +152,7 @@ public final class MetalViewport {
             lights.append(Row(0, 1, 0, 0))
             lights.append(.zero)
         }
+        layers = try upload(finishes, device: device)
         lamps = lights
         batches = draws
         meshes = geometry
@@ -174,6 +194,7 @@ public final class MetalViewport {
                 enc.setFragmentBytes(data, length: bytes.count, index: 0)
             }
         }
+        enc.setFragmentBuffer(layers, offset: 0, index: 1)
         for batch in batches {
             let primitive = batch.primitive
             enc.setVertexBuffer(primitive.vertices, offset: 0, index: 0)

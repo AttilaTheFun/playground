@@ -3,6 +3,24 @@ extension MetalViewport {
         #include <metal_stdlib>
         using namespace metal;
 
+        float weatherHash(float i) {
+            float k = i - floor(i/251.0)*251.0;
+            float h = (k*41.0+29.0)*k;
+            return (h - floor(h/251.0)*251.0)/251.0;
+        }
+
+        float weatherNoise(float3 point) {
+            float3 base = floor(point);
+            float3 a = point-base;
+            float3 s = a*a*(3.0-2.0*a);
+            float i = base.x+57.0*base.y+113.0*base.z;
+            float first = mix(weatherHash(i),weatherHash(i+1.0),s.x);
+            float second = mix(weatherHash(i+57.0),weatherHash(i+58.0),s.x);
+            float third = mix(weatherHash(i+113.0),weatherHash(i+114.0),s.x);
+            float last = mix(weatherHash(i+170.0),weatherHash(i+171.0),s.x);
+            return mix(mix(first,second,s.y),mix(third,last,s.y),s.z);
+        }
+
         struct ViewData {
             float4 camera;
             float4 right;
@@ -19,6 +37,7 @@ extension MetalViewport {
             float4 paint;
             float4 finish;
             float3 detail;
+            float2 layers;
         };
 
         vertex Raster projectModel(uint id [[vertex_id]], uint instance [[instance_id]],
@@ -41,30 +60,84 @@ extension MetalViewport {
             result.normal = normalize(normal);
             result.paint = models[i+7u];
             result.finish = models[i+8u];
+            result.layers = models[i+9u].zw;
             result.detail = float3(models[i+9u].xy, origin.w);
             return result;
         }
 
-        fragment float4 shadeModel(Raster data [[stage_in]], constant ViewData& view [[buffer(0)]]) {
+        fragment float4 shadeModel(Raster data [[stage_in]], constant ViewData& view [[buffer(0)]],
+            const device float4 *finishes [[buffer(1)]]) {
             float3 n = normalize(data.normal);
             float3 v = normalize(view.camera.xyz-data.world);
             float nv = max(0.0, dot(n,v));
             float3 c = data.paint.xyz;
             float3 p = data.local*data.detail.y;
             float pattern = data.detail.x;
+            float metallic = data.paint.w;
+            float rough = data.finish.w;
+            float grain = sin(18.0*p.x+sin(4.0*p.y+5.0*p.z))*sin(9.0*p.z-2.0*p.x);
+            float fleck = sin(121.0*p.x+201.0*p.y)*cos(153.0*p.z-169.0*p.x);
             if (pattern > 0.5 && pattern < 1.5) {
-                float r = length(float2(p.z+0.2,p.y+0.1)) + 0.009*sin(p.x*11.0+sin(p.z*15.0));
-                c = c * (0.93+0.09*sin(210.0*r)+0.04*sin(530.0*r));
+                float ring = sin(93.0*p.z+24.0*p.y+3.0*grain+2.0*sin(3.0*p.x));
+                c = c*(0.85+0.12*ring+0.09*grain+0.025*fleck);
             }
             if (pattern > 1.5 && pattern < 2.5) {
-                c = c * (0.95+0.045*sin((p.x+p.z)*450.0)*sin((p.y+p.z)*510.0));
+                c = c*(0.93+0.07*sin(530.0*(p.x+p.z))*sin(581.0*(p.y-p.z)));
+                rough = rough+0.045*fleck;
             }
             if (pattern > 2.5 && pattern < 3.5) {
-                float vein = sin(17.0*p.x+8.0*p.z+sin(21.0*p.z+sin(p.x*17.0)));
-                c = c * (1.0-0.24*pow(max(0.0,vein),40.0));
+                float vein = abs(sin(12.0*p.x+6.0*p.z+2.0*grain+0.16*fleck));
+                c = c*(0.95-0.38*max(0.0,1.0-vein*7.0)+0.045*grain);
             }
-            float metallic = data.paint.w;
-            float rough = max(0.08,data.finish.w);
+            if (pattern > 3.5 && pattern < 4.5) {
+                c = c*(0.89+0.075*fleck+0.05*grain);
+                rough = rough+fleck*0.07;
+            }
+            if (pattern > 4.5 && pattern < 5.5) {
+                rough = rough+sin(980.0*(p.z+p.y)+grain*4.0)*0.055;
+            }
+            if (pattern > 5.5) { c = c*(0.97+0.03*fleck); }
+            uint start = uint(data.layers.x+0.5);
+            uint count = uint(data.layers.y+0.5);
+            for (uint j=0u; j<count; j++) {
+                float4 layer = finishes[start+j];
+                float t = layer.y;
+                if (layer.x == 1.0) {
+                    rough = mix(rough,0.16,t);
+                    c = c*(1.0-0.08*t);
+                }
+                if (layer.x == 2.0) {
+                    float scratch = t*max(0.0,1.0-40.0*abs(sin(420.0*p.x+31.0*p.z+grain)))*(fleck+1.0)*0.5;
+                    rough = rough+scratch*0.4;
+                    c = c+float3(scratch*0.15);
+                }
+                if (layer.x == 3.0) {
+                    float dust = max(0.0,n.y)*t*(0.75+0.25*grain);
+                    c = mix(c,float3(0.62,0.56,0.46),dust);
+                    rough = mix(rough,0.95,dust);
+                    metallic = metallic*(1.0-dust);
+                }
+                if (layer.x == 4.0) {
+                    float3 q = p+float3(0.254,0.371,0.089);
+                    float noise = 0.55*weatherNoise(q*12.0)+0.27*weatherNoise(q*37.0)+0.18*weatherNoise(q*141.0);
+                    float rust = clamp((t+noise-1.0)*17.0,0.0,1.0);
+                    float3 oxide = float3(0.39,0.091,0.016)*(0.3+0.95*weatherNoise(q*78.0));
+                    c = mix(c,oxide,rust);
+                    metallic = metallic*(1.0-rust);
+                    rough = mix(rough,0.9,rust);
+                }
+                if (layer.x == 5.0) {
+                    c = c*(1.0-0.24*t);
+                    rough = mix(rough,0.065,t);
+                }
+                if (layer.x == 6.0) {
+                    float dirt = t*(0.5+0.35*grain+0.15*fleck);
+                    c = c*(1.0-0.72*dirt);
+                    rough = mix(rough,0.92,dirt);
+                }
+            }
+            rough = clamp(rough,0.025,1.0);
+            c = clamp(c,float3(0.0),float3(1.0));
             float3 spec = mix(float3(0.04), c, metallic);
             float3 diffuse = c*(1.0-metallic);
             float fresnel = pow(1.0-min(1.0,nv),5.0);

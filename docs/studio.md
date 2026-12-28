@@ -33,3 +33,23 @@ public func radiusV1(_ t: Float, _ base: Float, _ neck: Float, _ bulge: Float) -
 ```
 
 Change 4 to 8 and choose Build. The default scene's midpoint radius grows from 0.1295 m to 0.1945 m. A subsequent syntax error leaves that shape and the inspector operational. Unbuilt drafts are temporary. See [documents and generation handling](documents.md).
+
+## Material and system modifiers
+
+With a compatible compiler, choose Swift, then Finish.swift. Try this on the falling vase.
+
+```swift
+import ShakerScene
+import Physics
+import Destruction
+
+public func finish(_ node: Node) -> Node {
+    node.steel().rusty(amount: 0.48).wet(amount: 0.33)
+        .physical(mass: 0.65)
+        .destructible(energy: 0.61, pieces: 9)
+}
+```
+
+Build, press Play, then Start. Remove the last call, build again and play. The vase falls intact. Undo restores both the earlier source and fracture behavior. A build always starts with the vase's current geometry and transform, the original lagoon glaze and no rigid body or brittle component. This makes repeated builds predictable. The inspector can adjust the resulting values until the next build.
+
+This compiler interface accepts a chain of calls on the node with literal arguments. Use oak or steel to choose a material, then varnished, scratched, dusty, dirty, rusty or wet with an optional amount from zero to one. Physical adds mass, bounce and friction. Destructible takes energy in joules and three to 32 slices per band. The host checks the version, selector, arguments, numeric ranges and document revision before installing the whole edit. The compiler cannot change selection, allocate Metal resources or modify the scene directly.
