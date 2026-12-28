@@ -1,0 +1,186 @@
+import Foundation
+import Metal
+import ShakerGeometry
+import ShakerMaterials
+import ShakerRendering
+import ShakerScene
+
+private typealias Row = SIMD4<Float>
+
+public enum ViewportError: Error {
+    case pipeline, storage, pass, shader
+}
+
+@MainActor
+private func upload<T>(_ values: [T], device: any MTLDevice) throws -> any MTLBuffer {
+    try values.withUnsafeBytes { data in
+        guard let base = data.baseAddress,
+            let buffer = device.makeBuffer(bytes: base, length: data.count, options: .storageModeShared)
+        else { throw ViewportError.storage }
+        return buffer
+    }
+}
+
+private struct Primitive {
+    var vertices: any MTLBuffer
+    var indices: any MTLBuffer
+    var count: Int
+    @MainActor init(_ mesh: Mesh, device: any MTLDevice) throws {
+        var rows: [Row] = []
+        rows.reserveCapacity(mesh.vertices.count * 2)
+        for v in mesh.vertices {
+            rows.append(Row(v.position, v.uv.x))
+            rows.append(Row(v.normal, v.uv.y))
+        }
+        vertices = try upload(rows, device: device)
+        indices = try upload(mesh.indices, device: device)
+        count = mesh.indices.count
+    }
+}
+
+private struct Batch {
+    var primitive: Primitive
+    var instances: any MTLBuffer
+    var count: Int
+}
+
+/// The device owns immutable mesh buffers. Edits replace instance data, while
+/// navigation only changes the small camera and light constant block.
+@MainActor
+public final class MetalViewport {
+    private let device: any MTLDevice
+    private let pipeline: any MTLRenderPipelineState
+    private let depthState: any MTLDepthStencilState
+    private var depth: (any MTLTexture)?
+    private var meshes: [MeshKey: Primitive] = [:]
+    private var batches: [Batch] = []
+    private var lamps: [Row] = []
+    public var drawCount: Int { batches.count }
+    public let format: MTLPixelFormat
+
+    public init(device: any MTLDevice, format: MTLPixelFormat) throws {
+        self.device = device
+        self.format = format
+        let lib = try device.makeLibrary(source: Self.source, options: nil)
+        let state = MTLRenderPipelineDescriptor()
+        guard let vertex = lib.makeFunction(name: "projectModel"),
+            let fragment = lib.makeFunction(name: "shadeModel")
+        else {
+            throw ViewportError.shader
+        }
+        state.vertexFunction = vertex
+        state.fragmentFunction = fragment
+        state.colorAttachments[0].pixelFormat = format
+        state.depthAttachmentPixelFormat = .depth32Float
+        pipeline = try device.makeRenderPipelineState(descriptor: state)
+        let descriptor = MTLDepthStencilDescriptor()
+        descriptor.depthCompareFunction = .less
+        descriptor.isDepthWriteEnabled = true
+        guard let ds = device.makeDepthStencilState(descriptor: descriptor) else { throw ViewportError.pipeline }
+        depthState = ds
+    }
+
+    public func update(_ frame: Frame, selection: String?) throws {
+        var geometry: [MeshKey: Primitive] = [:]
+        var groups: [MeshKey: [Row]] = [:]
+        var order: [MeshKey] = []
+        for item in frame.objects {
+            if geometry[item.key] == nil {
+                geometry[item.key] = try meshes[item.key] ?? Primitive(item.mesh, device: device)
+                order.append(item.key)
+            }
+            let selected = selection.map { item.path == $0 || item.path.hasPrefix($0 + "/") } ?? false
+            let b = item.basis
+            let sign: Float = b.determinant < 0 ? -1 : 1
+            let m = item.material
+            var surface = m.sample(at: .zero, normal: [0, 1, 0])
+            if m.layers.isEmpty { surface = m.base }
+            let pattern: Float
+            switch m.pattern {
+            case .wood: pattern = 1
+            case .linen: pattern = 2
+            case .marble: pattern = 3
+            case .leather: pattern = 4
+            case .brushed: pattern = 5
+            default: pattern = 0
+            }
+            let rows: [Row] = [
+                Row(b.x, 0), Row(b.y, 0), Row(b.z, 0), Row(b.origin, selected ? 1 : 0),
+                Row(cross(b.y, b.z) * sign, 0), Row(cross(b.z, b.x) * sign, 0), Row(cross(b.x, b.y) * sign, 0),
+                Row(surface.color, surface.metallic), Row(surface.emission, surface.roughness),
+                Row(pattern, m.frequency, 0, 0),
+            ]
+            groups[item.key, default: []].append(contentsOf: rows)
+        }
+        var draws: [Batch] = []
+        for key in order {
+            guard let primitive = geometry[key], let rows = groups[key] else { throw ViewportError.storage }
+            draws.append(
+                Batch(primitive: primitive, instances: try upload(rows, device: device), count: rows.count / 10))
+        }
+        var lights: [Row] = []
+        for lamp in frame.lights.prefix(4) {
+            let sun = lamp.light.kind == .sun
+            lights.append(Row(sun ? lamp.sun : lamp.position, sun ? 0 : 1))
+            lights.append(Row(lamp.light.color * lamp.light.intensity, lamp.light.radius))
+        }
+        if lights.isEmpty {
+            lights = [
+                [-0.4, 0.8, 0.45, 0], [2.8, 2.55, 2.4, 0.16], [0.5, 0.2, -0.7, 0], [1.4, 1.55, 1.85, 0.3],
+            ]
+        }
+        while lights.count < 8 {
+            lights.append(Row(0, 1, 0, 0))
+            lights.append(.zero)
+        }
+        lamps = lights
+        batches = draws
+        meshes = geometry
+    }
+
+    public func encode(
+        camera: Camera, target: any MTLTexture, pass: MTLRenderPassDescriptor, command: any MTLCommandBuffer
+    ) throws {
+        let w = target.width
+        let h = target.height
+        guard w > 0, h > 0, camera.isValid else { throw ViewportError.pass }
+        if depth?.width != w || depth?.height != h {
+            let d = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
+            d.storageMode = .private
+            d.usage = .renderTarget
+            depth = device.makeTexture(descriptor: d)
+        }
+        guard let depth else { throw ViewportError.storage }
+        pass.depthAttachment.texture = depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0.095, 0.106, 0.125, 1)
+        pass.colorAttachments[0].loadAction = .clear
+        guard let enc = command.makeRenderCommandEncoder(descriptor: pass) else { throw ViewportError.pass }
+        defer { enc.endEncoding() }
+        enc.setRenderPipelineState(pipeline)
+        enc.setDepthStencilState(depthState)
+        let scale = 1 / tan(camera.verticalFOV * 0.5)
+        let constants: [Row] =
+            [
+                Row(camera.eye, 0), Row(camera.right, scale * Float(h) / Float(w)),
+                Row(camera.vertical, scale), Row(camera.forward, 0.003),
+            ] + lamps
+        constants.withUnsafeBytes { bytes in
+            if let data = bytes.baseAddress {
+                enc.setVertexBytes(data, length: bytes.count, index: 2)
+                enc.setFragmentBytes(data, length: bytes.count, index: 0)
+            }
+        }
+        for batch in batches {
+            let primitive = batch.primitive
+            enc.setVertexBuffer(primitive.vertices, offset: 0, index: 0)
+            enc.setVertexBuffer(batch.instances, offset: 0, index: 1)
+            enc.drawIndexedPrimitives(
+                type: .triangle, indexCount: primitive.count, indexType: .uint32,
+                indexBuffer: primitive.indices, indexBufferOffset: 0, instanceCount: batch.count)
+        }
+    }
+}

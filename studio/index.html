@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shaker Studio</title>
+<style>
+:root{color-scheme:dark;background:#141619;color:#e5e8eb;font:14px system-ui}
+body{margin:0;overflow:hidden}canvas{display:block}#canvas{width:100vw;height:100dvh}
+#failure{position:absolute;inset:32px;white-space:pre-wrap;overflow:auto}
+</style>
+<canvas id="canvas" aria-label="Shaker Studio"></canvas>
+<div id="failure" hidden></div>
+<script type="module">
+import {boot} from "./runtime/boot.js";
+try {
+    await boot({canvas:document.querySelector("#canvas"),wasmURL:"./app.wasm",rendererName:"dom",dependencies:{}});
+} catch(error) {
+    const failure=document.querySelector("#failure");
+    failure.textContent = String(error);
+    failure.hidden=false;
+}
+</script>
+</html>
