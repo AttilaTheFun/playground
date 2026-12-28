@@ -48,3 +48,26 @@ private func expectSolid(_ mesh: Mesh, sourceLocation: SourceLocation = #_source
     #expect(throws: MeshError.self) { try Mesh.cylinder(radius: 1,height: 2,segments: Int.max) }
     #expect(throws: MeshError.self) { try Mesh(vertices: [],indices: [0,1,2]) }
 }
+
+@Test func concavePrism() throws {
+    let profile: [Point2] = [[0,0],[2,0],[2,1],[1,1],[1,2],[0,2]]
+    for contour in [profile,Array(profile.reversed())] {
+        let mesh = try Mesh.extrude(contour,depth: 2)
+        expectSolid(mesh)
+        #expect(abs(mesh.inspect().signedVolume-6) < 0.00001)
+        #expect(mesh.triangleCount == 20)
+    }
+    #expect(throws: MeshError.invalidPolygon) {
+        try Mesh.extrude([[0,0],[1,1],[0,1],[2,0]],depth: 1)
+    }
+}
+
+@Test func splineSweep() throws {
+    let controls: [Vector3] = [[0,0,0],[0,1,0],[1,2,0],[1,2,1]]
+    let path = try Mesh.spline(controls,steps: 6)
+    for i in controls.indices { #expect(path[i*6] == controls[i]) }
+    expectSolid(try Mesh.tube(path: path,radius: 0.02))
+    let uncapped = try Mesh.tube(path: path,radius: 0.02,capped:false)
+    #expect(uncapped.inspect().boundaryEdges == 24)
+    #expect(throws: MeshError.invalidProfile) { try Mesh.tube(path: [.zero,.zero],radius: 1) }
+}
