@@ -10,9 +10,13 @@ and open the result full screen on the same page.
 
 The standard site uses its usual compiler. A separate local build adds
 [FTLS](https://github.com/AttilaTheFun/ftls) and a prelinked SwiftUI
-reactor. Open that build with `?compiler=ftls` and run Counter. Remove
-the query and reload to use the standard compiler. Unsupported source
-returns a diagnostic without asking another compiler to build it.
+reactor. Open that build with `?compiler=ftls` and run Counter. The
+browser loads the adapter and compiler from `./ftls/` on the first
+compile and the host on the first run. The default path requests no
+FTLS files, even when you run a project. If the adapter is missing or
+the source is unsupported, the page shows a diagnostic. Remove
+`compiler=ftls` and reload to use the standard compiler. The page never
+retries a failed edit with it.
 
 The Worker compiles the original project text in memory, including
 the @main wrapper, the screen and the button action. This path supports
@@ -50,12 +54,17 @@ node tools/playground/ftls/check.cjs "$work/site"
 ```
 
 Stage reads FTLS commit `87b01e804ed6beb7c6b4918ef9e36b419295f5ba`
-with `git archive`. Its Worker check builds and tests the optimized
-compiler. The Shaker build compiles `tools/playground/ftls/Host.swift`
-once using the Playground SDK and the same frontend and linker arguments
-as a project. Both reactors and the adapter scripts live under
-`$work/site/ftls`. Nothing is published. Serve `$work/site` locally
-for manual use. No compiler service is needed.
+from the local checkout with `git archive`. It creates six files under
+`$work/site/ftls`, served from the same origin as the page.
+
+| Files | Source |
+| --- | --- |
+| `ftls.wasm`, `compiler.js`, `worker.js`, `live-view.js` | The pinned FTLS `Tools/BrowserWorker/Check.swift` builds and tests the optimized compiler and stages the Worker scripts. |
+| `host.wasm` | Stage compiles and links Shaker's `tools/playground/ftls/Host.swift` once with the Playground SDK and the same frontend and linker arguments as a project. |
+| `shaker.js` | Stage copies the adapter from Shaker's `tools/playground/ftls/`. |
+
+Serve `$work/site` locally for manual use. Nothing is published and
+no compiler service is needed.
 
 The Chromium check exercises Counter in the actual web shell, rapid
 taps, compatible and incompatible edits, a bad edit and recovery,

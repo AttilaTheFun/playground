@@ -1,4 +1,5 @@
-// A private static site with no compilation service. Pass --stock-counter\n// with a complete toolchain and no prebuilt template to test both compilers.
+// A private static site with no compilation service. Pass --stock-counter
+// with a complete toolchain and no prebuilt template to test both compilers.
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -39,7 +40,11 @@ async function check() {
       text => window.__playgroundHost.uiTree().includes(text), label);
     const tap = () => page.evaluate(() => window.__playgroundHost.tap("Tap me"));
 
+    // Even an opted-in page waits for a compile before loading the adapter.
+    assert.deepEqual(requests.filter(name => name.startsWith("ftls/")), []);
     assert.equal(await compile(source), "");
+    assert(requests.includes("ftls/ftls.wasm"));
+    assert(!requests.includes("ftls/host.wasm"));
     await run();
     await expectLabel("Tapped 0 times");
     await page.getByText("Tap me", { exact: true }).click();
@@ -88,13 +93,27 @@ async function check() {
     await page.close();
 
     // Simulate an ordinary deployment with no staged assets.
+    requests.length = 0;
     const unstaged = await browser.newPage();
-    await unstaged.route("**/ftls/**", route => route.fulfill({ status: 404 }));
+    const missing = [];
+    await unstaged.route("**/ftls/**", route => {
+      missing.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 404 });
+    });
     await unstaged.goto(base + "?compiler=ftls");
     await unstaged.waitForFunction(() => !!window.__playgroundHost);
     const message = await unstaged.evaluate(text => window.__playgroundHost.compile(text), source);
     assert.match(message, /no working FTLS bundle/);
     assert.match(message, /Remove \?compiler=ftls/);
+    assert.deepEqual(missing, ["/ftls/shaker.js"]);
+    assert.deepEqual(requests.filter(name => /^(compiler_worker\.js|toolchain\/|compile$)/.test(name)), []);
+
+    // Follow the diagnostic in the same tab. Only this reload selects stock.
+    await unstaged.goto(base);
+    await unstaged.waitForFunction(() => !!window.__playgroundHost &&
+      !window.__playgroundHost.toolchainStatus().includes("probing"));
+    assert(requests.includes("compiler_worker.js"));
+    assert.deepEqual(missing, ["/ftls/shaker.js"]);
     await unstaged.close();
 
     // No opt-in means the stock worker probes its usual toolchain.
