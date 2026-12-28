@@ -1,0 +1,92 @@
+import Destruction
+import Physics
+import ShakerGeometry
+import ShakerScene
+import Testing
+
+@Test func shardVolumeAndNormals() throws {
+    for vase in [Vase(), Vase(base: 0.10, neck: 0.08, bulge: 0, segments: 17)] {
+        let expected = try #require(try vase.node.mesh()).inspect().signedVolume
+        let pieces = try FractureSystem.fragments(vase, pieces: 7)
+        #expect(pieces.count == 21)
+        var total = 0.0
+        for shard in pieces {
+            let mesh = try shard.mesh()
+            let report = mesh.inspect()
+            #expect(report.closedAndOriented)
+            #expect(report.signedVolume > 0)
+            total += report.signedVolume
+            for i in stride(from: 0, to: mesh.indices.count, by: 3) {
+                let a = mesh.vertices[Int(mesh.indices[i])]
+                let b = mesh.vertices[Int(mesh.indices[i + 1])]
+                let c = mesh.vertices[Int(mesh.indices[i + 2])]
+                if dot(cross(b.position - a.position, c.position - a.position), a.normal + b.normal + c.normal)
+                    <= 0
+                {
+                    Issue.record("A fracture face has reversed normals")
+                    break
+                }
+            }
+        }
+        #expect(abs(total / expected - 1) < 0.0001)
+    }
+}
+
+private func counterScene(_ body: Node) -> Scene {
+    Scene("Still life") {
+        Node("floor", geometry: .box(size: [12, 0.1, 12])).positioned([0, -0.05, 0]).collider()
+        Node("counter", geometry: .box(size: [1, 0.08, 0.8])).positioned([0, 0.86, 0]).oak().collider()
+        body.positioned([0.32, 0.9, 0])
+    }
+}
+
+@Test func knockVaseOffCounter() throws {
+    let model = Vase().physical(mass: 0.65).destructible()
+    let authored = counterScene(model)
+    var world = try PhysicsWorld(authored, systems: [FractureSystem()])
+    for _ in 0..<120 { try world.step() }
+    let initial = try #require(world.scene.node(at: "vase"))
+    #expect(abs(initial.transform.position.y - 0.9) < 0.0001)
+    try world.applyImpulse([1.25, 0, 0], to: "vase")
+    var breakingImpact: Impact?
+    for _ in 0..<180 {
+        try world.step()
+        if world.scene.node(at: "vase") == nil {
+            breakingImpact = world.impacts.first
+            break
+        }
+    }
+    let event = try #require(breakingImpact)
+    #expect(event.surface == "floor")
+    #expect(event.energy > 0.8)
+    #expect(world.scene.roots.count == 23)
+    var mass: Float = 0
+    for shard in world.scene.roots.dropFirst(2) {
+        mass += try #require(shard.component(RigidBody.type)?["mass"])
+        #expect(shard.component(Brittle.type) == nil)
+    }
+    #expect(abs(mass - 0.65) < 0.00001)
+    for _ in 0..<120 { try world.step() }
+    for node in world.scene.roots.dropFirst(2) {
+        let mesh = try #require(try node.mesh())
+        let moved = try mesh.transformed(by: node.transform)
+        #expect(moved.bounds.minimum.y >= -0.0001)
+    }
+    #expect(authored == counterScene(model))
+    #expect(try PhysicsWorld(authored).scene == authored)
+}
+
+@Test func intactWithoutDestructionAndBelowThreshold() throws {
+    for model in [Vase().physical(mass: 0.5), Vase().destructible(energy: 100).physical(mass: 0.5)] {
+        var world = try PhysicsWorld(counterScene(model), systems: [FractureSystem()])
+        try world.applyImpulse([0.9, 0, 0], to: "vase")
+        #expect(world.velocity(of: "vase") == [1.8, 0, 0])
+        var hit = false
+        for _ in 0..<180 {
+            try world.step()
+            hit = hit || world.impacts.contains { $0.surface == "floor" }
+        }
+        #expect(hit)
+        #expect(world.scene.node(at: "vase") != nil)
+    }
+}

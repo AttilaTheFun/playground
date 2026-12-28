@@ -51,3 +51,19 @@ swift_library(
     visibility = ["//visibility:public"],
     deps = [":ShakerGeometry", ":ShakerScene"],
 )
+
+swift_library(
+    name = "Destruction",
+    srcs = glob(["Sources/Destruction/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "Destruction",
+    visibility = ["//visibility:public"],
+    deps = [":Physics", ":ShakerScene", ":ShakerGeometry"],
+)
+
+swift_test(
+    name = "DynamicsTests",
+    srcs = glob(["tests/DynamicsTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":Physics", ":Destruction", ":ShakerGeometry", ":ShakerScene"],
+)
