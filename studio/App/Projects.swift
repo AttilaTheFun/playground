@@ -57,6 +57,8 @@ extension Session {
         live = restored
         editor = next
         source = code
+        finishSource = doc.sources["Finish.swift"] ?? Self.defaultFinish
+        finishDiagnostic = nil
         camera = doc.scene.camera
         clearSimulation()
         expanded = []

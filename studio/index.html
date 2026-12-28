@@ -20,24 +20,59 @@ let hasGPU = false;
 if (new URLSearchParams(location.search).get("viewport") !== "cpu") {
     try { hasGPU = !!(await navigator.gpu?.requestAdapter()); } catch { /* Use software preview. */ }
 }
-let evaluator;
+const amount = {label: "amount", type: "Float", hasDefault: true};
+const modifiers = {
+    version: 1, module: "ShakerScene", receiver: "Node", entry: "finish",
+    methods: [
+        ...["steel", "oak"].map(name => ({module: "ShakerScene", name})),
+        ...["dirty", "wet", "varnished", "rusty", "scratched", "dusty"].map(name => ({
+            module: "ShakerScene", name, parameters: [amount]
+        })),
+        {module: "Physics", name: "physical", parameters: [
+            {label: "mass", type: "Float"}, {label: "bounce", type: "Float", hasDefault: true},
+            {label: "friction", type: "Float", hasDefault: true}
+        ]},
+        {module: "Destruction", name: "destructible", parameters: [
+            {label: "energy", type: "Float", hasDefault: true},
+            {label: "pieces", type: "Int", hasDefault: true}
+        ]}
+    ]
+};
+
+let evaluator, compiler;
+async function loadCompiler() {
+    if (!enabled) throw Error("Compiler disabled");
+    const api = await import("./compiler/compiler.js");
+    if (!compiler) {
+        compiler = new api.FTLSCompiler();
+        evaluator = new RadiusHost(compiler);
+    }
+    return api;
+}
 const service = {
     available() { return enabled; },
     supportsMetal() { return hasGPU; },
+    async finish(source) {
+        try {
+            if (source.length > 65536) throw Error("Source exceeds 64K");
+            const api = await loadCompiler();
+            if (!api.compileModifiers) throw Error("Compiler lacks modifier support");
+            const {version, operations} = await api.compileModifiers(compiler, source, modifiers);
+            return JSON.stringify({version, operations});
+        } catch (error) {
+            return "!" + (error.message || String(error));
+        }
+    },
     async sample(payload) {
         try {
-            if (!enabled) throw Error("Compiler disabled");
-            if (!evaluator) {
-                const {FTLSCompiler} = await import("./compiler/compiler.js");
-                evaluator = new RadiusHost(new FTLSCompiler());
-            }
+            await loadCompiler();
             return JSON.stringify(await evaluator.sample(JSON.parse(payload)));
         } catch (error) {
             return "!" + (error.message || String(error));
         }
     }
 };
-window.addEventListener("pagehide", () => { evaluator?.close(); evaluator = null; });
+window.addEventListener("pagehide", () => { evaluator?.close(); evaluator = null; compiler = null; });
 try {
     await boot({canvas:document.querySelector("#canvas"),wasmURL:"./app.wasm",rendererName:"dom",bundleIdentifier:"dev.shaker.studio",bundleName:"Shaker Studio",dependencies:{profiles:Dependencies.profileService(() => service)}});
 } catch(error) {
