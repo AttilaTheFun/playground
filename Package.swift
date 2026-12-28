@@ -5,6 +5,7 @@ let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "ShakerGLTF", targets: ["ShakerGLTF"]),
         .library(name: "ShakerLive", targets: ["ShakerLive"]),
         .library(name: "ShakerDocument", targets: ["ShakerDocument"]),
         .library(name: "ShakerAnimation", targets: ["ShakerAnimation"]),
@@ -18,6 +19,8 @@ let package = Package(
         .library(name: "ShakerGeometry", targets: ["ShakerGeometry"]),
     ],
     targets: [
+        .testTarget(name: "ShakerGLTFTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerAnimation", "ShakerExamples", "ShakerGLTF"], path: "tests/ShakerGLTFTests"),
+        .target(name: "ShakerGLTF", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerAnimation", "ShakerRendering"]),
         .testTarget(name: "ShakerLiveTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerDocument", "ShakerLive"], path: "tests/ShakerLiveTests"),
         .target(name: "ShakerLive", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerDocument"]),
         .testTarget(name: "ShakerDocumentTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerAnimation", "ShakerDocument", "Physics"], path: "tests/ShakerDocumentTests"),
