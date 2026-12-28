@@ -108,7 +108,7 @@ cd "$ROOT"
 # has the job's GITHUB_SHA instead.
 commit="$(git rev-parse HEAD 2> /dev/null || echo "${GITHUB_SHA:-}")"
 [ -n "$commit" ] || { echo "::error::no commit: not a git checkout, and no GITHUB_SHA" >&2; exit 1; }
-repo="${GITHUB_REPOSITORY:-AttilaTheFun/playground}"
+repo="${GITHUB_REPOSITORY:-AttilaTheFun/shaker}"
 work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/playground-proof.XXXXXX")"
 android_abi="${PROOF_ANDROID_ABI:-x86_64}"
 case "$android_abi" in x86_64 | arm64-v8a) ;; *) echo "proof.sh: PROOF_ANDROID_ABI is x86_64 or arm64-v8a" >&2; exit 2 ;; esac

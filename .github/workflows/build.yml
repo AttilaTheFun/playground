@@ -32,7 +32,7 @@
 #   pin a revision between releases). And when a release is published (or
 #   by hand, `run: pages` with its tag), the same job deploys its site, the
 #   draft's playground-site.tar.gz, to GitHub Pages
-#   (https://attilathefun.github.io/playground/).
+#   (https://attilathefun.github.io/shaker/).
 #
 # The compilers the apps carry come from this repository's `compilers`
 # release (tools/ci/stage_playground_compilers.sh), staged before the
@@ -353,14 +353,15 @@ jobs:
             cp -L "$path" "$RUNNER_TEMP/$tool"
           done
           bazel shutdown
-          # Xcode's own toolchain there, not rules_applecross's: its settings while it builds, this job's back after.
+          # Xcode's own toolchain there, not rules_applecross's: its settings while it builds, all of them here, this job's
+          # back after. No import: juicebox's macOS has none of the runner's paths, and .bazelrc's try-import passes over
+          # the rest of a file from an import it can't read, without a word. Left out: Nimbus' downloader config, whose
+          # placeholders only Linux's builds ask for.
           cp .bazelrc.user "$RUNNER_TEMP/bazelrc.user"
           trap 'cp "$RUNNER_TEMP/bazelrc.user" .bazelrc.user' EXIT
-          rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux --dir "$RUNNER_TEMP/nimbus-juicebox")"
-          printf '%s\n' "import $rc" "common --experimental_convenience_symlinks=ignore" \
-            "common --experimental_repository_downloader_retries=5" > .bazelrc.user
+          printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 > .bazelrc.user
           juicebox-ci up
-          package() { juicebox-ci run --timeout 5400 -- env -u RUNNER_TEMP ISOMER_PLATFORMS=apple tools/ci/container_build.sh package "$@"; }
+          package() { juicebox-ci run --timeout 5400 -- env -u RUNNER_TEMP GITHUB_REPOSITORY="$GITHUB_REPOSITORY" ISOMER_PLATFORMS=apple tools/ci/container_build.sh package "$@"; }
           package .ci/apple-packages --config=prod $PUBLISHED_APPLE
           "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" .ci/apple-packages/*
           if [ "$SIMULATOR" = true ]; then
@@ -507,6 +508,8 @@ jobs:
             --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
             .ci/packages/*.ipa .ci/packages/*.zip
           rm -f "$infoplist" "$groups"
+          swift tools/ci/check_apple_repository.swift "$GITHUB_REPOSITORY" \
+            "$RUNNER_TEMP"/assets/*-ios.ipa "$RUNNER_TEMP"/assets/*-macos.zip
       - name: Sign the Android app
         if: env.ALPHA == 'true'
         run: |

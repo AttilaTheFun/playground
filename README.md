@@ -1,4 +1,6 @@
-# The Playground
+# Shaker
+
+Shaker is home to [Playground](https://attilathefun.github.io/shaker/app/), a Swift editor that runs on six platforms.
 
 Write SwiftUI on your device, build it there, and run it there: one SwiftUI
 app on iOS, macOS, Android, the web, Linux and Windows, built on
@@ -79,7 +81,7 @@ this repository's `compilers` release (`tools/ci/stage_playground_compilers.sh`)
   pre-release and a release); `tools/proof/proof.py` pictures the apps for the proof.
 - `AGENTS.md`: how the module is laid out, built and tested, and its rules.
 
-The web site is https://attilathefun.github.io/playground/ (the Playground
+The web site is https://attilathefun.github.io/shaker/ (the Playground
 at `app/`): `tools/playground/package_site.sh` packages it as
 `playground-site.tar.gz`, which CI attaches to a draft release, and the
 Build workflow's release job deploys it to GitHub Pages when the release is

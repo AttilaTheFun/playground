@@ -1,7 +1,7 @@
 #!/bin/bash
 # Packages the Playground's web site as playground-site.tar.gz, the asset a
 # GitHub release carries and the Build workflow's release job deploys to
-# https://attilathefun.github.io/playground/. NOT run by any build or test:
+# https://attilathefun.github.io/shaker/. NOT run by any build or test:
 # publishing is deliberate (docs/playground_web.md, "Publishing"); the Build
 # workflow's alpha job runs it for a draft release, and the proof for its
 # web pictures.
