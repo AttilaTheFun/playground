@@ -1,0 +1,173 @@
+import Foundation
+import Isomer
+import ShakerGeometry
+import ShakerRendering
+import SwiftUI
+
+func number(_ value: Float, decimals: Int = 2) -> String {
+    let places = max(0, min(5, decimals))
+    var multiplier = 1
+    for _ in 0..<places { multiplier *= 10 }
+    guard let units = Int(exactly: (abs(value) * Float(multiplier)).rounded()) else { return "—" }
+    let whole = (value < 0 && units != 0 ? "-" : "") + String(units / multiplier)
+    if places == 0 { return whole }
+    let digits = String(units % multiplier)
+    return whole + "." + String(repeating: "0", count: max(0, places - digits.count)) + digits
+}
+
+struct Viewport: View {
+    let session: Session
+    var body: some View {
+        GeometryReader { geo in CanvasView(session: session, dimensions: geo.size) }
+    }
+}
+
+private struct CanvasView: View {
+    let session: Session
+    let dimensions: CGSize
+    @State private var display = Display()
+    @State private var fault = ""
+
+    var body: some View {
+        let size = Point2(Float(dimensions.width), Float(dimensions.height))
+        let aspect = size.x / max(1, size.y)
+        return ZStack {
+            if fault.isEmpty {
+                Group {
+                    if session.hasGPU {
+                        MetalView { target in
+                            do { try display.draw(target, session: session) } catch {
+                                fault = String(describing: error)
+                            }
+                        }
+                    } else {
+                        SoftwarePreview(session: session, size: dimensions)
+                    }
+                }
+                .frame(width: dimensions.width, height: dimensions.height)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0).onChanged { event in
+                        navigate(event, size, false)
+                    }.onEnded { event in
+                        navigate(event, size, true)
+                    })
+            } else {
+                Text(fault).foregroundColor(Ink.amber)
+            }
+            ForEach(session.handles(viewport: size), id: \.axis) { handle in
+                HandleControl(session: session, handle: handle).allowsHitTesting(false)
+            }
+            VStack(spacing: 0) {
+                HStack(spacing: 3) {
+                    ForEach(Tool.allCases, id: \.rawValue) { tool in
+                        Action(tool.label, active: session.tool == tool) { session.tool = tool }
+                    }
+                }.padding(5).background(Ink.panel.opacity(0.95)).cornerRadius(10)
+                Spacer()
+                HStack {
+                    if dimensions.width > 380 {
+                        Text(session.path ?? "Perspective").font(.system(size: 11, weight: .medium))
+                            .lineLimit(1).padding(.horizontal, 10).frame(height: 28)
+                            .background(Ink.panel.opacity(0.88)).cornerRadius(6)
+                    }
+                    Spacer()
+                    HStack(spacing: 3) {
+                        Action("−") { session.zoom(1.22) }
+                        Action("+") { session.zoom(0.82) }
+                        Action("Focus") { session.focus(aspect: aspect) }
+                        Action("Reset") { session.resetView() }
+                    }.padding(4).background(Ink.panel.opacity(0.95)).cornerRadius(9)
+                }
+            }.padding(13)
+        }.frame(width: dimensions.width, height: dimensions.height).clipped()
+    }
+
+    private func navigate(_ event: DragGesture.Value, _ size: Point2, _ finished: Bool) {
+        session.navigate(
+            start: [Float(event.startLocation.x), Float(event.startLocation.y)],
+            delta: [Float(event.translation.width), Float(event.translation.height)], viewport: size,
+            finished: finished)
+    }
+
+}
+
+private struct HandleControl: View {
+    let session: Session
+    let handle: Handle
+    var body: some View {
+        let a = handle.start
+        let b = handle.end
+        let color = Ink.axis(handle.axis)
+        let angle = atan2(b.y - a.y, b.x - a.x)
+        return ZStack {
+            Rectangle().fill(color).frame(width: 78, height: 3)
+                .rotationEffect(.radians(Double(angle)))
+                .position(x: CGFloat((a.x + b.x) / 2), y: CGFloat((a.y + b.y) / 2))
+            Text(["X", "Y", "Z"][handle.axis]).font(.system(size: 12, weight: .bold))
+                .foregroundColor(Ink.backdrop).frame(width: 25, height: 25)
+                .background(color).cornerRadius(session.tool == .scale ? 4 : 13)
+                .position(x: CGFloat(b.x), y: CGFloat(b.y))
+        }
+    }
+}
+
+struct Timeline: View {
+    let session: Session
+    var body: some View {
+        VStack(spacing: 9) {
+            HStack(spacing: 9) {
+                Action("Start") { session.seek(0) }
+                Action(
+                    session.playing ? "Pause" : session.elapsed >= session.duration ? "Replay" : "Play",
+                    prominent: true
+                ) { session.toggle() }
+                Text(number(session.elapsed) + " s").font(.system(size: 12, weight: .medium, design: .monospaced))
+                Spacer()
+                Text(session.editor.document.animation?.name ?? "Physics").font(
+                    .system(size: 12, weight: .semibold))
+                Text(number(session.duration) + " s").font(.system(size: 12)).foregroundColor(Ink.muted)
+            }
+            Slider(
+                value: Binding(get: { Double(session.elapsed) }, set: { session.seek(Float($0)) }),
+                in: 0...Double(session.duration)
+            )
+            .tint(Ink.accent)
+        }.padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity).background(Ink.panel)
+    }
+}
+
+struct CodePanel: View {
+    let session: Session
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Action("Radius.swift", active: !session.editingFinish) { session.editingFinish = false }
+                Action("Finish.swift", active: session.editingFinish) { session.editingFinish = true }
+                if let diagnostic = session.editingFinish ? session.finishDiagnostic : session.live.diagnostic {
+                    Text(diagnostic).foregroundColor(Ink.amber).lineLimit(2).font(.system(size: 11))
+                }
+                Spacer()
+                if session.hasCompiler {
+                    Action("Build", prominent: true) { session.applySource() }
+                } else {
+                    Text("Source preview").font(.system(size: 11)).foregroundColor(Ink.muted)
+                }
+            }
+            if session.hasCompiler {
+                TextEditor(
+                    text: Binding(
+                        get: { session.code },
+                        set: { session.code = $0 })
+                )
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundColor(Ink.text)
+            } else {
+                ScrollView {
+                    Text(session.code).font(.system(size: 13, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: .infinity)
+            }
+        }.padding(12).background(Ink.panel)
+    }
+}

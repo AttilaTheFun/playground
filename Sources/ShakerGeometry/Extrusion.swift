@@ -134,19 +134,41 @@ extension Mesh {
             tangents.append(d.normalized())
             distances.append(distances[i - 1] + d.length)
         }
-        let first = tangents[0]
+        let last = path.count - 1
+        let loop = path[0] == path[last]
+        guard distances[last].isFinite else { throw MeshError.invalidProfile }
+        func direction(_ i: Int) -> Vector3 {
+            let incoming = tangents[i == 0 ? (loop ? last - 1 : 0) : i - 1]
+            let outgoing = tangents[i == last ? (loop ? 0 : last - 1) : i]
+            return (incoming + outgoing).normalized()
+        }
+        let first = direction(0)
         var u = cross(first, abs(first.x) < 0.9 ? [1, 0, 0] : [0, 1, 0]).normalized()
         var previous = first
-        var m = MeshBuilder()
+        var frames: [Vector3] = []
         for i in path.indices {
-            let incoming = tangents[max(0, i - 1)]
-            let outgoing = tangents[min(i, tangents.count - 1)]
-            let tangent = (incoming + outgoing).normalized()
+            let tangent = direction(i)
             guard tangent != .zero else { throw MeshError.invalidProfile }
             u = Quaternion(from: previous, to: tangent).rotate(u)
-            let v = cross(tangent, u).normalized()
-            u = cross(v, tangent).normalized()
+            u = cross(cross(tangent, u), tangent).normalized()
             previous = tangent
+            frames.append(u)
+        }
+        // Parallel transport around a spatial loop can leave a net roll.
+        // Distribute the correction by arc length and duplicate the first
+        // frame exactly at the UV seam.
+        let correction = loop ? atan2(dot(cross(u, frames[0]), first), dot(u, frames[0])) : 0
+        var m = MeshBuilder()
+        for i in path.indices {
+            let tangent = direction(i)
+            u = frames[i]
+            if loop {
+                u =
+                    i == last
+                    ? frames[0]
+                    : Quaternion(axis: tangent, radians: correction * distances[i] / distances[last]).rotate(u)
+            }
+            let v = cross(tangent, u).normalized()
             let start = m.vertices.count
             for j in 0...sides {
                 let angle = 2 * Float.pi * Float(j % sides) / Float(sides)
@@ -160,7 +182,7 @@ extension Mesh {
                 }
             }
         }
-        if capped {
+        if capped && !loop {
             for end in [0, path.count - 1] {
                 let normal = end == 0 ? -first : previous
                 let start = m.vertices.count

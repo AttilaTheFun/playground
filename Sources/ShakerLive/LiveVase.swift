@@ -86,12 +86,7 @@ public struct LiveVase: Sendable {
         pending = nil
         do {
             guard samples.count == request.rings + 1 else { throw SceneError.invalidField("samples") }
-            var i = 0
-            let section = try request.vase.profile(rings: request.rings) { _, _, _, _ in
-                defer { i += 1 }
-                return samples[i]
-            }
-            let geometry = Geometry.lathe(profile: section, segments: Int(request.vase.segments))
+            let geometry = Geometry.vase(try request.vase.sampled(samples))
             let mesh = try geometry.mesh().subdivided(levels: node.subdivision)
             let changed = request.source != active?.request.source
             let generation = (active?.generation ?? 0) &+ (changed ? 1 : 0)
