@@ -84,3 +84,16 @@ private func expectSolid(_ mesh: Mesh, sourceLocation: SourceLocation = #_source
     #expect(try pipe.subdivided().inspect().boundaryEdges == 32)
     #expect(throws: MeshError.budgetExceeded) { try box.subdivided(levels: Int.max) }
 }
+
+@Test func weldedSuperellipsoid() throws {
+    let size = Vector3(1.25, 0.18, 0.82)
+    for exponent: Float in [2, 4, 12] {
+        let mesh = try Mesh.superellipsoid(size: size, exponent: exponent)
+        let report = mesh.inspect()
+        #expect(report.closedAndOriented)
+        #expect(report.signedVolume > 0)
+        #expect(mesh.bounds.size == size)
+        #expect(mesh.vertices.allSatisfy { dot($0.position, $0.normal) > 0 })
+    }
+    #expect(throws: MeshError.self) { try Mesh.superellipsoid(size: size, steps: 3) }
+}
