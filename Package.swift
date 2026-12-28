@@ -5,6 +5,8 @@ let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "ShakerDocument", targets: ["ShakerDocument"]),
+        .library(name: "ShakerAnimation", targets: ["ShakerAnimation"]),
         .library(name: "ShakerExamples", targets: ["ShakerExamples"]),
         .library(name: "ShakerOffline", targets: ["ShakerOffline"]),
         .library(name: "ShakerRendering", targets: ["ShakerRendering"]),
@@ -15,6 +17,9 @@ let package = Package(
         .library(name: "ShakerGeometry", targets: ["ShakerGeometry"]),
     ],
     targets: [
+        .testTarget(name: "ShakerDocumentTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerAnimation", "ShakerDocument", "Physics"], path: "tests/ShakerDocumentTests"),
+        .target(name: "ShakerDocument", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerAnimation"]),
+        .target(name: "ShakerAnimation", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials"]),
         .testTarget(name: "ShakerRenderingTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerExamples", "Physics"], path: "tests/ShakerRenderingTests"),
         .target(name: "ShakerExamples", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "Physics", "Destruction"]),
         .target(name: "ShakerOffline", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerRendering"]),
