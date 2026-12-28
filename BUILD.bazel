@@ -1,2 +1,19 @@
 # The repository's root package (its Maven lock file lived here until isomer
 # 0.52, which pins Isomer's Maven itself).
+
+load("@rules_swift//swift:swift.bzl", "swift_library", "swift_test")
+
+swift_library(
+    name = "ShakerGeometry",
+    srcs = glob(["Sources/ShakerGeometry/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerGeometry",
+    visibility = ["//visibility:public"],
+)
+
+swift_test(
+    name = "ShakerGeometryTests",
+    srcs = glob(["tests/ShakerGeometryTests/*.swift"]),
+    features = ["swift.enable_v6"],
+    deps = [":ShakerGeometry"],
+)
