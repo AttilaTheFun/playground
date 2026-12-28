@@ -52,6 +52,10 @@ public final class MetalViewport {
     private let pipeline: any MTLRenderPipelineState
     private let depthState: any MTLDepthStencilState
     private var depth: (any MTLTexture)?
+    private let sunPipeline: any MTLRenderPipelineState
+    private var sunDepth: (any MTLTexture)?
+    private var sun: SunProjection?
+    private var needsShadow = true
     private var meshes: [MeshKey: Primitive] = [:]
     private var batches: [Batch] = []
     private var layers: (any MTLBuffer)?
@@ -74,6 +78,11 @@ public final class MetalViewport {
         state.colorAttachments[0].pixelFormat = format
         state.depthAttachmentPixelFormat = .depth32Float
         pipeline = try device.makeRenderPipelineState(descriptor: state)
+        let shadow = MTLRenderPipelineDescriptor()
+        guard let caster = lib.makeFunction(name: "projectShadow") else { throw ViewportError.shader }
+        shadow.vertexFunction = caster
+        shadow.depthAttachmentPixelFormat = .depth32Float
+        sunPipeline = try device.makeRenderPipelineState(descriptor: shadow)
         let descriptor = MTLDepthStencilDescriptor()
         // With floating-point depth, near/z keeps precision for both the
         // submillimetre faces of a dial and artwork across a room.
@@ -156,8 +165,50 @@ public final class MetalViewport {
         }
         layers = try upload(finishes, device: device)
         lamps = lights
+        sun = frame.lights.prefix(4).contains(where: { $0.light.kind == .sun }) ? SunProjection(frame) : nil
+        needsShadow = sun != nil
         batches = draws
         meshes = geometry
+    }
+
+    private func shadowMap(command: any MTLCommandBuffer) throws -> any MTLTexture {
+        let side = sun == nil ? 1 : 1536
+        if sunDepth?.width != side {
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .depth32Float,
+                width: side, height: side, mipmapped: false)
+            desc.storageMode = .private
+            desc.usage = [.renderTarget, .shaderRead]
+            sunDepth = device.makeTexture(descriptor: desc)
+            needsShadow = true
+        }
+        guard let sunDepth else { throw ViewportError.storage }
+        guard needsShadow else { return sunDepth }
+        let pass = MTLRenderPassDescriptor()
+        pass.depthAttachment.texture = sunDepth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .store
+        pass.depthAttachment.clearDepth = 0
+        guard let enc = command.makeRenderCommandEncoder(descriptor: pass) else { throw ViewportError.pass }
+        defer { enc.endEncoding() }
+        if let sun {
+            enc.setRenderPipelineState(sunPipeline)
+            enc.setDepthStencilState(depthState)
+            let projection = shadowRows(sun)
+            projection.withUnsafeBytes { bytes in
+                if let start = bytes.baseAddress { enc.setVertexBytes(start, length: bytes.count, index: 2) }
+            }
+            draw(enc)
+        }
+        needsShadow = false
+        return sunDepth
+    }
+
+    private func shadowRows(_ sun: SunProjection) -> [Row] {
+        [
+            Row(sun.center, Float(sun.lightIndex)), Row(sun.right, 2 / sun.width),
+            Row(sun.up, sun.width / 1536), Row(sun.towardSun, 1 / sun.depth),
+        ]
     }
 
     public func encode(
@@ -174,6 +225,7 @@ public final class MetalViewport {
             depth = device.makeTexture(descriptor: d)
         }
         guard let depth else { throw ViewportError.storage }
+        let map = try shadowMap(command: command)
         pass.depthAttachment.texture = depth
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.storeAction = .dontCare
@@ -189,7 +241,7 @@ public final class MetalViewport {
             [
                 Row(camera.eye, 0), Row(camera.right, scale * Float(h) / Float(w)),
                 Row(camera.vertical, scale), Row(camera.forward, 0.0001),
-            ] + lamps
+            ] + lamps + (sun.map(shadowRows) ?? [Row(0, 0, 0, -1), .zero, .zero, .zero])
         constants.withUnsafeBytes { bytes in
             if let data = bytes.baseAddress {
                 enc.setVertexBytes(data, length: bytes.count, index: 2)
@@ -197,6 +249,11 @@ public final class MetalViewport {
             }
         }
         enc.setFragmentBuffer(layers, offset: 0, index: 1)
+        enc.setFragmentTexture(map, index: 0)
+        draw(enc)
+    }
+
+    private func draw(_ enc: any MTLRenderCommandEncoder) {
         for batch in batches {
             let primitive = batch.primitive
             enc.setVertexBuffer(primitive.vertices, offset: 0, index: 0)

@@ -27,6 +27,10 @@ extension MetalViewport {
             float4 vertical;
             float4 forward;
             float4 lights[8];
+            float4 sunCenter;
+            float4 sunRight;
+            float4 sunUp;
+            float4 sunAxis;
         };
 
         struct Raster {
@@ -39,6 +43,25 @@ extension MetalViewport {
             float3 detail;
             float2 layers;
         };
+
+        struct ShadowOutput {
+            float4 position [[position]];
+        };
+
+        vertex ShadowOutput projectShadow(uint id [[vertex_id]], uint instance [[instance_id]],
+            const device float4 *mesh [[buffer(0)]],
+            const device float4 *models [[buffer(1)]],
+            constant float4 *projection [[buffer(2)]]) {
+            uint i = instance*10u;
+            float3 p = mesh[2u*id].xyz;
+            float3 delta = models[i+3u].xyz + p.x*models[i].xyz + p.y*models[i+1u].xyz
+                + p.z*models[i+2u].xyz - projection[0].xyz;
+            ShadowOutput result;
+            result.position = float4(dot(delta,projection[1].xyz)*projection[1].w,
+                dot(delta,projection[2].xyz)*projection[1].w,
+                0.5+dot(delta,projection[3].xyz)*projection[3].w, 1.0);
+            return result;
+        }
 
         vertex Raster projectModel(uint id [[vertex_id]], uint instance [[instance_id]],
             const device float4 *mesh [[buffer(0)]],
@@ -66,7 +89,7 @@ extension MetalViewport {
         }
 
         fragment float4 shadeModel(Raster data [[stage_in]], constant ViewData& view [[buffer(0)]],
-            const device float4 *finishes [[buffer(1)]]) {
+            const device float4 *finishes [[buffer(1)]], depth2d<float, access::read> sunDepth [[texture(0)]]) {
             float3 n = normalize(data.normal);
             float3 v = normalize(view.camera.xyz-data.world);
             float nv = max(0.0, dot(n,v));
@@ -162,7 +185,29 @@ extension MetalViewport {
                 float d = a2/(3.141593*denom*denom);
                 float g = 0.5/max(0.00001, nl*sqrt(nv*nv*(1.0-a2)+a2) + nv*sqrt(nl*nl*(1.0-a2)+a2));
                 float3 f = mix(spec,float3(1.0),pow(1.0-clamp(dot(v,h),0.0,1.0),5.0));
-                light = light+(diffuse*(1.0-f)*0.31831+f*(d*g))*power.xyz*(nl/atten);
+                float visibility = 1.0;
+                if (float(k) == view.sunCenter.w && nl > 0.0) {
+                    float stepSize = view.sunUp.w;
+                    float3 toPoint = data.world - view.sunCenter.xyz + n*stepSize*1.15;
+                    float2 uv = float2(dot(toPoint,view.sunRight.xyz),-dot(toPoint,view.sunUp.xyz))
+                        *(view.sunRight.w*0.5) + float2(0.5);
+                    float receiver = 0.5+(dot(toPoint,view.sunAxis.xyz)+stepSize*0.22)*view.sunAxis.w;
+                    float2 texel = uv*1536.0 - float2(0.5);
+                    float2 base = floor(texel);
+                    float2 weights = texel-base;
+                    float total = 0.0;
+                    for (int sy=0; sy<2; sy++) {
+                        for (int sx=0; sx<2; sx++) {
+                            float2 coord = clamp(base+float2(float(sx),float(sy)),float2(0.0),float2(1535.0));
+                            float blocker = sunDepth.read(uint2(coord));
+                            float wx = mix(1.0-weights.x,weights.x,float(sx));
+                            float wy = mix(1.0-weights.y,weights.y,float(sy));
+                            total = total+wx*wy*step(blocker,receiver);
+                        }
+                    }
+                    visibility = total;
+                }
+                light = light+(diffuse*(1.0-f)*0.31831+f*(d*g))*power.xyz*(nl*visibility/atten);
             }
             light = light + float3(0.05,0.45,0.91)*data.detail.z*pow(1.0-min(1.0,nv),3.0);
             float3 mapped = light*(2.51*light+0.03)/(light*(2.43*light+0.59)+0.14);

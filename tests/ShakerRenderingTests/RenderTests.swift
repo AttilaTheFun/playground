@@ -120,3 +120,23 @@ private func stage() -> Scene {
     camera.apertureRadius = -.infinity
     #expect(!camera.isValid)
 }
+
+@Test func sunlightCoversTransformedGeometry() throws {
+    #expect(try SunProjection(Frame(stage())) == nil)
+    var scene = stage()
+    scene.roots.append(Node("sun", light: Light(.sun)))
+    scene.roots.append(
+        Node("slope") {
+            Node("box", geometry: .box(size: [4, 1, 5])).rotated(0.73).positioned([-5, 1, 4])
+        }.scaled([-1.2, 1, 0.7]).rotated(0.24))
+    let frame = try Frame(scene)
+    let sun = try #require(SunProjection(frame))
+    #expect(sun.lightIndex == 1)
+    #expect(sun.project([0, 1, 0]).z > sun.project(.zero).z)
+    for object in frame.objects {
+        for v in object.mesh.vertices {
+            let q = sun.project(object.basis.point(v.position))
+            #expect(abs(q.x) < 1 && abs(q.y) < 1 && q.z > 0 && q.z < 1)
+        }
+    }
+}
