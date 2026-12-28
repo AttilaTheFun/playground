@@ -71,3 +71,15 @@ private func expectSolid(_ mesh: Mesh, sourceLocation: SourceLocation = #_source
     #expect(uncapped.inspect().boundaryEdges == 24)
     #expect(throws: MeshError.invalidProfile) { try Mesh.tube(path: [.zero,.zero],radius: 1) }
 }
+
+@Test func loopSubdivision() throws {
+    let box = try Mesh.box(size: [1,1,1])
+    let smooth = try box.subdivided(levels: 2)
+    expectSolid(smooth)
+    #expect(smooth.triangleCount == 12*16)
+    #expect(smooth.bounds.size.x < 1)
+    #expect(try smooth == box.subdivided(levels: 2))
+    let pipe = try Mesh.tube(path: [.zero,[0,2,0]],radius: 0.5,sides: 8,capped: false)
+    #expect(try pipe.subdivided().inspect().boundaryEdges == 32)
+    #expect(throws: MeshError.budgetExceeded) { try box.subdivided(levels: Int.max) }
+}
