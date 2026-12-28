@@ -77,3 +77,23 @@ private func stage() -> Scene {
     }
     #expect(world.scene.node(at: "vase") == nil)
 }
+
+@Test func navigationAndHandles() throws {
+    let frame = try Frame(stage())
+    let c = frame.camera
+    #expect(abs((c.orbit([1, -20]).eye - c.target).length - 5) < 0.0001)
+    #expect(c.orbit([1, 20]).isValid)
+    #expect((c.pan([1, 0]).forward - c.forward).length < 0.0001)
+    #expect(c.dolly(0.5).eye.z == 2.5)
+    let near = try #require(frame.focus("group", from: c, aspect: 2))
+    #expect(near.target == [0, 0, 2])
+    let parent = Basis().appending(Transform(scale: [2, 1, 1]))
+    let handle = try #require(
+        Handle(axis: 0, tool: .move, node: .identity, parent: parent, camera: c, viewport: [800, 600]))
+    let moved = handle.applying([100, 0])
+    let uv = try #require(c.project(parent.point(moved.position), aspect: 4.0 / 3))
+    #expect(abs(uv.x * 800 - 500) < 0.01)
+    let scale = try #require(
+        Handle(axis: 1, tool: .scale, node: .identity, parent: parent, camera: c, viewport: [800, 600]))
+    #expect(scale.applying([0, 10000]).scale.y > 0)
+}

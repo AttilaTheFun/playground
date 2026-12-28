@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shaker Studio</title>
+<style>
+:root{color-scheme:dark;background:#141619;color:#e5e8eb;font:14px system-ui}
+body{margin:0;overflow:hidden}canvas{display:block}#canvas{width:100vw;height:100dvh}
+#failure{position:absolute;inset:32px;white-space:pre-wrap;overflow:auto}
+</style>
+<canvas id="canvas" aria-label="Shaker Studio"></canvas>
+<div id="failure" hidden></div>
+<script type="module">
+import {boot} from "./runtime/boot.js";
+import {Dependencies} from "./app_bridge.js";
+import {RadiusHost} from "./RadiusHost.js";
+
+const enabled = new URLSearchParams(location.search).get("compiler") === "swift";
+let hasGPU = false;
+if (new URLSearchParams(location.search).get("viewport") !== "cpu") {
+    try { hasGPU = !!(await navigator.gpu?.requestAdapter()); } catch { /* Use software preview. */ }
+}
+let evaluator;
+const service = {
+    available() { return enabled; },
+    supportsMetal() { return hasGPU; },
+    async sample(payload) {
+        try {
+            if (!enabled) throw Error("Compiler disabled");
+            if (!evaluator) {
+                const {FTLSCompiler} = await import("./compiler/compiler.js");
+                evaluator = new RadiusHost(new FTLSCompiler());
+            }
+            return JSON.stringify(await evaluator.sample(JSON.parse(payload)));
+        } catch (error) {
+            return "!" + (error.message || String(error));
+        }
+    }
+};
+window.addEventListener("pagehide", () => { evaluator?.close(); evaluator = null; });
+try {
+    await boot({canvas:document.querySelector("#canvas"),wasmURL:"./app.wasm",rendererName:"dom",bundleIdentifier:"dev.shaker.studio",bundleName:"Shaker Studio",dependencies:{profiles:Dependencies.profileService(() => service)}});
+} catch(error) {
+    const failure=document.querySelector("#failure");
+    failure.textContent = String(error);
+    failure.hidden=false;
+}
+</script>
+</html>
