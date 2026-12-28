@@ -42,3 +42,12 @@ swift_test(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerGeometry", ":ShakerMaterials", ":ShakerScene"],
 )
+
+swift_library(
+    name = "Physics",
+    srcs = glob(["Sources/Physics/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "Physics",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry", ":ShakerScene"],
+)
