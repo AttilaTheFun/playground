@@ -46,3 +46,18 @@ import Testing
         #expect(throws: SceneError.self) { try Inspection(doc.scene, path: "no/such/path") }
     }
 }
+
+@Test func furnishedInteriorIsEditableAndClosed() throws {
+    var editor = try Editor(Template.livingRoom.document())
+    let report = try Inspection(editor.document.scene, geometry: true)
+    #expect(report.visibleMeshes > 600)
+    #expect(report.items.allSatisfy { $0.localMesh?.closedAndOriented != false })
+    let path = "seating/chair"
+    try editor.select(path)
+    let old = editor.document
+    try editor.apply([.set(path: path, field: "position.x", value: -1.9)])
+    #expect(editor.selected?.transform.position.x == -1.9)
+    #expect(editor.selected?.children.isEmpty == false)
+    editor.undo()
+    #expect(editor.document == old)
+}

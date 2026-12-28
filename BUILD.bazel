@@ -92,7 +92,7 @@ swift_library(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerExamples",
     visibility = ["//visibility:public"],
-    deps = [":ShakerGeometry", ":ShakerMaterials", ":ShakerScene", ":Physics", ":Destruction"],
+    deps = [":Furniture", ":ShakerGeometry", ":ShakerMaterials", ":ShakerScene", ":Physics", ":Destruction"],
 )
 
 swift_test(

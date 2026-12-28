@@ -41,7 +41,7 @@ let package = Package(
         .target(name: "ShakerDocument", dependencies: ["ShakerMaterials", "ShakerGeometry", "ShakerScene", "ShakerAnimation"]),
         .target(name: "ShakerAnimation", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials"]),
         .testTarget(name: "ShakerRenderingTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerExamples", "Physics"], path: "tests/ShakerRenderingTests"),
-        .target(name: "ShakerExamples", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "Physics", "Destruction"]),
+        .target(name: "ShakerExamples", dependencies: ["Furniture", "ShakerGeometry", "ShakerMaterials", "ShakerScene", "Physics", "Destruction"]),
         .target(name: "ShakerOffline", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerRendering"]),
         .target(name: "ShakerRendering", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene"]),
         .testTarget(name: "DynamicsTests", dependencies: ["Physics", "Destruction", "ShakerGeometry", "ShakerScene"], path: "tests/DynamicsTests"),
