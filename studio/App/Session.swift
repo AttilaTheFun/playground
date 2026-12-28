@@ -47,7 +47,27 @@ final class Session {
     var node: Node? { editor.selected }
     var scene: Scene { editor.document.scene }
     var duration: Float { editor.document.animation?.duration ?? 2 }
+    static let defaultFinish = """
+        import ShakerScene
+        import Physics
+        import Destruction
+
+        public func finish(_ node: Node) -> Node {
+            node.physical(mass: 0.65, bounce: 0.14, friction: 0.38)
+                .destructible(energy: 0.61, pieces: 9)
+        }
+        """
+    var editingFinish = false
+    var finishDiagnostic: String?
+    var finishSource = Session.defaultFinish
     var source = LiveVase.defaultSource
+    var code: String {
+        get { editingFinish ? finishSource : source }
+        set {
+            compileTask?.cancel()
+            if editingFinish { finishSource = newValue } else { source = newValue }
+        }
+    }
     var live = LiveVase(path: "vase")
     @ObservationIgnored var compileTask: Task<Void, Never>?
     func clearSimulation() { simulation = nil }
@@ -64,7 +84,8 @@ final class Session {
         var scene = Countertop.scene()
         scene.camera = Countertop.camera(tick: 0)
         try scene.edit("vase") { $0.name = "Lagoon vase" }
-        var editor = try Editor(Document(scene, sources: ["Radius.swift": source]))
+        var editor = try Editor(
+            Document(scene, sources: ["Radius.swift": source, "Finish.swift": Self.defaultFinish]))
         try editor.select("vase")
         self.editor = editor
         camera = scene.camera
@@ -221,7 +242,13 @@ final class Session {
         attempt {
             if elapsed > 0 { seek(0) }
             let previous = editor.document.sources["Radius.swift"]
+            let oldFinish = editor.document.sources["Finish.swift"]
             if redo { editor.redo() } else { editor.undo() }
+            if oldFinish != editor.document.sources["Finish.swift"] {
+                finishSource = editor.document.sources["Finish.swift"] ?? Self.defaultFinish
+                finishDiagnostic = nil
+                status = "Restored vase finish"
+            }
             syncCodeHistory(previous: previous)
             simulation = nil
             try refresh()

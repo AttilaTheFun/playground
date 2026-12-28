@@ -1,6 +1,7 @@
 import Foundation
 import ShakerAnimation
 import ShakerGeometry
+import ShakerMaterials
 import ShakerScene
 
 public struct Document: Equatable, Codable, Sendable {
@@ -69,6 +70,7 @@ public struct Document: Equatable, Codable, Sendable {
 /// A batch applies in order against a private candidate document.
 public enum Edit: Equatable, Codable, Sendable {
     case set(path: String, field: String, value: Float)
+    case appearance(path: String, material: Material, components: [Component])
     case transform(path: String, transform: Transform)
     case rename(path: String, name: String)
     case hide(path: String, hidden: Bool)
@@ -84,6 +86,11 @@ public enum Edit: Equatable, Codable, Sendable {
             try document.scene.edit(path) { node in
                 try node.setProperty(field, to: value)
                 if field.hasPrefix("geometry."), node.subdivision > 0 { _ = try node.mesh() }
+            }
+        case .appearance(let path, let material, let components):
+            try document.scene.edit(path) { node in
+                node.material = material
+                node.components = components
             }
         case .transform(let path, let transform):
             try document.scene.edit(path) { $0.transform = transform }

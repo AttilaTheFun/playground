@@ -8,11 +8,11 @@ import ShakerScene
 /// The presentation scene is editable like any other document. Keep the
 /// collision surfaces at the root so their local coordinates are world metres.
 public enum Countertop {
+    public static let glaze = Material("Lagoon glaze", [0.019, 0.245, 0.253], roughness: 0.125, pattern: .ceramic)
     public static func scene() -> Scene {
         let camera = Camera(eye: [1.95, 1.40, 3.35], target: [0.86, 0.69, -0.1], verticalFOV: 0.54)
         let plaster = Material("Lime plaster", [0.66, 0.44, 0.30], roughness: 0.92)
         let stone = Material("Travertine", [0.65, 0.57, 0.44], roughness: 0.55, pattern: .marble, frequency: 0.52)
-        let glaze = Material("Lagoon glaze", [0.019, 0.245, 0.253], roughness: 0.125, pattern: .ceramic)
         let bronze = Material("Bronze", [0.22, 0.091, 0.046], metallic: 0.85, roughness: 0.31)
         return Scene("The falling vase", camera: camera, background: [0.33, 0.42, 0.61]) {
             Node("floor", geometry: .box(size: [16, 0.1, 12]), material: stone).positioned([0, -0.05, 0])

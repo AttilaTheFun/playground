@@ -37,6 +37,7 @@ swift_library(
         "//:ShakerDocument",
         "//:ShakerExamples",
         "//:ShakerLive",
+        "//:ShakerModifiers",
         "//:Physics",
         "//:Destruction",
         "@isomer//:isomer",

@@ -1,5 +1,7 @@
 import Foundation
+import ShakerExamples
 import ShakerLive
+import ShakerModifiers
 import ShakerScene
 
 #if os(WASI)
@@ -11,6 +13,7 @@ import ShakerScene
     @ExportedInterface(namespace: "shaker")
     public protocol ProfileService {
         func sample(payload: String) async throws -> String
+        func finish(source: String) async throws -> String
         func available() -> Bool
         func supportsMetal() -> Bool
     }
@@ -32,6 +35,13 @@ private struct Payload: Encodable {
 private struct Diagnostic: Error, CustomStringConvertible {
     let description: String
 }
+
+#if os(WASI)
+    private func evaluateFinish(_ text: String) async throws -> String {
+        guard let profiles, profiles.available() else { throw Diagnostic(description: "Compiler disabled") }
+        return try await profiles.finish(source: text)
+    }
+#endif
 
 private func evaluate(_ request: RadiusRequest) async throws -> [Float] {
     #if os(WASI)
@@ -98,7 +108,39 @@ extension Session {
 
     func applySource() {
         if elapsed > 0 { seek(0) }
-        compile(source, record: true)
+        if editingFinish { buildFinish() } else { compile(source, record: true) }
+    }
+
+    private func buildFinish() {
+        #if os(WASI)
+            guard hasCompiler else { return }
+            compileTask?.cancel()
+            let revision = editor.revision
+            let text = finishSource
+            finishDiagnostic = nil
+            compileTask = Task { [weak self] in
+                do {
+                    let response = try await evaluateFinish(text)
+                    guard !Task.isCancelled, let self, self.editor.revision == revision else { return }
+                    if response.hasPrefix("!") { throw Diagnostic(description: String(response.dropFirst())) }
+                    let plan = try JSONDecoder().decode(ModifierProgram.self, from: Data(response.utf8))
+                    var candidate = self.editor
+                    guard
+                        try plan.install(
+                            path: self.live.path, base: Countertop.glaze, source: text, revision: revision,
+                            in: &candidate)
+                    else { return }
+                    self.editor = candidate
+                    self.clearSimulation()
+                    try self.refresh()
+                    self.status = "Vase finish · " + String(plan.operations.count) + " modifiers"
+                    self.failure = ""
+                } catch {
+                    guard !Task.isCancelled, let self, self.editor.revision == revision else { return }
+                    self.finishDiagnostic = String(describing: error)
+                }
+            }
+        #endif
     }
 
     func syncCodeHistory(previous: String?) {

@@ -142,8 +142,9 @@ struct CodePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Radius.swift").font(.system(size: 12, weight: .medium))
-                if let diagnostic = session.live.diagnostic {
+                Action("Radius.swift", active: !session.editingFinish) { session.editingFinish = false }
+                Action("Finish.swift", active: session.editingFinish) { session.editingFinish = true }
+                if let diagnostic = session.editingFinish ? session.finishDiagnostic : session.live.diagnostic {
                     Text(diagnostic).foregroundColor(Ink.amber).lineLimit(2).font(.system(size: 11))
                 }
                 Spacer()
@@ -156,17 +157,14 @@ struct CodePanel: View {
             if session.hasCompiler {
                 TextEditor(
                     text: Binding(
-                        get: { session.source },
-                        set: {
-                            session.compileTask?.cancel()
-                            session.source = $0
-                        })
+                        get: { session.code },
+                        set: { session.code = $0 })
                 )
                 .font(.system(size: 13, design: .monospaced))
                 .foregroundColor(Ink.text)
             } else {
                 ScrollView {
-                    Text(session.source).font(.system(size: 13, design: .monospaced))
+                    Text(session.code).font(.system(size: 13, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxHeight: .infinity)
             }
