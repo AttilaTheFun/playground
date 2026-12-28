@@ -18,7 +18,12 @@ func number(_ value: Float, decimals: Int = 2) -> String {
 struct Viewport: View {
     let session: Session
     var body: some View {
-        GeometryReader { geo in CanvasView(session: session, dimensions: geo.size) }
+        GeometryReader { geo in
+            let h = session.filmGate ? min(geo.size.height, geo.size.width * 9 / 16) : geo.size.height
+            let w = session.filmGate ? h * 16 / 9 : geo.size.width
+            CanvasView(session: session, dimensions: CGSize(width: w, height: h))
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
     }
 }
 
@@ -34,7 +39,7 @@ private struct CanvasView: View {
         return ZStack {
             if fault.isEmpty {
                 Group {
-                    if session.hasGPU {
+                    if session.usesHardware {
                         MetalView { target in
                             do { try display.draw(target, session: session) } catch {
                                 fault = String(describing: error)
@@ -73,6 +78,15 @@ private struct CanvasView: View {
                     }
                     Spacer()
                     HStack(spacing: 3) {
+                        if dimensions.width > 530 {
+                            Action("16∶9", active: session.filmGate) { session.filmGate.toggle() }
+                        }
+                        if session.hasGPU && dimensions.width > 495 {
+                            Action(session.software ? "Metal" : "Trace", active: session.software) {
+                                session.software.toggle()
+                                session.status = session.software ? "CPU preview" : "Metal"
+                            }
+                        }
                         Action("−") { session.zoom(1.22) }
                         Action("+") { session.zoom(0.82) }
                         Action("Focus") { session.focus(aspect: aspect) }
@@ -149,6 +163,9 @@ struct CodePanel: View {
                 }
                 Spacer()
                 if session.hasCompiler {
+                    if session.editingFinish && session.finishSource == Session.defaultFinish {
+                        Action("Inputs") { session.installInputs() }
+                    }
                     Action("Build", prominent: true) { session.applySource() }
                 } else {
                     Text("Source preview").font(.system(size: 11)).foregroundColor(Ink.muted)

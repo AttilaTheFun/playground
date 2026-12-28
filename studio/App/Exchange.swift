@@ -1,0 +1,134 @@
+import Foundation
+import ShakerDocument
+import ShakerGLTF
+import ShakerOffline
+import SwiftUI
+
+#if os(macOS)
+    import AppKit
+#endif
+
+enum Format: String {
+    case shaker, glb, png
+}
+
+private enum ExchangeError: Error {
+    case unsupported, invalidFile, changedDocument
+}
+
+private func choose() async throws -> Data? {
+    #if os(WASI)
+        guard let profiles else { throw ExchangeError.unsupported }
+        let text = try await profiles.pickDocument()
+        guard !text.isEmpty else { return nil }
+        guard !text.hasPrefix("!") else { throw ExchangeError.invalidFile }
+        return Data(text.utf8)
+    #elseif os(macOS)
+        return try await MainActor.run {
+            let dialog = NSOpenPanel()
+            dialog.canChooseDirectories = false
+            dialog.allowsMultipleSelection = false
+            guard dialog.runModal() == .OK, let url = dialog.url else { return nil }
+            let values = try url.resourceValues(forKeys: [.fileSizeKey])
+            guard let size = values.fileSize, size <= 64 * 1024 * 1024 else { throw ExchangeError.invalidFile }
+            return try Data(contentsOf: url)
+        }
+    #else
+        throw ExchangeError.unsupported
+    #endif
+}
+
+@MainActor
+private func offer(_ data: Data, as format: Format) throws -> Bool {
+    #if os(WASI)
+        guard profiles?.download(kind: format.rawValue, encoded: data.base64EncodedString()) == true else {
+            throw ExchangeError.unsupported
+        }
+        return true
+    #elseif os(macOS)
+        let dialog = NSSavePanel()
+        dialog.nameFieldStringValue = "Scene." + format.rawValue
+        guard dialog.runModal() == .OK, let url = dialog.url else { return false }
+        try data.write(to: url, options: .atomic)
+        return true
+    #else
+        throw ExchangeError.unsupported
+    #endif
+}
+
+extension Session {
+    func importScene() {
+        let revision = editor.revision
+        let stamp = invalidated
+        playing = false
+        Task {
+            do {
+                guard let data = try await choose() else { return }
+                guard invalidated == stamp, editor.revision == revision else {
+                    throw ExchangeError.changedDocument
+                }
+                let doc = try ShakerDocument.Document.read(data)
+                try replace(doc)
+                failure = ""
+                status = "Imported " + doc.scene.name
+            } catch { failure = String(describing: error) }
+        }
+    }
+
+    func export(_ format: Format) {
+        guard !exporting else { return }
+        playing = false
+        exporting = true
+        status = "Preparing " + format.rawValue.uppercased()
+        failure = ""
+        Task {
+            defer { exporting = false }
+            do {
+                let data: Data
+                switch format {
+                case .shaker: data = try snapshot().encoded()
+                case .glb:
+                    var pose = presented
+                    pose.camera = camera
+                    data = try GLTF.binary(pose)
+                case .png:
+                    let options = RenderOptions(width: 960, height: 540, samples: 4, bounces: 0, workers: 4)
+                    let renderer = try Renderer(frame, options: options)
+                    data = try await renderer.render(camera: camera).png()
+                }
+                let saved = try offer(data, as: format)
+                status = saved ? "Exported " + format.rawValue.uppercased() : ""
+            } catch {
+                failure = String(describing: error)
+                status = ""
+            }
+        }
+    }
+}
+
+struct Exports: View {
+    let session: Session
+    @Binding var shown: Bool
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack {
+                Header("Export")
+                Spacer()
+                Action("Close") { shown = false }
+            }
+            row(.shaker, "Project", "Editable project with Swift sources")
+            row(.glb, "GLB", "Visible pose, materials and camera")
+            row(.png, "PNG", "Ray-traced still at 960 × 540")
+        }.padding(18).frame(maxWidth: 430).background(Ink.panel).cornerRadius(12).foregroundColor(Ink.text)
+    }
+
+    private func row(_ format: Format, _ label: String, _ detail: String) -> some View {
+        HStack {
+            Action(label, prominent: true) {
+                shown = false
+                session.export(format)
+            }.disabled(session.exporting)
+            Text(detail).font(.system(size: 12)).foregroundColor(Ink.muted)
+        }
+    }
+}

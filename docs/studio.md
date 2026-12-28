@@ -52,4 +52,28 @@ public func finish(_ node: Node) -> Node {
 
 Build, press Play, then Start. Remove the last call, build again and play. The vase falls intact. Undo restores both the earlier source and fracture behavior. A build always starts with the vase's current geometry and transform, the original lagoon glaze and no rigid body or brittle component. This makes repeated builds predictable. The inspector can adjust the resulting values until the next build.
 
-This compiler interface accepts a chain of calls on the node with literal arguments. Use oak or steel to choose a material, then varnished, scratched, dusty, dirty, rusty or wet with an optional amount from zero to one. Physical adds mass, bounce and friction. Destructible takes energy in joules and three to 32 slices per band. The host checks the version, selector, arguments, numeric ranges and document revision before installing the whole edit. The compiler cannot change selection, allocate Metal resources or modify the scene directly.
+The first compiler interface accepts a chain of calls on the node with literal arguments. Use oak or steel to choose a material, then varnished, scratched, dusty, dirty, rusty or wet with an optional amount from zero to one. Physical adds mass, bounce and friction. Destructible takes energy in joules and three to 32 slices per band. The host checks the version, selector, arguments, numeric ranges and document revision before installing the whole edit. The compiler cannot change selection, allocate Metal resources or modify the scene directly.
+
+### Drive modifiers from the inspector
+
+With the original Finish.swift showing, choose Inputs to load and build a second example. It requires version 2 of the compiler interface.
+
+```swift
+import ShakerScene
+import Physics
+import Destruction
+
+public func finish(_ node: Node, weight: Float, weathering: Float) -> Node {
+    node.steel().rusty(amount: weathering)
+        .physical(mass: weight)
+        .destructible(energy: 0.61, pieces: 9)
+}
+```
+
+The Swift inputs section exposes Weight and Weathering. The host passes a snapshot in that order to the compiled function on each change. Raising Weight changes how far the same impulse moves the vase. Weathering drives the amount of rust. Both values, the resulting appearance and the system components travel together through undo and project files. After a failed build the controls continue to use the last good source. Reopening a saved file restores its appearance. Build Finish.swift to enable its inputs again.
+
+## Moving between tools
+
+Use Open → Living room for the furnished interior. The 16∶9 button shows the camera framing used for the exported still. Choose Trace to see software shadows and Metal to return to hardware rendering. The software preview prioritizes speed and may show aliasing.
+
+Save keeps a version locally. Export → Project gives you a portable .shaker document for the [command line](automation.md). Export → GLB captures the visible pose, including simulated fragments, and PNG renders a 960 × 540 still. Use Open → Import to read a .shaker file from disk. It opens only after decoding and validating the scene. Source text in an imported document stays inert until you explicitly choose Build.

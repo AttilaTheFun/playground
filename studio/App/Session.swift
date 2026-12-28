@@ -32,6 +32,17 @@ final class Session {
     var camera: Camera
     var tool: Tool = .orbit
     var showingCode = false
+    var software = false
+    var filmGate = false
+    var exporting = false
+    var usesHardware: Bool { hasGPU && !software }
+    var hasProfile: Bool {
+        guard case .vase = scene.node(at: live.path)?.geometry else { return false }
+        return true
+    }
+    var hasPhysics: Bool { scene.node(at: live.path)?.component(RigidBody.type) != nil }
+    var hasTimeline: Bool { hasPhysics || editor.document.animation != nil }
+    var presented: Scene
     var versions: [String] = []
     var currentVersion: String?
     var versionTitles: [String: String] = [:]
@@ -59,6 +70,16 @@ final class Session {
         """
     var editingFinish = false
     var finishDiagnostic: String?
+    var blockedFinish: String?
+    var blockedProfile: String?
+    var finishApproved: Bool {
+        hasCompiler && (editor.document.sources["Finish.swift"] ?? Self.defaultFinish) != blockedFinish
+    }
+    var inputGesture: UInt64 = 0
+    func endSliderGesture() {
+        inputGesture &+= 1
+        editor.endGesture()
+    }
     var finishSource = Session.defaultFinish
     var source = LiveVase.defaultSource
     var code: String {
@@ -79,15 +100,20 @@ final class Session {
     @ObservationIgnored private var drag: Handle?
     @ObservationIgnored private var dragPath: String?
 
-    init() throws {
-        let source = LiveVase.defaultSource
+    static func study() throws -> Document {
         var scene = Countertop.scene()
         scene.camera = Countertop.camera(tick: 0)
         try scene.edit("vase") { $0.name = "Lagoon vase" }
-        var editor = try Editor(
-            Document(scene, sources: ["Radius.swift": source, "Finish.swift": Self.defaultFinish]))
+        return Document(
+            scene, sources: ["Radius.swift": LiveVase.defaultSource, "Finish.swift": Self.defaultFinish])
+    }
+
+    init() throws {
+        var editor = try Editor(Self.study())
+        let scene = editor.document.scene
         try editor.select("vase")
         self.editor = editor
+        presented = scene
         camera = scene.camera
         frame = try Frame(scene)
     }
@@ -119,6 +145,7 @@ final class Session {
             if let world = simulation { shown = world.scene }
         }
         frame = try Frame(shown, cache: &cache)
+        presented = shown
         index = nil
         invalidated &+= 1
     }
@@ -225,13 +252,18 @@ final class Session {
 
     var frozenProfile: Bool {
         if let active = live.active, path == live.path {
-            return !hasCompiler && active.request.source != LiveVase.defaultSource
+            return (!hasCompiler || blockedProfile == active.request.source)
+                && active.request.source != LiveVase.defaultSource
         }
         return false
     }
 
     func set(_ key: String, to value: Float) {
         guard let path else { return }
+        if key.hasPrefix("system.Shaker.FinishInputs.") {
+            setInput(key, value)
+            return
+        }
         if frozenProfile && key.hasPrefix("geometry.") { return }
         change(.set(path: path, field: key, value: value), group: path + "/" + key)
         if path == live.path && key.hasPrefix("geometry.") && live.active != nil {
@@ -249,7 +281,7 @@ final class Session {
                 finishDiagnostic = nil
                 status = "Restored vase finish"
             }
-            syncCodeHistory(previous: previous)
+            try syncCodeHistory(previous: previous)
             simulation = nil
             try refresh()
         }
@@ -266,7 +298,7 @@ final class Session {
     func seek(_ seconds: Float, manual: Bool = true) {
         if manual { playing = false }
         elapsed = min(duration, max(0, seconds))
-        if editor.document.animation == nil {
+        if hasPhysics && editor.document.animation == nil {
             camera = elapsed == 0 ? scene.camera : Countertop.camera(tick: Int(elapsed * 120))
         }
         attempt { try refresh() }

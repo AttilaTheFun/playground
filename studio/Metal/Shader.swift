@@ -54,7 +54,7 @@ extension MetalViewport {
             float z = dot(delta, view.forward.xyz);
             Raster result;
             result.position = float4(dot(delta, view.right.xyz)*view.right.w,
-                dot(delta, view.vertical.xyz)*view.vertical.w, z-view.forward.w, z);
+                dot(delta, view.vertical.xyz)*view.vertical.w, view.forward.w, z);
             result.world = point;
             result.local = p;
             result.normal = normalize(normal);

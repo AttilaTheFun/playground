@@ -13,12 +13,14 @@ import ShakerScene
     @ExportedInterface(namespace: "shaker")
     public protocol ProfileService {
         func sample(payload: String) async throws -> String
-        func finish(source: String) async throws -> String
+        func finish(source: String, weight: Double, weathering: Double) async throws -> String
         func available() -> Bool
         func supportsMetal() -> Bool
+        func pickDocument() async throws -> String
+        func download(kind: String, encoded: String) -> Bool
     }
 
-    private nonisolated(unsafe) let profiles: (any ProfileService)? = {
+    nonisolated(unsafe) let profiles: (any ProfileService)? = {
         (dependencies[StudioKey.profiles] as? () -> any ProfileService)?()
             ?? dependencies[StudioKey.profiles] as? any ProfileService
     }()
@@ -37,9 +39,10 @@ private struct Diagnostic: Error, CustomStringConvertible {
 }
 
 #if os(WASI)
-    private func evaluateFinish(_ text: String) async throws -> String {
+    private func evaluateFinish(_ text: String, _ inputs: FinishInputs) async throws -> String {
         guard let profiles, profiles.available() else { throw Diagnostic(description: "Compiler disabled") }
-        return try await profiles.finish(source: text)
+        return try await profiles.finish(
+            source: text, weight: Double(inputs.weight), weathering: Double(inputs.weathering))
     }
 #endif
 
@@ -92,6 +95,7 @@ extension Session {
                     if record {
                         try self.editor.apply([.source(file: "Radius.swift", swift: request.source)])
                     }
+                    if record && self.blockedProfile == request.source { self.blockedProfile = nil }
                     self.live = next
                     self.status =
                         "Profile " + String(next.active?.generation ?? 0) + "  ·  r(0.5) "
@@ -111,16 +115,46 @@ extension Session {
         if editingFinish { buildFinish() } else { compile(source, record: true) }
     }
 
-    private func buildFinish() {
+    func installInputs() {
+        finishSource = """
+            import ShakerScene
+            import Physics
+            import Destruction
+
+            public func finish(_ node: Node, weight: Float, weathering: Float) -> Node {
+                node.steel().rusty(amount: weathering)
+                    .physical(mass: weight)
+                    .destructible(energy: 0.61, pieces: 9)
+            }
+            """
+        select(live.path)
+        applySource()
+    }
+
+    func setInput(_ key: String, _ value: Float) {
+        guard let node, path == live.path, var inputs = FinishInputs(node: node), finishApproved else { return }
+        if elapsed > 0 { seek(0) }
+        if key == "system.Shaker.FinishInputs.weight" {
+            inputs.weight = value
+        } else if key == "system.Shaker.FinishInputs.weathering" {
+            inputs.weathering = value
+        } else {
+            return
+        }
+        buildFinish(inputs, group: key + "/" + String(inputGesture))
+    }
+
+    private func buildFinish(_ edited: FinishInputs? = nil, group: String? = nil) {
         #if os(WASI)
             guard hasCompiler else { return }
             compileTask?.cancel()
             let revision = editor.revision
-            let text = finishSource
-            finishDiagnostic = nil
+            let text = edited == nil ? finishSource : editor.document.sources["Finish.swift"] ?? Self.defaultFinish
+            let inputs = edited ?? scene.node(at: live.path).flatMap(FinishInputs.init(node:)) ?? FinishInputs()
+            if edited == nil { finishDiagnostic = nil }
             compileTask = Task { [weak self] in
                 do {
-                    let response = try await evaluateFinish(text)
+                    let response = try await evaluateFinish(text, inputs)
                     guard !Task.isCancelled, let self, self.editor.revision == revision else { return }
                     if response.hasPrefix("!") { throw Diagnostic(description: String(response.dropFirst())) }
                     let plan = try JSONDecoder().decode(ModifierProgram.self, from: Data(response.utf8))
@@ -128,9 +162,10 @@ extension Session {
                     guard
                         try plan.install(
                             path: self.live.path, base: Countertop.glaze, source: text, revision: revision,
-                            in: &candidate)
+                            inputs: inputs, group: group, in: &candidate)
                     else { return }
                     self.editor = candidate
+                    if self.blockedFinish == text { self.blockedFinish = nil }
                     self.clearSimulation()
                     try self.refresh()
                     self.status = "Vase finish · " + String(plan.operations.count) + " modifiers"
@@ -143,10 +178,20 @@ extension Session {
         #endif
     }
 
-    func syncCodeHistory(previous: String?) {
+    func syncCodeHistory(previous: String?) throws {
         let code = editor.document.sources["Radius.swift"] ?? LiveVase.defaultSource
-        if previous != code {
-            source = code
+        if previous != code { source = code }
+        if blockedProfile == code {
+            // Undo can return to imported Swift that was never built. Restore
+            // the saved shape without running that source.
+            compileTask?.cancel()
+            var restored = LiveVase(path: live.path)
+            if case .vase(let vase) = scene.node(at: live.path)?.geometry, let samples = vase.samples {
+                let request = try restored.request(editor, source: code, rings: samples.count - 1)
+                try restored.publish(request, samples: samples, in: editor)
+            }
+            live = restored
+        } else if previous != code {
             compile(code)
         } else if live.active != nil {
             compile()

@@ -85,6 +85,7 @@ struct Workspace: View {
     @State private var showNavigator = true
     @State private var showInspector = true
     @State private var showVersions = false
+    @State private var showExport = false
 
     var body: some View {
         let wide = width >= 970
@@ -104,11 +105,14 @@ struct Workspace: View {
                         showVersions = true
                     }
                     Action("Save", prominent: true) { session.save() }
+                    Action("Export") { showExport = true }
                 }
                 if wide {
                     Action("Scene", active: showNavigator) { showNavigator.toggle() }
                 }
-                Action("Swift", active: session.showingCode) { session.showingCode.toggle() }
+                if session.hasProfile {
+                    Action("Swift", active: session.showingCode) { session.showingCode.toggle() }
+                }
                 if regular { Action("Inspector", active: showInspector) { showInspector.toggle() } }
                 Action("↶") { session.undo() }.disabled(!session.editor.canUndo)
                 Action("↷") { session.undo(true) }.disabled(!session.editor.canRedo)
@@ -118,8 +122,8 @@ struct Workspace: View {
                 if wide && showNavigator { Hierarchy(session: session).frame(width: 214) }
                 VStack(spacing: 1) {
                     Viewport(session: session)
-                    if session.showingCode { CodePanel(session: session).frame(height: 211) }
-                    Timeline(session: session).frame(height: 85)
+                    if session.showingCode && session.hasProfile { CodePanel(session: session).frame(height: 211) }
+                    if session.hasTimeline { Timeline(session: session).frame(height: 85) }
                 }
                 if regular && showInspector { Inspector(session: session).frame(width: wide ? 275 : 237) }
             }
@@ -127,7 +131,8 @@ struct Workspace: View {
                 Circle().fill(session.failure.isEmpty ? Ink.green : Ink.amber).frame(width: 6, height: 6)
                 Text(
                     session.failure.isEmpty
-                        ? session.status.isEmpty ? (session.hasGPU ? "Metal" : "CPU preview") : session.status
+                        ? session.status.isEmpty
+                            ? (session.usesHardware ? "Metal" : "CPU preview") : session.status
                         : session.failure
                 )
                 .lineLimit(1).foregroundColor(session.failure.isEmpty ? Ink.muted : Ink.amber)
@@ -138,7 +143,12 @@ struct Workspace: View {
                 .foregroundColor(Ink.muted).background(Ink.backdrop)
         }.background(Ink.backdrop).foregroundColor(Ink.text)
             .overlay {
-                if showVersions {
+                if showExport {
+                    ZStack {
+                        Color.black.opacity(0.5).onTapGesture { showExport = false }
+                        Exports(session: session, shown: $showExport)
+                    }
+                } else if showVersions {
                     ZStack {
                         Color.black.opacity(0.5).onTapGesture { showVersions = false }
                         Versions(session: session, shown: $showVersions)

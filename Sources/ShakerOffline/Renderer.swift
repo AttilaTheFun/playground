@@ -219,6 +219,13 @@ public struct Renderer: Sendable {
             for try await (rows, pixels) in group {
                 let low = rows.lowerBound * width * 3
                 rgb.replaceSubrange(low..<(low + pixels.count), with: pixels)
+                #if os(WASI)
+                    // In a single-threaded host, yield to the browser between
+                    // groups of scanlines so input and painting can proceed.
+                    if rows.lowerBound % 32 == 0 && width * height > 65_536 {
+                        try await Task.sleep(nanoseconds: 1_000_000)
+                    }
+                #endif
                 if start < height {
                     submit(start)
                     start += tile

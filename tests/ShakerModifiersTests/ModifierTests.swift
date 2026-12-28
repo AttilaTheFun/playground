@@ -48,3 +48,37 @@ import Testing
         #expect(!editor.canUndo)
     }
 }
+
+@Test func inputSnapshotAndUndo() throws {
+    var editor = try Editor(Document(Scene("Controls") { Vase() }))
+    try editor.select("vase")
+    for n in 1...3 {
+        let snapshot = FinishInputs(weight: Float(n), weathering: 0.2 * Float(n))
+        let chain = ModifierProgram(
+            [
+                .init("ShakerScene", "steel"),
+                .init("ShakerScene", "rusty", ["amount": snapshot.weathering]),
+                .init("Physics", "physical", ["mass": snapshot.weight * 0.65]),
+            ], version: 2)
+        #expect(
+            try chain.install(
+                path: "vase", base: .clay, source: "program", revision: editor.revision, inputs: snapshot,
+                group: n > 1 ? "slider" : nil, in: &editor))
+        let selected = try #require(editor.selected)
+        #expect(FinishInputs(node: selected) == snapshot)
+        #expect(selected.component(RigidBody.type)?["mass"] == snapshot.weight * 0.65)
+    }
+    editor.undo()
+    let node = try #require(editor.selected)
+    #expect(FinishInputs(node: node)?.weight == 1)
+    #expect(node.material.layers.first?.amount == 0.2)
+    #expect(node.component(RigidBody.type)?["mass"] == 0.65)
+    let invalid = ModifierProgram([], version: 2)
+    let revision = editor.revision
+    #expect(throws: SceneError.self) {
+        try invalid.install(
+            path: "vase", base: .clay, source: "bad", revision: revision, inputs: FinishInputs(weight: .nan),
+            in: &editor)
+    }
+    #expect(revision == editor.revision)
+}
