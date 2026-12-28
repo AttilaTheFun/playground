@@ -26,3 +26,18 @@ extension Scene {
         try JSONDecoder().decode(Scene.self, from: JSONEncoder().encode(scene))
     }
 }
+
+@Test func settingAndLighting() throws {
+    let scene = Scene("Objects") {
+        Sofa()
+        CoffeeTable()
+        Cushion()
+        FloorLamp()
+    }
+    let frame = try Frame(scene)
+    #expect(frame.lights.count == 1)
+    #expect(frame.objects.count > 100)
+    #expect(frame.triangleCount < 120_000)
+    #expect(try Frame(Scene("Unlit") { FloorLamp(lit: false) }).lights.isEmpty)
+    #expect(frame.objects.allSatisfy { $0.mesh.inspect().closedAndOriented })
+}
