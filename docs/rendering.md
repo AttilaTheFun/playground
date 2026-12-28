@@ -1,0 +1,38 @@
+# Rendering a Shaker scene
+
+`ShakerRendering.Frame` flattens visible scene nodes into instances and lights. A `MeshCache` can follow one viewport across edits. Instances with the same geometry and subdivision level share tessellation. Paths identify the source objects. Matrices preserve a rotated child under a nonuniform scale.
+
+```swift
+import Foundation
+import ShakerExamples
+import ShakerRendering
+import ShakerOffline
+
+var world = try Countertop.preview()
+for _ in 0..<90 { try world.step() }
+let frame = try Frame(world.scene)
+let camera = Countertop.camera(tick: world.tick)
+let options = RenderOptions(width: 960, height: 540, samples: 8, bounces: 0)
+let renderer = try Renderer(frame, options: options)
+let image = try await renderer.render(camera: camera)
+try image.png().write(to: URL(fileURLWithPath: "impact.png"))
+```
+
+The sample uses the [physics and fracture systems](dynamics.md). The camera tracks a particular impulse and geometry. Use the scene camera for a fixed view. Geometry, materials and lighting in the example are all generated in Swift.
+
+## Picking
+
+```swift
+let ray = camera.ray(at: [0.5, 0.5], aspect: 16.0 / 9.0)
+if let hit = renderer.index.firstHit(ray) {
+    print(frame.objects[hit.index].path, hit.position, hit.uv)
+}
+```
+
+Viewport coordinates run from zero at the top left to one at the bottom right. The index uses a hierarchy of bounding boxes over world-space triangles. Rebuild the index when geometry or transforms change. A camera move can reuse it.
+
+## Offline images
+
+The CPU renderer samples point and directional lights, a GGX specular term, procedural finishes, the sky and soft shadows. At zero bounces it estimates ambient light and reflections from the sky. Extra bounces trace diffuse or rough mirror rays through the scene. This is an experimental approximation. Rough reflections use a broadened mirror direction, transparent layers transmit straight through when a bounce remains, and shadow rays treat geometry as opaque.
+
+The same seed and scene give identical pixels across worker counts on the same build. Higher samples reduce grain. The PNG writer outputs 8-bit sRGB with uncompressed DEFLATE blocks.

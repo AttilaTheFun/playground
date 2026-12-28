@@ -5,6 +5,9 @@ let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "ShakerExamples", targets: ["ShakerExamples"]),
+        .library(name: "ShakerOffline", targets: ["ShakerOffline"]),
+        .library(name: "ShakerRendering", targets: ["ShakerRendering"]),
         .library(name: "Destruction", targets: ["Destruction"]),
         .library(name: "Physics", targets: ["Physics"]),
         .library(name: "ShakerScene", targets: ["ShakerScene"]),
@@ -12,6 +15,10 @@ let package = Package(
         .library(name: "ShakerGeometry", targets: ["ShakerGeometry"]),
     ],
     targets: [
+        .testTarget(name: "ShakerRenderingTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerExamples", "Physics"], path: "tests/ShakerRenderingTests"),
+        .target(name: "ShakerExamples", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "Physics", "Destruction"]),
+        .target(name: "ShakerOffline", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerMaterials", "ShakerRendering"]),
+        .target(name: "ShakerRendering", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene"]),
         .testTarget(name: "DynamicsTests", dependencies: ["Physics", "Destruction", "ShakerGeometry", "ShakerScene"], path: "tests/DynamicsTests"),
         .target(name: "Destruction", dependencies: ["Physics", "ShakerScene", "ShakerGeometry"]),
         .target(name: "Physics", dependencies: ["ShakerGeometry", "ShakerScene"]),

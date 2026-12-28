@@ -1,0 +1,79 @@
+import Foundation
+import Physics
+import ShakerExamples
+import ShakerGeometry
+import ShakerMaterials
+import ShakerOffline
+import ShakerRendering
+import ShakerScene
+import Testing
+
+private func stage() -> Scene {
+    Scene("Test", camera: Camera(eye: [0, 0, 5], target: .zero)) {
+        Node("far", geometry: .box(size: .one))
+        Node("group") {
+            Node("near", geometry: .box(size: .one)).oak()
+        }.positioned([0, 0, 2])
+        Node("light", light: Light(.point)).positioned([1, 1.7, 4])
+    }
+}
+
+@Test func pickingAndProjection() throws {
+    var cache = MeshCache()
+    let frame = try Frame(stage(), cache: &cache)
+    #expect(cache.count == 1)
+    #expect(frame.triangleCount == 24)
+    let camera = frame.camera
+    let uv = try #require(camera.project([0.32, 0.24, 2.5], aspect: 2))
+    let ray = camera.ray(at: uv, aspect: 2)
+    let index = try RayIndex(frame)
+    let hit = try #require(index.firstHit(ray))
+    #expect(frame.objects[hit.index].path == "group/near")
+    #expect((hit.local - [0.32, 0.24, 0.5]).length < 1e-5)
+    #expect(dot(hit.normal, ray.direction) < 0)
+    #expect(!index.obstructed(ray, distance: hit.distance - 0.01))
+    #expect(index.obstructed(ray, distance: hit.distance + 0.01))
+    #expect(camera.project([0, 0, 10], aspect: 1) == nil)
+    #expect(!index.obstructed(camera.ray(at: [1, 0], aspect: 1)))
+    _ = try Frame(Scene("Empty") {}, cache: &cache)
+    #expect(cache.count == 0)
+}
+
+@Test func inheritedScaleAndShear() {
+    let b = Basis().appending(Transform(position: [3, 2, 1], scale: [2, -3, 1]))
+        .appending(Transform(rotation: Quaternion(axis: [1, 0, 0], radians: 1.25)))
+    let p: Vector3 = [1, 2, 3]
+    #expect((p - b.localPoint(b.point(p))).length < 1e-5)
+    #expect(abs(dot(b.normal([0, 0, 1]), b.direction([0, 1, 0]))) < 1e-5)
+    #expect(b.determinant < 0)
+}
+
+@Test func offlineWorkersAgree() async throws {
+    let frame = try Frame(stage())
+    var settings = RenderOptions(width: 43, height: 31, samples: 3, bounces: 1, workers: 1)
+    let one = try await Renderer(frame, options: settings).render()
+    settings.workers = 3
+    let many = try await Renderer(frame, options: settings).render()
+    #expect(one == many)
+    #expect(one.rgb.count == 43 * 31 * 3)
+    #expect(Set(one.rgb).count > 30)
+    #expect(Array(one.png().prefix(8)) == [137, 80, 78, 71, 13, 10, 26, 10])
+    settings.width = 0
+    #expect(throws: MeshError.self) { try Renderer(frame, options: settings) }
+}
+
+@Test func fallInFrame() throws {
+    var world = try Countertop.preview()
+    for t in 0...200 {
+        if t > 0 { try world.step() }
+        if t % 10 != 0 { continue }
+        let camera = Countertop.camera(tick: t)
+        for node in world.scene.roots where node.component(RigidBody.type) != nil {
+            let mesh = try #require(try node.mesh())
+            let center = node.transform.point(mesh.bounds.center)
+            let uv = try #require(camera.project(center, aspect: 16.0 / 9))
+            #expect(uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1)
+        }
+    }
+    #expect(world.scene.node(at: "vase") == nil)
+}
