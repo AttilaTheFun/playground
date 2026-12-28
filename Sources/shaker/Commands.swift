@@ -1,0 +1,206 @@
+import ArgumentParser
+import Foundation
+import ShakerAutomation
+import ShakerDocument
+import ShakerGLTF
+import ShakerGeometry
+import ShakerOffline
+import ShakerRendering
+import ShakerScene
+
+@main
+struct Shaker: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "shaker",
+        abstract: "Author, inspect and render a Shaker scene without a window.",
+        subcommands: [
+            Create.self, Validate.self, Inspect.self, EditScene.self, Simulate.self, Render.self, Export.self,
+        ])
+}
+
+private func report(_ value: some Encodable) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    print(String(decoding: try encoder.encode(value), as: UTF8.self))
+}
+
+private func read(_ path: String) throws -> Data {
+    let file = path == "-" ? FileHandle.standardInput : try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+    defer { if path != "-" { try? file.close() } }
+    let limit = 64 * 1024 * 1024
+    var data = Data()
+    while let part = try file.read(upToCount: 1_048_576), !part.isEmpty {
+        guard data.count + part.count <= limit else { throw SceneError.budgetExceeded }
+        data.append(part)
+    }
+    return data
+}
+
+private struct Source: ParsableArguments {
+    @Argument(help: "Document path, or - for standard input.") var input: String
+    func open() throws -> Document { try Document.read(read(input)) }
+}
+
+private struct Destination: ParsableArguments {
+    @Option(name: .shortAndLong, help: "File to write.") var output: String
+    @Flag(help: "Replace an existing output file.") var overwrite = false
+
+    func save(_ data: Data, name: String? = nil) throws {
+        let url = URL(fileURLWithPath: name ?? output)
+        if overwrite {
+            try data.write(to: url, options: .atomic)
+        } else {
+            try data.write(to: url, options: .withoutOverwriting)
+        }
+    }
+    func write(_ data: Data) throws {
+        try save(data)
+        try report(["output": output])
+    }
+}
+
+private struct Create: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Create a new scene from a built-in template.")
+    @Argument(
+        help: ArgumentHelp("Available scenes: " + Template.allCases.map { $0.rawValue }.joined(separator: ", ")))
+    var template: String
+    @OptionGroup var destination: Destination
+    func run() throws {
+        guard let preset = Template(rawValue: template) else {
+            throw ValidationError("Unknown template: " + template)
+        }
+        try destination.write(preset.document().encoded())
+    }
+}
+
+private struct Validate: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Check a document and resolve its mesh topology.")
+    @OptionGroup var source: Source
+    @Flag(help: "Require closed, consistently oriented meshes.") var closed = false
+    func run() throws {
+        let document = try source.open()
+        let frame = try Frame(document.scene)
+        if closed {
+            let result = try Inspection(document.scene, geometry: true)
+            let failed = result.items.filter { $0.localMesh?.closedAndOriented == false }.map { $0.path }
+            if !failed.isEmpty {
+                throw ValidationError("Open or misoriented meshes: " + failed.joined(separator: ", "))
+            }
+        }
+        try report([
+            "version": document.version, "visibleMeshes": frame.objects.count, "triangles": frame.triangleCount,
+        ])
+    }
+}
+
+private struct Inspect: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "List object paths, transforms, fields, component types and mesh statistics as JSON.")
+    @OptionGroup var source: Source
+    @Option(help: "Only inspect this object path.") var path: String?
+    @Option(help: "Animation time in seconds.") var time: Float = 0
+    @Flag(help: "Include local area, volume and welded edge counts.") var geometry = false
+    func run() throws {
+        try report(Inspection(source.open().pose(at: time), path: path, geometry: geometry))
+    }
+}
+
+private struct EditScene: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "edit", abstract: "Apply an ordered JSON edit batch as a single transaction.")
+    @OptionGroup var source: Source
+    @Option(help: "File with an array of Edit values, or - to read from standard input.") var edits: String
+    @OptionGroup var destination: Destination
+    func run() throws {
+        guard source.input != "-" || edits != "-" else { throw ValidationError("Only one input may use stdin.") }
+        var editor = try Editor(source.open())
+        let batch = try JSONDecoder().decode([Edit].self, from: read(edits))
+        guard !batch.isEmpty else { throw ValidationError("The batch is empty.") }
+        for edit in batch {
+            if case .set(let path, let field, _) = edit, field.hasPrefix("geometry."),
+                case .vase(let vase) = editor.document.scene.node(at: path)?.geometry, vase.samples != nil
+            {
+                throw ValidationError("Cannot re-evaluate a saved profile without its compiler.")
+            }
+        }
+        try editor.apply(batch)
+        try destination.write(editor.document.encoded())
+    }
+}
+
+private struct Simulate: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Save a simulated pose and emit impact events as JSON.")
+    @OptionGroup var source: Source
+    @Option(help: "Steps at 120 Hz.") var steps: Int = 120
+    @Option(help: "Root body to push.") var push: String?
+    @Option(help: "Impulse in newton-seconds, x,y,z. Defaults to 1.25,0,0 with --push.") var impulse: String?
+    @OptionGroup var destination: Destination
+    func run() throws {
+        let doc = try source.open()
+        var v = Vector3(1.25, 0, 0)
+        if let impulse {
+            let xyz = impulse.split(separator: ",", omittingEmptySubsequences: false)
+            guard push != nil, xyz.count == 3, let x = Float(xyz[0]), let y = Float(xyz[1]), let z = Float(xyz[2])
+            else {
+                throw ValidationError("Use --push BODY with --impulse x,y,z.")
+            }
+            v = [x, y, z]
+        }
+        let result = try Simulation(doc.scene, steps: steps, push: push, impulse: v)
+        try destination.save(Document(result.scene, sources: doc.sources).encoded())
+        try report(result.events)
+    }
+}
+
+private struct Render: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Render a PNG or a set of evenly spaced turntable views.")
+    @OptionGroup var source: Source
+    @Option(help: "Animation time in seconds.") var time: Float = 0
+    @Option(help: "Frame this object or subtree.") var focus: String?
+    @Flag(help: "Render the focused subtree alone under the scene lights.") var isolate = false
+    @Option(help: "Horizontal camera angles, 1 to 360.") var angles: Int = 1
+    @Option var width: Int = 960
+    @Option var height: Int = 640
+    @Option var samples: Int = 4
+    @Option var bounces: Int = 0
+    @Option var exposure: Float = 1
+    @Option var workers: Int = 4
+    @OptionGroup var destination: Destination
+    func run() async throws {
+        guard (1...360).contains(angles) else { throw ValidationError("Angles must be in 1...360.") }
+        let options = RenderOptions(
+            width: width, height: height, samples: samples, bounces: bounces, exposure: exposure, workers: workers)
+        let preview = try Preview(source.open().pose(at: time), focus: focus, isolate: isolate, options: options)
+        let stem = URL(fileURLWithPath: destination.output).deletingPathExtension().path
+        let outputs = (0..<angles).map { i in
+            angles == 1 ? destination.output : stem + "-" + String(String(1000 + i).suffix(3)) + ".png"
+        }
+        if !destination.overwrite,
+            let existing = outputs.first(where: { FileManager.default.fileExists(atPath: $0) })
+        {
+            throw ValidationError("File exists: " + existing)
+        }
+        for (i, name) in outputs.enumerated() {
+            let image = try await preview.render(angle: 2 * .pi * Float(i) / Float(angles))
+            try destination.save(image.png(), name: name)
+        }
+        try report(["images": outputs])
+    }
+}
+
+private struct Export: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Export binary glTF with local transform animation, or one pose.")
+    @OptionGroup var source: Source
+    @Option(help: "Bake a still at this time instead of exporting a clip.") var time: Float?
+    @Flag(help: "Omit the perspective camera.") var noCamera = false
+    @OptionGroup var destination: Destination
+    func run() throws {
+        let document = try source.open()
+        let scene = try time.map { try document.pose(at: $0) } ?? document.scene
+        try destination.write(
+            GLTF.binary(scene, animation: time == nil ? document.animation : nil, includeCamera: !noCamera))
+    }
+}

@@ -12,7 +12,7 @@ version too, as AgentUI and Shireworks' kit are.
 
 module(
     name = "playground",
-    version = "0.64.0",
+    version = "0.65.0",
 )
 
 bazel_dep(name = "isomer", version = "0.82.1")
@@ -284,6 +284,7 @@ use_repo(
     "swift_package",
     "swiftpkg_agent_ui",
     "swiftpkg_build_tools",
+    "swiftpkg_swift_argument_parser",
     "swiftpkg_swift_protobuf",
     "swiftpkg_shireworks_kit",
 )

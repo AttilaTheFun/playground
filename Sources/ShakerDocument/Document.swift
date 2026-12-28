@@ -1,0 +1,197 @@
+import Foundation
+import ShakerAnimation
+import ShakerGeometry
+import ShakerMaterials
+import ShakerScene
+
+public struct Document: Equatable, Codable, Sendable {
+    public static let currentVersion = 1
+    public private(set) var version: Int
+    public var scene: Scene
+    public var animation: Clip?
+    /// Editable source files keyed by project-relative name. Opening a
+    /// document never evaluates these files.
+    public var sources: [String: String]
+
+    public init(_ scene: Scene, animation: Clip? = nil, sources: [String: String] = [:]) {
+        version = Self.currentVersion
+        self.scene = scene
+        self.animation = animation
+        self.sources = sources
+    }
+
+    public func validate() throws {
+        guard version == Self.currentVersion else { throw SceneError.invalidDocument }
+        for name in sources.keys {
+            guard !name.contains("\\"), !name.contains("\0"),
+                !name.split(separator: "/", omittingEmptySubsequences: false).contains(where: {
+                    $0.isEmpty || $0 == "." || $0 == ".."
+                })
+            else { throw SceneError.invalidDocument }
+        }
+        try scene.validate()
+        try animation?.validate(for: scene)
+    }
+
+    /// Also resolve the topology of hidden objects before accepting a file.
+    public func preflight() throws {
+        try validate()
+        var levels: [Geometry: Int] = [:]
+        scene.visit { _, node in
+            if let g = node.geometry {
+                levels[g] = max(node.subdivision, levels[g] ?? 0)
+            }
+        }
+        for (g, count) in levels {
+            _ = try g.mesh().subdivided(levels: count)
+        }
+    }
+
+    public func pose(at time: Float, looping: Bool = false) throws -> Scene {
+        try animation?.pose(scene, at: time, looping: looping) ?? scene
+    }
+
+    public func encoded() throws -> Data {
+        try preflight()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+
+    public static func read(_ data: Data) throws -> Document {
+        guard data.count <= 64 * 1024 * 1024 else { throw SceneError.budgetExceeded }
+        let value = try JSONDecoder().decode(Self.self, from: data)
+        try value.preflight()
+        return value
+    }
+}
+
+/// Structured operations shared by the inspector and automation clients.
+/// A batch applies in order against a private candidate document.
+public enum Edit: Equatable, Codable, Sendable {
+    case set(path: String, field: String, value: Float)
+    case appearance(path: String, material: Material, components: [Component])
+    case transform(path: String, transform: Transform)
+    case rename(path: String, name: String)
+    case hide(path: String, hidden: Bool)
+    case add(parent: String?, node: Node)
+    case remove(path: String)
+    case source(file: String, swift: String)
+    case camera(Camera)
+    case animate(Clip?)
+
+    public func apply(to document: inout Document) throws {
+        switch self {
+        case .set(let path, let field, let value):
+            try document.scene.edit(path) { node in
+                try node.setProperty(field, to: value)
+                if field.hasPrefix("geometry."), node.subdivision > 0 { _ = try node.mesh() }
+            }
+        case .appearance(let path, let material, let components):
+            try document.scene.edit(path) { node in
+                node.material = material
+                node.components = components
+            }
+        case .transform(let path, let transform):
+            try document.scene.edit(path) { $0.transform = transform }
+        case .rename(let path, let name):
+            try document.scene.edit(path) { $0.name = name }
+        case .hide(let path, let hidden):
+            try document.scene.edit(path) { $0.hidden = hidden }
+        case .add(let parent, let node):
+            if let parent {
+                try document.scene.edit(parent) { $0.children.append(node) }
+            } else {
+                document.scene.roots.append(node)
+            }
+        case .remove(let path):
+            guard let node = document.scene.node(at: path) else { throw SceneError.missingNode(path) }
+            if let last = path.lastIndex(of: "/") {
+                try document.scene.edit(String(path[..<last])) {
+                    $0.children.removeAll { $0.id == node.id }
+                }
+            } else {
+                document.scene.roots.removeAll { $0.id == node.id }
+            }
+        case .source(let file, let swift):
+            document.sources[file] = swift
+        case .camera(let camera): document.scene.camera = camera
+        case .animate(let clip): document.animation = clip
+        }
+    }
+}
+
+public struct Editor: Sendable {
+    private struct Snapshot: Sendable {
+        var document: Document
+        var selection: String?
+    }
+    private var state: Snapshot
+    private var past: [Snapshot] = []
+    private var future: [Snapshot] = []
+    private var group: String?
+    private let limit: Int
+
+    public private(set) var revision: UInt64 = 0
+    public var canUndo: Bool { !past.isEmpty }
+    public var canRedo: Bool { !future.isEmpty }
+    public var document: Document { state.document }
+    public var selection: String? { state.selection }
+    public var selected: Node? { selection.flatMap(document.scene.node(at:)) }
+
+    public init(_ document: Document, historyLimit: Int = 100) throws {
+        try document.preflight()
+        state = Snapshot(document: document, selection: nil)
+        limit = max(0, historyLimit)
+    }
+
+    public mutating func select(_ path: String?) throws {
+        if let path, document.scene.node(at: path) == nil { throw SceneError.missingNode(path) }
+        state.selection = path
+        endGesture()
+    }
+
+    /// Pass a common identifier for successive updates during one drag.
+    /// End the gesture on release so the next drag gets its own undo entry.
+    public mutating func apply(_ edits: [Edit], group id: String? = nil) throws {
+        var next = document
+        for edit in edits { try edit.apply(to: &next) }
+        try next.validate()
+        // Only added geometry and subdivision need arbitrary mesh validation.
+        // Scalar edits validate the vase parameters while changing them.
+        if edits.contains(where: {
+            if case .add = $0 { return true }
+            return false
+        }) {
+            try next.preflight()
+        }
+        guard next != document else { return }
+        if limit > 0 && (id == nil || group != id) {
+            past.append(state)
+            if past.count > limit { past.removeFirst() }
+        }
+        group = id
+        future.removeAll()
+        state.document = next
+        if selected == nil { state.selection = nil }
+        revision &+= 1
+    }
+
+    public mutating func endGesture() { group = nil }
+
+    public mutating func undo() {
+        guard let previous = past.popLast() else { return }
+        future.append(state)
+        state = previous
+        revision &+= 1
+        endGesture()
+    }
+
+    public mutating func redo() {
+        guard let next = future.popLast() else { return }
+        past.append(state)
+        state = next
+        revision &+= 1
+        endGesture()
+    }
+}

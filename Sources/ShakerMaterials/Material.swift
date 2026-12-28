@@ -1,6 +1,23 @@
 import Foundation
 import ShakerGeometry
 
+/// Smooth lattice noise in object space. Use the same small integer
+/// polynomial in the Metal viewport to keep weathering stable across views.
+private func weatherNoise(_ p: Vector3) -> Float {
+    let base = Vector3(floor(p.x), floor(p.y), floor(p.z))
+    let local = p - base
+    let s = local * local * (3 - 2 * local)
+    let index = base.x + 57 * base.y + 113 * base.z
+    func hash(_ i: Float) -> Float {
+        let k = i - floor(i / 251) * 251
+        let v = (k * 41 + 29) * k
+        return (v - floor(v / 251) * 251) / 251
+    }
+    func line(_ i: Float) -> Float { hash(i) * (1 - s.x) + hash(i + 1) * s.x }
+    func plane(_ i: Float) -> Float { line(i) * (1 - s.y) + line(i + 57) * s.y }
+    return plane(index) * (1 - s.z) + plane(index + 113) * s.z
+}
+
 /// All reflectance and radiance values are linear RGB.
 public struct Surface: Equatable, Hashable, Codable, Sendable {
     public var color: Vector3
@@ -118,8 +135,12 @@ public struct Material: Hashable, Codable, Sendable {
                 surface.roughness += (0.95 - surface.roughness) * mask
                 surface.metallic *= 1 - mask
             case .rust:
-                let mask = min(1, max(0, (2 * t - 1 + grain * 0.65 + fleck * 0.35) * 4))
-                surface.color += (Vector3(0.31, 0.062, 0.014) - surface.color) * mask
+                let q = p + Vector3(0.254, 0.371, 0.089)
+                let mottling =
+                    0.55 * weatherNoise(q * 12) + 0.27 * weatherNoise(q * 37) + 0.18 * weatherNoise(q * 141)
+                let mask = min(1, max(0, (t + mottling - 1) * 17))
+                let oxide = Vector3(0.39, 0.091, 0.016) * (0.3 + 0.95 * weatherNoise(q * 78))
+                surface.color += (oxide - surface.color) * mask
                 surface.metallic *= 1 - mask
                 surface.roughness += (0.9 - surface.roughness) * mask
             case .wet:

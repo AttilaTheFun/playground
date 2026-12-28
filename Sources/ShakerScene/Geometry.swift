@@ -64,6 +64,26 @@ public struct Vase: Hashable, Codable, Sendable {
         self.segments = Float(segments)
     }
 
+    /// Resolved radii belong to a preview snapshot. The authoring model
+    /// normally keeps this nil and evaluates its procedural source on edit.
+    public private(set) var samples: [Float]?
+
+    public func sampled(_ values: [Float]) throws -> Vase {
+        var result = self
+        result.samples = values
+        try result.validate()
+        return result
+    }
+
+    public func resolvedProfile() throws -> [Point2] {
+        guard let samples else { return try profile() }
+        var i = 0
+        return try profile(rings: samples.count - 1) { _, _, _, _ in
+            defer { i += 1 }
+            return samples[i]
+        }
+    }
+
     public var fields: [Field] { [$height, $base, $neck, $bulge, $wall, $segments] }
 
     public mutating func set(_ id: String, value: Float) throws {
@@ -71,6 +91,7 @@ public struct Vase: Hashable, Codable, Sendable {
             throw SceneError.invalidField(id)
         }
         var next = self
+        next.samples = nil
         switch id {
         case "height": next.height = value
         case "base": next.base = value
@@ -89,6 +110,10 @@ public struct Vase: Hashable, Codable, Sendable {
             var check = standard
             check.value = field.value
             guard check == field, standard.accepts(field.value) else { throw SceneError.invalidField(standard.id) }
+        }
+        if let samples {
+            guard (3...513).contains(samples.count), samples.allSatisfy({ $0.isFinite && $0 > wall && $0 <= 32 })
+            else { throw SceneError.invalidField("radius") }
         }
         guard wall < min(base, neck, height) else { throw SceneError.invalidField("wall") }
     }
@@ -128,6 +153,7 @@ public struct Vase: Hashable, Codable, Sendable {
 public enum Geometry: Hashable, Codable, Sendable {
     case box(size: Vector3, bevel: Float = 0, steps: Int = 3)
     case cylinder(radius: Float, height: Float, segments: Int = 48)
+    case superellipsoid(size: Vector3, exponent: Float = 4, steps: Int = 12)
     case sphere(radius: Float, segments: Int = 32, rings: Int = 16)
     case torus(radius: Float, tube: Float, segments: Int = 48, sides: Int = 12)
     case lathe(profile: [Point2], segments: Int = 48, smooth: Bool = true)
@@ -141,6 +167,8 @@ public enum Geometry: Hashable, Codable, Sendable {
         case .box(let size, let bevel, let steps): return try .box(size: size, bevel: bevel, steps: steps)
         case .cylinder(let radius, let height, let segments):
             return try .cylinder(radius: radius, height: height, segments: segments)
+        case .superellipsoid(let size, let exponent, let steps):
+            return try .superellipsoid(size: size, exponent: exponent, steps: steps)
         case .sphere(let r, let n, let m): return try .sphere(radius: r, segments: n, rings: m)
         case .torus(let r, let t, let n, let m): return try .torus(radius: r, tube: t, segments: n, sides: m)
         case .lathe(let profile, let n, let smooth):
@@ -151,7 +179,7 @@ public enum Geometry: Hashable, Codable, Sendable {
         case .sector(let points, let start, let count, let divisions):
             return try .sector(section: points, start: start, count: count, divisions: divisions)
         case .vase(let vase):
-            let section = try vase.profile()
+            let section = try vase.resolvedProfile()
             return try .lathe(profile: section, segments: Int(vase.segments))
         }
     }
