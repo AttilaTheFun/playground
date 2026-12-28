@@ -35,7 +35,7 @@ func cord(_ name: String, _ path: [Vector3], _ r: Float, _ fabric: Material, ste
 /// A welt follows the equator of a superellipsoid, including the straight portions.
 func welt(_ name: String, _ size: Point2, _ power: Float, _ fabric: Material, _ radius: Float = 0.003) -> Node {
     let path = (0...64).map { i -> Vector3 in
-        let a = Float(i) * Float.pi / 32
+        let a = Float(i % 64) * Float.pi / 32
         let c = cos(a)
         let s = sin(a)
         let r = 0.5 / pow(pow(abs(c), power) + pow(abs(s), power), 1 / power)

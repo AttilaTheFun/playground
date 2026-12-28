@@ -97,3 +97,16 @@ private func expectSolid(_ mesh: Mesh, sourceLocation: SourceLocation = #_source
     }
     #expect(throws: MeshError.self) { try Mesh.superellipsoid(size: size, steps: 3) }
 }
+
+@Test func closedTubeTransportsTheSeam() throws {
+    let path: [Vector3] = [[1, 0, 0], [0.3, 0.5, 1], [-1, 0, 0.5], [-0.2, -0.6, -1], [1, 0, 0]]
+    let tube = try Mesh.tube(path: path, radius: 0.038, sides: 8)
+    #expect(tube.inspect().closedAndOriented)
+    #expect(tube.triangleCount == 64)
+    for j in 0...8 {
+        let a = tube.vertices[j]
+        let b = tube.vertices[36 + j]
+        #expect(a.position == b.position && a.normal == b.normal)
+        #expect(a.uv.y == 0 && b.uv.y == 1)
+    }
+}
