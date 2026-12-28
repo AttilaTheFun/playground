@@ -142,3 +142,19 @@ swift_test(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerGeometry", ":ShakerScene", ":ShakerDocument", ":ShakerLive"],
 )
+
+swift_library(
+    name = "ShakerGLTF",
+    srcs = glob(["Sources/ShakerGLTF/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerGLTF",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry", ":ShakerMaterials", ":ShakerScene", ":ShakerAnimation", ":ShakerRendering"],
+)
+
+swift_test(
+    name = "ShakerGLTFTests",
+    srcs = glob(["tests/ShakerGLTFTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerAnimation", ":ShakerExamples", ":ShakerGLTF"],
+)

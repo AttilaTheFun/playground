@@ -1,0 +1,116 @@
+import Foundation
+import ShakerAnimation
+import ShakerExamples
+import ShakerGLTF
+import ShakerGeometry
+import ShakerScene
+import Testing
+
+private func word(_ file: Data, _ offset: Int) -> Int {
+    Int(UInt32(littleEndian: file.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }))
+}
+
+@Test func binaryLayout() throws {
+    let scene = Countertop.scene()
+    let file = try GLTF.binary(scene)
+    #expect(file.starts(with: "glTF".utf8))
+    #expect(word(file, 4) == 2)
+    #expect(word(file, 8) == file.count)
+    let bin = 20 + word(file, 12)
+    #expect(bin % 4 == 0)
+    #expect(word(file, 16) == 0x4e4f_534a)
+    #expect(word(file, bin) + bin + 8 == file.count)
+    #expect(word(file, bin + 4) == 0x004e_4942)
+    #expect(try GLTF.binary(scene) == file)
+}
+
+private struct Manifest: Decodable {
+    struct Item: Decodable {
+        let translation: [Float]?
+        let extras: [String: String]?
+        let matrix: [Float]?
+        let children: [Int]?
+        let mesh: Int?
+        let scale: [Float]?
+    }
+    struct Accessor: Decodable {
+        let bufferView: Int
+        let count: Int
+        let type: String
+    }
+    struct Animation: Decodable {
+        struct Sampler: Decodable {
+            let input: Int
+            let output: Int
+            let interpolation: String
+        }
+        let samplers: [Sampler]
+    }
+    let nodes: [Item]
+    let animations: [Animation]?
+    let bufferViews: [[String: Int]]
+    let accessors: [Accessor]
+}
+
+private func manifest(_ data: Data) throws -> Manifest {
+    try JSONDecoder().decode(Manifest.self, from: data.subdata(in: 20..<(20 + word(data, 12))))
+}
+
+@Test func hierarchyAndCamera() throws {
+    var hidden = Vase().node
+    hidden.hidden = true
+    let shape = Node("first", geometry: .box(size: [2, 1, 3])).steel()
+    var other = shape.scaled([-1, 2, 3])
+    other.id = "second"
+    let scene = Scene("Instances") {
+        Node("root") {
+            shape
+            other
+            hidden
+        }.positioned([1, 2, 3])
+    }
+    let m = try manifest(GLTF.binary(scene))
+    #expect(m.nodes.count == 4)
+    #expect(m.nodes[0].children == [1, 2])
+    #expect(m.nodes[0].translation == [1, 2, 3])
+    #expect(m.nodes[1].mesh == m.nodes[2].mesh)
+    #expect(m.nodes[1].mesh == 0)
+    #expect(m.nodes[2].scale == [-1, 2, 3])
+    #expect(m.nodes[2].extras?["shakerPath"] == "root/second")
+    let camera = try #require(m.nodes[3].matrix)
+    #expect(camera[12] == scene.camera.eye.x)
+    #expect(camera[10] == -scene.camera.forward.z)
+    #expect(try manifest(GLTF.binary(scene, includeCamera: false)).nodes.count == 3)
+}
+
+@Test func preservesWholeTurns() throws {
+    let scene = Scene("Spin") { Vase() }
+    let track = Track("vase", .rotation(axis: [0, 1, 0]), [Keyframe(0, 0), Keyframe(2, 4 * Float.pi)])
+    let clip = Clip("Twice", duration: 2, tracks: [track])
+    let file = try GLTF.binary(scene, animation: clip)
+    let m = try manifest(file)
+    let sampler = try #require(m.animations?.first?.samplers.first)
+    #expect(sampler.interpolation == "LINEAR")
+    let output = m.accessors[sampler.output]
+    #expect(output.count == 9)
+    #expect(output.type == "VEC4")
+    let offset = try #require(m.bufferViews[output.bufferView]["byteOffset"])
+    let base = 28 + word(file, 12) + offset
+    let q = (0..<output.count).map { i in
+        (0..<4).map { j in Float(bitPattern: UInt32(word(file, base + 16 * i + 4 * j))) }
+    }
+    #expect(abs(q[2][1] - 1) < 0.0001)
+    #expect(abs(q[4][3] + 1) < 0.0001)
+    #expect(abs(q[8][3] - 1) < 0.0001)
+}
+
+@Test func parameterAnimationNeedsExplicitPose() throws {
+    let scene = Scene("Vase") { Vase() }
+    let track = Track("vase", .property("geometry.height"), [Keyframe(0, 0.3), Keyframe(1, 0.5)])
+    let clip = Clip("Grow", duration: 1, tracks: [track])
+    #expect(throws: GLTFError.unsupportedTrack("vase/geometry.height")) {
+        try GLTF.binary(scene, animation: clip)
+    }
+    let pose = try clip.pose(scene, at: 0.5)
+    #expect(try GLTF.binary(pose) != GLTF.binary(scene))
+}
