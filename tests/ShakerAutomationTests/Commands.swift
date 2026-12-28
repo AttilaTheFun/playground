@@ -88,3 +88,22 @@ import Testing
         #expect(image.rgb.count == 36 * 24 * 3)
     }
 }
+
+@Test func progressiveStrikes() throws {
+    let doc = Template.impacts.document()
+    let first = try Simulation(doc.scene, steps: 30)
+    let second = try Simulation(doc.scene, steps: 54)
+    let a = try #require(first.scene.node(at: "vase"))
+    let b = try #require(second.scene.node(at: "vase"))
+    let damage = try #require(a.component("Destruction.Brittle")?["damage"])
+    #expect(damage > 20 && damage < 24)
+    #expect((b.component("Destruction.Brittle")?["damage"] ?? 0) > 44)
+    #expect(!a.children.isEmpty && b.children.count > a.children.count)
+    let third = try Simulation(doc.scene, steps: 80)
+    #expect(third.scene.node(at: "vase") == nil)
+    var editor = try Editor(doc)
+    try editor.apply([.set(path: "vase", field: "system.Destruction.Brittle.health", value: 100)])
+    let stronger = try Simulation(editor.document.scene, steps: 80)
+    #expect(stronger.scene.node(at: "vase") != nil)
+    #expect(doc.scene.node(at: "vase")?.children.isEmpty == true)
+}

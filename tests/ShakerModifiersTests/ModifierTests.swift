@@ -82,3 +82,12 @@ import Testing
     }
     #expect(revision == editor.revision)
 }
+
+@Test func optInHealth() throws {
+    let health = ModifierProgram([.init("Destruction", "destructible", ["health": 120])])
+    #expect(try health.apply(to: Vase().node) == Vase().destructible(health: 120))
+    for arguments: [String: Float] in [["health": 100, "energy": 1], ["health": 0], ["health": -1]] {
+        let invalid = ModifierProgram([.init("Destruction", "destructible", arguments)])
+        #expect(throws: SceneError.self) { try invalid.apply(to: Vase().node) }
+    }
+}

@@ -141,7 +141,7 @@ struct Timeline: View {
                 if session.hasCameraTrack {
                     Action("Follow camera", active: session.followingCamera) { session.toggleCamera() }
                 } else {
-                    Text(session.editor.document.animation?.name ?? "Physics").font(
+                    Text(session.editor.document.animation?.name ?? session.physicsLabel).font(
                         .system(size: 12, weight: .semibold))
                 }
                 Text(number(session.duration) + " s").font(.system(size: 12)).foregroundColor(Ink.muted)

@@ -36,9 +36,17 @@ public struct ModifierProgram: Codable, Equatable, Sendable {
                 }
                 return node.system(value)
             case ("Destruction", "destructible"):
-                try check("energy", "pieces")
+                try check("energy", "health", "pieces")
                 guard let count = Int(exactly: arguments["pieces"] ?? 7) else {
                     throw SceneError.invalidField("pieces")
+                }
+                if let health = arguments["health"] {
+                    let value = Durability(health: health, pieces: count)
+                    guard arguments["energy"] == nil, value.component.fields.allSatisfy({ $0.accepts($0.value) })
+                    else {
+                        throw SceneError.invalidComponent(id)
+                    }
+                    return node.system(value)
                 }
                 let value = Brittle(energy: arguments["energy"] ?? 0.8, pieces: count)
                 guard value.component.fields.allSatisfy({ $0.accepts($0.value) }) else {

@@ -108,11 +108,15 @@ struct Inspector: View {
         case "geometry.height": limit = 0.9
         case "geometry.wall": limit = 0.02
         case "geometry.base", "geometry.neck", "geometry.bulge": limit = 0.21
-        case "system.Physics.RigidBody.mass": limit = 3
+        case "system.Physics.RigidBody.mass": limit = 10
+        case "system.Destruction.Brittle.health": limit = 200
         case "system.Destruction.Brittle.energy": limit = 5
         case "light.intensity": limit = 16
         case "light.radius": limit = 2
         default: limit = field.maximum
+        }
+        if field.id.hasPrefix("system.Physics.Launch.") {
+            return Double(min(-10, field.value))...Double(max(10, field.value))
         }
         return Double(field.minimum)...Double(max(field.value, min(field.maximum, limit)))
     }
@@ -127,7 +131,8 @@ struct Inspector: View {
                 Text(value + (f.unit.isEmpty ? "" : " " + f.unit))
                     .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(Ink.accent)
             }
-            if f.maximum > f.minimum && (session.finishApproved || !f.id.hasPrefix("system.Shaker.FinishInputs."))
+            if f.maximum > f.minimum && f.id != "system.Destruction.Brittle.damage"
+                && (session.finishApproved || !f.id.hasPrefix("system.Shaker.FinishInputs."))
                 && !(session.frozenProfile && f.id.hasPrefix("geometry."))
             {
                 Slider(

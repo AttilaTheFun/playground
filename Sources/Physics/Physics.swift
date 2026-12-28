@@ -56,17 +56,19 @@ public protocol ImpactSystem: Sendable {
     func replacements(for node: Node, impact: Impact) throws -> [Spawn]?
 }
 
-private struct Support: Sendable {
+struct Support: Sendable {
     var id: String
     var minimum: Vector3
     var maximum: Vector3
 }
 
-private struct Body: Sendable {
+struct Body: Sendable {
     var node: Node
     var center: Vector3
     var origin: Vector3
     var offsets: [Vector3]
+    var collision: CollisionShape
+    var family: String?
     var mass: Float
     var bounce: Float
     var friction: Float
@@ -98,6 +100,7 @@ private struct Body: Sendable {
         // A diagonal scalar approximation to box inertia, around the bounds center.
         let transform = spawn.node.transform
         let bounds = mesh.bounds
+        collision = try CollisionShape(node: node, mesh: mesh, bounds: bounds)
         center = transform.point(bounds.center)
         origin = transform.scale * bounds.center
         let dimension = bounds.size * transform.scale
@@ -208,7 +211,7 @@ private struct Body: Sendable {
     }
 }
 
-/// Fixed-step preview of root-level rigid objects on horizontal support faces.
+/// Fixed-step preview of root-level rigid objects with horizontal supports.
 /// State belongs to this simulation. The authored scene remains untouched.
 public struct PhysicsWorld: Sendable {
     public static let timeStep: Float = 1 / 120
@@ -232,7 +235,7 @@ public struct PhysicsWorld: Sendable {
             guard dynamic || fixed else { return }
             guard path == node.id, dynamic != fixed else { throw SceneError.invalidComponent(path) }
             if dynamic {
-                bodies.append(try Body(Spawn(node, velocity: .zero, angularVelocity: .zero)))
+                bodies.append(try Body(Spawn(node, velocity: Launch.velocity(node), angularVelocity: .zero)))
             } else {
                 guard case .box(let size, _, _) = node.geometry, node.transform.rotation == .identity,
                     size.finite, size.x > 0, size.y > 0, size.z > 0
@@ -259,19 +262,46 @@ public struct PhysicsWorld: Sendable {
         var next: [Body] = []
         var events: [Impact] = []
         var replacements: [String: [Node]] = [:]
-        for var body in bodies {
-            let event = body.step(dt: Self.timeStep, gravity: gravity, supports: supports)
+        var advanced = bodies
+        var contacts = [Int: [Impact]]()
+        for i in advanced.indices {
+            if let event = advanced[i].step(dt: Self.timeStep, gravity: gravity, supports: supports) {
+                contacts[i] = [event]
+            }
+        }
+        try collide(from: bodies, to: &advanced, contacts: &contacts)
+        for (i, original) in advanced.enumerated() {
+            var body = original
             var fragments: [Spawn]?
-            if let event {
+            for event in contacts[i] ?? [] {
                 events.append(event)
+                if fragments != nil { continue }
                 for system in systems {
-                    fragments = try system.replacements(for: body.node, impact: event)
-                    if fragments != nil { break }
+                    guard let result = try system.replacements(for: body.node, impact: event) else { continue }
+                    // Damage can update appearance and metadata in place.
+                    // Preserve support contact and sleep state across edits.
+                    if result.count == 1, let same = result.first,
+                        same.node.id == body.node.id, same.node.geometry == body.node.geometry,
+                        same.node.subdivision == body.node.subdivision,
+                        same.node.transform == body.node.transform,
+                        same.node.component(RigidBody.type) == body.node.component(RigidBody.type),
+                        same.node.component(ContactSphere.type) == body.node.component(ContactSphere.type),
+                        same.velocity == body.velocity, same.angularVelocity == body.angularVelocity
+                    {
+                        body.node = same.node
+                    } else {
+                        fragments = result
+                    }
+                    break
                 }
             }
             if let fragments {
                 guard fragments.count <= 1024 else { throw SceneError.budgetExceeded }
-                next += try fragments.map(Body.init)
+                for spawn in fragments {
+                    var result = try Body(spawn)
+                    result.family = body.family ?? body.node.id
+                    next.append(result)
+                }
                 replacements[body.node.id] = fragments.map(\.node)
             } else {
                 next.append(body)

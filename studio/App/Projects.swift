@@ -128,6 +128,15 @@ struct Versions: View {
                         shown = false
                     }
                 }
+            }
+            HStack(spacing: 6) {
+                Action("Impacts") {
+                    session.attempt {
+                        try session.replace(ShakerDocument.Document(Impacts.scene()))
+                        session.status = "Three strikes  ·  Scrub to inspect damage"
+                        shown = false
+                    }
+                }
                 Action("Import…") {
                     shown = false
                     session.importScene()

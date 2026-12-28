@@ -58,7 +58,7 @@ swift_library(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "Destruction",
     visibility = ["//visibility:public"],
-    deps = [":Physics", ":ShakerScene", ":ShakerGeometry"],
+    deps = [":Physics", ":ShakerScene", ":ShakerGeometry", ":ShakerMaterials"],
 )
 
 swift_test(

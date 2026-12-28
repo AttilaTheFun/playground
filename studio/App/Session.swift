@@ -42,7 +42,19 @@ final class Session {
         guard case .vase = scene.node(at: live.path)?.geometry else { return false }
         return true
     }
-    var hasPhysics: Bool { scene.node(at: live.path)?.component(RigidBody.type) != nil }
+    var hasPhysics: Bool { scene.roots.contains { $0.component(RigidBody.type) != nil } }
+    private var fallingStudy: Bool {
+        scene.name == "The falling vase" && hasProfile && scene.node(at: "counter") != nil
+            && scene.node(at: live.path)?.component(RigidBody.type) != nil
+            && !scene.roots.contains { $0.component(Launch.type) != nil }
+    }
+    var physicsLabel: String {
+        guard let vase = scene.node(at: live.path), Durability(node: vase) != nil else { return "Physics" }
+        guard let current = presented.node(at: live.path), let state = Durability(node: current) else {
+            return "Broken"
+        }
+        return "Health " + number(state.remaining, decimals: 1) + " / " + number(state.health, decimals: 1)
+    }
     var hasTimeline: Bool { hasPhysics || editor.document.animation != nil }
     var presented: Scene
     var versions: [String] = []
@@ -138,10 +150,10 @@ final class Session {
         if let clip = editor.document.animation {
             shown = try clip.pose(shown, at: elapsed)
             if followingCamera && clip.camera != nil { camera = shown.camera }
-        } else if tick > 0, let vase = scene.node(at: "vase"), vase.component(RigidBody.type) != nil {
+        } else if tick > 0, hasPhysics {
             if simulation == nil || (simulation?.tick ?? 0) > tick {
                 var world = try PhysicsWorld(shown, systems: [FractureSystem()])
-                try world.applyImpulse([1.25, 0, 0], to: "vase")
+                if fallingStudy { try world.applyImpulse([1.25, 0, 0], to: "vase") }
                 simulation = world
             }
             while let t = simulation?.tick, t < tick { try simulation?.step() }
@@ -315,7 +327,7 @@ final class Session {
     func seek(_ seconds: Float, manual: Bool = true) {
         if manual { playing = false }
         elapsed = min(duration, max(0, seconds))
-        if hasPhysics && editor.document.animation == nil {
+        if fallingStudy && editor.document.animation == nil {
             camera = elapsed == 0 ? scene.camera : Countertop.camera(tick: Int(elapsed * 120))
         }
         attempt { try refresh() }
