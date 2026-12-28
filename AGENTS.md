@@ -110,10 +110,10 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   instead: when the gitignored
   `apple/playground_macos_application/staged_toolchain` is there (a
   playground_toolchain/ tree a Mac assembled), the Mac's Resources are it
-  (CI builds the Mac app on a Mac, so it stages none). CI stages the others
-  from this repository's `compilers` release (each archive an asset named
+  (CI's jobs stage it, `macos`, since they build the Mac app on Linux too).
+  CI stages them from this repository's `compilers` release (each archive an asset named
   by its SHA-256) with tools/ci/stage_playground_compilers.sh
-  (`ios-simulator`, `ios-device`, `android`, `android-x86_64`, and `web`:
+  (`macos`, `ios-simulator`, `ios-device`, `android`, `android-x86_64`, and `web`:
   the browser's compiler as stage_bundle.sh writes it, which package_site.sh
   --toolchain-from takes; a new archive is uploaded there by a maintainer,
   tools/ci/publish_compilers.sh, and its SHA-256 changed in the script). Windows has no such
@@ -148,38 +148,34 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   published (or by hand; docs/playground_web.md "Publishing"). Never
   commit the site: it is about 115 MB of compiled output. A hot-reload feed:
   `tools/playground/publish_hot_reload.sh`.
-- **CI** (`.github/workflows/build.yml`, as isomer's): on GitHub's own
-  runners alone, nothing of Shireworks at run time (no self-hosted runner,
-  remote cache, signing service or lease). The web, Linux and Android build
-  together in Swift's image on x86_64 Ubuntu (`tools/ci/job_tools.sh`,
-  `tools/ci/container_build.sh`), the iPhone and the Mac on `xcode-27` Macs
-  with their own Xcode. A pull request's `container` builds the web, Linux
-  and Android apps and runs the tests without a GUI; it has no macOS job
-  (the owner, 2026-11-13: Apple builds at release verification), so the
-  iPhone and Mac apps build in `verify-apple`, or on a branch by hand with
-  `run: container-apple`, and a nightly `populate-apple` that fails opens an
-  issue, "Nightly Apple build failed on main" (or comments on the open
-  one); main's `populate` (each
-  merge) and `populate-apple` (each night, and by hand with `run:
-  populate-apple`: a public repository has five macOS runners, which an
-  Apple build on every merge kept from the pull requests') build everything
-  into GitHub's cache and BuildBuddy's
-  (`tools/ci/ci_bazel.sh`: the BUILDBUDDY_API_KEY secret reaches every job
-  on GitHub's runners, a pull request's too, each reading and writing, a
-  pull request's and a branch's in an instance of their own so nothing
-  unreviewed reaches the signed builds' cache). A fork's pull request has
-  no CI (no Nimbus runner takes one), and GitHub counts its skipped `pr`
-  as passed: nobody merges one directly, a branch of this repository
-  carries it. By hand (`run:`):
-  `verify` (the builds and the tests, no proof), `proof` (the screenshot
-  proof alone, ahead of a release), `prerelease` and `release` (the
-  release's with verify and the proof; the builds, signed in the job with
-  the `release` environment's keys by AttilaTheFun/build_tools' `sign`,
-  built before the keys are in a step's environment (`//tools/ci_tools`),
-  which names them and writes builds.json, and a draft
-  release: CI's, never an agent's). One build a platform, signed
-  once: an Alpha while its release isn't published, Production once it is,
-  so publishing changes no file. There is no adhoc run.
+- **CI** (`.github/workflows/build.yml`, whose header says it in full; as
+  isomer's): three jobs, each on one Nimbus runner that does every platform
+  (its CI image: Linux, Android under Waydroid, and macOS with Xcode in
+  juicebox). None runs on GitHub's runners. Bazel's cache is Nimbus'
+  (`.github/actions/nimbus_bazel`), a pull request's writes in a partition
+  of their own.
+  - `pr`: every target built and the tests that draw nothing, the iPhone and
+    Mac apps on Linux with rules_applecross. A fork's pull request has no CI
+    (no Nimbus runner takes one), and GitHub counts its skipped `pr` as
+    passed: nobody merges one directly, a branch of this repository carries
+    it.
+  - `main`, at each merge: every target and the published Apple apps built,
+    into main's cache, no test run; a failure opens an issue (or comments on
+    the open one).
+  - `release`, by hand (`run:`). On any branch: `verify` (the builds and the
+    tests, no proof), `proof` (the screenshot proof alone, ahead of a
+    release), `packages` (the published Apple apps, unsigned) and `icons`
+    (the Apple icon drawn again by Xcode in a leased macOS VM, the one job
+    that takes a VM: `artwork/playground_icon/README.md`). On main:
+    `prerelease`, `release` (verify, the proof, then the draft) and `pages`
+    (a release's site deployed again). The Apple apps are built in juicebox
+    with its Xcode, then given the icon Xcode drew on a Mac
+    (`//tools/ci_tools:icons`). The builds are signed in the job, with keys
+    from Nimbus' secret service, by AttilaTheFun/build_tools' `sign`, built
+    before the keys are fetched (`//tools/ci_tools`); it writes builds.json.
+    The draft release is CI's, never an agent's. One build a platform,
+    signed once: an Alpha while its release isn't published, Production once
+    it is, so publishing changes no file.
 - **A person's own phone is not a test device.** Install a build there only
   when its owner asks, read the installed version back, and stop: no
   launching, tapping, screenshots or autorun hooks unless they ask for
