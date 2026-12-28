@@ -153,6 +153,7 @@ public struct Vase: Hashable, Codable, Sendable {
 public enum Geometry: Hashable, Codable, Sendable {
     case box(size: Vector3, bevel: Float = 0, steps: Int = 3)
     case cylinder(radius: Float, height: Float, segments: Int = 48)
+    case superellipsoid(size: Vector3, exponent: Float = 4, steps: Int = 12)
     case sphere(radius: Float, segments: Int = 32, rings: Int = 16)
     case torus(radius: Float, tube: Float, segments: Int = 48, sides: Int = 12)
     case lathe(profile: [Point2], segments: Int = 48, smooth: Bool = true)
@@ -166,6 +167,8 @@ public enum Geometry: Hashable, Codable, Sendable {
         case .box(let size, let bevel, let steps): return try .box(size: size, bevel: bevel, steps: steps)
         case .cylinder(let radius, let height, let segments):
             return try .cylinder(radius: radius, height: height, segments: segments)
+        case .superellipsoid(let size, let exponent, let steps):
+            return try .superellipsoid(size: size, exponent: exponent, steps: steps)
         case .sphere(let r, let n, let m): return try .sphere(radius: r, segments: n, rings: m)
         case .torus(let r, let t, let n, let m): return try .torus(radius: r, tube: t, segments: n, sides: m)
         case .lathe(let profile, let n, let smooth):
