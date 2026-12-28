@@ -17,3 +17,28 @@ swift_test(
     features = ["swift.enable_v6"],
     deps = [":ShakerGeometry"],
 )
+
+swift_library(
+    name = "ShakerMaterials",
+    srcs = glob(["Sources/ShakerMaterials/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerMaterials",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry"],
+)
+
+swift_library(
+    name = "ShakerScene",
+    srcs = glob(["Sources/ShakerScene/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerScene",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry", ":ShakerMaterials"],
+)
+
+swift_test(
+    name = "ShakerSceneTests",
+    srcs = glob(["tests/ShakerSceneTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerGeometry", ":ShakerMaterials", ":ShakerScene"],
+)
