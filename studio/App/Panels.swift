@@ -127,7 +127,7 @@ struct Inspector: View {
                 Text(value + (f.unit.isEmpty ? "" : " " + f.unit))
                     .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(Ink.accent)
             }
-            if f.maximum > f.minimum {
+            if f.maximum > f.minimum && !(session.frozenProfile && f.id.hasPrefix("geometry.")) {
                 Slider(
                     value: Binding(
                         get: { Double(f.value) },
@@ -160,6 +160,10 @@ struct Inspector: View {
             if !shape.isEmpty {
                 Ink.separator.frame(height: 1)
                 Header("Profile")
+                if session.frozenProfile {
+                    Text("Saved shape. Editing the profile requires a Swift compiler.").font(.system(size: 12))
+                        .foregroundColor(Ink.muted)
+                }
                 ForEach(shape, id: \.id) { f in control(f) }
             }
             if node.geometry != nil {

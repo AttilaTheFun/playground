@@ -202,8 +202,16 @@ final class Session {
         }
     }
 
+    var frozenProfile: Bool {
+        if let active = live.active, path == live.path {
+            return !hasCompiler && active.request.source != LiveVase.defaultSource
+        }
+        return false
+    }
+
     func set(_ key: String, to value: Float) {
         guard let path else { return }
+        if frozenProfile && key.hasPrefix("geometry.") { return }
         change(.set(path: path, field: key, value: value), group: path + "/" + key)
         if path == live.path && key.hasPrefix("geometry.") && live.active != nil {
             compile()

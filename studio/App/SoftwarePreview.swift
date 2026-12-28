@@ -15,7 +15,7 @@ struct SoftwarePreview: View {
         ZStack {
             if let url {
                 AsyncImage(url: url) { image in
-                    image.resizable()
+                    image.resizable().frame(width: size.width, height: size.height)
                 } placeholder: {
                     ProgressView()
                 }
