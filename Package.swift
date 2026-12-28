@@ -5,11 +5,16 @@ let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "Destruction", targets: ["Destruction"]),
+        .library(name: "Physics", targets: ["Physics"]),
         .library(name: "ShakerScene", targets: ["ShakerScene"]),
         .library(name: "ShakerMaterials", targets: ["ShakerMaterials"]),
         .library(name: "ShakerGeometry", targets: ["ShakerGeometry"]),
     ],
     targets: [
+        .testTarget(name: "DynamicsTests", dependencies: ["Physics", "Destruction", "ShakerGeometry", "ShakerScene"], path: "tests/DynamicsTests"),
+        .target(name: "Destruction", dependencies: ["Physics", "ShakerScene", "ShakerGeometry"]),
+        .target(name: "Physics", dependencies: ["ShakerGeometry", "ShakerScene"]),
         .testTarget(name: "ShakerSceneTests", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene"], path: "tests/ShakerSceneTests"),
         .target(name: "ShakerScene", dependencies: ["ShakerGeometry", "ShakerMaterials"]),
         .target(name: "ShakerMaterials", dependencies: ["ShakerGeometry"]),

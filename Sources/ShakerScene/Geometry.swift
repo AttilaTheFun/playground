@@ -134,6 +134,7 @@ public enum Geometry: Hashable, Codable, Sendable {
     case extrude(contour: [Point2], depth: Float)
     case tube(path: [Vector3], radius: Float, sides: Int = 12, splineSteps: Int = 1)
     case vase(Vase)
+    case sector(section: [Point2], start: Int, count: Int, divisions: Int)
 
     public func mesh() throws -> Mesh {
         switch self {
@@ -147,6 +148,8 @@ public enum Geometry: Hashable, Codable, Sendable {
         case .extrude(let contour, let depth): return try .extrude(contour, depth: depth)
         case .tube(let path, let radius, let sides, let steps):
             return try .tube(path: Mesh.spline(path, steps: steps), radius: radius, sides: sides)
+        case .sector(let points, let start, let count, let divisions):
+            return try .sector(section: points, start: start, count: count, divisions: divisions)
         case .vase(let vase):
             let section = try vase.profile()
             return try .lathe(profile: section, segments: Int(vase.segments))

@@ -1,0 +1,289 @@
+import Foundation
+import ShakerGeometry
+import ShakerScene
+
+public struct RigidBody: SystemModifier {
+    public static let type = "Physics.RigidBody"
+    @Editable("mass", "Mass", 0.00001...1_000_000, unit: "kg") public var mass: Float = 1
+    @Editable("bounce", "Restitution", 0...1, unit: "") public var bounce: Float = 0.2
+    @Editable("friction", "Friction", 0...2, unit: "") public var friction: Float = 0.42
+
+    public init(mass: Float, bounce: Float = 0.2, friction: Float = 0.42) {
+        self.mass = mass
+        self.bounce = bounce
+        self.friction = friction
+    }
+    public var component: Component { Component(Self.type, [$mass, $bounce, $friction]) }
+}
+
+public struct StaticCollider: SystemModifier {
+    public static let type = "Physics.StaticBox"
+    public init() {}
+    public var component: Component { Component(Self.type, []) }
+}
+
+extension Model {
+    public func physical(mass: Float, bounce: Float = 0.2, friction: Float = 0.42) -> Node {
+        system(RigidBody(mass: mass, bounce: bounce, friction: friction))
+    }
+    public func collider() -> Node { system(StaticCollider()) }
+}
+
+public struct Impact: Sendable {
+    public let body: String
+    public let surface: String
+    public let point: Vector3
+    public let normal: Vector3
+    public let velocity: Vector3
+    public let angularVelocity: Vector3
+    public let mass: Float
+    public let energy: Float
+}
+
+public struct Spawn: Sendable {
+    public var node: Node
+    public var velocity: Vector3
+    public var angularVelocity: Vector3
+    public init(_ node: Node, velocity: Vector3, angularVelocity: Vector3) {
+        self.node = node
+        self.velocity = velocity
+        self.angularVelocity = angularVelocity
+    }
+}
+
+public protocol ImpactSystem: Sendable {
+    /// Return nil for an unchanged body, or its replacement bodies.
+    func replacements(for node: Node, impact: Impact) throws -> [Spawn]?
+}
+
+private struct Support: Sendable {
+    var id: String
+    var minimum: Vector3
+    var maximum: Vector3
+}
+
+private struct Body: Sendable {
+    var node: Node
+    var center: Vector3
+    var origin: Vector3
+    var offsets: [Vector3]
+    var mass: Float
+    var bounce: Float
+    var friction: Float
+    var inertia: Float
+    var velocity: Vector3
+    var angularVelocity: Vector3
+    var resting = false
+    var contact: String?
+    var ticksWithoutSupport = 0
+    var anchor: (position: Vector3, rotation: Quaternion)?
+    var quietTicks = 0
+
+    init(_ spawn: Spawn) throws {
+        node = spawn.node
+        let id = spawn.node.id
+        guard let component = spawn.node.component(RigidBody.type),
+            let m = component["mass"], let e = component["bounce"], let f = component["friction"],
+            component == RigidBody(mass: m, bounce: e, friction: f).component,
+            (0.00001...1_000_000).contains(m), (0...1).contains(e), (0...2).contains(f),
+            let mesh = try spawn.node.mesh(), spawn.velocity.finite, spawn.angularVelocity.finite
+        else {
+            throw SceneError.invalidComponent(id)
+        }
+        mass = m
+        bounce = e
+        friction = f
+        velocity = spawn.velocity
+        angularVelocity = spawn.angularVelocity
+        // A diagonal scalar approximation to box inertia, around the bounds center.
+        let transform = spawn.node.transform
+        let bounds = mesh.bounds
+        center = transform.point(bounds.center)
+        origin = transform.scale * bounds.center
+        let dimension = bounds.size * transform.scale
+        inertia = max(1e-12, m * dimension.lengthSquared / 18)
+        var unique = Set<Vector3>()
+        offsets = []
+        for vertex in mesh.vertices where unique.insert(vertex.position).inserted {
+            offsets.append(transform.scale * (vertex.position - bounds.center))
+        }
+    }
+
+    mutating func impulse(_ impulse: Vector3, arm: Vector3) {
+        velocity += impulse / mass
+        angularVelocity += cross(arm, impulse) / inertia
+        resting = false
+    }
+
+    func inverseEffectiveMass(_ arm: Vector3, _ normal: Vector3) -> Float {
+        1 / mass + cross(arm, normal).lengthSquared / inertia
+    }
+
+    mutating func step(dt: Float, gravity: Float, supports: [Support]) -> Impact? {
+        if resting { return nil }
+        ticksWithoutSupport += 1
+        if ticksWithoutSupport > 2 {
+            contact = nil
+            anchor = nil
+        }
+        velocity.y -= gravity * dt
+        let previous = center
+        center += velocity * dt
+        let speed = angularVelocity.length
+        if speed > 0 {
+            let delta = Quaternion(axis: angularVelocity / speed, radians: speed * dt)
+            node.transform.rotation = delta * node.transform.rotation
+        }
+        let q = node.transform.rotation
+        defer { node.transform.position = center - q.rotate(origin) }
+        // Resolve the highest supporting top face. Average coplanar contacts
+        // to avoid applying a spurious torque to an upright, flat foot.
+        for s in supports {
+            let top = s.maximum.y
+            if previous.y < top - 0.0001 { continue }
+            var lowest = Float.infinity
+            var arm = Vector3.zero
+            var count = 0
+            for offset in offsets {
+                let r = q.rotate(offset)
+                let p = center + r
+                guard p.x >= s.minimum.x, p.x <= s.maximum.x,
+                    p.z >= s.minimum.z, p.z <= s.maximum.z, p.y <= top
+                else { continue }
+                if p.y < lowest - 0.00001 {
+                    lowest = p.y
+                    count = 1
+                    arm = r
+                } else if p.y <= lowest + 0.00001 {
+                    lowest = min(lowest, p.y)
+                    count += 1
+                    arm += r
+                }
+            }
+            guard count > 0 else { continue }
+            center.y += top - lowest
+            arm /= Float(count)
+            let normal: Vector3 = [0, 1, 0]
+            let incoming = velocity + cross(angularVelocity, arm)
+            if incoming.y >= 0 { continue }
+            let justLanded = contact != s.id
+            contact = s.id
+            ticksWithoutSupport = 0
+            let effective = inverseEffectiveMass(arm, normal)
+            let energy = incoming.y * incoming.y / (2 * effective)
+            let restitution: Float = incoming.y < -0.25 ? bounce : 0
+            let magnitude = -(1 + restitution) * incoming.y / effective
+            impulse(normal * magnitude, arm: arm)
+            let contact = velocity + cross(angularVelocity, arm)
+            let tangent = Vector3(contact.x, 0, contact.z)
+            if tangent.lengthSquared > 0 {
+                let dir = tangent.normalized()
+                let maxImpulse = tangent.length / inverseEffectiveMass(arm, dir)
+                impulse(-dir * min(maxImpulse, magnitude * friction), arm: arm)
+            }
+            angularVelocity *= max(0, 1 - 5 * dt)
+            // A curved fragment can alternate between two neighbouring support
+            // points. Measure drift over a time window so contact jitter settles
+            // without freezing a slowly rolling or sliding object in one tick.
+            if !justLanded, let anchor,
+                (center - anchor.position).length < 0.003,
+                abs(dot(q.vector, anchor.rotation.vector) + q.scalar * anchor.rotation.scalar) > 0.9992
+            {
+                quietTicks += 1
+            } else {
+                anchor = (center, q)
+                quietTicks = 0
+            }
+            if quietTicks >= 24 {
+                velocity = .zero
+                angularVelocity = .zero
+                resting = true
+            }
+            guard justLanded, incoming.y < -0.18 else { return nil }
+            return Impact(
+                body: node.id, surface: s.id, point: center + arm, normal: normal, velocity: velocity,
+                angularVelocity: angularVelocity, mass: mass, energy: energy)
+        }
+        return nil
+    }
+}
+
+/// Fixed-step preview of root-level rigid objects on horizontal support faces.
+/// State belongs to this simulation. The authored scene remains untouched.
+public struct PhysicsWorld: Sendable {
+    public static let timeStep: Float = 1 / 120
+    public private(set) var scene: Scene
+    public private(set) var tick = 0
+    public private(set) var impacts: [Impact] = []
+    private var bodies: [Body] = []
+    private var supports: [Support] = []
+    private let systems: [any ImpactSystem]
+    private let gravity: Float
+
+    public init(_ scene: Scene, gravity: Float = 9.81, systems: [any ImpactSystem] = []) throws {
+        try scene.validate()
+        guard gravity.isFinite, gravity >= 0 else { throw SceneError.invalidField("gravity") }
+        self.scene = scene
+        self.systems = systems
+        self.gravity = gravity
+        try scene.visit { path, node in
+            let dynamic = node.component(RigidBody.type) != nil
+            let fixed = node.component(StaticCollider.type) != nil
+            guard dynamic || fixed else { return }
+            guard path == node.id, dynamic != fixed else { throw SceneError.invalidComponent(path) }
+            if dynamic {
+                bodies.append(try Body(Spawn(node, velocity: .zero, angularVelocity: .zero)))
+            } else {
+                guard case .box(let size, _, _) = node.geometry, node.transform.rotation == .identity,
+                    size.finite, size.x > 0, size.y > 0, size.z > 0
+                else { throw SceneError.invalidComponent(path) }
+                let scale = node.transform.scale
+                let half = size * Vector3(abs(scale.x), abs(scale.y), abs(scale.z)) / 2
+                let p = node.transform.position
+                supports.append(Support(id: node.id, minimum: p - half, maximum: p + half))
+            }
+        }
+        supports.sort { $0.maximum.y > $1.maximum.y }
+    }
+
+    public mutating func applyImpulse(_ impulse: Vector3, to id: String, at point: Vector3? = nil) throws {
+        guard let i = bodies.firstIndex(where: { $0.node.id == id }) else { throw SceneError.missingNode(id) }
+        guard impulse.finite, point?.finite != false else { throw SceneError.invalidField("impulse") }
+        let center = bodies[i].center
+        bodies[i].anchor = nil
+        bodies[i].impulse(impulse, arm: (point ?? center) - center)
+    }
+    public func velocity(of id: String) -> Vector3? { bodies.first { $0.node.id == id }?.velocity }
+
+    public mutating func step() throws {
+        var next: [Body] = []
+        var events: [Impact] = []
+        var replacements: [String: [Node]] = [:]
+        for var body in bodies {
+            let event = body.step(dt: Self.timeStep, gravity: gravity, supports: supports)
+            var fragments: [Spawn]?
+            if let event {
+                events.append(event)
+                for system in systems {
+                    fragments = try system.replacements(for: body.node, impact: event)
+                    if fragments != nil { break }
+                }
+            }
+            if let fragments {
+                guard fragments.count <= 1024 else { throw SceneError.budgetExceeded }
+                next += try fragments.map(Body.init)
+                replacements[body.node.id] = fragments.map(\.node)
+            } else {
+                next.append(body)
+                replacements[body.node.id] = [body.node]
+            }
+        }
+        var candidate = scene
+        candidate.roots = scene.roots.flatMap { replacements[$0.id] ?? [$0] }
+        if !events.isEmpty { try candidate.validate() }
+        scene = candidate
+        bodies = next
+        impacts = events
+        tick += 1
+    }
+}
