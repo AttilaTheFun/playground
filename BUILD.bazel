@@ -101,3 +101,44 @@ swift_test(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerGeometry", ":ShakerScene", ":ShakerMaterials", ":ShakerRendering", ":ShakerOffline", ":ShakerExamples", ":Physics"],
 )
+
+swift_library(
+    name = "ShakerAnimation",
+    srcs = glob(["Sources/ShakerAnimation/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerAnimation",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerMaterials"],
+)
+
+swift_library(
+    name = "ShakerDocument",
+    srcs = glob(["Sources/ShakerDocument/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerDocument",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerAnimation"],
+)
+
+swift_test(
+    name = "ShakerDocumentTests",
+    srcs = glob(["tests/ShakerDocumentTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerMaterials", ":ShakerAnimation", ":ShakerDocument", ":Physics"],
+)
+
+swift_library(
+    name = "ShakerLive",
+    srcs = glob(["Sources/ShakerLive/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerLive",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerDocument"],
+)
+
+swift_test(
+    name = "ShakerLiveTests",
+    srcs = glob(["tests/ShakerLiveTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerDocument", ":ShakerLive"],
+)
