@@ -1,4 +1,4 @@
-// A private static site with no toolchain bundle or compilation service.
+// A private static site with no compilation service. Pass --stock-counter\n// with a complete toolchain and no prebuilt template to test both compilers.
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -84,6 +84,7 @@ async function check() {
     assert.equal(requests.filter(name => name === "ftls/ftls.wasm").length, 1);
     assert.equal(requests.filter(name => name === "ftls/host.wasm").length, 1);
     assert.deepEqual(errors, []);
+    const ftlsFiles = new Set(requests.filter(name => name.startsWith("ftls/")));
     await page.close();
 
     // Simulate an ordinary deployment with no staged assets.
@@ -103,6 +104,31 @@ async function check() {
     await stock.waitForFunction(() => !!window.__playgroundHost &&
       !window.__playgroundHost.toolchainStatus().includes("probing"));
     assert(requests.includes("compiler_worker.js"));
+    if (process.argv.includes("--stock-counter")) {
+      assert.match(await stock.evaluate(() => window.__playgroundHost.toolchainStatus()), /In-browser/);
+      assert.equal(await stock.evaluate(text => window.__playgroundHost.compile(text), source), "");
+      await stock.evaluate(() => window.__playgroundHost.run("counter"));
+      await stock.waitForFunction(() => window.__playgroundHost.uiTree().includes("Tapped 0 times"));
+      await stock.getByText("Tap me", { exact: true }).click();
+      await stock.waitForFunction(() => window.__playgroundHost.uiTree().includes("Tapped 1 times"));
+      assert(requests.some(name => name.startsWith("toolchain/swift-frontend.wasm")));
+      assert(requests.some(name => name.startsWith("toolchain/wasm-ld.wasm")));
+      const stockFiles = new Set(requests.filter(name =>
+        /^(compiler_worker\.js$|toolchain_driver\.js$|toolchain\/)/.test(name)));
+      function compressed(files) {
+        let total = 0;
+        for (const name of files) {
+          const file = path.resolve(root, name);
+          if (!file.startsWith(root + path.sep) || !fs.existsSync(file) ||
+              !fs.realpathSync(file).startsWith(root + path.sep)) continue;
+          total += name.endsWith(".gz") ? fs.statSync(file).size :
+            require("node:child_process").execFileSync("gzip", ["-6", "-n", "-c", file],
+              {maxBuffer:128 * 1024 * 1024}).length;
+        }
+        return total;
+      }
+      console.log("Unique compiler assets, gzip bytes", {stock:compressed(stockFiles), ftls:compressed(ftlsFiles)});
+    }
     assert.equal(requests.some(name => name.startsWith("ftls/")), false);
     console.log("Counter, rapid taps, live edits, recovery, identity and compiler selection passed.");
   } finally {

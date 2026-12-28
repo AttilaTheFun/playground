@@ -63,6 +63,19 @@ an absent bundle and stock selection. It checks that stock requests
 no FTLS assets and FTLS requests no prebuilt template, stock Worker,
 toolchain or compile service.
 
+To check stock compilation as well, copy the matching packaged
+`toolchain/` into the staged app beside `index.html`. Leave out prebuilt
+templates. Run `node tools/playground/ftls/check.cjs "$work/site" --stock-counter`
+with gzip on PATH. A separate Chromium context runs the same Counter
+through the stock browser compiler, linker and host. The check requires
+the compiler and linker requests and a working button in both runs.
+It sums the unique compiler assets requested, counting existing gzip
+files at their packaged sizes and using `gzip -6 -n` on other files.
+FTLS includes its prelinked host. Shared application assets, repeated
+requests, headers and transport overhead are excluded. This estimates
+the compressed first-build payload. The page initially probes the
+stock manifest and fetches the full compiler only on demand.
+
 ## Living Typography
 
 Open **Living Typography** in the sidebar. If you already have projects,
