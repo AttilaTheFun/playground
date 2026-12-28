@@ -18,17 +18,21 @@ public struct MeshReport: Codable, Sendable {
 struct Edge: Hashable {
     let a: Int
     let b: Int
-    init(_ x: Int, _ y: Int) { a = min(x,y); b = max(x,y) }
+    init(_ x: Int, _ y: Int) {
+        a = min(x, y)
+        b = max(x, y)
+    }
 }
 
-public extension Mesh {
-    func inspect() -> MeshReport {
+extension Mesh {
+    public func inspect() -> MeshReport {
         var report = MeshReport(vertices: vertices.count, triangles: triangleCount, bounds: bounds)
         var points: [Vector3: Int] = [:]
         var ids: [Int] = []
         for v in vertices {
-            if let id = points[v.position] { ids.append(id) }
-            else {
+            if let id = points[v.position] {
+                ids.append(id)
+            } else {
                 let id = points.count
                 points[v.position] = id
                 ids.append(id)
@@ -37,25 +41,33 @@ public extension Mesh {
         var edges: [Edge: (count: Int, orientation: Int)] = [:]
         let origin = bounds.center
         for i in stride(from: 0, to: indices.count, by: 3) {
-            let a = Int(indices[i]), b = Int(indices[i+1]), c = Int(indices[i+2])
-            let p = vertices[a].position, q = vertices[b].position, r = vertices[c].position
-            let twiceArea = cross(q-p,r-p)
+            let a = Int(indices[i])
+            let b = Int(indices[i + 1])
+            let c = Int(indices[i + 2])
+            let p = vertices[a].position
+            let q = vertices[b].position
+            let r = vertices[c].position
+            let twiceArea = cross(q - p, r - p)
             if twiceArea.lengthSquared == 0 {
                 report.degenerateTriangles += 1
                 continue
             }
             report.surfaceArea += Double(twiceArea.length) / 2
-            report.signedVolume += Double(dot(p-origin,twiceArea)) / 6
-            for (x,y) in [(ids[a],ids[b]),(ids[b],ids[c]),(ids[c],ids[a])] {
-                let edge = Edge(x,y)
-                edges[edge,default:(0,0)].count += 1
-                edges[edge,default:(0,0)].orientation += x < y ? 1 : -1
+            report.signedVolume += Double(dot(p - origin, twiceArea)) / 6
+            for (x, y) in [(ids[a], ids[b]), (ids[b], ids[c]), (ids[c], ids[a])] {
+                let edge = Edge(x, y)
+                edges[edge, default: (0, 0)].count += 1
+                edges[edge, default: (0, 0)].orientation += x < y ? 1 : -1
             }
         }
         for e in edges.values {
-            if e.count == 1 { report.boundaryEdges += 1 }
-            else if e.count > 2 { report.nonManifoldEdges += 1 }
-            else if e.orientation != 0 { report.mismatchedWinding += 1 }
+            if e.count == 1 {
+                report.boundaryEdges += 1
+            } else if e.count > 2 {
+                report.nonManifoldEdges += 1
+            } else if e.orientation != 0 {
+                report.mismatchedWinding += 1
+            }
         }
         return report
     }
