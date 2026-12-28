@@ -12,6 +12,7 @@ import ShakerScene
     public protocol ProfileService {
         func sample(payload: String) async throws -> String
         func available() -> Bool
+        func supportsMetal() -> Bool
     }
 
     private nonisolated(unsafe) let profiles: (any ProfileService)? = {
@@ -51,6 +52,14 @@ private func evaluate(_ request: RadiusRequest) async throws -> [Float] {
 }
 
 extension Session {
+    var hasGPU: Bool {
+        #if os(WASI)
+            return profiles?.supportsMetal() ?? false
+        #else
+            return true
+        #endif
+    }
+
     var hasCompiler: Bool {
         #if os(WASI)
             return profiles?.available() == true

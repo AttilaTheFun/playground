@@ -127,7 +127,8 @@ struct Workspace: View {
                 Circle().fill(session.failure.isEmpty ? Ink.green : Ink.amber).frame(width: 6, height: 6)
                 Text(
                     session.failure.isEmpty
-                        ? session.status.isEmpty ? "Metal" : session.status : session.failure
+                        ? session.status.isEmpty ? (session.hasGPU ? "Metal" : "CPU preview") : session.status
+                        : session.failure
                 )
                 .lineLimit(1).foregroundColor(session.failure.isEmpty ? Ink.muted : Ink.amber)
                 Spacer()
@@ -168,5 +169,12 @@ struct StudioRoot: View {
 
 @main
 struct Studio: App {
-    var body: some Scene { WindowGroup("Shaker Studio") { StudioRoot() } }
+    var body: some Scene {
+        #if os(macOS)
+            WindowGroup("Shaker Studio") { StudioRoot().frame(minWidth: 760, minHeight: 540) }
+                .defaultSize(width: 1340, height: 810)
+        #else
+            WindowGroup("Shaker Studio") { StudioRoot() }
+        #endif
+    }
 }

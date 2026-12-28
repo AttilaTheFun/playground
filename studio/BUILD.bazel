@@ -33,6 +33,7 @@ swift_library(
         "//:ShakerMaterials",
         "//:ShakerRendering",
         "//:ShakerAnimation",
+        "//:ShakerOffline",
         "//:ShakerDocument",
         "//:ShakerExamples",
         "//:ShakerLive",

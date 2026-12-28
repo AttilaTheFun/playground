@@ -33,8 +33,16 @@ private struct CanvasView: View {
         let aspect = size.x / max(1, size.y)
         return ZStack {
             if fault.isEmpty {
-                MetalView { target in
-                    do { try display.draw(target, session: session) } catch { fault = String(describing: error) }
+                Group {
+                    if session.hasGPU {
+                        MetalView { target in
+                            do { try display.draw(target, session: session) } catch {
+                                fault = String(describing: error)
+                            }
+                        }
+                    } else {
+                        SoftwarePreview(session: session, size: dimensions)
+                    }
                 }
                 .frame(width: dimensions.width, height: dimensions.height)
                 .contentShape(Rectangle())

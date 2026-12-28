@@ -16,9 +16,14 @@ import {Dependencies} from "./app_bridge.js";
 import {RadiusHost} from "./RadiusHost.js";
 
 const enabled = new URLSearchParams(location.search).get("compiler") === "swift";
+let hasGPU = false;
+if (new URLSearchParams(location.search).get("viewport") !== "cpu") {
+    try { hasGPU = !!(await navigator.gpu?.requestAdapter()); } catch { /* Use software preview. */ }
+}
 let evaluator;
 const service = {
     available() { return enabled; },
+    supportsMetal() { return hasGPU; },
     async sample(payload) {
         try {
             if (!enabled) throw Error("Compiler disabled");
