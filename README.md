@@ -2,6 +2,8 @@
 
 Shaker is home to [Playground](https://attilathefun.github.io/shaker/app/), a Swift editor that runs on six platforms.
 
+The [Shaker Studio development preview](docs/studio.md) adds a 3D scene editor for Mac and the browser.
+
 Write SwiftUI on your device, build it there, and run it there: one SwiftUI
 app on iOS, macOS, Android, the web, Linux and Windows, built on
 [Isomer](https://github.com/AttilaTheFun/isomer). A project is a `.swift` file; Run compiles it to
