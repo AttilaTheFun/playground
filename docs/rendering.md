@@ -40,4 +40,3 @@ The same seed and scene give identical pixels across worker counts on the same b
 ### Depth of field
 
 The offline camera defaults to a pinhole. Set `camera.apertureRadius` in metres to sample a circular lens, for example 0.001 for a 2 mm opening. The focal plane passes through the target unless `camera.focusDistance` specifies a positive distance along the optical axis. Use several samples per pixel. The Metal viewport and glTF camera use the pinhole projection.
-
