@@ -125,3 +125,20 @@ private func study() -> Document {
         try Clip("Out of order", duration: 1, tracks: [discrete]).validate(for: scene)
     }
 }
+
+@Test func versionsAreIndependent() throws {
+    let fm = FileManager.default
+    let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: directory) }
+    let store = Archive(directory: directory)
+    #expect(try store.versions().isEmpty)
+    var doc = study()
+    let a = try store.save(doc)
+    doc.scene.name = "../My / new room"
+    let b = try store.save(doc)
+    #expect(a != b)
+    #expect(try store.versions().count == 2)
+    #expect(try store.open(a) == study())
+    #expect(try store.open(b) == doc)
+    #expect(throws: SceneError.invalidDocument) { try store.open("../" + a) }
+}

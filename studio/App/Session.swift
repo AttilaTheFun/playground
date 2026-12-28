@@ -32,6 +32,9 @@ final class Session {
     var camera: Camera
     var tool: Tool = .orbit
     var showingCode = false
+    var versions: [String] = []
+    var currentVersion: String?
+    var versionTitles: [String: String] = [:]
     var status = ""
     var failure = ""
     var expanded: Set<String> = []

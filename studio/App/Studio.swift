@@ -84,6 +84,7 @@ struct Workspace: View {
     let session: Session
     @State private var showNavigator = true
     @State private var showInspector = true
+    @State private var showVersions = false
 
     var body: some View {
         let wide = width >= 970
@@ -97,6 +98,13 @@ struct Workspace: View {
                     Text(session.scene.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
                 }
                 Spacer()
+                if regular {
+                    Action("Open") {
+                        session.reloadList()
+                        showVersions = true
+                    }
+                    Action("Save", prominent: true) { session.save() }
+                }
                 if wide {
                     Action("Scene", active: showNavigator) { showNavigator.toggle() }
                 }
@@ -128,6 +136,14 @@ struct Workspace: View {
             }.font(.system(size: 11)).padding(.horizontal, 14).frame(height: 25)
                 .foregroundColor(Ink.muted).background(Ink.backdrop)
         }.background(Ink.backdrop).foregroundColor(Ink.text)
+            .overlay {
+                if showVersions {
+                    ZStack {
+                        Color.black.opacity(0.5).onTapGesture { showVersions = false }
+                        Versions(session: session, shown: $showVersions)
+                    }
+                }
+            }
     }
 }
 

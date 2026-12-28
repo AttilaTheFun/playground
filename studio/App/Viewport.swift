@@ -145,16 +145,23 @@ struct CodePanel: View {
                     Text("Source preview").font(.system(size: 11)).foregroundColor(Ink.muted)
                 }
             }
-            TextEditor(
-                text: Binding(
-                    get: { session.source },
-                    set: {
-                        session.compileTask?.cancel()
-                        session.source = $0
-                    })
-            )
-            .font(.system(size: 13, design: .monospaced))
-            .foregroundColor(Ink.text).disabled(!session.hasCompiler)
+            if session.hasCompiler {
+                TextEditor(
+                    text: Binding(
+                        get: { session.source },
+                        set: {
+                            session.compileTask?.cancel()
+                            session.source = $0
+                        })
+                )
+                .font(.system(size: 13, design: .monospaced))
+                .foregroundColor(Ink.text)
+            } else {
+                ScrollView {
+                    Text(session.source).font(.system(size: 13, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: .infinity)
+            }
         }.padding(12).background(Ink.panel)
     }
 }
