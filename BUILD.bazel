@@ -17,3 +17,12 @@ swift_test(
     features = ["swift.enable_v6"],
     deps = [":ShakerGeometry"],
 )
+
+swift_library(
+    name = "ShakerMaterials",
+    srcs = glob(["Sources/ShakerMaterials/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerMaterials",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerGeometry"],
+)
