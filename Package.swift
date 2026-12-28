@@ -5,6 +5,8 @@ let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "ShakerAutomation", targets: ["ShakerAutomation"]),
+        .executable(name: "shaker", targets: ["shaker"]),
         .library(name: "ShakerGLTF", targets: ["ShakerGLTF"]),
         .library(name: "ShakerLive", targets: ["ShakerLive"]),
         .library(name: "ShakerDocument", targets: ["ShakerDocument"]),
@@ -18,7 +20,13 @@ let package = Package(
         .library(name: "ShakerMaterials", targets: ["ShakerMaterials"]),
         .library(name: "ShakerGeometry", targets: ["ShakerGeometry"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
+    ],
     targets: [
+        .testTarget(name: "ShakerAutomationTests", dependencies: ["ShakerScene", "ShakerDocument", "ShakerGeometry", "ShakerAutomation", "ShakerOffline"], path: "tests/ShakerAutomationTests"),
+        .target(name: "ShakerAutomation", dependencies: ["ShakerScene", "ShakerGeometry", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerAnimation", "ShakerDocument", "ShakerExamples", "Physics", "Destruction", "ShakerLive"]),
+        .executableTarget(name: "shaker", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser"), "ShakerAutomation", "ShakerGLTF", "ShakerScene", "ShakerGeometry", "ShakerRendering", "ShakerOffline", "ShakerDocument"]),
         .testTarget(name: "ShakerGLTFTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerAnimation", "ShakerExamples", "ShakerGLTF"], path: "tests/ShakerGLTFTests"),
         .target(name: "ShakerGLTF", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerAnimation", "ShakerRendering"]),
         .testTarget(name: "ShakerLiveTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerDocument", "ShakerLive"], path: "tests/ShakerLiveTests"),
