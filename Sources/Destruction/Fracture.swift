@@ -73,21 +73,40 @@ public struct FractureSystem: ImpactSystem {
 
     public static func fragments(_ vase: Vase, pieces: Int) throws -> [Geometry] {
         guard (3...32).contains(pieces) else { throw SceneError.invalidField("pieces") }
-        let rings = 32
-        let profile = try vase.profile(rings: rings)
+        let profile = try vase.resolvedProfile()
+        let rings = (profile.count - 4) / 2
         let segments = Int(vase.segments)
         let width = min(pieces, segments)
-        let cuts = [0, 9, 22, rings]
+        let cuts = rings == 2 ? [0, 1, 2] : [0, max(1, 9 * rings / 32), max(2, 22 * rings / 32), rings]
         var result: [Geometry] = []
         for band in 0..<(cuts.count - 1) {
             let low = cuts[band]
             let high = cuts[band + 1]
             var section: [Point2] = []
             if low == 0 { section.append(profile[0]) }
-            let range = vase.bulge == 0 ? [low, high] : Array(low...high)
+            let range = vase.samples == nil && vase.bulge == 0 ? [low, high] : Array(low...high)
             for i in range { section.append(profile[1 + i]) }
             for i in range.reversed() { section.append(profile[profile.count - 2 - i]) }
             if low == 0 { section.append(profile[profile.count - 1]) }
+            // Straight stretches in a sampled function can produce collinear
+            // neighbours. A cut has to be a simple polygon for triangulation.
+            if vase.samples != nil {
+                var reduced: [Point2] = []
+                for c in section {
+                    while reduced.count >= 2 {
+                        let b = reduced[reduced.count - 1]
+                        let a = reduced[reduced.count - 2]
+                        let u = b - a
+                        let v = c - b
+                        guard abs(u.x * v.y - u.y * v.x) <= (abs(u.x * v.y) + abs(u.y * v.x)) * 0.000001,
+                            u.x * v.x + u.y * v.y > 0
+                        else { break }
+                        reduced.removeLast()
+                    }
+                    reduced.append(c)
+                }
+                section = reduced
+            }
             let offset = band * max(1, segments / (width * 2))
             for i in 0..<width {
                 let start = i * segments / width

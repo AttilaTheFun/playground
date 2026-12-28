@@ -107,3 +107,28 @@ private func counterScene(_ body: Node) -> Scene {
         #expect(world.scene.node(at: "vase") != nil)
     }
 }
+
+@Test func customProfileShatters() throws {
+    let vase = Vase()
+    let round = (0...32).map { i -> Float in
+        let t = Float(i) / 32
+        return vase.base + (vase.neck - vase.base) * t + 8 * vase.bulge * t * (1 - t)
+    }
+    for samples in [round, Array(repeating: Float(0.1), count: 33), [0.074, 0.13, 0.053]] {
+        let resolved = try vase.sampled(samples)
+        let mesh = try #require(try resolved.node.mesh())
+        let shards = try FractureSystem.fragments(resolved, pieces: 8)
+        var volume = 0.0
+        for shard in shards {
+            let report = try shard.mesh().inspect()
+            #expect(report.closedAndOriented)
+            volume += report.signedVolume
+        }
+        #expect(abs(volume / mesh.inspect().signedVolume - 1) < 0.0001)
+    }
+    var world = try PhysicsWorld(
+        counterScene(try vase.sampled(round).physical(mass: 0.65).destructible()), systems: [FractureSystem()])
+    try world.applyImpulse([1.25, 0, 0], to: "vase")
+    for _ in 0..<120 { try world.step() }
+    #expect(world.scene.node(at: "vase") == nil)
+}
