@@ -36,15 +36,21 @@ public struct Camera: Equatable, Codable, Sendable {
     public var target: Vector3
     public var up: Vector3
     public var verticalFOV: Float
+    /// Aperture radius and focal-plane distance in scene metres. Nil
+    /// aperture means pinhole. Nil distance focuses on the camera target.
+    public var apertureRadius: Float?
+    public var focusDistance: Float?
 
     public init(
         eye: Vector3 = [0.8, 0.65, 1.2], target: Vector3 = [0, 0.2, 0], up: Vector3 = [0, 1, 0],
-        verticalFOV: Float = 0.75
+        verticalFOV: Float = 0.75, apertureRadius: Float? = nil, focusDistance: Float? = nil
     ) {
         self.eye = eye
         self.target = target
         self.up = up
         self.verticalFOV = verticalFOV
+        self.apertureRadius = apertureRadius
+        self.focusDistance = focusDistance
     }
     public var forward: Vector3 { (target - eye).normalized() }
     public var right: Vector3 { cross(forward, up).normalized() }
@@ -52,6 +58,8 @@ public struct Camera: Equatable, Codable, Sendable {
     public var isValid: Bool {
         eye.finite && target.finite && up.finite && right.lengthSquared > 0.99 && verticalFOV > 0.001
             && verticalFOV < Float.pi
+            && (apertureRadius ?? 0).isFinite && (apertureRadius ?? 0) >= 0
+            && (focusDistance ?? 1).isFinite && (focusDistance ?? 1) > 0
     }
 }
 

@@ -22,8 +22,31 @@ public enum PocketWatch {
     static let bed = Material(
         "Midnight suede", [0.012, 0.031, 0.052], roughness: 0.91, pattern: .leather, frequency: 0.09)
 
+    public static let camera = Camera(
+        eye: [0.027, -0.049, 0.115], target: [0.003, 0.0034, 0], verticalFOV: 0.527)
+
+    /// A continuous camera move. Keep the angle of view constant so a
+    /// glTF player can follow the same shot with a perspective camera.
+    public static func film() -> Clip {
+        var result = clip()
+        result.name = "Meridian"
+        func shot(_ time: Float, _ eye: Vector3, _ target: Vector3, _ lens: Float) -> CameraKey {
+            CameraKey(
+                time,
+                Camera(
+                    eye: eye * 0.001, target: target * 0.001, verticalFOV: camera.verticalFOV,
+                    apertureRadius: lens * 0.001))
+        }
+        result.camera = CameraTrack([
+            CameraKey(0, camera),
+            shot(4, [-13.8, -22.1, 17.6], [-4.31, -7.06, 0.72], 0.42),
+            shot(8, [16.24, -7.35, 25.82], [5.511, -0.45, 0.777], 0.56),
+            shot(12, [32.1, -35.7, 122.8], [0.8, 4.2, 0], 1.117),
+        ])
+        return result
+    }
+
     public static func scene() -> Scene {
-        let camera = Camera(eye: [0.027, -0.049, 0.115], target: [0.003, 0.0034, 0], verticalFOV: 0.527)
         return Scene("Meridian", camera: camera, background: [0.43, 0.48, 0.62]) {
             Node("watch", name: "Meridian  ·  No. 1") {
                 housing

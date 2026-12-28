@@ -7,15 +7,22 @@ import ShakerScene
 import Physics
 import Destruction
 
+struct CeramicVase: Model {
+    @Editable("weight", "Weight", 0.01...10, unit: "kg") var weight: Float = 0.65
+
+    var node: Node {
+        Vase()
+            .physical(mass: self.weight)
+            .destructible()
+    }
+}
+
 let scene = Scene("Ceramic study") {
     Node("floor", geometry: .box(size: [12, 0.1, 12]))
         .positioned([0, -0.05, 0]).collider()
     Node("counter", geometry: .box(size: [1, 0.08, 0.8]))
         .positioned([0, 0.86, 0]).oak().collider()
-    Vase()
-        .positioned([0.32, 0.9, 0])
-        .physical(mass: 0.65)
-        .destructible(energy: 0.8)
+    CeramicVase().positioned([0.32, 0.9, 0])
 }
 
 var world = try PhysicsWorld(scene, systems: [FractureSystem()])
@@ -27,6 +34,8 @@ for _ in 0..<120 {
     }
 }
 ```
+
+Change the weight on a CeramicVase instance before putting it in the scene. Each evaluation of its node copies the current weight into the rigid body. A previously constructed node keeps its own mass. In the scene inspector, edit Mass on the rigid body. See also [live input controls](studio.md#drive-modifiers-from-the-inspector).
 
 The original scene remains editable. Each step advances 1/120 second. Read `world.scene` for the resulting transforms and fragments. Create another world from the original to restart. Omit the Destruction import, modifier and system to keep the vase intact.
 

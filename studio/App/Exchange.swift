@@ -90,7 +90,7 @@ extension Session {
                 case .glb:
                     if animated {
                         var project = try snapshot()
-                        project.scene.camera = camera
+                        if project.animation?.camera == nil { project.scene.camera = camera }
                         data = try GLTF.binary(project.scene, animation: project.animation)
                     } else {
                         var pose = presented
@@ -125,7 +125,7 @@ struct Exports: View {
             row(.shaker, "Project", "Editable project with Swift sources")
             row(.glb, "GLB", "Visible pose, materials and camera")
             if session.editor.document.animation != nil {
-                row(.glb, "Animated GLB", "Complete clip and current camera", animated: true)
+                row(.glb, "Animated GLB", "Complete clip including camera motion", animated: true)
             }
             row(.png, "PNG", "Ray-traced still at 960 × 540")
         }.padding(18).frame(maxWidth: 430).background(Ink.panel).cornerRadius(12).foregroundColor(Ink.text)

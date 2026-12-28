@@ -12,10 +12,11 @@ import ShakerRendering
 import ShakerScene
 
 public enum Template: String, Sendable, CaseIterable {
-    case blank, vase, countertop, livingRoom, watch
+    case blank, vase, countertop, livingRoom, watch, watchFilm
 
     public func document() -> Document {
         switch self {
+        case .watchFilm: return Document(PocketWatch.scene(), animation: PocketWatch.film())
         case .watch: return Document(PocketWatch.scene(), animation: PocketWatch.clip())
         case .livingRoom: return Document(LivingRoom.scene())
         case .blank: return Document(Scene("Untitled") {})

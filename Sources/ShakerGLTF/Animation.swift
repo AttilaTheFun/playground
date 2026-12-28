@@ -106,3 +106,49 @@ extension Writer {
         return times.sorted()
     }
 }
+
+extension Writer {
+    // glTF has no look-at track. Bake both parts of the camera transform,
+    // preserving exact key times and keeping consecutive rotations on
+    // the same quaternion hemisphere.
+    mutating func addCamera(_ track: CameraTrack, duration: Float, index: Int, to result: inout Animation) throws {
+        let hold = track.interpolation == .hold
+        guard track.keys.count <= 1_000_000 else { throw GLTFError.sizeLimit }
+        var times: Set<Float> = [0, duration]
+        for key in track.keys { times.insert(key.time) }
+        if !hold {
+            guard duration * 60 <= 1_000_000 else { throw GLTFError.sizeLimit }
+            for i in 1...max(1, Int(duration * 60)) {
+                let t = Float(i) / 60
+                if t < duration { times.insert(t) }
+            }
+        }
+        let timeline = times.sorted()
+        let input = try binary.stream("SCALAR", count: timeline.count, min: [0], max: [duration]) { bytes in
+            for t in timeline { bytes.word(t.bitPattern) }
+        }
+        let views = try timeline.map { try track.sample(at: $0) }
+        for name in ["translation", "rotation"] {
+            let output = try binary.stream(name == "translation" ? "VEC3" : "VEC4", count: views.count) { bytes in
+                var previous: Quaternion?
+                for view in views {
+                    if name == "translation" {
+                        bytes.vector(view.eye)
+                    } else {
+                        var q = view.orientation
+                        if let p = previous, dot(q.vector, p.vector) + q.scalar * p.scalar < 0 {
+                            q.vector = -q.vector
+                            q.scalar = -q.scalar
+                        }
+                        bytes.vector(q.vector)
+                        bytes.word(q.scalar.bitPattern)
+                        previous = q
+                    }
+                }
+            }
+            let target = Animation.Channel.Target(node: index, path: name)
+            result.channels.append(.init(sampler: result.samplers.count, target: target))
+            result.samplers.append(.init(input: input, output: output, interpolation: hold ? "STEP" : "LINEAR"))
+        }
+    }
+}

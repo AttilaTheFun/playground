@@ -24,7 +24,7 @@ extension Session {
         if let active = live.active, case .vase = scene.node(at: live.path)?.geometry {
             doc.scene = try active.preview(in: scene)
         }
-        if elapsed == 0 { doc.scene.camera = camera }
+        if elapsed == 0 && !hasCameraTrack { doc.scene.camera = camera }
         return doc
     }
     func save() {
@@ -74,6 +74,7 @@ extension Session {
         blockedFinish = doc.sources["Finish.swift"] ?? Self.defaultFinish
         blockedProfile = code == LiveVase.defaultSource ? nil : code
         camera = doc.scene.camera
+        followingCamera = doc.animation?.camera != nil
         clearSimulation()
         expanded = []
         try refresh()
@@ -121,7 +122,7 @@ struct Versions: View {
                 Action("Watch") {
                     session.attempt {
                         try session.replace(
-                            ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.clip()))
+                            ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.film()))
                         session.expanded = ["watch"]
                         session.status = "Meridian  ·  Five beats per second"
                         shown = false

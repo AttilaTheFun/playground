@@ -30,6 +30,8 @@ enum Tool: String, CaseIterable {
 final class Session {
     var editor: Editor
     var camera: Camera
+    var followingCamera = false
+    var hasCameraTrack: Bool { editor.document.animation?.camera != nil }
     var tool: Tool = .orbit
     var showingCode = false
     var software = false
@@ -135,6 +137,7 @@ final class Session {
         let tick = Int((elapsed * 120).rounded())
         if let clip = editor.document.animation {
             shown = try clip.pose(shown, at: elapsed)
+            if followingCamera && clip.camera != nil { camera = shown.camera }
         } else if tick > 0, let vase = scene.node(at: "vase"), vase.component(RigidBody.type) != nil {
             if simulation == nil || (simulation?.tick ?? 0) > tick {
                 var world = try PhysicsWorld(shown, systems: [FractureSystem()])
@@ -178,11 +181,24 @@ final class Session {
     }
 
     func focus(aspect: Float) {
-        if let path, let next = frame.focus(path, from: camera, aspect: aspect) { camera = next }
+        if let path, let next = frame.focus(path, from: camera, aspect: aspect) {
+            followingCamera = false
+            camera = next
+        }
     }
 
-    func resetView() { camera = scene.camera }
-    func zoom(_ factor: Float) { camera = camera.dolly(factor) }
+    func toggleCamera() {
+        followingCamera.toggle()
+        if followingCamera { camera = presented.camera }
+    }
+    func resetView() {
+        followingCamera = hasCameraTrack
+        camera = followingCamera ? presented.camera : scene.camera
+    }
+    func zoom(_ factor: Float) {
+        followingCamera = false
+        camera = camera.dolly(factor)
+    }
 
     func navigate(start: Point2, delta: Point2, viewport: Point2, finished: Bool) {
         guard viewport.x > 1, viewport.y > 1 else { return }
@@ -207,6 +223,7 @@ final class Session {
             return
         }
         if navigation == nil { navigation = camera }
+        followingCamera = false
         guard let begin = navigation else { return }
         let amount = delta / viewport.y
         camera = tool == .pan ? begin.pan(amount) : begin.orbit(amount)

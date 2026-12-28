@@ -153,3 +153,22 @@ private func manifest(_ data: Data) throws -> Manifest {
     #expect(try clip.pose(scene, at: 1.33) != scene)
     #expect(try clip.pose(scene, at: 0) == scene)
 }
+
+@Test func animatedCamera() throws {
+    let scene = Scene("Tripod") { Vase() }
+    var end = scene.camera
+    end.eye = [-2, 1, 7]
+    let track = CameraTrack([CameraKey(0, scene.camera), CameraKey(1, end)])
+    let clip = Clip("Orbit", duration: 1, tracks: [], camera: track)
+    let m = try manifest(GLTF.binary(scene, animation: clip))
+    #expect(m.nodes.last?.matrix == nil)
+    let animation = try #require(m.animations?.first)
+    #expect(animation.samplers.count == 2)
+    #expect(m.accessors[animation.samplers[0].input].count == 61)
+    #expect(m.accessors[animation.samplers[1].output].type == "VEC4")
+    var zoom = clip
+    zoom.camera?.keys[1].camera.verticalFOV = 0.47
+    #expect(throws: GLTFError.unsupportedTrack("camera.verticalFOV")) { try GLTF.binary(scene, animation: zoom) }
+    let omitted = try manifest(GLTF.binary(scene, animation: zoom, includeCamera: false))
+    #expect(omitted.animations == nil)
+}

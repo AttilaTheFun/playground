@@ -138,8 +138,12 @@ struct Timeline: View {
                 ) { session.toggle() }
                 Text(number(session.elapsed) + " s").font(.system(size: 12, weight: .medium, design: .monospaced))
                 Spacer()
-                Text(session.editor.document.animation?.name ?? "Physics").font(
-                    .system(size: 12, weight: .semibold))
+                if session.hasCameraTrack {
+                    Action("Follow camera", active: session.followingCamera) { session.toggleCamera() }
+                } else {
+                    Text(session.editor.document.animation?.name ?? "Physics").font(
+                        .system(size: 12, weight: .semibold))
+                }
                 Text(number(session.duration) + " s").font(.system(size: 12)).foregroundColor(Ink.muted)
             }
             Slider(

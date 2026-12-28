@@ -14,13 +14,24 @@ public enum GLTF {
         var writer = Writer()
         let instances = Dictionary(uniqueKeysWithValues: frame.objects.map { ($0.path, $0) })
         var roots = try writer.visit(scene.roots, prefix: "", instances: instances)
-        let c = scene.camera
+        var animatedCamera: Int?
         var cameras: [CameraRecord] = []
         if includeCamera {
             roots.append(writer.nodes.count)
-            let matrix =
-                c.right.triple + [0] + c.vertical.triple + [0] + (-c.forward).triple + [0] + c.eye.triple + [1]
-            writer.nodes.append(ObjectRecord(name: "Camera", matrix: matrix, camera: 0))
+            let c = try animation?.camera?.sample(at: 0) ?? scene.camera
+            if let track = animation?.camera {
+                guard track.keys.allSatisfy({ $0.camera.verticalFOV == c.verticalFOV }) else {
+                    throw GLTFError.unsupportedTrack("camera.verticalFOV")
+                }
+                animatedCamera = writer.nodes.count
+                writer.nodes.append(
+                    ObjectRecord(
+                        name: "Camera", translation: c.eye.triple, rotation: c.orientation.xyzw, camera: 0))
+            } else {
+                let matrix =
+                    c.right.triple + [0] + c.vertical.triple + [0] + (-c.forward).triple + [0] + c.eye.triple + [1]
+                writer.nodes.append(ObjectRecord(name: "Camera", matrix: matrix, camera: 0))
+            }
             cameras.append(CameraRecord(perspective: ["yfov": c.verticalFOV, "znear": 0.001]))
         }
         guard !roots.isEmpty else { throw SceneError.invalidDocument }
@@ -31,8 +42,12 @@ public enum GLTF {
             result.extensionsUsed = [lightsKey]
             result.extensions = [lightsKey: ["lights": writer.lights]]
         }
-        if let animation, !animation.tracks.isEmpty {
-            result.animations = [try writer.animation(animation, scene: scene)]
+        if let animation, !animation.tracks.isEmpty || animatedCamera != nil {
+            var record = try writer.animation(animation, scene: scene)
+            if let index = animatedCamera, let track = animation.camera {
+                try writer.addCamera(track, duration: animation.duration, index: index, to: &record)
+            }
+            result.animations = [record]
         }
         if !writer.meshes.isEmpty {
             result.meshes = writer.meshes

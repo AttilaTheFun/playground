@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "Furniture", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene"]),
         .testTarget(name: "ShakerModifiersTests", dependencies: ["ShakerModifiers", "ShakerDocument", "ShakerScene", "ShakerMaterials", "Physics", "Destruction"], path: "tests/ShakerModifiersTests"),
         .target(name: "ShakerModifiers", dependencies: ["Physics", "Destruction", "ShakerScene", "ShakerDocument", "ShakerMaterials"]),
-        .testTarget(name: "ShakerAutomationTests", dependencies: ["ShakerScene", "ShakerDocument", "ShakerGeometry", "ShakerAutomation", "ShakerOffline"], path: "tests/ShakerAutomationTests"),
+        .testTarget(name: "ShakerAutomationTests", dependencies: ["ShakerScene", "ShakerDocument", "ShakerGeometry", "ShakerAutomation", "ShakerOffline", "ShakerRendering", "ShakerAnimation"], path: "tests/ShakerAutomationTests"),
         .target(name: "ShakerAutomation", dependencies: ["ShakerScene", "ShakerGeometry", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerAnimation", "ShakerDocument", "ShakerExamples", "Physics", "Destruction", "ShakerLive"]),
         .executableTarget(name: "shaker", dependencies: [.product(name: "ArgumentParser", package: "swift-argument-parser"), "ShakerAutomation", "ShakerGLTF", "ShakerScene", "ShakerGeometry", "ShakerRendering", "ShakerOffline", "ShakerDocument"]),
         .testTarget(name: "ShakerGLTFTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerAnimation", "ShakerExamples", "ShakerGLTF"], path: "tests/ShakerGLTFTests"),

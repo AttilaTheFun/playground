@@ -14,7 +14,8 @@ struct Shaker: AsyncParsableCommand {
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            Create.self, Validate.self, Inspect.self, EditScene.self, Simulate.self, Render.self, Export.self,
+            Create.self, Validate.self, Inspect.self, EditScene.self, Simulate.self, Render.self,
+            SequenceCommand.self, Export.self,
         ])
 }
 
@@ -153,6 +154,56 @@ private struct Simulate: ParsableCommand {
     }
 }
 
+private struct Quality: ParsableArguments {
+    @Option var width: Int = 960
+    @Option var height: Int = 640
+    @Option var samples: Int = 4
+    @Option var bounces: Int = 0
+    @Option var exposure: Float = 1
+    @Option var workers: Int = 4
+
+    var options: RenderOptions {
+        RenderOptions(
+            width: width, height: height, samples: samples, bounces: bounces, exposure: exposure, workers: workers)
+    }
+}
+
+private struct SequenceCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "sequence",
+        abstract: "Render a clip to numbered PNGs. Use --first and --frames for a partial render.")
+    @OptionGroup var source: Source
+    @OptionGroup var quality: Quality
+    @OptionGroup var destination: Destination
+    @Option(help: "Frames per second, from 1 to 240.") var fps: Float = 30
+    @Option(help: "Zero-based first frame.") var first: Int = 0
+    @Option(help: "Number of frames to render. Defaults to the rest of the clip.") var frames: Int?
+
+    func run() async throws {
+        let job = try FrameSequence(source.open(), fps: fps, first: first, count: frames, options: quality.options)
+        let stem = URL(fileURLWithPath: destination.output).deletingPathExtension().path
+        @Sendable func file(_ i: Int) -> String { stem + "-" + String(String(1_000_000 + i).suffix(6)) + ".png" }
+        if !destination.overwrite,
+            let existing = job.frames.first(where: { FileManager.default.fileExists(atPath: file($0)) })
+        {
+            throw ValidationError("File exists: " + file(existing))
+        }
+        let overwrite = destination.overwrite
+        try await job.render { index, image in
+            try image.png().write(
+                to: URL(fileURLWithPath: file(index)), options: overwrite ? .atomic : .withoutOverwriting)
+        }
+        struct Result: Encodable {
+            let first: String
+            let last: String
+            let frames: Int
+            let fps: Float
+        }
+        try report(
+            Result(first: file(first), last: file(job.frames.upperBound - 1), frames: job.frames.count, fps: fps))
+    }
+}
+
 private struct Render: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Render a PNG or a set of evenly spaced turntable views.")
@@ -161,18 +212,12 @@ private struct Render: AsyncParsableCommand {
     @Option(help: "Frame this object or subtree.") var focus: String?
     @Flag(help: "Render the focused subtree alone under the scene lights.") var isolate = false
     @Option(help: "Horizontal camera angles, 1 to 360.") var angles: Int = 1
-    @Option var width: Int = 960
-    @Option var height: Int = 640
-    @Option var samples: Int = 4
-    @Option var bounces: Int = 0
-    @Option var exposure: Float = 1
-    @Option var workers: Int = 4
+    @OptionGroup var quality: Quality
     @OptionGroup var destination: Destination
     func run() async throws {
         guard (1...360).contains(angles) else { throw ValidationError("Angles must be in 1...360.") }
-        let options = RenderOptions(
-            width: width, height: height, samples: samples, bounces: bounces, exposure: exposure, workers: workers)
-        let preview = try Preview(source.open().pose(at: time), focus: focus, isolate: isolate, options: options)
+        let preview = try Preview(
+            source.open().pose(at: time), focus: focus, isolate: isolate, options: quality.options)
         let stem = URL(fileURLWithPath: destination.output).deletingPathExtension().path
         let outputs = (0..<angles).map { i in
             angles == 1 ? destination.output : stem + "-" + String(String(1000 + i).suffix(3)) + ".png"
