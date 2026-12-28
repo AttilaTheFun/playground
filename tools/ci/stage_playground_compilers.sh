@@ -43,7 +43,7 @@
 #
 #   PLAYGROUND_COMPILERS  where the archives are, each named by its SHA-256:
 #                    a URL (default: this repository's `compilers` release,
-#                    https://github.com/AttilaTheFun/playground/releases/download/compilers)
+#                    https://github.com/AttilaTheFun/shaker/releases/download/compilers)
 #                    or a folder
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -62,7 +62,7 @@ work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/playground-compilers.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 # An archive, by its SHA-256, from PLAYGROUND_COMPILERS (a URL or a folder).
-compilers="${PLAYGROUND_COMPILERS:-https://github.com/AttilaTheFun/playground/releases/download/compilers}"
+compilers="${PLAYGROUND_COMPILERS:-https://github.com/AttilaTheFun/shaker/releases/download/compilers}"
 fetch() {
     case "$compilers" in
         http://* | https://*) curl -fsSL --retry 5 --retry-all-errors -o "$2" "${compilers%/}/$1" ||

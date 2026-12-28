@@ -23,7 +23,7 @@
 # With gh, logged in, and curl.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-REPO="${GITHUB_REPOSITORY:-AttilaTheFun/playground}"
+REPO="${GITHUB_REPOSITORY:-AttilaTheFun/shaker}"
 TAG=compilers
 fail() { echo "publish_compilers: $*" >&2; exit 1; }
 [ $# -eq 1 ] || fail "usage: tools/ci/publish_compilers.sh <dir> | --from-shireworks"

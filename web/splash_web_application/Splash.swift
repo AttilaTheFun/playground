@@ -16,7 +16,7 @@ struct SplashPage: View {
     @State private var count = 0
     @State private var icon: URL?
 
-    private let repository = "https://github.com/AttilaTheFun/playground"
+    private let repository = "https://github.com/AttilaTheFun/shaker"
     private var dark: Bool { scheme == .dark }
     private var background: Color {
         dark ? Color(red: 0.09, green: 0.095, blue: 0.13) : Color(red: 0.89, green: 0.87, blue: 0.88)

@@ -1,4 +1,4 @@
-# AGENTS.md — the Playground (AttilaTheFun/playground)
+# AGENTS.md — the Playground (AttilaTheFun/shaker)
 
 Context for AI agents (and new humans) working on the Playground. README.md
 says what it is and where things are; isomer's AGENTS.md (AttilaTheFun/isomer)
@@ -144,7 +144,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   of a build or a test. The site: `tools/playground/package_site.sh` makes
   `playground-site.tar.gz`, which CI's alpha job attaches to the draft
   release it makes, and the Build workflow's release job deploys it to
-  https://attilathefun.github.io/playground/ when the release is
+  https://attilathefun.github.io/shaker/ when the release is
   published (or by hand; docs/playground_web.md "Publishing"). Never
   commit the site: it is about 115 MB of compiled output. A hot-reload feed:
   `tools/playground/publish_hot_reload.sh`.
