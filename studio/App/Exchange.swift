@@ -120,14 +120,32 @@ extension Session {
         return try take.binary()
     }
 
-    func export(_ format: Format, animated: Bool = false) {
+    private func updateExport(_ value: Int) {
+        exportPercent = value
+        status = "Rendering PNG  " + String(value) + "%"
+    }
+
+    func export(_ format: Format, animated: Bool = false, trace: Bool = false) {
         guard !exporting else { return }
         playing = false
         exporting = true
         status = "Preparing " + format.rawValue.uppercased()
         failure = ""
-        Task {
-            defer { exporting = false }
+        let view = camera
+        let captured = frame
+        let options =
+            trace
+            ? RenderOptions(
+                width: traceHeight * 16 / 9, height: traceHeight, samples: traceSamples,
+                bounces: traceBounces, workers: 4, pathTrace: true)
+            : RenderOptions(width: 960, height: 540, samples: 4, bounces: 0, workers: 4)
+        if format == .png { exportPercent = 0 }
+        exportTask = Task {
+            defer {
+                exporting = false
+                exportPercent = nil
+                exportTask = nil
+            }
             do {
                 let data: Data
                 switch format {
@@ -145,12 +163,19 @@ extension Session {
                         data = try GLTF.binary(pose)
                     }
                 case .png:
-                    let options = RenderOptions(width: 960, height: 540, samples: 4, bounces: 0, workers: 4)
-                    let renderer = try Renderer(frame, options: options)
-                    data = try await renderer.render(camera: camera).png()
+                    try Task.checkCancellation()
+                    let renderer = try Renderer(captured, options: options)
+                    let image = try await renderer.render(camera: view) { [weak self] value in
+                        await self?.updateExport(value)
+                    }
+                    try Task.checkCancellation()
+                    data = image.png()
                 }
+                try Task.checkCancellation()
                 let saved = try offer(data, as: format)
                 status = saved ? "Exported " + format.rawValue.uppercased() : ""
+            } catch is CancellationError {
+                status = "Export cancelled"
             } catch {
                 failure = String(describing: error)
                 status = ""
@@ -162,6 +187,22 @@ extension Session {
 struct Exports: View {
     let session: Session
     @Binding var shown: Bool
+    @State private var tracing = false
+
+    private func choices(_ label: String, _ items: [Int], _ key: ReferenceWritableKeyPath<Session, Int>)
+        -> some View
+    {
+        HStack {
+            Text(label).font(.system(size: 12)).foregroundColor(Ink.muted)
+            Spacer()
+            ForEach(items, id: \.self) { value in
+                Action(String(value), active: session[keyPath: key] == value) {
+                    session[keyPath: key] = value
+                }
+            }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
@@ -169,14 +210,35 @@ struct Exports: View {
                 Spacer()
                 Action("Close") { shown = false }
             }
-            row(.shaker, "Project", "Editable project with Swift sources")
-            row(.glb, "GLB", "Visible pose, materials and camera")
-            if session.editor.document.animation != nil {
-                row(.glb, "Animated GLB", "Complete clip including camera motion", animated: true)
-            } else if session.canShoot {
-                row(.glb, "Physics GLB", "Bake two seconds from this camera", animated: true)
+            if tracing {
+                Header("Path tracing")
+                choices("Height · 16:9", [270, 540, 1080], \.traceHeight)
+                choices("Samples per pixel", [4, 8, 32, 64], \.traceSamples)
+                choices("Bounces", [1, 2, 4], \.traceBounces)
+                Text("Renders the current camera on the CPU. Start small for a quick lighting check.")
+                    .font(.system(size: 12)).foregroundColor(Ink.muted)
+                HStack {
+                    Action("Back") { tracing = false }
+                    Spacer()
+                    Action("Render PNG", prominent: true) {
+                        shown = false
+                        session.export(.png, trace: true)
+                    }.disabled(session.exporting)
+                }
+            } else {
+                row(.shaker, "Project", "Editable project with Swift sources")
+                row(.glb, "GLB", "Visible pose, materials and camera")
+                if session.editor.document.animation != nil {
+                    row(.glb, "Animated GLB", "Complete clip including camera motion", animated: true)
+                } else if session.canShoot {
+                    row(.glb, "Physics GLB", "Bake two seconds from this camera", animated: true)
+                }
+                row(.png, "PNG", "Ray-traced still at 960 × 540")
+                HStack {
+                    Action("Path trace") { tracing = true }
+                    Text("Indirect light and mesh emitters").font(.system(size: 12)).foregroundColor(Ink.muted)
+                }
             }
-            row(.png, "PNG", "Ray-traced still at 960 × 540")
         }.padding(18).frame(maxWidth: 430).background(Ink.panel).cornerRadius(12).foregroundColor(Ink.text)
     }
 

@@ -169,7 +169,7 @@ public struct Renderer: Sendable {
         return result
     }
 
-    private func renderRows(_ rows: Range<Int>, camera: Camera) -> [UInt8] {
+    private func renderRows(_ rows: Range<Int>, camera: Camera) throws -> [UInt8] {
         let width = options.width
         let height = options.height
         let aspect = Float(width) / Float(height)
@@ -184,7 +184,9 @@ public struct Renderer: Sendable {
         var output: [UInt8] = []
         output.reserveCapacity(rows.count * width * 3)
         for y in rows {
+            try Task.checkCancellation()
             for x in 0..<width {
+                if options.samples >= 64 && x.isMultiple(of: 8) { try Task.checkCancellation() }
                 var rng = Sampler(state: UInt32(y * width + x) &+ options.seed)
                 var color = Vector3.zero
                 let offset = rng.uniform()
@@ -226,20 +228,31 @@ public struct Renderer: Sendable {
         return output
     }
 
-    public func render(camera override: Camera? = nil) async throws -> Image {
+    /// Progress is monotone even when workers complete tiles out of order.
+    /// The callback is serialized and runs at most once per whole percent.
+    public func render(camera override: Camera? = nil, progress: (@Sendable (Int) async -> Void)? = nil)
+        async throws -> Image
+    {
+        try Task.checkCancellation()
         let camera = override ?? index.frame.camera
         guard camera.isValid else { throw SceneError.invalidField("camera") }
         let width = options.width
         let height = options.height
         var rgb = [UInt8](repeating: 0, count: width * height * 3)
         try await withThrowingTaskGroup(of: (Range<Int>, [UInt8]).self) { group in
-            let tile = 8
+            #if os(WASI)
+                let tile = options.pathTrace ? 1 : 8
+            #else
+                let tile = options.pathTrace ? 2 : 8
+            #endif
             var start = 0
+            var complete = 0
+            var percent = 0
             func submit(_ y: Int) {
                 let rows = y..<min(y + tile, height)
                 group.addTask {
                     try Task.checkCancellation()
-                    return (rows, renderRows(rows, camera: camera))
+                    return (rows, try renderRows(rows, camera: camera))
                 }
             }
             for _ in 0..<options.workers where start < height {
@@ -249,10 +262,17 @@ public struct Renderer: Sendable {
             for try await (rows, pixels) in group {
                 let low = rows.lowerBound * width * 3
                 rgb.replaceSubrange(low..<(low + pixels.count), with: pixels)
+                complete += rows.count
+                let next = complete * 100 / height
+                if let progress, next > percent {
+                    percent = next
+                    await progress(percent)
+                }
+                try Task.checkCancellation()
                 #if os(WASI)
                     // In a single-threaded host, yield to the browser between
                     // groups of scanlines so input and painting can proceed.
-                    if rows.lowerBound % 32 == 0 && width * height > 65_536 {
+                    if options.pathTrace || (rows.lowerBound % 32 == 0 && width * height > 65_536) {
                         try await Task.sleep(nanoseconds: 1_000_000)
                     }
                 #endif
@@ -262,6 +282,7 @@ public struct Renderer: Sendable {
                 }
             }
         }
+        try Task.checkCancellation()
         return Image(width: width, height: height, rgb: rgb)
     }
 }

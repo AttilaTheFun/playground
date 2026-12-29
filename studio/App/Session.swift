@@ -46,6 +46,11 @@ final class Session {
     var software = false
     var filmGate = false
     var exporting = false
+    @ObservationIgnored var exportTask: Task<Void, Never>?
+    var exportPercent: Int?
+    var traceHeight = 270
+    var traceSamples = 8
+    var traceBounces = 2
     var usesHardware: Bool { hasGPU && !software }
     var sceneBuffer = ""
     var savedScript = ""

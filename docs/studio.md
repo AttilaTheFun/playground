@@ -168,3 +168,9 @@ The editor checks the merged result before publishing. A compiler diagnostic, tr
 Each explicit build gets a dedicated worker. The compiler has two minutes and the scene reactor has five seconds including instantiation. The reactor links the scene libraries, with no application services or open directories. Its linear memory is capped at 256 MiB. The returned document is limited to 8 MiB and the source to 131,072 UTF-16 code units. Compiler memory and browser overhead are additional. Use source you trust. This is a desktop browser development feature.
 
 Run `node tests/e2e/studio.cjs /path/to/site --scenes` with Playwright and Chromium available to test the integrated build, editing, undo, failure and cancellation.
+
+### Render a still
+
+**Export → PNG** uses the fast 960 × 540 preview. **Export → Path trace** lets you set image height, samples per pixel and bounce count for a 16:9 image. Start with 270 lines and four samples. Raise the samples to reduce grain and the bounces for more indirect light. Light comes from lamps, luminous surfaces and the sky. The renderer uses the CPU, including in the browser.
+
+The render uses the camera and visible pose at the moment you choose **Render PNG**. The export button shows the completed percentage. Press it to cancel before the download or save dialog. Opening a different document also cancels an unfinished export. See [rendering](rendering.md) for headless commands and limitations.

@@ -130,7 +130,11 @@ struct Workspace: View {
                         showVersions = true
                     }
                     Action("Save", prominent: true) { session.save() }
-                    Action("Export") { showExport = true }
+                    if let percent = session.exportPercent {
+                        Action("Cancel " + String(percent) + "%") { session.exportTask?.cancel() }
+                    } else {
+                        Action("Export") { showExport = true }
+                    }
                 }
                 if wide {
                     Action("Library") {

@@ -68,3 +68,35 @@ private func studio(screen: Float? = nil) throws -> Frame {
     #expect(one == many)
     #expect(one.rgb.allSatisfy { (226...236).contains($0) })
 }
+
+private actor CompletedTiles {
+    private(set) var values: [Int] = []
+    func record(_ value: Int) { values.append(value) }
+}
+
+@Test func percentIncreasesAndCancellationStopsPublication() async throws {
+    let renderer = try Renderer(
+        studio(),
+        options: RenderOptions(
+            width: 8, height: 102, samples: 1, bounces: 1,
+            workers: 3, pathTrace: true))
+    let percents = CompletedTiles()
+    _ = try await renderer.render { value in await percents.record(value) }
+    let values = await percents.values
+    #expect(values == Array(Set(values)).sorted())
+    #expect(values.count <= 100)
+    #expect(values.last == 100)
+    let cancelled = CompletedTiles()
+    let task = Task {
+        try await renderer.render { value in
+            await cancelled.record(value)
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+    }
+    do {
+        _ = try await task.value
+        Issue.record("A cancelled render completed")
+    } catch is CancellationError {}
+    let stopped = await cancelled.values
+    #expect(stopped.count == 1)
+}
