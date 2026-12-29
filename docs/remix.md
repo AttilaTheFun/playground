@@ -155,6 +155,19 @@ The smaller format is hidden until a matching compiler has been deployed
 with cross-origin reads enabled. The Chromium check uses a local Pages mock
 and `unzip` to reopen each exported game under another path.
 
+A Linux agent can also package a game without a browser. Supply a trusted
+staged player directory from the previous section and a new output path.
+
+```sh
+shaker game-site Examples/Slalom/Main.swift --player "$SITE" -o Slalom
+```
+
+The new directory name becomes the project name unless you pass `--name`.
+This command copies a fixed list of player files and replaces the example
+with the selected Swift. It does not build the Swift or upload anything.
+The browser compiles it when a visitor opens the site. Never use a player
+supplied by an untrusted project.
+
 ## Isolation and limits
 
 The parent accepts at most 64 KiB of UTF-8 source. A remote reference

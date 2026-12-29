@@ -29,7 +29,7 @@ struct Shaker: AsyncParsableCommand {
         subcommands: [
             MCP.self, MCPPreview.self, GameWorker.self, RunGame.self, Project.self, Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
             EditScene.self, Shoot.self, Simulate.self, Render.self,
-            SequenceCommand.self, Export.self, Website.self, Environment.self,
+            SequenceCommand.self, Export.self, Website.self, GameWebsite.self, Environment.self,
         ])
 }
 
@@ -412,6 +412,22 @@ private struct Restyle: ParsableCommand {
         guard let node = doc.scene.node(at: path) else { throw SceneError.missingNode(path) }
         try Catalog.restyle(node, path: path, style: style, in: Catalog.builtins).apply(to: &doc)
         try destination.write(doc.encoded())
+    }
+}
+
+private struct GameWebsite: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "game-site", abstract: "Export one Swift game and its player to a new static site directory.")
+    @Argument(help: "Swift source path, or - for standard input.") var input: String
+    @Option(help: "Project name for the website.") var name: String?
+    @Option(help: "Trusted, staged game player directory with the bundled compiler.") var player: String
+    @Option(name: .shortAndLong, help: "New site directory.") var output: String
+
+    func run() throws {
+        try GameSite.export(source: read(input), player: URL(fileURLWithPath: player),
+                            name: name ?? URL(fileURLWithPath: output).lastPathComponent,
+                            to: URL(fileURLWithPath: output))
+        try report(["output": output])
     }
 }
 
