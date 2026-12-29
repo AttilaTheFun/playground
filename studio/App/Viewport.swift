@@ -18,12 +18,13 @@ func number(_ value: Float, decimals: Int = 2) -> String {
 struct Viewport: View {
     let session: Session
     let showHandles: Bool
+    var compact = false
     var body: some View {
         GeometryReader { geo in
             let gate = session.framing.aspect.map { CGFloat($0) }
             let h = gate.map { min(geo.size.height, geo.size.width / $0) } ?? geo.size.height
             let w = gate.map { h * $0 } ?? geo.size.width
-            CanvasView(session: session, showHandles: showHandles, dimensions: CGSize(width: w, height: h))
+            CanvasView(session: session, showHandles: showHandles, dimensions: CGSize(width: w, height: h), compact: compact)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .overlay(alignment: .topTrailing) {
                     if session.waitingForPreview {
@@ -45,6 +46,7 @@ private struct CanvasView: View {
     let session: Session
     let showHandles: Bool
     let dimensions: CGSize
+    let compact: Bool
     @State private var display = Display()
     #if os(macOS)
     @State private var lastMagnification = 1.0
@@ -98,7 +100,7 @@ private struct CanvasView: View {
                 HandleControl(session: session, handle: handle).allowsHitTesting(false)
             }
             #if os(WASI)
-            if !session.inPlayer {
+            if !session.inPlayer && !compact {
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
                     ForEach(Tool.allCases, id: \.rawValue) { tool in

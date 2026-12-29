@@ -254,7 +254,13 @@ public struct StudioRoot: View {
                 if session.inPlayer {
                     Player(session: session)
                 } else {
-                    GeometryReader { geo in Workspace(width: geo.size.width, session: session, close: close) }
+                    GeometryReader { geo in
+                        if geo.size.width < 970 || geo.size.height < 500 {
+                            CompactWorkspace(size: geo.size, session: session, close: close)
+                        } else {
+                            Workspace(width: geo.size.width, session: session, close: close)
+                        }
+                    }
                         .onChange(of: session.isDirty) { dirty in
                             _ = profiles?.unsaved(value: dirty)
                         }
