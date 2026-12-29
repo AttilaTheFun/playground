@@ -67,7 +67,10 @@ imports and one fixed 64 KiB page. The worker validates module sections,
 signatures, schema, state types, action write masks, snapshot structure
 and node identity. It only publishes an action after validating both
 its complete state change and the resulting view. State migrates by
-screen type and property name. Changing a property's type is rejected.
+screen type and property name. Changing a property's type or a record's fields
+keeps the previous preview running. Choose **Start over with this version**
+to retry with the new Swift's initial values. A failed retry still keeps
+the old preview. The reset affects only preview state.
 
 FTV3.2 adds one read-only collection of up to 32 Identifiable records.
 The player can restore host-provided rows when their layout still matches.

@@ -343,6 +343,7 @@ export function snapshotWorker() {
         return snapshot(page.slice(16384,16384+n),schema);
     }
 
+    class IncompatibleState extends Error {}
     let program;
     self.onmessage = ({data}) => {
         try {
@@ -352,9 +353,10 @@ export function snapshotWorker() {
             let state=defaults.map(slot=>{
                 const old=prior.find(previous=>previous.key===slot.key);
                 if (!old) return slot;
-                require(old.type===slot.type,"Changed the type of "+slot.key);
+                if (old.type!==slot.type) throw new IncompatibleState("Changed the type of "+slot.key);
                 if (slot.type===7) {
-                    require(JSON.stringify(slot.layout)===JSON.stringify(old.layout),"Changed the record layout of "+slot.key);
+                    if (JSON.stringify(slot.layout)!==JSON.stringify(old.layout))
+                        throw new IncompatibleState("Changed the record layout of "+slot.key);
                     return {...slot,value:old.value,rows:old.rows};
                 }
                 return {...slot,value:cell(slot.type,old.value)};
@@ -368,7 +370,7 @@ export function snapshotWorker() {
             const tree=invoke(program,state);
             postMessage({screen,state,tree});
         } catch (e) {
-            postMessage({error:e instanceof WebAssembly.RuntimeError
+            postMessage({canReset:e instanceof IncompatibleState, error:e instanceof WebAssembly.RuntimeError
                 ? "SwiftUI action trapped or exceeded its work limit." : e.message});
         }
     };

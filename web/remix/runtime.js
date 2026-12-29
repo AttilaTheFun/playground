@@ -184,7 +184,11 @@ function channel(program) {
                 clearTimeout(timer);
                 pending = null;
                 if (data.fatal) { close(); reject(Error(data.fatal)); }
-                else if (data.error) reject(Error(String(data.error).slice(0,2048)));
+                else if (data.error) {
+                    const error=Error(String(data.error).slice(0,2048));
+                    error.canReset=data.canReset===true;
+                    reject(error);
+                }
                 else resolve(data);
             };
             if (message) port1.postMessage(message);
@@ -220,7 +224,7 @@ export class Player {
     #state = Array(8).fill(0);
     #pending = false;
 
-    async build(source) {
+    async build(source,{reset=false}={}) {
         const id = ++this.#generation;
         if (new TextEncoder().encode(source).length > sourceLimit) throw Error("Swift source exceeds 64 KiB");
         if (!this.#compiler || this.#compiler.closed) {
@@ -236,7 +240,7 @@ export class Player {
         const candidate = channel(worker);
         try {
             const sample = screen
-                ? await candidate.send({wasm, previous:this.#snapshot},2000)
+                ? await candidate.send({wasm, previous:reset ? undefined : this.#snapshot},2000)
                 : validateFrame(await candidate.send({wasm, state:this.#state, dt:0, x:0, down:0},2000));
             if (id !== this.#generation) {candidate.close();return;}
             this.#active?.close();

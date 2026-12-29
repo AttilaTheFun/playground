@@ -141,8 +141,11 @@ function paint({state,frame}) {
     }
 }
 
-function error(message) {
-    el("error").textContent = message;
+function error(message,canReset=false) {
+    el("reset").hidden = !canReset;
+    el("reason").textContent = canReset
+        ? message+". Starting over resets the preview to its initial values. Your Swift stays intact."
+        : message;
     el("error").hidden = !message;
 }
 
@@ -248,7 +251,7 @@ code.oninput = () => {
     el("share").disabled = code.value !== runningSource;
     error("");
 };
-async function build() {
+async function build(reset=false) {
     if (busy) return;
     busy = true;
     el("run").disabled = true;
@@ -257,7 +260,7 @@ async function build() {
     const text = code.value;
     el("build").textContent = "Compiling Swift…";
     try {
-        const result = await player.build(text);
+        const result = await player.build(text,{reset});
         await present(result);
         ready = true;
         runningSource = text;
@@ -267,7 +270,7 @@ async function build() {
         performance.mark("shaker:ready");
     } catch (e) {
         el("build").textContent = ready ? "Previous build retained" : "Build failed";
-        error(e.message);
+        error(e.message,ready && e.canReset && code.value===text);
         editor(true);
     } finally {
         busy = false;
@@ -276,7 +279,8 @@ async function build() {
         schedule();
     }
 }
-el("run").onclick = build;
+el("run").onclick = () => build();
+el("reset").onclick = () => build(true);
 
 el("share").onclick = async () => {
     try {
