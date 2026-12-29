@@ -107,3 +107,22 @@ import Testing
     #expect(stronger.scene.node(at: "vase") != nil)
     #expect(doc.scene.node(at: "vase")?.children.isEmpty == true)
 }
+
+@Test func recordedShotsSurviveRoundTripAndHitTheVessel() throws {
+    var doc = Template.countertop.document()
+    let target = Vector3(0.32, 1.1, 0.12)
+    let shot = try Shot.ball(in: doc.scene, from: doc.scene.camera, at: target, tick: 40)
+    try Edit.add(parent: nil, node: shot).apply(to: &doc)
+    let next = try Shot.ball(in: doc.scene, from: doc.scene.camera, at: target)
+    #expect(shot.id != next.id)
+    let restored = try Document.read(doc.encoded())
+    let early = try Simulation(restored.scene, steps: 39)
+    #expect(early.scene.node(at: shot.id) == nil)
+    let result = try Simulation(restored.scene, steps: 80)
+    let hit = try #require(result.events.first { $0.body == "vase" && $0.surface == shot.id })
+    #expect(hit.tick > 40)
+    #expect(hit.joules > 0.61)
+    #expect(result.scene.node(at: "vase") == nil)
+    let repeatRun = try Simulation(doc.scene, steps: 80)
+    #expect(result.scene == repeatRun.scene)
+}
