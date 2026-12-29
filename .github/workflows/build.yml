@@ -495,13 +495,17 @@ jobs:
           shared="$(jq -n --arg team "$team" --arg group "$group" \
             '{GitHubSharedClientID: "Ov23lirA462eCBvV8YgP", GitHubSharedKeychainGroup: ($team + ".com.LoganShire.github"),
               GitHubSharedLockGroup: $group, GitHubSharedKeychainService: "com.LoganShire.github"}')"
-          umask 077; infoplist="$RUNNER_TEMP/infoplist.json" groups="$RUNNER_TEMP/groups.json"
-          jq -n --arg group "$group" --arg ids "$ids" --argjson keys "$shared" \
-            '($ids | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ids
-             | {UpdateKitAppGroup: $group} + (if ($ids | length) > 0 then {UpdateKitApplicationsBundleIDs: $ids} else {} end) + $keys' > "$infoplist"
-          jq -n --arg group "$group" --argjson keys "$shared" \
-            '{app: ([$group, ($keys.GitHubSharedLockGroup // "")] | map(select(. != "")) | unique),
-              keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
+          infoplist="$RUNNER_TEMP/infoplist.json" groups="$RUNNER_TEMP/groups.json"
+          # Keep the signing inputs private without changing the app's file modes.
+          (
+            umask 077
+            jq -n --arg group "$group" --arg ids "$ids" --argjson keys "$shared" \
+              '($ids | split(",") | map(gsub("^ +| +$"; "")) | map(select(. != ""))) as $ids
+               | {UpdateKitAppGroup: $group} + (if ($ids | length) > 0 then {UpdateKitApplicationsBundleIDs: $ids} else {} end) + $keys' > "$infoplist"
+            jq -n --arg group "$group" --argjson keys "$shared" \
+              '{app: ([$group, ($keys.GitHubSharedLockGroup // "")] | map(select(. != "")) | unique),
+                keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
+          )
           "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
             --add-infoplist "$infoplist" --add-groups "$groups" \
             --app Shaker --ipa-kind ad-hoc,development --dmg "$BUILD_TOOLS_DMG" \
