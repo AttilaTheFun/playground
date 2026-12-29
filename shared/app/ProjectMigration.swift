@@ -23,6 +23,9 @@ enum ProjectMigration {
         guard try old.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        // A folder left by first launch can contain settings but no
+        // library. Listing it distinguishes absence from a read error.
+        guard try fm.contentsOfDirectory(atPath: old.path).contains("projects.json") else { return }
         let stage = support.appendingPathComponent(".shaker-" + UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: stage) }
         try fm.copyItem(at: old, to: stage)
@@ -36,11 +39,10 @@ enum ProjectMigration {
         }
         let data = try Data(contentsOf: stage.appendingPathComponent("projects.json"))
         let index = try JSONDecoder().decode(Index.self, from: data)
+        // Preserve indexed projects without App.swift, including their chats.
         for project in index.projects {
             guard !project.id.isEmpty, !project.id.contains("/"), !project.id.contains("\\"),
                 project.id != ".", project.id != ".." else { throw CocoaError(.fileReadCorruptFile) }
-            let source = stage.appendingPathComponent(project.id).appendingPathComponent("App.swift")
-            _ = try Data(contentsOf: source)
         }
         #if canImport(Darwin) || canImport(Glibc)
         // rename refuses to replace a directory that gained any entries
