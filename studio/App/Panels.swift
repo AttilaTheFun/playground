@@ -105,6 +105,7 @@ struct Hierarchy: View {
 
 struct Inspector: View {
     let session: Session
+    @State private var editingSurface = false
     private func range(_ field: Field) -> ClosedRange<Double> {
         let limit: Float
         switch field.id {
@@ -115,6 +116,8 @@ struct Inspector: View {
         case "system.Physics.RigidBody.mass": limit = 10
         case "system.Destruction.Brittle.health": limit = 200
         case "system.Destruction.Brittle.energy": limit = 5
+        case "material.frequency": limit = 12
+        case "material.emission.red", "material.emission.green", "material.emission.blue": limit = 16
         case "light.intensity": limit = 16
         case "light.radius": limit = 2
         default: limit = field.maximum
@@ -125,7 +128,7 @@ struct Inspector: View {
         return Double(field.minimum)...Double(max(field.value, min(field.maximum, limit)))
     }
 
-    private func control(_ f: Field, input: Bool = false) -> some View {
+    func control(_ f: Field, input: Bool = false) -> some View {
         let digits = f.step >= 1 ? 0 : f.unit == "m" ? 3 : 2
         let display = input ? session.suggestedInputs[f.id] ?? f.value : f.value
         let value = number(display, decimals: digits)
@@ -329,35 +332,46 @@ struct Inspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Header("Inspector").frame(height: 49)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let inputs = session.scene.inputs, !inputs.isEmpty {
-                        Header("Scene inputs")
-                        if !session.inputsReady {
-                            Text("Build Scene.swift to enable inputs.").font(.system(size: 12)).foregroundColor(
-                                Ink.muted)
+            HStack {
+                Header("Inspector")
+                Spacer()
+                if session.node?.geometry != nil {
+                    Action(editingSurface ? "Object" : "Paint", active: editingSurface) { editingSurface.toggle() }
+                }
+            }.frame(height: 49)
+            if editingSurface, let node = session.node, let path = session.path, node.geometry != nil {
+                ScrollView { surfacePanel(node, path: path) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let inputs = session.scene.inputs, !inputs.isEmpty {
+                            Header("Scene inputs")
+                            if !session.inputsReady {
+                                Text("Build Scene.swift to enable inputs.").font(.system(size: 12))
+                                    .foregroundColor(
+                                        Ink.muted)
+                            }
+                            ForEach(inputs, id: \.id) { field in control(field, input: true) }
+                            Ink.separator.frame(height: 1)
                         }
-                        ForEach(inputs, id: \.id) { field in control(field, input: true) }
-                        Ink.separator.frame(height: 1)
-                    }
-                    if let node = session.node, let path = session.path {
-                        properties(node, path)
-                    } else {
-                        Text("Select an object").foregroundColor(Ink.muted)
-                    }
-                    if session.editor.document.animation == nil {
-                        Ink.separator.frame(height: 1)
-                        Header("Animation")
-                        Action("Create clip") { session.newAnimation() }
-                        if session.hasPhysics {
-                            Text("Keyframes replace physics playback. Undo restores the simulation.")
-                                .font(.system(size: 11)).foregroundColor(Ink.muted)
+                        if let node = session.node, let path = session.path {
+                            properties(node, path)
+                        } else {
+                            Text("Select an object").foregroundColor(Ink.muted)
                         }
-                    }
-                    lighting
-                }.padding(.bottom, 22)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if session.editor.document.animation == nil {
+                            Ink.separator.frame(height: 1)
+                            Header("Animation")
+                            Action("Create clip") { session.newAnimation() }
+                            if session.hasPhysics {
+                                Text("Keyframes replace physics playback. Undo restores the simulation.")
+                                    .font(.system(size: 11)).foregroundColor(Ink.muted)
+                            }
+                        }
+                        lighting
+                    }.padding(.bottom, 22)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }.padding(.horizontal, 16).background(Ink.panel)
     }
 }

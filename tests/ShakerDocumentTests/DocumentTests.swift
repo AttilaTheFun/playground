@@ -269,3 +269,40 @@ private func study() -> Document {
     editor.redo()
     #expect(editor.document == accepted)
 }
+
+@Test func animatedFinishFollowsTheLayerAcrossMovesAndDeletion() throws {
+    let path = "display/vase"
+    var editor = try Editor(study())
+    try editor.apply([
+        .finish(path: path, change: .append(.init(.dust, amount: 0.2))),
+        .finish(path: path, change: .append(.init(.dust, amount: 0.8))),
+        .animate(Clip("Weather", duration: 2, tracks: [])),
+        .key(path: path, target: .property("material.layer.2"), time: 0, value: 0.12),
+    ])
+    let initial = editor.document
+    let edits: [Edit] = [
+        .finish(path: path, change: .base(.steel)),
+        .finish(path: path, change: .move(from: 2, to: 1)),
+        .finish(path: path, change: .remove(0)),
+        .set(path: path, field: "material.emission.red", value: 5),
+        .set(path: path, field: "material.frequency", value: 3),
+    ]
+    let roundTrip = try JSONDecoder().decode([Edit].self, from: JSONEncoder().encode(edits))
+    try editor.apply(roundTrip)
+    let accepted = editor.document
+    let paint = try #require(accepted.scene.node(at: path)?.material)
+    #expect(paint.name == "Brushed steel")
+    #expect(paint.layers.map(\.amount) == [0.8, 0.2])
+    #expect(paint.base.emission.x == 5 && paint.frequency == 3)
+    #expect(accepted.animation?.tracks.first?.target == .property("material.layer.0"))
+    let posed = try accepted.pose(at: 0)
+    #expect(posed.node(at: path)?.material.layers.map(\.amount) == [0.12, 0.2])
+    for change: FinishEdit in [.remove(0), .move(from: 0, to: -1), .append(.init(.wet, amount: 2))] {
+        #expect(throws: SceneError.self) { try editor.apply([.finish(path: path, change: change)]) }
+        #expect(editor.document == accepted)
+    }
+    editor.undo()
+    #expect(editor.document == initial)
+    editor.redo()
+    #expect(editor.document == accepted)
+}

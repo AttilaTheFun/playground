@@ -83,6 +83,7 @@ public struct Document: Equatable, Codable, Sendable {
 public enum Edit: Equatable, Codable, Sendable {
     case set(path: String, field: String, value: Float)
     case appearance(path: String, material: Material, components: [Component])
+    case finish(path: String, change: FinishEdit)
     case transform(path: String, transform: Transform)
     case rename(path: String, name: String)
     case hide(path: String, hidden: Bool)
@@ -105,6 +106,7 @@ public enum Edit: Equatable, Codable, Sendable {
                 try node.setProperty(field, to: value)
                 if field.hasPrefix("geometry."), node.subdivision > 0 { _ = try node.mesh() }
             }
+        case .finish(let path, let change): try change.apply(path, to: &document)
         case .appearance(let path, let material, let components):
             try document.scene.edit(path) { node in
                 node.material = material
