@@ -1,0 +1,40 @@
+import ArgumentParser
+import Foundation
+
+enum PlayerInventory {
+    struct Pin: Decodable { let reactorSHA256: String }
+
+    /// Compare the complete file list and all hashes twice, once on the
+    /// isolated build and once at the final locations in the combined site.
+    static func check(_ root: URL, folders: [String], manifest: String) throws {
+        let files = FileManager.default
+        let paths = try folders.flatMap { folder in
+            let directory = root.appendingPathComponent(folder)
+            return try files.subpathsOfDirectory(atPath: directory.path).compactMap { child -> String? in
+                let path = directory.appendingPathComponent(child).path
+                let type = try files.attributesOfItem(atPath: path)[.type] as? FileAttributeType
+                if type == .typeDirectory { return nil }
+                guard type == .typeRegular else { throw ValidationError("Unexpected player entry.") }
+                return folder.isEmpty ? child : folder + "/" + child
+            }
+        }.sorted()
+        guard paths.count == 14 else { throw ValidationError("Expected exactly 14 player files.") }
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sha256sum")
+        process.currentDirectoryURL = root
+        process.arguments = ["--"] + paths
+        process.standardOutput = pipe
+        try process.run()
+        let actual = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let expected = try Data(contentsOf: URL(fileURLWithPath: manifest))
+        let metadata = root.appendingPathComponent("play/ftls.json")
+        let digest = try JSONDecoder().decode(PlayerInventory.Pin.self, from: Data(contentsOf: metadata)).reactorSHA256
+        let runtimeLine = Data("\(digest)  runtime/ftls/\(digest)/ftls.wasm\n".utf8)
+        guard process.terminationStatus == 0, actual == expected, actual.range(of: runtimeLine) != nil else {
+            throw ValidationError("Player differs from the reviewed inventory. Actual files\n" +
+                                  String(decoding: actual, as: UTF8.self))
+        }
+    }
+}

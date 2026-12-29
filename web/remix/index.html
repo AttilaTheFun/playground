@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en" data-runtime="local">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-Ph/mZ36NAFLhje6geeW9WG2TEvq8vQYb5/YMRVZDcuU=' 'wasm-unsafe-eval'; style-src 'self'; worker-src blob:; frame-src about:; connect-src 'self' https://api.github.com/gists/ https://attilathefun.github.io/shaker/runtime/ftls/; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#11152a">
+<meta name="referrer" content="no-referrer">
+<title>Slalom · Shaker</title>
+<link rel="stylesheet" href="./player.css">
+<script type="module" src="./player.js"></script>
+</head>
+<body>
+<header>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 16 16 2l14 14-14 14Z M9 16l7-7 7 7-7 7Z" fill="none" stroke="currentColor" stroke-width="2.8"/></svg>Shaker</div>
+    <button id="source">View Source</button>
+    <button id="remix" class="primary" disabled>Remix</button>
+</header>
+<main>
+    <section id="play" aria-label="Game">
+        <div id="stage">
+            <canvas width="720" height="1200" aria-label="Slalom. Steer between gates with touch or arrow keys."></canvas>
+            <div id="hud" hidden><span>GATES</span> <strong id="score">00</strong></div>
+            <div id="intro">
+                <div class="kicker">ALPINE SERIES &nbsp; / &nbsp; 01</div>
+                <h1>Slalom</h1>
+                <p id="hint">Drag to ski between the flags</p>
+                <button id="start" disabled>Loading Swift…</button>
+            </div>
+        </div>
+        <section id="screen" aria-label="SwiftUI preview" hidden></section>
+        <footer><div><span id="author">Shaker · Slalom</span><span id="approximate" hidden>SwiftUI preview · Approximate styling</span></div><button id="share" disabled>Share</button></footer>
+    </section>
+    <section id="editor" hidden aria-label="Swift editor">
+        <div class="bar"><strong id="filename">Main.swift</strong>
+            <button id="open">Open</button><input id="file" type="file" accept=".swift" hidden>
+            <button id="save">Save</button><button id="close">Play</button>
+        </div>
+        <textarea id="code" readonly spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Swift source"></textarea>
+        <div class="bar"><span id="build"></span><button id="run" class="primary" hidden>Run</button></div>
+    </section>
+</main>
+<div id="error" role="alert" hidden><span id="reason"></span>
+    <button id="reset" hidden>Start over with this version</button>
+</div>
+<dialog id="sharing">
+    <h2>Share a playable copy</h2>
+    <p id="summary"></p>
+    <details><summary>Review source</summary><pre id="preview"></pre></details>
+    <p id="privacy">Anyone with this link can see and remix the Swift. Check for private information first. No upload is required.</p>
+    <div class="bar"><button id="cancel">Cancel</button><button id="send" hidden>Share…</button><button id="copy" class="primary">Copy link</button></div>
+    <textarea readonly hidden id="link" aria-label="Playable link"></textarea>
+    <details id="site">
+        <summary>Export website or offline copy</summary>
+        <p>Open the HTML file directly in your browser or unpack the ZIP on a static web host. Both include your Swift, the player, compiler and licenses.</p>
+        <label for="projectName">Project name</label>
+        <input id="projectName" maxlength="64" value="Slalom">
+        <p id="credit"></p>
+        <p id="siteStatus" role="status"></p>
+        <button id="offline">Save Slalom.html</button>
+        <button id="download">Download Slalom.zip</button>
+    </details>
+</dialog>
+</body>
+</html>

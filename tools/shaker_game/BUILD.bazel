@@ -1,0 +1,55 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+load(":pages.bzl", "browser_reactor", "player_pages")
+
+exports_files(["BUILD.ftls.bazel"])
+exports_files(["pages.sha256"], visibility = ["//web/splash_web_application:__pkg__"])
+
+swift_binary(
+    name = "combine_player",
+    srcs = ["CombinePlayer.swift", "PlayerInventory.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    visibility = ["//web/splash_web_application:__pkg__"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+)
+
+swift_binary(
+    name = "build_reactor",
+    srcs = ["BuildReactor.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+)
+
+browser_reactor(
+    name = "browser_compiler",
+    builder = ":build_reactor",
+    srcs = ["@shaker_ftls//:browser_sources"],
+    target_compatible_with = ["@platforms//os:linux"],
+    toolchain = "//shared/compiler:wasm_sdk_files",
+)
+
+swift_binary(
+    name = "stage_pages",
+    srcs = ["StagePages.swift", "PlayerInventory.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+)
+
+player_pages(
+    name = "pages",
+    srcs = ["//:player_files", "Swift-LICENSE.txt", "WASI-LICENSES.txt"],
+    builder = ":stage_pages",
+    ftls_license = "@shaker_ftls//:LICENSE",
+    manifest = "pages.sha256",
+    reactor = ":browser_compiler",
+    visibility = ["//web/splash_web_application:__pkg__"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+# The ordinary headless test pass builds the verified directory too.
+swift_test(
+    name = "pages_test",
+    srcs = ["PagesTests.swift"],
+    data = [":combine_player", ":pages", "pages.sha256"],
+    features = ["swift.enable_v6"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
