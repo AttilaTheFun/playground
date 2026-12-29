@@ -137,7 +137,7 @@ public enum Edit: Equatable, Codable, Sendable {
                 document.scene.roots.removeAll { $0.id == node.id }
             }
         case .reconcile(let scene, let source):
-            let resolved = try document.reconciling(scene)
+            let resolved = try document.reconciling(scene, source: source)
             try Edit.rebuild(scene: scene, swift: source).apply(to: &document)
             document.scene = resolved
         case .rebuild(let scene, let source):

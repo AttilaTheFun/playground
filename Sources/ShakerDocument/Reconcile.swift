@@ -5,7 +5,7 @@ extension Document {
     /// Generated siblings follow Swift order. Editor-only additions retain
     /// their relative order at the end of the parent. A Swift edit wins a
     /// conflict at the same property, never at an unrelated sibling.
-    func reconciling(_ incoming: Scene) throws -> Scene {
+    func reconciling(_ incoming: Scene, source: String) throws -> Scene {
         guard let base = generatedScene, base != scene else { return incoming }
         // Edit.apply can be used outside Editor, or after other operations
         // in a batch. Establish depth limits and local uniqueness first.
@@ -17,7 +17,10 @@ extension Document {
         next.name = merge(base.name, scene.name, incoming.name)
         next.environment = merge(base.environment, scene.environment, incoming.environment)
         next.background = merge(base.background, scene.background, incoming.background)
-        next.roots = try reconcileList(base.roots, scene.roots, incoming.roots, by: \.id, combine: resolveNode)
+        let sameProgram = sources["Scene.swift"] == source && base.inputs == incoming.inputs
+        next.roots = try reconcileList(base.roots, scene.roots, incoming.roots, by: \.id) {
+            try resolveNode($0, $1, $2, sameProgram: sameProgram)
+        }
         return next
     }
 }
@@ -49,20 +52,40 @@ private func reconcileList<T>(
     return result
 }
 
-private func combineAxes(_ a: Vector3, _ b: Vector3, _ c: Vector3) -> Vector3 {
-    [merge(a.x, b.x, c.x), merge(a.y, b.y, c.y), merge(a.z, b.z, c.z)]
+// Native and Wasm trigonometry can round procedural transforms differently.
+// Only tolerate a few representable steps for a rerun of the same inputs and
+// source. Unedited properties always take the incoming representation.
+private func close(_ a: Float, _ b: Float) -> Bool {
+    a == b || (a.sign == b.sign && abs(Int64(a.bitPattern) - Int64(b.bitPattern)) <= 4)
 }
 
-private func resolveNode(_ a: Node, _ b: Node, _ c: Node) throws -> Node {
+private func combineAxes(_ a: Vector3, _ b: Vector3, _ c: Vector3, _ sameProgram: Bool) -> Vector3 {
+    func axis(_ x: Float, _ y: Float, _ z: Float) -> Float {
+        if sameProgram && x != y && close(x, z) { return y }
+        return merge(x, y, z)
+    }
+    return [axis(a.x, b.x, c.x), axis(a.y, b.y, c.y), axis(a.z, b.z, c.z)]
+}
+
+private func resolveNode(_ a: Node, _ b: Node, _ c: Node, sameProgram: Bool) throws -> Node {
     if a == b { return c }
     if a == c { return b }
     var node = c
     node.name = merge(a.name, b.name, c.name)
     node.hidden = merge(a.hidden, b.hidden, c.hidden)
     node.asset = merge(a.asset, b.asset, c.asset)
-    node.transform.position = combineAxes(a.transform.position, b.transform.position, c.transform.position)
-    node.transform.scale = combineAxes(a.transform.scale, b.transform.scale, c.transform.scale)
-    node.transform.rotation = merge(a.transform.rotation, b.transform.rotation, c.transform.rotation)
+    node.transform.position = combineAxes(
+        a.transform.position, b.transform.position, c.transform.position, sameProgram)
+    node.transform.scale = combineAxes(a.transform.scale, b.transform.scale, c.transform.scale, sameProgram)
+    let old = a.transform.rotation
+    let new = c.transform.rotation
+    if sameProgram, old != b.transform.rotation, close(old.scalar, new.scalar),
+        close(old.vector.x, new.vector.x), close(old.vector.y, new.vector.y), close(old.vector.z, new.vector.z)
+    {
+        node.transform.rotation = b.transform.rotation
+    } else {
+        node.transform.rotation = merge(old, b.transform.rotation, new)
+    }
     node.geometry = try resolveGeometry(a.geometry, b.geometry, c.geometry)
     node.subdivision = merge(a.subdivision, b.subdivision, c.subdivision)
     node.material = merge(a.material, b.material, c.material)
@@ -80,7 +103,9 @@ private func resolveNode(_ a: Node, _ b: Node, _ c: Node) throws -> Node {
         }
         return component
     }
-    node.children = try reconcileList(a.children, b.children, c.children, by: \.id, combine: resolveNode)
+    node.children = try reconcileList(a.children, b.children, c.children, by: \.id) {
+        try resolveNode($0, $1, $2, sameProgram: sameProgram)
+    }
     return node
 }
 

@@ -107,3 +107,26 @@ private func cabinet(_ height: Float = 0.4, _ mass: Float = 1) -> Scene {
     editor.undo()
     #expect(editor.document.generatedScene == nil)
 }
+
+@Test func rebuildingAcrossPlatformsKeepsEditedTransformsDespiteRounding() throws {
+    let x: Float = -0.10813236
+    var base = cabinet()
+    base.roots[0].transform.position = [x, x, 0]
+    base.roots[0].transform.rotation = Quaternion(axis: [0, 1, 0], radians: 0.7)
+    var editor = try Editor(Document(base, sources: ["Scene.swift": "same"]))
+    var edited = base.roots[0].transform
+    edited.position.x = -0.12
+    edited.rotation = .identity
+    try editor.apply([.transform(path: "shelf", transform: edited)])
+    var incoming = base
+    incoming.roots[0].transform.position = [-0.10813238, x.nextUp, 0]
+    incoming.roots[0].transform.rotation.scalar = base.roots[0].transform.rotation.scalar.nextUp
+    let transform = incoming.roots[0].transform
+    var revision = editor
+    try editor.apply([.reconcile(scene: incoming, swift: "same")])
+    #expect(editor.document.scene.roots[0].transform.position == [-0.12, x.nextUp, 0])
+    #expect(editor.document.scene.roots[0].transform.rotation == .identity)
+    #expect(editor.document.generatedScene == incoming)
+    try revision.apply([.reconcile(scene: incoming, swift: "changed")])
+    #expect(revision.document.scene.roots[0].transform == transform)
+}
