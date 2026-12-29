@@ -118,8 +118,10 @@ commit and push. Opening the project never runs Git hooks or builds it.
 
 While the editor is open, a clean buffer picks up external changes.
 If the file changes during an edit, **Keep My Edits as a Local Project**
-saves your text in Shaker's library. Reopen the checkout to see the
-other version. Save uses the same check and advisory lock as the CLI.
+opens the saved copy in Shaker's library. If saving the source or project
+list fails, the editor stays open so you can retry. On launch Shaker
+lists unindexed local copies as **Recovered Project**. Reopen the
+checkout to see the other version. Save uses the same check and advisory lock as the CLI.
 The lock protects only saves by programs that honor it. Avoid running a
 Git checkout while saving a file in that worktree.
 

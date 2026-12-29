@@ -143,7 +143,7 @@ public struct ShakerRoot: View {
         .navigationSplitViewStyle(.balanced)
         #if canImport(ShakerWorkspace)
         .sheet(isPresented: $showProjectFile) {
-            ProjectFileSheet(store: store) {
+            ProjectFileSheet(store: store, select: { selection = $0 }) {
                 // The host shares its last build between projects.
                 for session in sessions.values { session.buildOK = false }
             }

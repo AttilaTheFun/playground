@@ -9,6 +9,9 @@ import Foundation
 import Observation
 import SwiftUI
 import Isomer
+#if canImport(ShakerWorkspace)
+import ShakerWorkspace
+#endif
 
 struct WebProject: Identifiable, Equatable {
     var id: String
@@ -131,6 +134,21 @@ final class WebProjectStore {
         OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
+        #if canImport(ShakerWorkspace)
+        let missing = ProjectCopies.unindexed(in: ShakerFiles.root, excluding: Set(projects.map(\.id)))
+        let recovered = !missing.isEmpty
+        for id in missing {
+            projects.append(WebProject(id: id, name: uniqueName(for: "Recovered Project")))
+        }
+        // A damaged index does not make an existing library a fresh install.
+        // Repeated launch attempts must not seed another set of samples.
+        if !hasIndex && recovered {
+            hasIndex = true
+            seenTemplates = WebTemplate.all.filter { $0.asset != nil }.map(\.name)
+        }
+        #else
+        let recovered = false
+        #endif
         // Out of the box, one project per bundled sample; after that, the
         // templates shipped since the install last looked, after its own
         // projects. One deleted stays deleted, every one included.
@@ -144,7 +162,7 @@ final class WebProjectStore {
             }
         }
         if selection == nil { selection = projects.first?.id }
-        if seen != seenTemplates || !hasIndex {
+        if seen != seenTemplates || !hasIndex || recovered {
             seenTemplates = seen
             save()
         }
@@ -183,14 +201,37 @@ final class WebProjectStore {
         }
     }
 
-    private func save() {
-        let json = JSONValue.object([
+    private func index(_ projects: [WebProject], selection: String?) -> String {
+        JSONValue.object([
             "projects": .array(projects.map { .object(["id": .string($0.id), "name": .string($0.name)]) }),
             "selection": selection.map { .string($0) } ?? .null,
             "seenTemplates": seenTemplates.map { .array($0.map { .string($0) }) } ?? .null,
-        ])
-        ShakerFiles.write(ShakerFiles.indexPath, json.encoded())
+        ]).encoded()
     }
+
+    private func save() {
+        let contents = index(projects, selection: selection)
+        #if canImport(ShakerWorkspace)
+        try? Data(contents.utf8).write(to: ShakerFiles.url(ShakerFiles.indexPath), options: .atomic)
+        #else
+        ShakerFiles.write(ShakerFiles.indexPath, contents)
+        #endif
+    }
+
+    #if canImport(ShakerWorkspace)
+    func saveCopy(named name: String, source: Data) throws -> WebProject {
+        let title = uniqueName(for: name)
+        let id = try ProjectCopies.save(source, in: ShakerFiles.root) { id in
+            let next = projects + [WebProject(id: id, name: title)]
+            let contents = index(next, selection: id)
+            try Data(contents.utf8).write(to: ShakerFiles.url(ShakerFiles.indexPath), options: .atomic)
+        }
+        let project = WebProject(id: id, name: title)
+        projects.append(project)
+        selection = id
+        return project
+    }
+    #endif
 
     func uniqueName(for title: String) -> String {
         let existing = Set(projects.map(\.name))
