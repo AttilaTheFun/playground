@@ -53,3 +53,13 @@ shaker environment lit.shaker --map none -o reset.shaker
 ```
 
 Pass a Radiance `.hdr` file to `--map` to embed your own [lighting](rendering.md#environment-lighting). The output remains self-contained.
+
+## Record a shot without replacing an entire clip
+
+For a document with an animation, pass the following edit array to `shaker edit`. It adds a horizontal move at two seconds. The first key on a new channel captures the object's base value at zero unless the edit itself is at zero. A second edit at the same time replaces that key. Omit `value` to remove it.
+
+```json
+[{"key":{"path":"vase","target":{"property":{"_0":"position.x"}},"time":2,"value":0.47}}]
+```
+
+A Swift client can use `Edit.keyCamera(time:camera:)` to insert a camera pose or remove it with nil. See [recording a shot](studio.md#record-a-shot) for the matching controls.

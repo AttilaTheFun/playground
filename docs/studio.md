@@ -79,3 +79,14 @@ Use Open → Watch for [Meridian](meridian.md), an animated skeleton pocket watc
 Use Open → Living room for the furnished interior. The 16∶9 button shows the camera framing used for the exported still. Choose Trace for soft shadows and Metal for interactive directional shadows. Scroll to Environment in the inspector to add [softboxes or an HDR panorama](rendering.md#environment-lighting). The software preview prioritizes speed and may show aliasing.
 
 Save keeps a version locally. Export → Project gives you a portable .shaker document for the [command line](automation.md). Export → GLB captures the visible pose, including simulated fragments, and PNG renders a 960 × 540 still. Use Open → Import to read a .shaker file from disk. It opens only after decoding and validating the scene. Source text in an imported document stays inert until you explicitly choose Build.
+
+## Record a shot
+
+In a desktop window, open the vase and scroll down the inspector. **Create clip** starts a four-second take. Keyframed playback takes priority over physics while the clip exists. Undo the clip creation to restore the simulation.
+
+1. Leave **Auto key** on. Drag the playhead to two seconds, choose Move and drag the red X handle. A pair of diamonds marks the original pose and the new key. Scrub between them.
+2. Orbit the view and choose **Key camera**. A later first key also captures the original scene camera at zero. **Follow camera** resumes the track after manual navigation.
+3. Switch between Camera and Object beside the arrow buttons. Use the arrows to seek exactly to the previous or next key. **Delete key** removes the current time from the camera or from all tracks on the selected object. Undo restores the whole operation.
+4. Save the take. Export Project keeps every track and the embedded Swift source. Animated GLB supports transforms and fixed-FOV camera motion. Use a PNG sequence for animated materials, lights and procedural shape changes.
+
+Auto key records gizmo movement, material and light sliders, and vase geometry when a live profile is not overriding it. System parameters and live Swift controls still change the base scene. Rotations use a single local axis per object, expressed as an unwrapped angle. Choose the same axis on later keys. Position and scale use independent channels. The timeline snaps to nearby keys and otherwise scrubs at 30 frames per second. Key controls appear when the center panel is at least 475 points wide.
