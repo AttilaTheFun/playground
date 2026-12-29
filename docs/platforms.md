@@ -61,3 +61,13 @@ AppKit, kept to the few lines that touch them:
 | --- | --- | --- |
 | `DesktopHost.swift` | `FoundationNetworking` | corelibs Foundation keeps URLSession there on Linux and Windows |
 | `DesktopHost.swift`, `ShakerWasmLoader.swift` | the loader's `.exe` and the Windows or Linux WasmKit app | Windows paths, and each system's own host |
+
+## Headless CLI
+
+The Bazel CLI includes the FTLS and WasmKit libraries. In
+`Sources/shaker/GameWorker.swift`, `SWIFT_PACKAGE` keeps the SwiftPM build
+usable without those dependencies. Its help and tool list omit game
+execution. Linux and macOS ignore SIGPIPE when talking to disposable
+workers. The loopback MCP listener uses Glibc on Linux and Darwin on
+macOS. Other hosts use stdio. On Linux, the FTLS child limits its address
+space with Glibc before reading source.

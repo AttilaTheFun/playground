@@ -124,7 +124,7 @@ and either the Swift source or a scene inspection. Pass the revision to
 the scene edits array. Reinspect after changes. Resolve conflicting edits
 before resubmitting. A scene also offers `render` for a PNG and `export_glb`
 for a binary model resource. These tools operate only on the selected
-entry. They do not execute Swift or perform Git operations. Launch the CLI
+entry. Scene tools and source edits never run Swift or perform Git operations. Launch the CLI
 directly for creation and run Git separately to review and commit changes.
 
 If the daemon restarts, call `initialize` again and inspect the new revision
@@ -136,3 +136,42 @@ inside the scene. Texture and environment data are inline. Each preview or
 GLB export runs in a child process on a snapshot of the document. If it
 takes longer than 15 seconds, Shaker stops the child and returns a tool
 error. For larger jobs run the one-shot commands directly.
+
+## Run a Swift game locally
+
+On Linux, build the CLI with `bazel build -c opt //:shaker`. The executable
+contains FTLS and WasmKit. It can run a single Swift file implementing the
+Shaker V1 game interface, including Slalom. The SwiftPM build of the CLI
+still offers scene tools and Swift editing only. Neither build falls back
+to LLVM to run a game.
+
+```sh
+shaker run Examples/Slalom/Main.swift --start --frames 90 --x 180 -o gate.png
+```
+
+The command prints JSON with eight state values, the final drawing commands,
+compiler time, reused function count and guest byte count. The optional
+PNG is a 360 × 600 preview with solid pixel edges. Its path must be new.
+The browser uses antialiasing, so compare state and drawing commands for
+exact replay.
+
+With MCP, open the same file, call `inspect` and pass its revision to
+`run`. This explicitly compiles and runs the Swift. Call `step` with
+`{"start":true,"frames":90,"x":180}` to play the same sequence, then
+`render` to see the PNG. Use 0–120 steps at 60 Hz, one by default. Omit
+`x` to release the pointer. Step batches only draw the final frame.
+
+Use `replace_source` or your editor to change the Swift, then call `run`
+with the new revision. The game keeps its eight state values. A failed
+build leaves the edited file on disk. The last good game stays available
+through `step` and `render`. Returned revisions identify the game that
+actually ran. Restart the session to discard its state and compiler cache.
+
+The CLI starts a child copy of itself with an empty environment. It feeds
+the compiler up to 64 KiB of Swift, checks the generated Wasm before
+instantiation, requires exact Float signatures and limits every export
+to 512 fuel units. No guest imports, linear memory, tables, start functions
+or WASI services are available. The Linux worker limits its address space
+to 512 MiB, including the compiler. Each request has five seconds. A timeout
+or worker crash discards the child. The host can reconstruct the last game
+from its source and validated state in a new worker.

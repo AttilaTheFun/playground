@@ -461,3 +461,19 @@ signing_tool_archive(
     sha256 = "672e682ef356bcd4ba2458f2b1feebda463cef57229110001c64dd58e4ce2997",
     url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/actool-linux-x86_64.tar.zst",
 )
+
+# Local Swift game compilation in the headless CLI. Match the web player.
+game_compiler = use_extension("//tools/shaker_game:compiler.bzl", "compiler")
+use_repo(game_compiler, "shaker_ftls")
+
+# Use Isomer's build and patch for the CLI's isolated Wasm interpreter.
+game_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+game_archive(
+    name = "shaker_wasmkit",
+    build_file = "@isomer//tools/wasmkit:BUILD.wasmkit.bazel",
+    patch_args = ["-p1"],
+    patches = ["@isomer//tools/patches:wasmkit_host_linking.patch"],
+    sha256 = "1bc11e9a46cdbd80ccaa22544c11afe25646983af16f4fb0475a11c1fb0c54ea",
+    strip_prefix = "WasmKit-0.5.0",
+    url = "https://github.com/swiftwasm/WasmKit/archive/refs/tags/0.5.0.tar.gz",
+)

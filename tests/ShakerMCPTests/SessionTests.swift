@@ -129,3 +129,117 @@ var shakerBinary: URL {
     _ = try fields(await tool(session, "inspect"))
   }
 }
+
+#if !SWIFT_PACKAGE
+  @Test func warmSwiftGameKeepsTheLastGoodRevision() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString + ".swift")
+    let swift = """
+      struct State {
+        var phase: Float
+        var score: Float
+        var x: Float
+        var a: Float
+        var b: Float
+        var c: Float
+        var d: Float
+        var e: Float
+      }
+      func shakerV1() -> Float { 1 }
+      func points() -> Float { return 2 }
+      func step(_ s: State, _ dt: Float, _ x: Float, _ down: Float) -> State {
+        var next: State = s
+        if down == 2 { next.phase = 1 }
+        if down == 1 { next.x = x }
+        if dt > 0 { next.score += points() }
+        return next
+      }
+      func draw(_ s: State, _ i: Float) -> State {
+        var mark: State = s
+        mark.phase = 0
+        if i == 0 { mark.phase = 1 }
+        return mark
+      }
+      """
+    try Data(swift.utf8).write(to: url)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let session = try AgentSession(url: url, executable: shakerBinary, games: true)
+    _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+    let initial = try fields(await tool(session, "inspect"))
+    let id = try #require(initial["revision"] as? String)
+    let first = try fields(await tool(session, "run", ["revision": id]))
+    #expect(first["marks"] as? Int == 1)
+    let play = try fields(await tool(session, "step", ["frames": 3, "start": true, "x": 50]))
+    #expect(play["state"] as? [Int] == [1, 6, 50, 0, 0, 0, 0, 0])
+    let invalid = try await tool(session, "step", ["frames": 121])
+    #expect(invalid["isError"] as? Bool == true)
+
+    let edit = swift.replacingOccurrences(of: "return 2", with: "return 3")
+    let saved = try fields(await tool(session, "replace_source", ["revision": id, "source": edit]))
+    let rev = try #require(saved["revision"] as? String)
+    let stale = try await tool(session, "run", ["revision": id])
+    #expect(stale["isError"] as? Bool == true)
+    let warm = try fields(await tool(session, "run", ["revision": rev]))
+    #expect((warm["reusedFunctions"] as? Int ?? 0) > 0)
+    #expect(warm["state"] as? [Int] == play["state"] as? [Int])
+    var score = 6
+    for bad in [
+      "func incomplete(",
+      edit.replacingOccurrences(of: "mark.phase = 1", with: "mark.phase = 4"),
+      edit.replacingOccurrences(of: "return next", with: "while true {}\nreturn next"),
+      edit.replacingOccurrences(of: "return next", with: "next.x = 0 / 0\nreturn next"),
+      edit.replacingOccurrences(of: "_ down: Float", with: "_ down: Double"),
+    ] {
+      try Data(bad.utf8).write(to: url, options: .atomic)
+      let check = try fields(await tool(session, "inspect"))
+      let failed = try await tool(
+        session, "run", ["revision": try #require(check["revision"] as? String)])
+      #expect(failed["isError"] as? Bool == true)
+      let resumed = try fields(await tool(session, "step"))
+      score += 3
+      #expect(resumed["revision"] as? String == rev)
+      #expect(resumed["state"] as? [Int] == [1, score, 50, 0, 0, 0, 0, 0])
+    }
+    let image = try content(await tool(session, "render"))
+    let data = try #require(image["data"] as? String)
+    #expect(Data(base64Encoded: data)?.starts(with: [137, 80, 78, 71]) == true)
+  }
+#endif
+
+@Test func sharedWebRefusals() throws {
+  struct Cases: Decodable {
+    let sections: [[UInt8]]
+    let marks: [[Float?]]
+    let states: [[Float?]]
+    let markCount: Int
+  }
+  let url: URL
+  if ProcessInfo.processInfo.environment["TEST_SRCDIR"] != nil {
+    url = shakerBinary.deletingLastPathComponent().appendingPathComponent(
+      "tests/remix/Refusals.json")
+  } else {
+    url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("remix/Refusals.json")
+  }
+  let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: url))
+  for suffix in cases.sections {
+    #expect(throws: (any Error).self) {
+      try GameFrame.checkModule([0, 97, 115, 109, 1, 0, 0, 0] + suffix)
+    }
+  }
+  let zero = [Float](repeating: 0, count: 8)
+  func frame(_ state: [Float], _ marks: [[Float]]) throws -> GameFrame {
+    try GameFrame(state: state, marks: marks, compileMS: 0, reusedFunctions: 0, wasmBytes: 0)
+  }
+  for mark in cases.marks {
+    #expect(throws: (any Error).self) { try frame(zero, [mark.map { $0 ?? .nan }]) }
+  }
+  for state in cases.states {
+    #expect(throws: (any Error).self) { try frame(state.map { $0 ?? .nan }, []) }
+  }
+  let mark: [Float] = [1, 0, 0, 0, 1, 1, 0, 0]
+  #expect(throws: (any Error).self) {
+    try frame(zero, Array(repeating: mark, count: cases.markCount))
+  }
+  _ = try frame(zero, Array(repeating: mark, count: 512))
+}
