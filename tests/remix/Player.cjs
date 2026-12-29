@@ -141,6 +141,31 @@ async function exercise() {
         await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
         assert.deepEqual(errors,[]);
 
+        // A pinned, read-only Gist. The GitHub API is simulated here so
+        // the test stays offline and cannot depend on a personal token.
+        const gist = await browser.newPage();
+        const revision = "abcd12345/" + "e".repeat(40);
+        const calls = [];
+        await gist.route("https://api.github.com/**", async route => {
+            const request = route.request();
+            calls.push([request.url(),request.method(),request.headers().authorization]);
+            await route.fulfill({
+                headers:{"access-control-allow-origin":"*"},
+                json:{files:{"Main.swift":{content:modified}},owner:{login:"<img src=/probe>"}}
+            });
+        });
+        await gist.goto(base+"#gist="+revision);
+        await gist.waitForFunction(() => !document.querySelector("#start").disabled);
+        assert.deepEqual(calls,[["https://api.github.com/gists/"+revision,"GET",undefined]]);
+        assert.equal(await gist.inputValue("#code"),modified);
+        assert.equal(await gist.locator("img").count(),0);
+        assert.equal(await gist.innerText("#author"),"Gist · @<img src=/probe>");
+        await gist.goto(base+"#gist=abcd12345/latest");
+        await gist.waitForSelector("#error:visible");
+        assert.match(await gist.innerText("#error"),/pinned revision/);
+        assert.equal(calls.length,1);
+        await gist.close();
+
         tamper = true;
         const invalid = await browser.newPage();
         await invalid.goto(base);
