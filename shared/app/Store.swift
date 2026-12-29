@@ -192,6 +192,17 @@ final class WebProjectStore {
         ShakerFiles.write(ShakerFiles.indexPath, json.encoded())
     }
 
+    func uniqueName(for title: String) -> String {
+        let existing = Set(projects.map(\.name))
+        var name = title
+        var suffix = 2
+        while existing.contains(name) {
+            name = title + " (\(suffix))"
+            suffix += 1
+        }
+        return name
+    }
+
     @discardableResult
     func create(named name: String, template: WebTemplate, select: Bool = true) -> WebProject {
         let project = WebProject(id: UUID().uuidString, name: name)
