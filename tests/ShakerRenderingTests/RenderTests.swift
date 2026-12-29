@@ -166,6 +166,19 @@ private func hdrHeader(_ w: Int, _ h: Int) -> Data {
     #expect(throws: SceneError.self) { try EnvironmentMap.softboxes(intensity: -1) }
 }
 
+@Test func legacyHDRRepeatsPixelsWithinEachScanline() throws {
+    let pixel = Data([128, 64, 32, 130])
+    let flat = try EnvironmentMap(hdr: hdrHeader(2, 1) + pixel + pixel)
+    var legacy = hdrHeader(258, 129)
+    // 256 copies encoded with a zero low byte, then another literal.
+    for _ in 0..<129 { legacy.append(pixel + Data([1, 1, 1, 0, 1, 1, 1, 1]) + pixel) }
+    #expect(try EnvironmentMap(hdr: legacy) == flat)
+    #expect(try EnvironmentMap(hdr: hdrHeader(2, 1) + pixel + Data([1, 1, 1, 1])) == flat)
+    for payload in [Data([1, 1, 1, 1]) + pixel, pixel + Data([1, 1, 1, 2]), pixel + Data([1, 1, 1, 0])] {
+        #expect(throws: SceneError.self) { try EnvironmentMap(hdr: hdrHeader(2, 1) + payload) }
+    }
+}
+
 @Test func brightSubpixelSurvivesAndSeamWraps() throws {
     var input = hdrHeader(512, 256)
     var pixels = Data(repeating: 0, count: 512 * 256 * 4)
