@@ -41,7 +41,7 @@
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
 #
 # Then, by hand: `gh release upload <tag> shaker-site.tar.gz` (before
-# the release is published, or `gh workflow run build.yml -f run=pages -f tag=<tag>` after). On a Mac or in
+# the release is published, or `gh workflow run build.yml -f run=pages -f tag=<tag>` after). Run in
 # CI's Linux container.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -81,6 +81,8 @@ output_of() {
 }
 SITE="$(output_of "$SITE_TARGET" index.html)"; SDK_OUT="$(output_of "$SDK_TARGET" manifest.json)"
 [ -f "$SITE/index.html" ] && [ -f "$SITE/app/index.html" ] || { echo "no site at $SITE" >&2; exit 1; }
+[ -f "$SITE/play/index.html" ] && [ -d "$SITE/runtime/ftls" ] || {
+    echo "Missing the Swift player. Package the release site on Linux." >&2; exit 1; }
 [ -f "$SDK_OUT/manifest.json" ] || { echo "no Shaker SDK at $SDK_OUT" >&2; exit 1; }
 if [ -z "$SLICE" ]; then
     # rules_swift's wasm SDK repository (named for the host: _xcode on a Mac).
