@@ -254,7 +254,7 @@ struct Article: View {
                 "Experiment with the original Shaker landing page as a single SwiftUI file. Change the headline or the counter and run your own version. The full site uses Isomer’s shared navigation and documentation browser."
             )
             template("This website")
-            source("web/splash_web_application/Website.swift")
+            source("web/splash_web_application/Splash.swift")
         }
         if id == "meridian" || id == "living-room" || id == "countertop" {
             Destination("Open Shaker", site.url("app/"), filled: true)
