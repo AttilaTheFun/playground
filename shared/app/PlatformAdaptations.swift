@@ -147,6 +147,12 @@ struct BuiltInCodeEditor: View {
     @Binding var text: String
     let fileName: String
 
+    #if os(Linux)
+    // Remove with the Isomer Linux text input fix. In 0.86.1 a focused
+    // editor copies only the first 1,023 bytes into a C string.
+    private var readOnly: Bool { text.utf8.count > 1000 || text.utf8.contains(0) }
+    #endif
+
     var body: some View {
         #if os(WASI)
         if ProcessInfo.processInfo.environment["ISOMER_RENDERER_ACTIVE"] == "MetalRenderer" {
@@ -156,6 +162,21 @@ struct BuiltInCodeEditor: View {
         } else {
             CodeEditor(text: $text, fileName: fileName)
                 .accessibilityIdentifier("editor")
+        }
+        #elseif os(Linux)
+        if readOnly {
+            VStack(alignment: .leading) {
+                Text("Read-only on Linux. This editor can safely edit up to 1,000 bytes without null characters.")
+                    .font(.footnote)
+                ScrollView {
+                    Text(text.replacingOccurrences(of: "\0", with: "␀")).font(.system(size: 13, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        } else {
+            // Reject late input if an external refresh replaced the file.
+            TextEditor(text: Binding(get: { text }, set: { if !readOnly { text = $0 } }))
+                .font(.system(size: 13, design: .monospaced))
         }
         #else
         TextEditor(text: $text).font(.system(size: 13, design: .monospaced))
