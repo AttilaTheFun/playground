@@ -52,6 +52,9 @@ final class Session {
     var traceSamples = 8
     var traceBounces = 2
     var usesHardware: Bool { hasGPU && !software }
+    #if os(macOS)
+        @ObservationIgnored let nativeScene = MacScene()
+    #endif
     var sceneBuffer = ""
     var savedScript = ""
     var scriptDiagnostic = ""

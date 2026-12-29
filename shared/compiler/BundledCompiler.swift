@@ -29,6 +29,7 @@ struct CompilerSDK {
     var archives: [URL]
     /// The hosts' entries (isomer 0.31's SDKs list them): exported, the
     /// rest dead-stripped; nil exports everything.
+    var maximumMemoryBytes: Int?
     var exports: [String]?
     /// Clang modules the SDK's Swift modules import (module map + headers).
     var clangModuleMaps: [URL] = []
@@ -132,8 +133,8 @@ struct BundledToolchain {
     }
 
     /// Compiles `files` (whole-module) and links the reactor; its bytes.
-    func compile(files: [URL], sdk: CompilerSDK, run: Run) throws -> Data {
-        let work = URL(fileURLWithPath: NSTemporaryDirectory())
+    func compile(files: [URL], sdk: CompilerSDK, temporaryRoot: URL? = nil, run: Run) throws -> Data {
+        let work = (temporaryRoot ?? URL(fileURLWithPath: NSTemporaryDirectory()))
             .appendingPathComponent("shaker-build-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
