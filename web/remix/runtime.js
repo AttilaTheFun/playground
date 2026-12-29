@@ -118,7 +118,12 @@ export function gameWorker() {
                 marks.push(...mark);
             }
             throw Error("Too many drawing commands");
-        } catch (e) { postMessage({error:e.message}); }
+        } catch (e) {
+            const message = e instanceof WebAssembly.RuntimeError
+                ? "Swift trapped or exceeded its work limit. Reduce loops and nested calls (512 steps per call)."
+                : e.message;
+            postMessage({error:message});
+        }
     };
 }
 

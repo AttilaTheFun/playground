@@ -76,7 +76,9 @@ HTML. The compiler bytes are checked on every load. The pinned compiler reactor 
 The compiler and game each run in a Worker inside a separate sandboxed
 frame with an opaque origin, a restrictive content policy and a private
 message port. The guest has no imports, memory, table, filesystem or
-network. One guest instance runs with fresh fuel on each call. The parent accepts
+network. One guest instance runs with fresh fuel on each call.
+Each exported call gets 512 units. Entering a function or visiting a loop
+header spends one unit. Split expensive work across frames. The parent accepts
 only bounded numeric frames, with at most 512 marks. A candidate must
 draw a valid frame before it can replace the active module. A later trap
 pauses the game. The editor remains available.

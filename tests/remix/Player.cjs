@@ -112,6 +112,18 @@ async function exercise() {
             assert.deepEqual(failures,[]);
         }
 
+        // Force a trap after publication, then repair the Swift. The
+        // zero-delta candidate check succeeds but the first real tick fails.
+        await page.tap("#remix");
+        const expensive = original.replace("next.time += dt",
+            "if pressed == 2 { next.time += wrap(513, 1) }");
+        await submit(expensive);
+        await page.tap("#start");
+        await page.waitForSelector("#error:visible");
+        assert.match(await page.innerText("#error"), /Game paused.*512/);
+        await page.tap("#remix");
+        await submit(original);
+        assert.equal(await page.innerText("#start"),"Start run");
         await page.tap("#source");
         const download = page.waitForEvent("download");
         await page.tap("#save");
