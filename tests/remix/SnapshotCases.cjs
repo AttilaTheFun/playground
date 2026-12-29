@@ -57,7 +57,7 @@ module.exports = async function snapshotCases(page) {
         {},{minor:1,shape},
         {pages:2},{extra:true},{duplicate:true},{missingElse:true},
         {write:8456},{mask:0},{value:2},{write:8192},
-        {minor:2},{minor:0,shape},{minor:1,shape:shape.slice(0,1)},
+        {minor:3},{minor:0,shape},{minor:1,shape:shape.slice(0,1)},
         {minor:1,shape:[...shape,shape[1]]},
         {minor:1,shape:[record(28,5,[2,1]),shape[1]]}
     ].map(fixture);
@@ -75,15 +75,29 @@ module.exports = async function snapshotCases(page) {
         try {
             for (const bytes of cases) {
                 const first=await call({wasm:Uint8Array.from(bytes)});
-                if (first.error) {results.push("rejected plan"); continue;}
+                if (first.error) {results.push("plan: "+first.error); continue;}
                 const event=first.tree.bindings[0];
                 if (event.id!==0xf000000000000007n) throw Error("Lost node identity");
                 const tap=await call({event,previous:first});
-                results.push(tap.error?"rejected action":tap.state[0].value===1n?"ok":"bad write");
+                results.push(tap.error?"action: "+tap.error:tap.state[0].value===1n?"ok":"bad write");
             }
         } finally {worker.terminate();URL.revokeObjectURL(url);}
         return results;
     },cases);
-    assert.deepEqual(results,["ok","ok",...Array(4).fill("rejected plan"),
-        ...Array(4).fill("rejected action"),...Array(5).fill("rejected plan")]);
+    assert.deepEqual(results,[
+        "ok","ok",
+        "plan: Expected one fixed Wasm page",
+        "plan: Unexpected SwiftUI exports",
+        "plan: Duplicate SwiftUI node",
+        "plan: Unexpected end of SwiftUI conditional",
+        "action: Unexpected SwiftUI action write",
+        "action: Unexpected SwiftUI action write",
+        "action: Invalid SwiftUI state",
+        "action: Unexpected SwiftUI action write",
+        "plan: Unsupported SwiftUI version",
+        "plan: Unsupported SwiftUI record",
+        "plan: Missing shape fill",
+        "plan: Unexpected shape fill",
+        "plan: Unexpected corner radius"
+    ]);
 };
