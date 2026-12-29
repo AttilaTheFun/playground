@@ -83,6 +83,8 @@ public enum Edit: Equatable, Codable, Sendable {
     case camera(Camera)
     case environment(EnvironmentMap?)
     case animate(Clip?)
+    case key(path: String, target: Track.Target, time: Float, value: Float?)
+    case keyCamera(time: Float, camera: Camera?)
 
     public func apply(to document: inout Document) throws {
         switch self {
@@ -122,6 +124,14 @@ public enum Edit: Equatable, Codable, Sendable {
         case .environment(let map): document.scene.environment = map
         case .camera(let camera): document.scene.camera = camera
         case .animate(let clip): document.animation = clip
+        case .key(let path, let target, let time, let value):
+            guard var clip = document.animation else { throw SceneError.invalidField("animation") }
+            try clip.key(path: path, target: target, time: time, value: value, in: document.scene)
+            document.animation = clip
+        case .keyCamera(let time, let value):
+            guard var clip = document.animation else { throw SceneError.invalidField("animation") }
+            try clip.keyCamera(at: time, camera: value, in: document.scene)
+            document.animation = clip
         }
     }
 }
