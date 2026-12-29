@@ -55,3 +55,33 @@ player_pages = rule(
         "reactor": attr.label(allow_single_file = True, mandatory = True),
     },
 )
+
+def _site_with_player_impl(ctx):
+    output = ctx.actions.declare_directory(ctx.label.name)
+    inputs = [ctx.file.site, ctx.file.manifest]
+    args = ctx.actions.args()
+    args.add("--site", ctx.file.site.path)
+    args.add("--output", output.path)
+    args.add("--manifest", ctx.file.manifest)
+    if ctx.file.player:
+        args.add("--player", ctx.file.player.path)
+        inputs.append(ctx.file.player)
+    ctx.actions.run(
+        executable = ctx.executable._builder,
+        inputs = inputs,
+        outputs = [output],
+        arguments = [args],
+        mnemonic = "ShakerSite",
+        progress_message = "Checking the complete Shaker site",
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+site_with_player = rule(
+    implementation = _site_with_player_impl,
+    attrs = {
+        "site": attr.label(allow_single_file = True, mandatory = True),
+        "player": attr.label(allow_single_file = True),
+        "manifest": attr.label(allow_single_file = True, default = "//tools/shaker_game:pages.sha256"),
+        "_builder": attr.label(executable = True, cfg = "exec", default = "//tools/shaker_game:combine_player"),
+    },
+)

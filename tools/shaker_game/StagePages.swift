@@ -10,7 +10,6 @@ struct StagePages: ParsableCommand {
     @Option var manifest: String
     @Argument var sources: [String]
 
-    struct Pin: Decodable { let reactorSHA256: String }
 
     func run() throws {
         let files = FileManager.default
@@ -29,7 +28,7 @@ struct StagePages: ParsableCommand {
             }
             try data.write(to: play.appendingPathComponent(name), options: .withoutOverwriting)
         }
-        let pin = try JSONDecoder().decode(Pin.self, from: Data(contentsOf: play.appendingPathComponent("ftls.json")))
+        let pin = try JSONDecoder().decode(PlayerInventory.Pin.self, from: Data(contentsOf: play.appendingPathComponent("ftls.json")))
         let digest = pin.reactorSHA256
         guard digest.count == 64, digest.allSatisfy({ "0123456789abcdef".contains($0) }) else {
             throw ValidationError("Invalid FTLS digest")
@@ -38,27 +37,6 @@ struct StagePages: ParsableCommand {
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(contentsOf: URL(fileURLWithPath: reactor)).write(to: folder.appendingPathComponent("ftls.wasm"))
 
-        // Compare the complete inventory, including relative paths, to the
-        // reviewed manifest. Only hash files we just staged.
-        let paths = try files.subpathsOfDirectory(atPath: root.path).filter {
-            var directory: ObjCBool = false
-            return files.fileExists(atPath: root.appendingPathComponent($0).path, isDirectory: &directory)
-                && !directory.boolValue
-        }.sorted()
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sha256sum")
-        process.currentDirectoryURL = root
-        process.arguments = ["--"] + paths
-        process.standardOutput = pipe
-        try process.run()
-        let actual = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        let expected = try Data(contentsOf: URL(fileURLWithPath: manifest))
-        let runtimeLine = Data("\(digest)  runtime/ftls/\(digest)/ftls.wasm\n".utf8)
-        guard process.terminationStatus == 0, actual == expected, actual.range(of: runtimeLine) != nil else {
-            throw ValidationError("Player differs from the reviewed inventory. Actual files\n" +
-                                  String(decoding: actual, as: UTF8.self))
-        }
+        try PlayerInventory.check(root, folders: [""], manifest: manifest)
     }
 }
