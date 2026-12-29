@@ -419,7 +419,22 @@ struct ProjectView: View {
     /// The page the host serves the build at, while the web-run sheet is up.
     @State private var webRun: URL?
 
-    var body: some View {
+    private var agent: some View {
+        AgentView(
+            messages: session.messages.map(TranscriptMessage.init),
+            activity: session.activity,
+            error: session.error,
+            emptyBody: "Describe a screen or an app. The agent writes the SwiftUI, compiles it here, fixes errors, and runs it.",
+            emptyFootnote: "Model: \(WebSettings.model)",
+            draft: $draft,
+            placeholder: "Describe the app…",
+            busy: session.busy,
+            send: send,
+            stop: { session.cancel() })
+    }
+
+    private var projectContent: some View {
+        #if canImport(ShakerStudio)
         Group {
             if ShakerHost.service?.supports("local-preview") == true {
                 VStack(alignment: .leading, spacing: 16) {
@@ -441,19 +456,16 @@ struct ProjectView: View {
                         .font(.footnote).foregroundColor(.secondary)
                 }.padding(20)
             } else {
-                AgentView(
-                    messages: session.messages.map(TranscriptMessage.init),
-                    activity: session.activity,
-                    error: session.error,
-                    emptyBody: "Describe a screen or an app. The agent writes the SwiftUI, compiles it here, fixes errors, and runs it.",
-                    emptyFootnote: "Model: \(WebSettings.model)",
-                    draft: $draft,
-                    placeholder: "Describe the app…",
-                    busy: session.busy,
-                    send: send,
-                    stop: { session.cancel() })
+                agent
             }
         }
+        #else
+        agent
+        #endif
+    }
+
+    var body: some View {
+        projectContent
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { showEditor = true } label: { Image(systemName: "pencil") }
@@ -626,6 +638,13 @@ extension TranscriptMessage {
 /// (⌘,), which has no Done.
 public struct ShakerSettings: View {
     let hasProjects: Bool
+    private var showsAgentSettings: Bool {
+        #if canImport(ShakerStudio)
+        hasProjects && ShakerHost.service?.supports("local-preview") != true
+        #else
+        hasProjects
+        #endif
+    }
     /// In the Mac's Settings window, not a sheet.
     let inWindow: Bool
     @Environment(\.dismiss) private var dismiss
@@ -731,7 +750,7 @@ public struct ShakerSettings: View {
                         Text("Links your OpenRouter account: the agent's usage is billed to it. Or paste a key below.")
                     }
                 }
-                if hasProjects, ShakerHost.service?.supports("local-preview") != true {
+                if showsAgentSettings {
                     Section {
                         TextField("OpenRouter API key (sk-or-…)", text: $key)
                             .plainTextEntry()
