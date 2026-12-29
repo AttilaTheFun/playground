@@ -59,12 +59,18 @@ import Testing
     var mixed = binary
     mixed[80] = 2
     mixed.append(Data(repeating: 0, count: 50))
+    let nan: [UInt8] = [0, 0, 192, 127]
+    mixed.replaceSubrange(84..<88, with: nan)
+    mixed.replaceSubrange(134..<138, with: nan)
     let result = try ModelFile.readSTL(mixed)
+    mixed.replaceSubrange(96..<100, with: nan)
+    #expect(throws: ModelReadError.self) { try ModelFile.readSTL(mixed) }
     #expect(result.skipped == 1)
     #expect(try result.model.mesh() == a.mesh())
     let flat = source.replacingOccurrences(of: "1000", with: "0")
     #expect(throws: ModelReadError.self) { try ModelFile.stl(Data(flat.utf8)) }
-    let both = try ModelFile.readSTL(Data((flat + "\n" + source).utf8))
+    let text = (flat + "\n" + source).replacingOccurrences(of: "normal 0 0 1", with: "normal nan nan nan")
+    let both = try ModelFile.readSTL(Data(text.utf8))
     #expect(both.skipped == 1)
     #expect(try both.model.mesh()?.triangleCount == 1)
     let b = try ModelFile.stl(binary)
