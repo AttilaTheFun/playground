@@ -34,6 +34,7 @@ site_pages(
         "downloads": ("Native apps", "Install Shaker on Mac, iPhone, iPad and Android. Bring projects over from Playground."),
     },
     examples = {
+        "slalom": ("Slalom", "Ski through the gates, change the Swift while you play and share your version as a link."),
         "meridian": ("Meridian", "A mechanical watch built from procedural gears and animated with a 12-second clip."),
         "living-room": ("Sunday afternoon", "Assemble a furnished living room from reusable Swift components."),
         "countertop": ("Countertop", "Change the mass and breaking energy of a ceramic vase."),

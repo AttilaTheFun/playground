@@ -54,6 +54,7 @@ async function main() {
         }
         const links=await visit("")
         assert.ok(links.includes(base+"app/"))
+        assert.ok(links.includes(base+"play/"))
         assert.ok(links.includes(base+"documentation/downloads/"))
         await page.getByText("Room",{exact:true}).click()
         await page.waitForFunction(()=>[...document.links].some(a=>a.innerText.includes("Explore") &&
@@ -63,6 +64,8 @@ async function main() {
 
         const quick=await visit("quick-start/")
         assert.ok(quick.includes(base+"app/?ISO_SHAKER_TEMPLATE=Counter"))
+        assert.ok(quick.includes(base+"play/"))
+        assert.ok(quick.includes(base+"examples/slalom/"))
         for(const section of ["documentation","examples"]) {
             await visit(section+"/")
             const entries=await readdir(resolve(root,section),{withFileTypes:true})
@@ -75,6 +78,11 @@ async function main() {
                 }
                 const text=await page.locator("body").innerText()
                 assert.doesNotMatch(text,/Couldn’t load|Page unavailable|Unknown member/)
+                if (entry.name==="slalom") {
+                    assert.ok(links.includes(base+"play/"))
+                    assert.ok(links.includes("https://github.com/AttilaTheFun/shaker/blob/main/Examples/Slalom/Main.swift"))
+                    assert.match(text,/entire Swift file/)
+                }
                 if (entry.name==="counter") {
                     await page.getByText("Tap me",{exact:true}).click()
                     await page.getByText("Tapped 1 times").waitFor()

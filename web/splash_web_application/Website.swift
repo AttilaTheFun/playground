@@ -74,7 +74,7 @@ struct Welcome: View {
                 .accessibilityAddTraits(.isHeader).accessibilityHeading(.h1)
                 .fixedSize(horizontal: false, vertical: true)
             Text(
-                "Shaker is a Swift editor and 3D studio. Build an app, furnish a room or animate a watch. Your Swift compiler runs on your device."
+                "Build a Swift app, animate a 3D scene or remix a game right in your browser. Shaker compiles the Swift on your device."
             )
             .font(.system(size: 18)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
@@ -82,8 +82,12 @@ struct Welcome: View {
                 Destination("Quick Start", site.url("quick-start/"), filled: false)
             }
             VStack(alignment: .leading, spacing: 4) {
+                Destination("Play and remix Slalom →", site.url("play/"))
+                Text("Play links include the whole Swift source. Keep private code out of shared games.")
+                    .font(.system(size: 14)).lineSpacing(3).opacity(0.76)
+                    .fixedSize(horizontal: false, vertical: true)
                 Destination("Download native apps ↓", site.url("documentation/downloads/"))
-                Text("Mac, iPhone, iPad and Android. 3D Studio is available on Mac and in desktop browsers.")
+                Text("Write Swift on Mac, iPhone, iPad and Android. Use 3D Studio on Apple devices or in a desktop browser.")
                     .font(.system(size: 14)).lineSpacing(3).opacity(0.76).fixedSize(
                         horizontal: false, vertical: true)
             }
