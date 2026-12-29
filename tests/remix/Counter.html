@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counter</title>
+<main id="play">
+    <h1>Counter</h1>
+    <section id="screen">
+        <h2>Hello from Isomer!</h2>
+        <p>Tapped 0 times</p>
+        <button>Tap me</button>
+    </section>
+</main>
+<script>
+let count = 0;
+const label = document.querySelector("p");
+document.querySelector("button").onclick = () => {
+    count++;
+    label.textContent = "Tapped "+count+" times";
+};
+performance.mark("shaker:ready");
+</script>
+</html>

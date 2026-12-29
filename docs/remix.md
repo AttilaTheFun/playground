@@ -13,6 +13,13 @@ fresh project on its first successful **Run**, even if it has the same
 source or screen name. Until then **Play** still shows the previous build
 and sharing is disabled. Edits within a project keep compatible state.
 
+A dot beside Main.swift means the text has changed since you opened it.
+Undoing back to the original clears the dot. **Run** updates the preview,
+and **Save** starts a download. Neither changes the open file. Check that
+your download finished before leaving. The player asks before replacing
+edits with another project link in the same tab. Browsers may skip the
+warning when closing a tab, especially on phones.
+
 **Share** previews the
 running source before copying or sending a link. The link contains the
 complete gzip-compressed Swift file in its URL fragment. Anyone with the
@@ -20,6 +27,20 @@ link can read it. Keep private information out of it, and save a file for
 anything you need to keep. Some messaging services truncate long URLs.
 The server receives the path, while the browser decodes the fragment.
 Reloading the original link starts from the original source.
+
+## Link formats
+
+The player accepts both the original links and their explicit version 1 forms.
+
+| Content | Original | Version 1 |
+| --- | --- | --- |
+| Gzip Swift source in unpadded base64url | `#swift=DATA` | `#v=1&swift=DATA` |
+| One pinned Gist revision | `#gist=ID/REVISION` | `#v=1&gist=ID/REVISION` |
+
+Each link carries one project. The version describes the link format, independently
+of the compiler revision. Unknown versions stop before a Gist request or build.
+Keep emitting original links until the deployed player accepts the new format.
+Test both forms on the live site before changing the native share sheet.
 
 ## Scope
 
@@ -165,10 +186,19 @@ from navigation start or, for an edit, from Run. `compile` is just
 the FTLS compilation duration. `ready` ends when the player publishes
 the build. `handled` ends at the first observable response to a
 programmatic click, when the Slalom score appears or the counter changes.
-This excludes physical input latency and display scanout.
+This excludes physical input latency and display scanout. Set
+`SHAKER_EDIT_PAUSE_MS=250` to leave a quarter second between editing and
+Run. The default is zero. The pause is excluded from the edit time and
+recorded separately as `editPauseMs`.
 
 `bytes` sums compressed response bodies actually sent by the loopback
-server. The Counter source travels in the URL fragment, whose size appears
+server. For a lower bound, the test also loads a tiny trusted HTML and JavaScript
+Counter twice in a fresh tab in the same context. It uses the same
+programmatic click and waits for the same label change. It has no editor,
+Swift compiler or isolation boundary. Its compile time is recorded as
+null. Only the timing server offers this file.
+
+The Counter source travels in the URL fragment, whose size appears
 separately in `counterFragmentBytes`. The output includes raw samples,
 medians and the browser version. A cold context still uses a running
 browser and a local server. Network and phone timings will differ.
@@ -255,6 +285,15 @@ bootstrap changes, hash the UTF-8 bytes of the exact script body,
 including the parentheses around the sandbox function and the final
 invocation, and update index.html. Each frame has a second policy with
 no network access. Its worker receives host code over a private channel.
+
+The compiler worker can start while the browser downloads FTLS. Only
+after verifying its digest does the player transfer the buffer to that
+worker. When you edit a running project, the player can start a fresh
+preview worker for the next Run. It receives no project code or state
+until Run. Reverting the edit, closing the editor, choosing another file
+or leaving it idle for 30 seconds discards that worker. Switching between
+game and SwiftUI code requires a different worker.
+
 The browser suite exercises both policies and the guest's work limit,
 including an endless loop supplied in a source link. It checks literal
 markup in file names, screen text, Swift, project names and a simulated

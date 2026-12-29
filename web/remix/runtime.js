@@ -165,7 +165,7 @@ function sandbox() {
         URL.revokeObjectURL(url);
         worker.onerror = () => port.postMessage({fatal:"The isolated Swift worker stopped or is unsupported in this browser."});
         worker.onmessage = e => port.postMessage(e.data);
-        port.onmessage = e => worker.postMessage(e.data);
+        port.onmessage = e => worker.postMessage(e.data, e.data.bytes instanceof ArrayBuffer ? [e.data.bytes] : []);
         port.postMessage({connected:true});
     }, {once:true});
 }
@@ -206,11 +206,12 @@ function channel(program) {
                 }
                 else resolve(data);
             };
-            if (message) port1.postMessage(message);
+            // Move the verified reactor to the compiler without two full copies.
+            if (message) port1.postMessage(message, message.bytes instanceof ArrayBuffer ? [message.bytes] : []);
         });
     }
     const connected = exchange(null, 5000);
-    return {close, get closed(){return closed}, async send(message, timeout) {
+    return {close, ready:connected, get closed(){return closed}, async send(message, timeout) {
         await connected;
         return exchange(message,timeout);
     }};
@@ -234,12 +235,36 @@ export function validateFrame({state,frame}) {
 export class Player {
     #compiler;
     #active;
+    #program;
+    #spare;
+    #idle;
     #generation = 0;
     #snapshot;
     #state = Array(8).fill(0);
     #pending = false;
 
+    // Prepare only trusted worker code. No Swift, Wasm or state is sent
+    // before Run, and no worker ever hosts two revisions.
+    prepareEdit() {
+        if (!this.#active || this.#active.closed) return;
+        if (!this.#spare) {
+            const spare = this.#spare = channel(this.#program);
+            spare.ready.catch(() => {
+                if (this.#spare === spare) this.cancelEdit();
+            });
+        }
+        clearTimeout(this.#idle);
+        this.#idle = setTimeout(() => this.cancelEdit(),30000);
+    }
+
+    cancelEdit() {
+        clearTimeout(this.#idle);
+        this.#spare?.close();
+        this.#spare = undefined;
+    }
+
     close() {
+        this.cancelEdit();
         ++this.#generation;
         this.#active?.close();
         this.#compiler?.close();
@@ -247,27 +272,49 @@ export class Player {
         this.#state = Array(8).fill(0);
     }
 
+    async #startCompiler(id) {
+        // The blank compiler worker can start while the browser fetches
+        // and hashes FTLS. Only verified bytes cross the frame boundary.
+        const compiler = channel(compileWorker);
+        try {
+            const [bytes] = await Promise.all([loadCompiler(),compiler.ready]);
+            if (id !== this.#generation) return;
+            await compiler.send({bytes}, 10000);
+            if (id === this.#generation) this.#compiler = compiler;
+        } finally {
+            if (this.#compiler !== compiler) compiler.close();
+        }
+    }
+
     async build(source,{reset=false}={}) {
         const id = ++this.#generation;
         if (new TextEncoder().encode(source).length > sourceLimit) throw Error("Swift source exceeds 64 KiB");
-        if (!this.#compiler || this.#compiler.closed) {
-            const bytes = await loadCompiler();
-            if (id !== this.#generation) return;
-            this.#compiler = channel(compileWorker);
-            await this.#compiler.send({bytes}, 10000);
-        }
         const screen = /^\s*import[ \t]+SwiftUI\b/m.test(source);
-        const {wasm,ms} = await this.#compiler.send({source,screen},5000);
-        const worker = screen ? (await import("./snapshot.js")).snapshotWorker : gameWorker;
+        const [renderer] = await Promise.all([
+            screen ? import("./snapshot.js") : null,
+            !this.#compiler || this.#compiler.closed ? this.#startCompiler(id) : null,
+        ]);
         if (id !== this.#generation) return;
-        const candidate = channel(worker);
+        const program = screen ? renderer.snapshotWorker : gameWorker;
+        // A change of project type needs a different validator.
+        const prepared = program === this.#program && this.#spare && !this.#spare.closed
+            ? this.#spare : undefined;
+        if (prepared) this.#spare = undefined;
+        this.cancelEdit();
+        const candidate = prepared ?? channel(program);
         try {
+            // Isolating the next preview can overlap Swift compilation.
+            const [{wasm,ms}] = await Promise.all([
+                this.#compiler.send({source,screen},5000), candidate.ready,
+            ]);
+            if (id !== this.#generation) {candidate.close();return;}
             const sample = screen
                 ? await candidate.send({wasm, previous:reset ? undefined : this.#snapshot},2000)
                 : validateFrame(await candidate.send({wasm, state:this.#state, dt:0, x:0, down:0},2000));
             if (id !== this.#generation) {candidate.close();return;}
             this.#active?.close();
             this.#active = candidate;
+            this.#program = program;
             this.#snapshot = screen ? sample : undefined;
             this.#state = screen ? Array(8).fill(0) : sample.state;
             return Object.assign(sample,{ms,size:wasm.length});
