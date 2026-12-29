@@ -57,6 +57,16 @@ extension Clip {
         camera = track.keys.isEmpty ? nil : track
     }
 
+    /// Count the markers visible across all object lanes and the camera.
+    /// Several keyed properties at the same time on one object share a marker.
+    public var keyCount: Int {
+        var lanes: [String: Set<Float>] = [:]
+        for track in tracks {
+            for key in track.keys { lanes[track.path, default: []].insert(key.time) }
+        }
+        return lanes.values.reduce(camera?.keys.count ?? 0) { $0 + $1.count }
+    }
+
     /// All key times for a selected node or the camera, sorted and unique.
     public func times(for path: String?) -> [Float] {
         guard let path else { return camera?.keys.map(\.time) ?? [] }

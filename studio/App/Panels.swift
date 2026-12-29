@@ -12,6 +12,9 @@ struct Branch {
     let path: String
     let node: Node
     let depth: Int
+    let animated: Bool
+    let animatedChildren: Bool
+    var animationLabel: String { animated ? "Animated" : "Contains animated objects" }
     var icon: String {
         if node.light != nil { return "☼" }
         if node.geometry == nil { return "▤" }
@@ -24,11 +27,21 @@ struct Hierarchy: View {
     let session: Session
     @State private var adding = false
     var rows: [Branch] {
+        let animated = Set(session.editor.document.animation?.tracks.map(\.path) ?? [])
+        var groups = Set<String>()
+        for path in animated {
+            var parent = path[...]
+            while let split = parent.lastIndex(of: "/") {
+                parent = parent[..<split]
+                groups.insert(String(parent))
+            }
+        }
         var result: [Branch] = []
         func visit(_ list: [Node], _ prefix: String, _ depth: Int) {
             for node in list {
                 let path = prefix + node.id
-                result.append(Branch(path: path, node: node, depth: depth))
+                result.append(Branch(path: path, node: node, depth: depth, animated: animated.contains(path),
+                                     animatedChildren: groups.contains(path)))
                 if session.expanded.contains(path) { visit(node.children, path + "/", depth + 1) }
             }
         }
@@ -52,6 +65,10 @@ struct Hierarchy: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(item.icon).foregroundColor(item.node.light != nil ? Ink.amber : Ink.accent)
+                    if item.animated || item.animatedChildren {
+                        Text(item.animated ? "◆" : "◇").foregroundColor(Ink.amber)
+                            .accessibilityLabel(item.animationLabel)
+                    }
                     Text(item.node.name).font(.system(size: 13, weight: selected ? .semibold : .regular))
                         .lineLimit(1)
                     Spacer(minLength: 0)
