@@ -52,6 +52,7 @@ struct ObjectList: View {
                         .labelStyle(.iconOnly).frame(minWidth: hitSize, minHeight: hitSize)
                         .contentShape(Rectangle())
                 }.foregroundStyle(.secondary)
+                .accessibilityLabel((entry.node.hidden ? "Show " : "Hide ") + entry.node.name)
             }
             .padding(.leading, CGFloat(min(entry.depth, 5)) * 10)
             .buttonStyle(.plain)

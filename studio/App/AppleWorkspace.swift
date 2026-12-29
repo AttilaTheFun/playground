@@ -63,6 +63,7 @@ struct AppleWorkspace: View {
             }
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.visible, for: .navigationBar)
             .modifier(PhoneFiles(session: session))
             #else
             .focusedSceneValue(\.studioCommands, StudioActions(
@@ -160,7 +161,7 @@ struct AppleWorkspace: View {
     private var canvas: some View {
         VStack(spacing: 0) {
             Viewport(session: session, showHandles: panel == nil)
-                .background(Color.black)
+                .background(Color.black, ignoresSafeAreaEdges: [])
             #if os(macOS)
             if session.showingCode {
                 Divider()
