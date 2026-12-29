@@ -3,16 +3,47 @@ import ShakerOffline
 import ShakerScene
 import SwiftUI
 
-/// Used on browsers without an adapter. Only one frame may be in flight.
+#if os(iOS)
+    import UIKit
+#elseif os(macOS)
+    import AppKit
+#endif
+
+#if os(iOS) || os(macOS)
+// The CPU renderer already owns the pixels. Decode each frame once, without
+// base64, URL loading or lifecycle-dependent network image caching.
+extension SwiftUI.Image {
+    init?(previewPNG data: Data) {
+        #if os(iOS)
+        guard let image = UIImage(data: data) else { return nil }
+        self.init(uiImage: image)
+        #else
+        guard let image = NSImage(data: data) else { return nil }
+        self.init(nsImage: image)
+        #endif
+    }
+}
+#endif
+
+/// Used on devices without an adapter. Only one frame may be in flight.
 /// Keep the previous image during navigation and refine once playback stops.
 struct SoftwarePreview: View {
     let session: Session
     let size: CGSize
+    #if os(iOS) || os(macOS)
+    @State private var preview: SwiftUI.Image?
+    #else
     @State private var url: URL?
+    #endif
     @State private var failure = ""
 
     var body: some View {
         ZStack {
+            #if os(iOS) || os(macOS)
+            if let preview {
+                preview.resizable().frame(width: size.width, height: size.height)
+            } else if failure.isEmpty { ProgressView() }
+            #else
             if let url {
                 AsyncImage(url: url) { image in
                     image.resizable().frame(width: size.width, height: size.height)
@@ -22,6 +53,7 @@ struct SoftwarePreview: View {
             } else if failure.isEmpty {
                 ProgressView()
             }
+            #endif
             if !failure.isEmpty { Text(failure).foregroundColor(Ink.amber) }
         }.frame(width: size.width, height: size.height)
             .task(id: size) { await render() }
@@ -45,7 +77,11 @@ struct SoftwarePreview: View {
                 let renderer = try Renderer(session.frame, options: options)
                 let image = try await renderer.render(camera: key.1)
                 try Task.checkCancellation()
+                #if os(iOS) || os(macOS)
+                preview = SwiftUI.Image(previewPNG: image.png())
+                #else
                 url = URL(string: "data:image/png;base64," + image.png().base64EncodedString())
+                #endif
                 failure = ""
             } catch is CancellationError { return } catch {
                 session.playing = false

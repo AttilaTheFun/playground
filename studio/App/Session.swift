@@ -1,6 +1,9 @@
 import Destruction
 import Foundation
 import Observation
+#if os(iOS) || os(macOS)
+    import Metal
+#endif
 import Physics
 import ShakerAnimation
 import ShakerAutomation
@@ -57,6 +60,9 @@ final class Session {
     var traceHeight = 270
     var traceSamples = 8
     var traceBounces = 2
+    #if os(iOS) || os(macOS)
+        @ObservationIgnored let metalAvailable = MTLCreateSystemDefaultDevice() != nil
+    #endif
     var usesHardware: Bool { hasGPU && !software }
     #if os(macOS)
         @ObservationIgnored let nativeScene = MacScene()

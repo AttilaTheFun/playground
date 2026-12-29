@@ -76,6 +76,8 @@ extension Session {
     var hasGPU: Bool {
         #if os(WASI)
             return profiles?.supportsMetal() ?? false
+        #elseif os(iOS) || os(macOS)
+            return metalAvailable
         #else
             return true
         #endif
