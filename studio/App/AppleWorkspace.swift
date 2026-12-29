@@ -144,8 +144,10 @@ struct AppleWorkspace: View {
                     tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
                     tabPicker.pickerStyle(.menu).lineLimit(1)
                 }
-                Spacer(minLength: 0)
-                Button("Done") { inspectorVisible = false }.frame(minWidth: 44, minHeight: 44)
+                if horizontal == .compact && vertical != .compact {
+                    Spacer(minLength: 0)
+                    Button("Done") { inspectorVisible = false }.frame(minWidth: 44, minHeight: 44)
+                }
                 #endif
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
