@@ -64,7 +64,7 @@ export function snapshotWorker() {
             arities.push(signatures[type]);
         }
         const memory = section(5);
-        require(memory.leb()===1 && memory.byte()===1 && memory.leb()===1 && memory.leb()===1);
+        require(memory.leb()===1 && memory.byte()===1 && memory.leb()===1 && memory.leb()===1,"Expected one fixed Wasm page");
         const globals = section(6);
         require(globals.leb()===1 && globals.byte()===127 && globals.byte()===1 &&
             globals.byte()===65 && globals.byte()===0 && globals.byte()===11);
@@ -81,7 +81,7 @@ export function snapshotWorker() {
         const expected = new Set(["memory","ftls_plan3",...schema.actions.map((_,i)=>"ftls_action3_"+i)]);
         const exports = section(7);
         const size = exports.leb();
-        require(size===expected.size);
+        require(size===expected.size,"Unexpected SwiftUI exports");
         for (let i=0;i<size;i++) {
             const name = exports.text(exports.leb()), kind = exports.byte(), index = exports.leb();
             require(expected.delete(name));
@@ -180,6 +180,8 @@ export function snapshotWorker() {
         function view(depth) {
             require(depth<=32 && at<rows.length,"Invalid SwiftUI nesting");
             const op=rows[at].op;
+            require(op!==20,"Unexpected end of SwiftUI conditional");
+            require(op!==29,"Unexpected shape fill");
             const {id,args,text}=read(op);
             const node={id,op,text,modifiers:[]};
             switch (op) {
@@ -222,8 +224,9 @@ export function snapshotWorker() {
             }
             case 28:
                 node.shape=integer(args[0],4);
-                require(node.shape===1 || !args[1]);
+                require(node.shape===1 || !args[1],"Unexpected corner radius");
                 node.radius=real(args[1]);
+                require(rows[at]?.op===29,"Missing shape fill");
                 node.fill=read(29,id).args.map(v=>real(v,0,1));
                 break;
             default: throw Error("Unsupported SwiftUI view");
