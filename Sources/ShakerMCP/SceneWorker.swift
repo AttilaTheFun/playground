@@ -11,8 +11,6 @@ public struct SceneWorker: Sendable {
   let timeout: TimeInterval
 
   func run(_ bytes: Data, focus: String?, export: Bool) throws -> Data {
-    let process = Process()
-    process.executableURL = executable
     var arguments = ["mcp-preview"]
     if export { arguments.append("--export") }
     if let focus {
@@ -21,18 +19,15 @@ public struct SceneWorker: Sendable {
       }
       arguments.append("--focus=" + focus)
     }
-    process.arguments = arguments
-    process.environment = [:]
     let input = Pipe()
     let output = Pipe()
-    process.standardInput = input
-    process.standardOutput = output
-    process.standardError = FileHandle.nullDevice
-    try process.run()
-    let deadline = DispatchWorkItem {
-      if process.isRunning { process.terminate() }
-    }
-    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: deadline)
+    let action = export ? "GLB export" : "Render"
+    let expired = ToolError("\(action) timed out. Simplify the scene or use the CLI directly.")
+    guard timeout > 0 else { throw expired }
+    let process = try PreviewProcess(executable, arguments, input: input, output: output)
+    let expires = DispatchTime.now() + timeout
+    let deadline = DispatchWorkItem { process.stop() }
+    DispatchQueue.global().asyncAfter(deadline: expires, execute: deadline)
     defer { deadline.cancel() }
     let writer = input.fileHandleForWriting
     // The worker consumes all input before emitting any output. EOF on a
@@ -44,12 +39,12 @@ public struct SceneWorker: Sendable {
       try? writer.close()
     }
     let result = try output.fileHandleForReading.readToEnd()
-    process.waitUntilExit()
-    let action = export ? "GLB export" : "Render"
-    if process.terminationReason == .uncaughtSignal && process.terminationStatus == SIGTERM {
-      throw ToolError("\(action) timed out. Simplify the scene or use the CLI directly.")
+    let succeeded = process.succeeded()
+    // The dispatch queue may service the timer after the worker exits.
+    if DispatchTime.now() >= expires {
+      throw expired
     }
-    guard process.terminationStatus == 0, let result, !result.isEmpty else {
+    guard succeeded, let result, !result.isEmpty else {
       throw ToolError("\(action) failed. Check the scene and use the CLI for large models.")
     }
     return result

@@ -4,7 +4,7 @@ import Foundation
 /// the host too, so a failed candidate never replaces the last playable game.
 public final class GamePlayer {
   private let executable: URL
-  private var child: Process?
+  private var child: PreviewProcess?
   private var input: FileHandle?
   private var output: FileHandle?
   private var active: String?
@@ -17,10 +17,7 @@ public final class GamePlayer {
   private func stop() {
     try? input?.close()
     try? output?.close()
-    if let child, child.isRunning {
-      child.terminate()
-      child.waitUntilExit()
-    }
+    child?.stop()
     child = nil
     input = nil
     output = nil
@@ -29,25 +26,17 @@ public final class GamePlayer {
   private func exchange(_ request: GameRequest) throws -> GameReply {
     if child?.isRunning != true {
       stop()
-      let process = Process()
-      process.executableURL = executable
-      process.environment = [:]
-      process.arguments = ["game-worker"]
       let stdin = Pipe()
       let stdout = Pipe()
-      process.standardInput = stdin
-      process.standardOutput = stdout
-      process.standardError = FileHandle.nullDevice
-      try process.run()
+      let process = try PreviewProcess(executable, ["game-worker"], input: stdin, output: stdout)
       input = stdin.fileHandleForWriting
       output = stdout.fileHandleForReading
       child = process
     }
     guard let child, let input, let output else { throw ToolError("Could not start FTLS.") }
-    let deadline = DispatchWorkItem {
-      if child.isRunning { child.terminate() }
-    }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: deadline)
+    let expires = DispatchTime.now() + 5
+    let deadline = DispatchWorkItem { child.stop() }
+    DispatchQueue.global().asyncAfter(deadline: expires, execute: deadline)
     defer { deadline.cancel() }
     do {
       try input.write(contentsOf: JSONEncoder().encode(request) + Data([10]))
@@ -60,7 +49,9 @@ public final class GamePlayer {
         }
         line.append(chunk)
       } while line.last != 10
-      return try JSONDecoder().decode(GameReply.self, from: line)
+      let reply = try JSONDecoder().decode(GameReply.self, from: line)
+      guard DispatchTime.now() < expires else { throw ToolError("FTLS timed out.") }
+      return reply
     } catch {
       stop()
       throw ToolError(
