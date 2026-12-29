@@ -125,6 +125,21 @@ struct Meter: View {
     await page.tap("#close");
     await tap();
     await page.getByText("Score 3 yes").waitFor();
+    await edit(names);
+    await page.waitForSelector("#reset:visible");
+    await page.fill("#code","import SwiftUI\nfunc broken(");
+    assert(await page.isHidden("#reset"));
+    await page.tap("#run");
+    await page.waitForSelector("#error:visible");
+    assert(await page.isHidden("#reset"));
+    await page.fill("#code",names);
+    await page.tap("#run");
+    await page.tap("#reset");
+    await page.getByText("Score 0 no").waitFor();
+    await tap();
+    await page.getByText("Score 1 yes").waitFor();
+    assert.equal(await page.inputValue("#code"),names);
+    assert(await page.isEnabled("#share"));
 
     // Toggle before the overflowing addition. A failed call cannot publish
     // the first assignment, even if the candidate cell is already written.

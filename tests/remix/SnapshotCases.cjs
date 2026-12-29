@@ -22,7 +22,7 @@ function record(op,id,args=[],text="") {
 
 const buttonID = 0xf000000000000007n;
 function fixture({pages=1,extra=false,duplicate=false,missingElse=false,write=8448,mask=1,
-                  value=1,minor=0,shape=[]}={}) {
+                  value=1,minor=0,shape=[],planPrefix=[]}={}) {
     const schema = [
         ...Buffer.from("FTS3"),minor,0,0,0,1,0,1,5,0,0,0,0,...Buffer.from("Probe"),
         2,5,0,0,...le(0,8),...Buffer.from("ready"),
@@ -45,7 +45,7 @@ function fixture({pages=1,extra=false,duplicate=false,missingElse=false,write=84
         ...section(5,[1,1,1,pages]), ...section(6,[1,127,1,...constant(0),11]),
         ...section(7,[extra?4:3,...fn("memory",2,0),...fn("ftls_plan3",0,0),
             ...fn("ftls_action3_0",0,1),...(extra?fn("unused",0,0):[])]),
-        ...section(10,[2,...block([0,...constant(plan.length),11]),
+        ...section(10,[2,...block([0,...planPrefix,...constant(plan.length),11]),
             ...block([0,...constant(write),...constant(value),54,2,0,...constant(mask),11])]),
         ...section(11,[2,...segment(0,schema),...segment(16384,plan)])
     ];
@@ -62,7 +62,7 @@ module.exports = async function snapshotCases(page) {
         {minor:1,shape:[record(28,5,[2,1]),shape[1]]}
     ].map(fixture);
     for (const bytes of cases) assert(WebAssembly.validate(Uint8Array.from(bytes)));
-    const results = await page.evaluate(async cases=>{
+    const results = await page.evaluate(async ({cases,whenReady,always})=>{
         const {snapshotWorker}=await import("./snapshot.js");
         const url=URL.createObjectURL(new Blob(["("+snapshotWorker.toString()+")()"],{type:"text/javascript"}));
         const worker=new Worker(url);
@@ -73,6 +73,14 @@ module.exports = async function snapshotCases(page) {
         });
         const results=[];
         try {
+            const initial=await call({wasm:Uint8Array.from(cases[0])});
+            const previous=await call({event:initial.tree.bindings[0],previous:initial});
+            const wasm=Uint8Array.from(whenReady);
+            const edit=await call({wasm,previous});
+            const retry=await call({wasm});
+            const tap=await call({previous:retry,event:retry.tree.bindings[0]});
+            const broken=await call({wasm:Uint8Array.from(always),previous});
+            results.push([edit.canReset,retry.state[0].value===0n,tap.canReset,broken.canReset]);
             for (const bytes of cases) {
                 const first=await call({wasm:Uint8Array.from(bytes)});
                 if (first.error) {results.push("plan: "+first.error); continue;}
@@ -83,8 +91,12 @@ module.exports = async function snapshotCases(page) {
             }
         } finally {worker.terminate();URL.revokeObjectURL(url);}
         return results;
-    },cases);
+    },{cases,
+        // i32.load slot 0, if ready then unreachable, end.
+        whenReady:fixture({planPrefix:[...constant(8192),40,2,0,4,64,0,11]}),
+        always:fixture({planPrefix:[0]})});
     assert.deepEqual(results,[
+        [true,true,false,false],
         "ok","ok",
         "plan: Expected one fixed Wasm page",
         "plan: Unexpected SwiftUI exports",

@@ -53,11 +53,23 @@ struct Standings: View {
         await reject(rows,source.replaceAll("points","score"));
         seed(rows);
         sample=await player.build(source);
-        return {original,reordered,errors,recovered:ids()};
+        const changed=source.replaceAll("points","score");
+        let incompatible=false;
+        try { await player.build(changed); }
+        catch (e) { incompatible=e.canReset; }
+        let failed=false;
+        try { await player.build("import SwiftUI\nfunc broken(",{reset:true}); }
+        catch (e) { failed=!e.canReset; }
+        sample=await player.build(source);
+        const recovered=ids();
+        sample=await player.build(changed,{reset:true});
+        return {original,reordered,errors,recovered,incompatible,failed,reset:ids()};
     },source);
     assert.equal(result.original.length,3);
     assert.deepEqual(result.reordered,[...result.original].reverse());
     assert.deepEqual(result.errors,["Repeated row id","Invalid row count","Invalid enum tag",
         "Invalid SwiftUI state","Invalid SwiftUI state","Changed the record layout of riders"]);
+    assert(result.incompatible && result.failed);
     assert.deepEqual(result.recovered,result.original);
+    assert.deepEqual(result.reset,[]);
 };
