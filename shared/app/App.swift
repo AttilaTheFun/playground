@@ -295,7 +295,14 @@ public struct ShakerRoot: View {
     private var searchedProjects: [WebProject] {
         let query = search.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return store.projects }
+        #if os(WASI) || os(Android)
+        // FoundationEssentials traps in UnicodeScalar._caseFoldMapping on
+        // the web SDK. Android shares this Foundation. Remove once both support it.
+        let needle = query.lowercased()
+        return store.projects.filter { $0.name.lowercased().contains(needle) }
+        #else
         return store.projects.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        #endif
     }
 
     private func delete(project id: String) {
