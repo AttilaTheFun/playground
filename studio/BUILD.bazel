@@ -29,6 +29,7 @@ swift_library(
     tags = ["manual"],
     deps = [
         ":ShakerMetal",
+        "//:Furniture",
         "//:ShakerGeometry",
         "//:ShakerScene",
         "//:ShakerMaterials",

@@ -246,3 +246,26 @@ private func study() -> Document {
     try editor.apply([.keyCamera(time: 0, camera: nil), .keyCamera(time: 3, camera: nil)])
     #expect(editor.document.animation?.camera == nil)
 }
+
+@Test func rebuildingReplacesTheSceneAndSourceTogether() throws {
+    var initial = study()
+    initial.sources["Scene.swift"] = "first"
+    initial.drafts = ["Scene.swift": "typo"]
+    var editor = try Editor(initial)
+    try editor.select("display/vase")
+    let revised = Scene("Rebuilt") { Node("display") { Vase().steel() } }
+    try editor.apply([.rebuild(scene: revised, swift: "second")])
+    #expect(editor.selection == "display/vase")
+    #expect(editor.document.drafts?["Scene.swift"] == nil)
+    #expect(editor.document.sources["Scene.swift"] == "second")
+    let accepted = editor.document
+    let invalid = Scene("Bad mesh") { Node("prop", geometry: .sphere(radius: -1)) }
+    #expect(throws: (any Error).self) {
+        try editor.apply([.rebuild(scene: invalid, swift: "bad")])
+    }
+    #expect(editor.document == accepted)
+    editor.undo()
+    #expect(editor.document == initial)
+    editor.redo()
+    #expect(editor.document == accepted)
+}

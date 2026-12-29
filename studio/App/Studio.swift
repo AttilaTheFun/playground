@@ -105,6 +105,7 @@ struct Workspace: View {
                 if let close {
                     Action("‹ Projects") {
                         session.attempt {
+                            session.cancelBuild()
                             try session.saveIfNeeded()
                             session.playing = false
                             #if os(WASI)
@@ -138,7 +139,7 @@ struct Workspace: View {
                     }
                     Action("Scene", active: showNavigator) { showNavigator.toggle() }
                 }
-                if session.hasProfile {
+                if session.hasProfile || session.hasScript {
                     Action("Swift", active: session.showingCode) { session.showingCode.toggle() }
                 }
                 if regular { Action("Inspector", active: showInspector) { showInspector.toggle() } }
@@ -150,7 +151,11 @@ struct Workspace: View {
                 if wide && showNavigator { Hierarchy(session: session).frame(width: 214) }
                 VStack(spacing: 1) {
                     Viewport(session: session, showHandles: !showLibrary && !showVersions && !showExport)
-                    if session.showingCode && session.hasProfile { CodePanel(session: session).frame(height: 211) }
+                    if session.showingCode && session.hasScript {
+                        ScriptPanel(session: session).frame(height: 254)
+                    } else if session.showingCode && session.hasProfile {
+                        CodePanel(session: session).frame(height: 211)
+                    }
                     if session.hasTimeline {
                         Timeline(session: session, keyControls: keyControls).frame(height: keyControls ? 134 : 85)
                     }

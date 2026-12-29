@@ -24,6 +24,7 @@ extension Session {
         savedRevision = editor.revision
         savedRadius = source
         savedFinish = finishSource
+        savedScript = sceneBuffer
     }
     func saveIfNeeded() throws {
         if isDirty { try saveVersion() }
@@ -38,6 +39,9 @@ extension Session {
         drafts["Radius.swift"] = source == (doc.sources["Radius.swift"] ?? LiveVase.defaultSource) ? nil : source
         drafts["Finish.swift"] =
             finishSource == (doc.sources["Finish.swift"] ?? Self.defaultFinish) ? nil : finishSource
+        if hasScript {
+            drafts["Scene.swift"] = sceneBuffer == doc.sources["Scene.swift"] ? nil : sceneBuffer
+        }
         doc.drafts = drafts.isEmpty ? nil : drafts
         return doc
     }
@@ -65,7 +69,7 @@ extension Session {
         if doc.scene.node(at: "vase") != nil { try next.select("vase") }
         let code = doc.sources["Radius.swift"] ?? LiveVase.defaultSource
         var restored = LiveVase(path: "vase")
-        if case .vase(let vase) = doc.scene.node(at: restored.path)?.geometry,
+        if doc.sources["Scene.swift"] == nil, case .vase(let vase) = doc.scene.node(at: restored.path)?.geometry,
             let samples = vase.samples
         {
             let request = try restored.request(next, source: code, rings: samples.count - 1)
@@ -74,6 +78,9 @@ extension Session {
         // Resolve before replacing the current project, including world transforms.
         _ = try Frame(doc.scene)
         try saveIfNeeded()
+        cancelBuild()
+        sceneBuffer = doc.drafts?["Scene.swift"] ?? doc.sources["Scene.swift"] ?? ""
+        scriptDiagnostic = ""
         compileTask?.cancel()
         currentVersion = nil
         showingCode = false
@@ -154,6 +161,16 @@ struct Versions: View {
                 }
             }
             HStack(spacing: 6) {
+                if session.canCompileScene {
+                    Action("Swift scene") {
+                        session.attempt {
+                            try session.replace(ScriptExample.document)
+                            session.showingCode = true
+                            session.status = "Edit Scene.swift and choose Build scene"
+                            shown = false
+                        }
+                    }
+                }
                 Action("Atelier") {
                     session.attempt {
                         try session.replace(Template.atelier.document())

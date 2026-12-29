@@ -36,7 +36,8 @@ async function check() {
       await item("‹ Projects").click();
       await item("Counter").waitFor();
     };
-    await page.goto(base + "app/?viewport=cpu");
+    const scenes = process.argv.includes("--scenes");
+    await page.goto(base + "app/?viewport=cpu" + (scenes ? "&scenes=swift" : ""));
     await item("Counter").waitFor();
     await enter();
     await item("Create clip").click();
@@ -48,6 +49,39 @@ async function check() {
     await item("↶").click();
     await item("0 keys").waitFor();
     await returnToProjects();
+    if (scenes) {
+      // This mode needs the packaged toolchain and stage_scene_sdk.py.
+      await page.reload();
+      await item("Counter").waitFor();
+      await enter();
+      await item("Open").click();
+      await item("Swift scene").click();
+      await item("106 meshes").waitFor();
+      const editor = page.locator("textarea").first();
+      const initial = await editor.inputValue();
+      const updated = initial.replace("FloorLamp()", "CoffeeTable().scaled(0.72)");
+      const build = async text => {
+        await editor.fill(text);
+        await item("Build scene").click();
+        await item("Build scene").waitFor({ timeout: 120000 });
+      };
+      await build(updated);
+      await item("101 meshes").waitFor();
+      await item("↶").click();
+      await item("106 meshes").waitFor();
+      assert.equal(await editor.inputValue(), initial);
+      await item("↷").click();
+      await build(updated.replace("Chair(", "NoSuchChair("));
+      await page.getByText(/cannot find 'NoSuchChair'/).first().waitFor();
+      await item("101 meshes").waitFor();
+      await item("Save").click();
+      await editor.fill(initial);
+      await item("Build scene").click();
+      await item("Cancel build").click();
+      await item("101 meshes").waitFor();
+      await returnToProjects();
+      console.log("Swift built a Furniture scene, retained the last good pose and cancelled an edit");
+    }
     assert.deepEqual(errors, []);
     console.log("Studio retained the animation and undo history across project switches");
   } finally {
