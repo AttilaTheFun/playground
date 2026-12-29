@@ -27,6 +27,8 @@ public enum ModelFile {
         func triangle(_ a: Vector3, _ b: Vector3, _ c: Vector3) throws {
             guard vertices.count / 3 + skipped < 250_000 else { throw ModelReadError.budget }
             guard a.finite, b.finite, c.finite else { throw ModelReadError.invalid }
+            // The stored normal can be stale or undefined, especially for
+            // empty faces. Both STL encodings use only the three corners.
             let area = cross(b - a, c - a)
             guard area.finite else { throw ModelReadError.invalid }
             if area == .zero {
@@ -47,7 +49,6 @@ public enum ModelFile {
                     [Float(bitPattern: word(i)), Float(bitPattern: word(i + 4)), Float(bitPattern: word(i + 8))]
                 }
                 for i in stride(from: 84, to: data.count, by: 50) {
-                    guard point(i).finite else { throw ModelReadError.invalid }
                     try triangle(point(i + 12), point(i + 24), point(i + 36))
                 }
             } else {
@@ -64,11 +65,7 @@ public enum ModelFile {
                     guard let first = parts.first else { continue }
                     switch (state, first) {
                     case (0, "solid"): state = 1
-                    case (1, "facet") where parts.count == 5 && parts[1] == "normal":
-                        guard parts.dropFirst(2).allSatisfy({ Float($0)?.isFinite == true }) else {
-                            throw ModelReadError.invalid
-                        }
-                        state = 2
+                    case (1, "facet") where parts.count == 5 && parts[1] == "normal": state = 2
                     case (2, "outer") where parts.count == 2 && parts[1] == "loop": state = 3
                     case (3, "vertex") where parts.count == 4 && face.count < 3:
                         guard let x = Float(parts[1]), let y = Float(parts[2]), let z = Float(parts[3])
