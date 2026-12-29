@@ -51,6 +51,8 @@ final class Session {
     var savedScript = ""
     var scriptDiagnostic = ""
     var buildingScene = false
+    var adjustingInputs = false
+    var suggestedInputs: [String: Float] = [:]
     var hasScript: Bool { editor.document.sources["Scene.swift"] != nil }
     var hasProfile: Bool {
         if hasScript { return false }
@@ -117,6 +119,12 @@ final class Session {
         hasCompiler && (editor.document.sources["Finish.swift"] ?? Self.defaultFinish) != blockedFinish
     }
     var inputGesture: UInt64 = 0
+    func sliderGroup(_ key: String) -> String {
+        #if os(WASI)
+            if let profiles { return key + "/" + String(profiles.gestureID()) }
+        #endif
+        return key + "/" + String(inputGesture)
+    }
     func endSliderGesture() {
         inputGesture &+= 1
         editor.endGesture()
@@ -393,7 +401,8 @@ final class Session {
         {
             cameraLane = false
             record(
-                [.key(path: path, target: .property(key), time: elapsed, value: value)], group: path + "/" + key)
+                [.key(path: path, target: .property(key), time: elapsed, value: value)],
+                group: sliderGroup(path + "/" + key))
             return
         }
         if key.hasPrefix("system.Shaker.FinishInputs.") {
@@ -401,7 +410,7 @@ final class Session {
             return
         }
         if frozenProfile && key.hasPrefix("geometry.") { return }
-        change(.set(path: path, field: key, value: value), group: path + "/" + key)
+        change(.set(path: path, field: key, value: value), group: sliderGroup(path + "/" + key))
         if path == live.path && key.hasPrefix("geometry.") && live.active != nil {
             compile()
         }

@@ -56,6 +56,7 @@ public struct Inspection: Encodable, Sendable {
     }
     public var scene: String
     public var camera: Camera
+    public var inputs: [Field]?
     public var visibleMeshes: Int
     public var triangles: Int
     public var items: [Item]
@@ -90,6 +91,7 @@ public struct Inspection: Encodable, Sendable {
         }
         if let path, items.isEmpty { throw SceneError.missingNode(path) }
         self.scene = scene.name
+        inputs = scene.inputs
         camera = scene.camera
         visibleMeshes = frame.objects.count
         triangles = frame.triangleCount

@@ -140,7 +140,30 @@ import ShakerScene
 func makeScene() -> Scene { LivingRoom.scene() }
 ```
 
-The browser compiler runs locally on demand. Build replaces the scene, including visual edits, as one undo step. A compiler diagnostic, trap, invalid mesh, cancellation or stale result leaves the previous scene intact. A saved document carries its resolved nodes, the last successfully built source and any unbuilt draft separately. Opening it executes no source.
+### Generate inspector controls from Swift
+
+In a fresh **Swift scene**, choose **Inputs → Build scene**. Drag Vessels to change the number of pots or Weight to change every rigid body. One drag produces one undo step. The example uses the following pattern.
+
+```swift
+import ShakerScene
+import Physics
+import Destruction
+
+func makeScene(_ inputs: SceneInputs) -> Scene {
+    @Editable("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
+    return Scene("Stoneware") {
+        Vase().identified("pot").physical(mass: weight).destructible(health: 60)
+    }
+}
+```
+
+Use a stable unique ID per control. The generated scene carries each field’s ID, label, limits, step, unit and current value. Inspect these with `shaker inspect Stoneware.shaker`. Editing the function preserves compatible input values by ID. A change to the default or unit, or a value outside the new range or step, restores the Swift default. A slider change runs the compiled function in a fresh worker with the new values. The browser keeps up to two compiled modules in memory for undo. A syntax error leaves the last working inputs usable. Opening a saved project requires an explicit build before sliders can run its source again.
+
+The browser compiler runs locally on demand. **Build scene** and input changes match objects by stable paths such as `shelf/pot`. Visual edits survive when the corresponding Swift value stays the same. For example, changing the spacing in X keeps an object’s hand-edited Z position. Swift wins a conflict on the same axis. Rotation, material and light are each compared as a unit. When the source and inputs match exactly, a rebuilt transform may differ by up to four floating-point steps per component without displacing an inspector edit. This accounts for small differences between native and browser math. Vases and system components are compared field by field.
+
+New Swift objects appear in source order followed by visual additions. Deleting an object visually keeps it out of subsequent builds while its ID remains in Swift. Removing or renaming a generated ID in Swift drops its old subtree, including any added children. A generated ID colliding with a manual addition, invalid geometry or a missing animation target aborts the build. Use **Reset to Swift** to rebuild with initial inputs and discard visual changes in one undoable step. Animation tracks are retained and must still be valid. Files from before this feature have no generated baseline. Their first successful build replaces the scene.
+
+The editor checks the merged result before publishing. A compiler diagnostic, trap, invalid mesh, cancellation or stale result leaves the previous scene intact. A saved document carries its resolved nodes, the last successfully built source and any unbuilt draft separately. Opening it executes no source.
 
 Each explicit build gets a dedicated worker. The compiler has two minutes and the scene reactor has five seconds including instantiation. The reactor links the scene libraries, with no application services or open directories. Its linear memory is capped at 256 MiB. The returned document is limited to 8 MiB and the source to 131,072 UTF-16 code units. Compiler memory and browser overhead are additional. Use source you trust. This is a desktop browser development feature.
 

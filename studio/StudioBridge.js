@@ -40,13 +40,22 @@ export async function createStudioService(enabled, scenes = null) {
         event.preventDefault();
         event.returnValue = true;
     }
+    // Isomer 0.82.1 accepts Slider.onEditingChanged but does not call it.
+    // Give each press a distinct undo group, including asynchronous edits.
+    let gesture = 0;
+    window.addEventListener("pointerdown", () => { gesture++; }, true);
+    window.addEventListener("keydown", event => { if (!event.repeat) gesture++; }, true);
     const service = {
+        gestureID() { return gesture; },
         available() { return enabled; },
         sceneCompiler() { return scenes !== null; },
-        async buildScene(source) {
+        sceneReady(source) { return scenes?.has(source) ?? false; },
+        forgetScenes() { scenes?.clear(); return true; },
+        async buildScene(source, values, reuse) {
             if (!scenes) return "!Scene compiler disabled";
-            return scenes.build(source);
+            return scenes.build(source, values, reuse);
         },
+        acceptScene() { return scenes?.accept() ?? false; },
         cancelScene() { scenes?.cancel(); return true; },
         supportsMetal() { return hasGPU; },
         unsaved(value) {

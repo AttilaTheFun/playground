@@ -275,11 +275,15 @@ self.onmessage = async (event) => {
   const { id, source, probe } = event.data;
   if (event.data.scene === true) {
     try {
+      const { buildScene, evaluateScene } = await import("./scene_builder.js");
+      const { code, values = "{}" } = event.data;
+      if (code) {
+        self.postMessage({ document: await evaluateScene(code, values) });
+        return;
+      }
       await loadToolchain();
       if (toolchainState !== "wasm") throw Error("Local Swift compiler unavailable");
-      const { buildScene } = await import("./scene_builder.js");
-      const document = await buildScene(toolchain, source);
-      self.postMessage({ document });
+      self.postMessage(await buildScene(toolchain, source, values));
     } catch (error) {
       self.postMessage({ diagnostics: String(error.message || error).slice(0, 4096) });
     }

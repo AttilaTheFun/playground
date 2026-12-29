@@ -125,9 +125,10 @@ struct Inspector: View {
         return Double(field.minimum)...Double(max(field.value, min(field.maximum, limit)))
     }
 
-    private func control(_ f: Field) -> some View {
+    private func control(_ f: Field, input: Bool = false) -> some View {
         let digits = f.step >= 1 ? 0 : f.unit == "m" ? 3 : 2
-        let value = number(f.value, decimals: digits)
+        let display = input ? session.suggestedInputs[f.id] ?? f.value : f.value
+        let value = number(display, decimals: digits)
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(f.label).font(.system(size: 12))
@@ -135,18 +136,20 @@ struct Inspector: View {
                 Text(value + (f.unit.isEmpty ? "" : " " + f.unit))
                     .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(Ink.accent)
             }
-            if f.maximum > f.minimum && f.id != "system.Destruction.Brittle.damage"
+            if f.maximum > f.minimum && (!input || session.inputsReady)
+                && f.id != "system.Destruction.Brittle.damage"
                 && (session.finishApproved || !f.id.hasPrefix("system.Shaker.FinishInputs."))
                 && !(session.frozenProfile && f.id.hasPrefix("geometry."))
             {
                 Slider(
                     value: Binding(
-                        get: { Double(f.value) },
-                        set: { input in
-                            var v = Float(input)
+                        get: { Double(display) },
+                        set: { newValue in
+                            var v = Float(newValue)
                             if f.step > 0 { v = f.minimum + ((v - f.minimum) / f.step).rounded() * f.step }
-                            session.set(f.id, to: v)
-                        }), in: range(f), onEditingChanged: { if !$0 { session.endSliderGesture() } }
+                            if input { session.adjust(f, value: v) } else { session.set(f.id, to: v) }
+                        }), in: input ? Double(f.minimum)...Double(f.maximum) : range(f),
+                    onEditingChanged: { if !$0 { session.endSliderGesture() } }
                 )
                 .tint(Ink.accent)
             }
@@ -306,7 +309,7 @@ struct Inspector: View {
                         set: { value in
                             var next = map
                             next.yaw = Float(value)
-                            session.change(.environment(next), group: "environment.yaw")
+                            session.change(.environment(next), group: session.sliderGroup("environment.yaw"))
                         }), in: -Double.pi...Double.pi, onEditingChanged: { if !$0 { session.endSliderGesture() } }
                 )
                 Text("Intensity  " + number(map.intensity)).font(.system(size: 12))
@@ -316,7 +319,7 @@ struct Inspector: View {
                         set: { value in
                             var next = map
                             next.intensity = Float(value)
-                            session.change(.environment(next), group: "environment.intensity")
+                            session.change(.environment(next), group: session.sliderGroup("environment.intensity"))
                         }), in: 0...max(4, Double(map.intensity)),
                     onEditingChanged: { if !$0 { session.endSliderGesture() } })
                 Action("Clear lighting") { session.change(.environment(nil)) }
@@ -329,6 +332,15 @@ struct Inspector: View {
             Header("Inspector").frame(height: 49)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if let inputs = session.scene.inputs, !inputs.isEmpty {
+                        Header("Scene inputs")
+                        if !session.inputsReady {
+                            Text("Build Scene.swift to enable inputs.").font(.system(size: 12)).foregroundColor(
+                                Ink.muted)
+                        }
+                        ForEach(inputs, id: \.id) { field in control(field, input: true) }
+                        Ink.separator.frame(height: 1)
+                    }
                     if let node = session.node, let path = session.path {
                         properties(node, path)
                     } else {

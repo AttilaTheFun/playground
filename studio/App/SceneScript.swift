@@ -19,6 +19,26 @@ enum ScriptExample {
             }
         }
         """
+    static let inputs = """
+        import ShakerScene
+        import Physics
+        import Destruction
+
+        func makeScene(_ inputs: SceneInputs) -> Scene {
+            @Editable("height", "Height", 0.18...0.8, in: inputs) var height: Float = 0.42
+            @Editable("count", "Vessels", 1...7, unit: "", step: 1, in: inputs) var count: Float = 3
+            @Editable("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
+            return Scene("Stoneware", camera: Camera(eye: [0.4, 1.1, 2.4], target: [0, 0.28, 0])) {
+                for i in 0..<Int(count) {
+                    Vase(height: height).identified("pot-\\(i)").physical(mass: weight)
+                        .destructible(health: 60).positioned([(Float(i) - (count - 1) / 2) * 0.37, 0, 0])
+                }
+                Node("floor", geometry: .box(size: [20, 0.1, 20])).oak().positioned([0, -0.05, 0]).collider()
+                Node("key", light: Light(.sun, intensity: 2.3)).rotated(0.7, around: [1, 0, 1])
+            }
+        }
+        """
+
     static var document: ShakerDocument.Document {
         // Opening the template works without compiling or running any code.
         let scene = ShakerScene.Scene("Reading room", camera: Camera(eye: [1.4, 1.2, 3.1], target: [0, 0.68, 0])) {
@@ -32,9 +52,14 @@ enum ScriptExample {
 }
 
 #if os(WASI)
-    private func compileSceneSource(_ text: String) async throws -> String {
+    private struct BuildInputs: Encodable {
+        var values: [String: Float] = [:]
+        var previous: [Field] = []
+    }
+    private func compileSceneSource(_ text: String, values: BuildInputs, reuse: Bool) async throws -> String {
         guard let profiles else { return "!Scene compiler unavailable" }
-        return try await profiles.buildScene(source: text)
+        let json = String(decoding: try JSONEncoder().encode(values), as: UTF8.self)
+        return try await profiles.buildScene(source: text, values: json, reuse: reuse)
     }
 #endif
 
@@ -47,9 +72,29 @@ extension Session {
         #endif
     }
 
+    var inputsReady: Bool {
+        #if os(WASI)
+            guard let code = editor.document.sources["Scene.swift"] else { return false }
+            return profiles?.sceneReady(source: code) == true
+        #else
+            return false
+        #endif
+    }
+
+    func adjust(_ field: Field, value: Float) {
+        guard inputsReady, field.accepts(value), !buildingScene || adjustingInputs else { return }
+        var overrides = suggestedInputs
+        overrides[field.id] = value
+        cancelBuild()
+        suggestedInputs = overrides
+        buildScene(group: sliderGroup("inputs/" + field.id))
+    }
+
     func cancelBuild() {
         guard buildingScene else { return }
         buildingScene = false
+        adjustingInputs = false
+        suggestedInputs = [:]
         compileTask?.cancel()
         #if os(WASI)
             _ = profiles?.cancelScene()
@@ -57,21 +102,62 @@ extension Session {
         status = "Cancelled scene build"
     }
 
-    func buildScene() {
+    /// Check the merged pose including editor-only nodes and active keys
+    /// before handing a new generation to the viewport.
+    func publishScript(_ scene: ShakerScene.Scene, source: String, group: String?, reset: Bool) throws {
+        var candidate = editor
+        let edit: ShakerDocument.Edit =
+            reset
+            ? .rebuild(scene: scene, swift: source)
+            : .reconcile(scene: scene, swift: source)
+        try candidate.apply([edit], group: group)
+        let resolved = candidate.document.scene
+        _ = try Frame(resolved)
+        let time: Float = candidate.document.animation == nil ? 0 : elapsed
+        if candidate.document.animation != nil { _ = try Frame(candidate.document.pose(at: time)) }
+        let useCamera = camera == self.scene.camera || resolved.camera != self.scene.camera
+        editor = candidate
+        if useCamera { camera = resolved.camera }
+        playing = false
+        elapsed = time
+        placement = nil
+        clearSimulation()
+        try refresh()
+        failure = ""
+    }
+
+    func buildScene(group: String? = nil, reset: Bool = false) {
         #if os(WASI)
             guard canCompileScene, hasScript, !buildingScene else { return }
             playing = false
-            scriptDiagnostic = ""
-            status = "Building Scene.swift locally"
-            let source = sceneBuffer
+            let reuse = group != nil
+            adjustingInputs = reuse
+            if !reuse { scriptDiagnostic = "" }
+            status = reuse ? "Updating inputs" : "Building Scene.swift locally"
+            let buffer = sceneBuffer
+            let saved = editor.document.sources["Scene.swift"] ?? ""
+            let source = reuse ? saved : buffer
+            var values = BuildInputs()
+            if !reset {
+                if source == saved {
+                    for field in scene.inputs ?? [] {
+                        values.values[field.id] = suggestedInputs[field.id] ?? field.value
+                    }
+                } else {
+                    values.previous = scene.inputs ?? []
+                }
+            }
             let revision = editor.revision
             buildingScene = true
             compileTask = Task { [weak self] in
                 do {
-                    let response = try await compileSceneSource(source)
+                    if reuse { try await Task.sleep(nanoseconds: 18_000_000) }
+                    let response = try await compileSceneSource(source, values: values, reuse: reuse)
                     guard !Task.isCancelled, let self else { return }
                     self.buildingScene = false
-                    guard self.editor.revision == revision, self.sceneBuffer == source else {
+                    self.adjustingInputs = false
+                    self.suggestedInputs = [:]
+                    guard self.editor.revision == revision, self.sceneBuffer == buffer else {
                         self.status = "Scene edited during build. Build again to apply."
                         return
                     }
@@ -82,22 +168,16 @@ extension Session {
                         return
                     }
                     let result = try ShakerDocument.Document.read(Data(response.utf8))
-                    var candidate = self.editor
-                    try candidate.apply([.rebuild(scene: result.scene, swift: source)])
-                    _ = try Frame(result.scene)
-                    let useCamera = self.camera == self.scene.camera || result.scene.camera != self.scene.camera
-                    self.editor = candidate
-                    if useCamera { self.camera = result.scene.camera }
-                    self.playing = false
-                    self.elapsed = 0
-                    self.placement = nil
-                    self.clearSimulation()
-                    try self.refresh()
-                    self.failure = ""
-                    self.status = "Built Scene.swift  ·  " + result.scene.name
+                    try self.publishScript(result.scene, source: source, group: group, reset: reset)
+                    #if os(WASI)
+                        _ = profiles?.acceptScene()
+                    #endif
+                    self.status = (reuse ? "Updated inputs  ·  " : "Built Scene.swift  ·  ") + result.scene.name
                 } catch {
                     guard !Task.isCancelled, let self else { return }
                     self.buildingScene = false
+                    self.adjustingInputs = false
+                    self.suggestedInputs = [:]
                     self.scriptDiagnostic = String(describing: error)
                     self.status = "Build failed  ·  Kept last working scene"
                 }
@@ -114,8 +194,14 @@ struct ScriptPanel: View {
                 Header("Scene.swift")
                 Spacer()
                 if session.canCompileScene {
-                    Text("Rebuild replaces the scene. Undo restores it.").font(.system(size: 11)).foregroundColor(
-                        Ink.muted)
+                    if session.editor.document.generatedScene == nil {
+                        Text("First build replaces the scene.").font(.system(size: 11)).foregroundColor(Ink.muted)
+                    } else if !session.buildingScene {
+                        Action("Reset to Swift") { session.buildScene(reset: true) }
+                    }
+                    if !session.buildingScene && session.sceneBuffer == ScriptExample.source {
+                        Action("Inputs") { session.sceneBuffer = ScriptExample.inputs }
+                    }
                     if session.buildingScene {
                         Action("Cancel build") { session.cancelBuild() }
                     } else {
