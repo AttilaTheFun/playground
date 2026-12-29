@@ -75,6 +75,7 @@ public struct Lamp: Sendable {
 public struct Frame: Sendable {
     public var camera: Camera
     public var background: Vector3
+    public var environment: EnvironmentMap?
     public var objects: [Instance] = []
     public var lights: [Lamp] = []
     public var triangleCount: Int { objects.reduce(0) { $0 + $1.mesh.triangleCount } }
@@ -88,6 +89,7 @@ public struct Frame: Sendable {
         try scene.validate()
         camera = scene.camera
         background = scene.background
+        environment = scene.environment
         defer { cache.trim() }
         func visit(_ nodes: [Node], _ prefix: String, _ parent: Basis) throws {
             for node in nodes where !node.hidden {

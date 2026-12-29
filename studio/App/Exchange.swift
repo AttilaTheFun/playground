@@ -2,6 +2,7 @@ import Foundation
 import ShakerDocument
 import ShakerGLTF
 import ShakerOffline
+import ShakerScene
 import SwiftUI
 
 #if os(macOS)
@@ -16,12 +17,16 @@ private enum ExchangeError: Error {
     case unsupported, invalidFile, changedDocument
 }
 
-private func choose() async throws -> Data? {
+private func choose(hdr: Bool = false) async throws -> Data? {
     #if os(WASI)
         guard let profiles else { throw ExchangeError.unsupported }
-        let text = try await profiles.pickDocument()
+        let text = try await profiles.pickDocument(hdr: hdr)
         guard !text.isEmpty else { return nil }
         guard !text.hasPrefix("!") else { throw ExchangeError.invalidFile }
+        if hdr {
+            guard let bytes = Data(base64Encoded: text) else { throw ExchangeError.invalidFile }
+            return bytes
+        }
         return Data(text.utf8)
     #elseif os(macOS)
         return try await MainActor.run {
@@ -57,6 +62,24 @@ private func offer(_ data: Data, as format: Format) throws -> Bool {
 }
 
 extension Session {
+    func importLighting() {
+        let revision = editor.revision
+        let stamp = invalidated
+        playing = false
+        Task {
+            do {
+                guard let data = try await choose(hdr: true) else { return }
+                let probe = try EnvironmentMap(hdr: data)
+                guard invalidated == stamp, editor.revision == revision else {
+                    throw ExchangeError.changedDocument
+                }
+                change(.environment(probe))
+            } catch {
+                failure = "Cannot load lighting. Choose a 2:1 Radiance HDR panorama. " + String(describing: error)
+            }
+        }
+    }
+
     func importScene() {
         let revision = editor.revision
         let stamp = invalidated

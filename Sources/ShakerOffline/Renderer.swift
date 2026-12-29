@@ -79,6 +79,7 @@ private func lighting(_ m: Surface, _ n: Vector3, _ v: Vector3, _ l: Vector3, _ 
 public struct Renderer: Sendable {
     public let index: RayIndex
     public let options: RenderOptions
+    private let probe: LightProbe?
     public init(_ frame: Frame, options: RenderOptions = RenderOptions()) throws {
         guard (1...8192).contains(options.width), (1...8192).contains(options.height),
             (1...65536).contains(options.samples), (0...10).contains(options.bounces),
@@ -86,10 +87,12 @@ public struct Renderer: Sendable {
             (1...64).contains(options.workers), frame.camera.isValid
         else { throw MeshError.invalidDimensions }
         self.options = options
+        probe = try frame.environment.map(LightProbe.init)
         index = try RayIndex(frame)
     }
 
     private func sky(_ d: Vector3) -> Vector3 {
+        if let probe { return probe.radiance(d) }
         let base = index.frame.background
         let high = Vector3(0.72, 0.83, 1.1)
         return base * (0.55 + 0.45 * max(0, d.y)) + high * (0.38 * max(0, d.y))
@@ -127,9 +130,12 @@ public struct Renderer: Sendable {
         let diffuse = surface.color * (Vector3.one - f) * (1 - surface.metallic)
         let reflect = n * (2 * dot(n, v)) - v
         if depth == 0 {
-            // Terminate at a diffuse sky approximation instead of a black bounce.
-            let ambient = Vector3(0.88, 0.85, 0.82) * (0.6 + 0.4 * n.y)
-            result += (diffuse * ambient + f * sky(reflect)) * options.ambient
+            if let probe {
+                result += diffuse * probe.diffuse(n) + f * probe.radiance(reflect, roughness: surface.roughness)
+            } else {
+                let ambient = Vector3(0.88, 0.85, 0.82) * (0.6 + 0.4 * n.y)
+                result += (diffuse * ambient + f * sky(reflect)) * options.ambient
+            }
         } else {
             // One secondary ray per sample. Weight the two lobes by their
             // sampling probability. Rough reflections approximate the lobe

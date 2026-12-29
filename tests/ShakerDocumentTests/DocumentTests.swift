@@ -170,3 +170,26 @@ private func study() -> Document {
     invalid.keys[1].time = 0
     #expect(throws: SceneError.self) { try invalid.validate(duration: 2) }
 }
+
+@Test func environmentHistoryRetainsEmbeddedImage() throws {
+    let map = try EnvironmentMap.softboxes()
+    var editor = try Editor(study())
+    try editor.apply([.environment(map)])
+    var adjusted = map
+    for intensity: Float in [0.5, 0.7, 1.25] {
+        adjusted.intensity = intensity
+        try editor.apply([.environment(adjusted)], group: "environment.intensity")
+    }
+    let loaded = try Document.read(editor.document.encoded())
+    #expect(loaded.scene.environment == adjusted)
+    editor.undo()
+    #expect(editor.document.scene.environment == map)
+    editor.undo()
+    #expect(editor.document.scene.environment == nil)
+    editor.redo()
+    #expect(editor.document.scene.environment == map)
+    var invalid = adjusted
+    invalid.intensity = -1
+    #expect(throws: SceneError.self) { try editor.apply([.environment(invalid)]) }
+    #expect(editor.document.scene.environment == map)
+}

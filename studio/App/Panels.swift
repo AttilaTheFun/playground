@@ -219,15 +219,54 @@ struct Inspector: View {
         }
     }
 
+    private var lighting: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Ink.separator.frame(height: 1)
+            Header("Environment")
+            HStack {
+                Action("Softboxes") {
+                    session.attempt { session.change(.environment(try .softboxes())) }
+                }
+                Action("Load HDR") { session.importLighting() }
+            }
+            if let map = session.editor.document.scene.environment {
+                Text("Rotation  " + number(map.yaw * 180 / .pi, decimals: 0) + "°").font(.system(size: 12))
+                Slider(
+                    value: Binding(
+                        get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) },
+                        set: { value in
+                            var next = map
+                            next.yaw = Float(value)
+                            session.change(.environment(next), group: "environment.yaw")
+                        }), in: -Double.pi...Double.pi, onEditingChanged: { if !$0 { session.endSliderGesture() } }
+                )
+                Text("Intensity  " + number(map.intensity)).font(.system(size: 12))
+                Slider(
+                    value: Binding(
+                        get: { Double(map.intensity) },
+                        set: { value in
+                            var next = map
+                            next.intensity = Float(value)
+                            session.change(.environment(next), group: "environment.intensity")
+                        }), in: 0...max(4, Double(map.intensity)),
+                    onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                Action("Clear lighting") { session.change(.environment(nil)) }
+            }
+        }.padding(.vertical, 12)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Header("Inspector").frame(height: 49)
             ScrollView {
-                if let node = session.node, let path = session.path {
-                    properties(node, path).padding(.bottom, 22)
-                } else {
-                    Text("Select an object").foregroundColor(Ink.muted)
-                }
+                VStack(alignment: .leading, spacing: 12) {
+                    if let node = session.node, let path = session.path {
+                        properties(node, path)
+                    } else {
+                        Text("Select an object").foregroundColor(Ink.muted)
+                    }
+                    lighting
+                }.padding(.bottom, 22)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.padding(.horizontal, 16).background(Ink.panel)
     }
