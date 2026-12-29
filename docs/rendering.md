@@ -59,3 +59,23 @@ The panorama center faces +Z. Positive yaw turns it toward +X. Swift takes radia
 The importer reads RGBE files with a `-Y height +X width` layout, literal pixels, legacy repeated pixels or per-channel run-length encoding. It accepts up to 8192 × 4096 pixels and 64 MiB. The project embeds a reduced 256 × 128 RGBE map. Keep your original for future edits. The Metal and offline shaders share filtered reflection levels and a 16 × 8 cosine-weighted diffuse map. Rough reflections interpolate between levels. Metal keeps the editor backdrop, while offline rays that miss the scene show the panorama. Environment maps stay in the Shaker project when exporting glTF.
 
 The Metal viewport caches a 1536 × 1536 depth map for the first directional light among its four lights. Camera movement reuses that map. Point-light shadows and finite light sizes use the offline renderer.
+
+## Offline path tracing
+
+Use `RenderOptions(pathTrace: true)` or pass `--path-trace` to `render` and `sequence`. For example, to light a still from the scene’s lamps, sky and emissive meshes with two secondary rays per primary path, run
+
+```sh
+shaker render Sunday.shaker --path-trace --samples 64 --bounces 2 --width 960 --height 540 -o room.png
+```
+
+Add a luminous panel to a Swift scene with
+
+```swift
+Node("softbox", geometry: .box(size: [1.2, 0.02, 0.8]),
+     material: Material("Warm light", .zero, emission: [8, 6.4, 4.2]))
+    .positioned([0, 2.5, 0])
+```
+
+Each hit samples an emitting triangle weighted by area and luminance, evaluates the analytic lamps, and, if there is another bounce, samples a mixture of diffuse and visible GGX reflections. Multiple importance sampling combines the direct triangle sample with paths that hit the same emitter. Emission is two-sided. At zero bounces only directly visible emitters, direct mesh lighting and lamps contribute to surfaces. An environment map needs at least one bounce to illuminate a surface. Bright, small regions in an environment can be noisy.
+
+Opacity acts as coverage, including on shadow rays. Each surface of a closed transparent mesh attenuates the ray. Transmission is straight, with a limit of 16 successive skipped surfaces. Glass refraction, caustics and participating media are outside this model. The faster preview remains available with the default options.

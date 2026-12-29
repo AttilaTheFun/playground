@@ -210,10 +210,14 @@ private struct Quality: ParsableArguments {
     @Option var bounces: Int = 0
     @Option var exposure: Float = 1
     @Option var workers: Int = 4
+    @Flag(
+        help: "Trace GGX reflections and sample emissive mesh lights. Use --bounces 2 or more for indirect light.")
+    var pathTrace = false
 
     var options: RenderOptions {
         RenderOptions(
-            width: width, height: height, samples: samples, bounces: bounces, exposure: exposure, workers: workers)
+            width: width, height: height, samples: samples, bounces: bounces, exposure: exposure, workers: workers,
+            pathTrace: pathTrace)
     }
 }
 

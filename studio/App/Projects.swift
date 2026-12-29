@@ -78,6 +78,7 @@ extension Session {
         // Resolve before replacing the current project, including world transforms.
         _ = try Frame(doc.scene)
         try saveIfNeeded()
+        exportTask?.cancel()
         cancelBuild()
         #if os(WASI)
             _ = profiles?.forgetScenes()
