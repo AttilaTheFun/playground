@@ -68,6 +68,8 @@ A Swift client can use `Edit.keyCamera(time:camera:)` to insert a camera pose or
 
 ## Files, directories and Git
 
+For optional single-file GitHub access and Gist sharing, see [GitHub](github.md).
+
 Run `shaker project .` to identify the selected entry and the nearest enclosing
 Git checkout. The CLI recognizes regular repositories and gitfile markers
 for linked worktrees and submodules. The marker is a discovery hint. Shaker
