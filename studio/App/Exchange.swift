@@ -15,6 +15,9 @@ import SwiftUI
 
 enum Format: String {
     case shaker, glb, png, zip
+    #if os(iOS) || os(macOS)
+        case mp4
+    #endif
 }
 
 private enum ExchangeError: Error {
@@ -223,6 +226,11 @@ extension Session {
             do {
                 let data: Data
                 switch format {
+                #if os(iOS) || os(macOS)
+                case .mp4:
+                    exportPercent = 0
+                    data = try await movie(width: width, height: height)
+                #endif
                 case .zip:
                     let presentation = try Presentation(snapshot(), framing: framing, tap: tap, sound: sound)
                     status = "Preparing interactive website"

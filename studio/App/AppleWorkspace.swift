@@ -369,6 +369,14 @@ struct AppleWorkspace: View {
             } footer: {
                 Text("Downloads Shaker’s viewer. The ZIP includes scene data and animation, without Swift files. Nothing is uploaded.")
             }
+            if session.hasTimeline {
+                Section("Movie") {
+                    Button(session.framing == .portrait ? "Export MP4 (540 × 960)" : "Export MP4 (960 × 540)") {
+                        export(.mp4)
+                    }
+                    Text("H.264 · 30 fps · silent · up to 60 seconds").font(.caption)
+                }
+            }
             Section("Image") {
                 Button(session.framing == .portrait ? "Render PNG (540 × 960)" : "Render PNG (960 × 540)") { export(.png) }
             }
