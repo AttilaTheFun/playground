@@ -67,6 +67,9 @@ public struct ShakerRoot: View {
     #endif
     #endif
     @State private var showNewProject = false
+    #if canImport(ShakerWorkspace)
+    @State private var showProjectFile = false
+    #endif
     @State private var showSettings = false
     // Keep the pending choice across sheet dismissals. Only an edit sends
     // a command, so opening Settings under a launch override is harmless.
@@ -138,6 +141,14 @@ public struct ShakerRoot: View {
             #endif
         }
         .navigationSplitViewStyle(.balanced)
+        #if canImport(ShakerWorkspace)
+        .sheet(isPresented: $showProjectFile) {
+            ProjectFileSheet(store: store) {
+                // The host shares its last build between projects.
+                for session in sessions.values { session.buildOK = false }
+            }
+        }
+        #endif
         .sheet(isPresented: $showNewProject) {
             NewProjectSheet(templates: WebTemplate.all.map { ProjectTemplateChoice(id: $0.id, name: $0.name, subtitle: $0.subtitle, isBlank: $0.asset == nil) }) { name, choice in
                 if let template = WebTemplate.all.first(where: { $0.id == choice.id }) {
@@ -279,6 +290,16 @@ public struct ShakerRoot: View {
                         .help("New Project")
                 }
             }
+            #if canImport(ShakerWorkspace)
+            if hasProjects {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showProjectFile = true } label: { Image(systemName: "folder") }
+                        .accessibilityLabel("Open Swift File or Folder")
+                        .accessibilityIdentifier("open-project-file")
+                        .help("Open Swift File or Folder")
+                }
+            }
+            #endif
         }
         .navigationSplitViewColumnWidth(min: 240, ideal: 360, max: 480)
     }

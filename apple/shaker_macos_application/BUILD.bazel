@@ -42,6 +42,7 @@ swift_library(
     module_name = "ShakerMac",
     tags = ["manual"],
     deps = [
+        "//:ShakerWorkspace",
         "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",

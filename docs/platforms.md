@@ -22,6 +22,7 @@ or between Apple's SwiftUI and Isomer's:
 
 | Where | What | Why it stays |
 | --- | --- | --- |
+| `App.swift`, `ProjectFileSheet.swift` | `canImport(ShakerWorkspace)` | Linux opens an absolute path. Apple platforms use the system file importer and security-scoped access. Both use the same file revision checks. |
 | `App.swift`, the sidebar's toolbar | the Settings gear `#if !os(macOS)` | the Mac has Settings in its Settings scene (⌘,), the place a Mac app's are; elsewhere the gear at the top leading edge, as Visor and Shireworks have it |
 | `App.swift`, `projectList` | `.listStyle(.sidebar)` on the Mac, `.insetGrouped` elsewhere | the Mac has no inset grouped style; each is the platform's sidebar |
 | `App.swift`, `inlineTitle()` | `navigationBarTitleDisplayMode(.inline)` except on the Mac | the Mac has no navigation bar title modes. The sheets (the editor, the diagnostics, New Project) call this one helper rather than an `#if` each |

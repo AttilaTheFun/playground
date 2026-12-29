@@ -93,6 +93,25 @@ atomically. This catches stale edits but does not lock out another writer
 between the check and rename. Use separate Git worktrees for concurrent
 editing. Use `-o copy.shaker` instead to preserve a separate copy.
 
+## Edit a Swift file in a checkout
+
+Open the folder button in the native Projects sidebar. On Linux enter
+an absolute path. On iPhone, iPad and Mac select a file or folder in the
+system picker. A folder containing Main.swift opens that file. If it also
+contains Scene.shaker, select the Swift file explicitly. Shaker shows the
+containing Git repository when it can read the checkout metadata.
+
+**Run** builds the current editor text with the app's existing SwiftUI
+compiler. **Save** writes to the selected file. Use ordinary Git to pull,
+commit and push. Opening the project never runs Git hooks or builds it.
+
+While the editor is open, a clean buffer picks up external changes.
+If the file changes during an edit, **Keep My Edits as a Local Project**
+saves your text in Shaker's library. Reopen the checkout to see the
+other version. Save checks the file again before writing. Avoid concurrent
+writes at the exact moment of a save, since the filesystem check and
+replacement are separate operations.
+
 ## Connect an agent in a local checkout
 
 For a client that launches MCP servers, set its command to the absolute
