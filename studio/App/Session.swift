@@ -403,9 +403,13 @@ final class Session {
     }
 
     func change(_ edit: Edit, group: String? = nil) {
+        change([edit], group: group)
+    }
+
+    func change(_ edits: [Edit], group: String? = nil) {
         attempt {
             if elapsed > 0 { seek(0) }
-            try editor.apply([edit], group: group)
+            try editor.apply(edits, group: group)
             simulation = nil
             try refresh()
         }

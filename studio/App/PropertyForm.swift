@@ -8,6 +8,10 @@ import ShakerMaterials
 import ShakerScene
 import SwiftUI
 
+private func title(_ name: String) -> String {
+    name.prefix(1).uppercased() + name.dropFirst()
+}
+
 struct ObjectList: View {
     let session: Session
     let inspect: () -> Void
@@ -38,7 +42,7 @@ struct ObjectList: View {
                 Button {
                     select(entry)
                 } label: {
-                    Label(entry.node.name, systemImage: entry.node.light != nil ? "lightbulb" :
+                    Label(title(entry.node.name), systemImage: entry.node.light != nil ? "lightbulb" :
                           entry.node.geometry == nil ? "folder" : "cube")
                         .lineLimit(2)
                         .foregroundStyle(entry.path == session.path ? Color.accentColor : Color.primary)
@@ -75,6 +79,7 @@ struct ObjectList: View {
 
 struct PropertyForm: View {
     let session: Session
+    @Environment(\.self) private var environmentValues
     let editingMaterial: Bool
     let importLighting: () -> Void
 
@@ -123,7 +128,7 @@ struct PropertyForm: View {
     @ViewBuilder private func properties(_ node: Node, path: String) -> some View {
         let fields = node.properties
         let profile = fields.filter { $0.id.hasPrefix("geometry.") }
-        Section(node.name) {
+        Section(title(node.name)) {
             if let reference = node.asset, let asset = try? session.models.asset(reference.id) {
                 Picker("Finish", selection: Binding(get: { reference.style }, set: { session.restyle(path, style: $0) })) {
                     ForEach(asset.styles, id: \.id) { style in Text(style.title).tag(style.id) }
@@ -229,6 +234,37 @@ struct PropertyForm: View {
         }
     }
 
+    // SwiftUI resolves display colours to linear sRGB. Keep high dynamic
+    // range emission energy and edit all three components in one operation.
+    private func color(_ rgb: Vector3, path: String, emission: Bool = false) -> some View {
+        let prefix = emission ? "material.emission." : "material."
+        let scale = max(1, rgb.x, rgb.y, rgb.z)
+        let tint = rgb / scale
+        let binding = Binding<Color>(get: {
+            Color(.sRGBLinear, red: Double(tint.x), green: Double(tint.y), blue: Double(tint.z))
+        }, set: { value in
+            guard session.path == path else { return }
+            let resolved = value.resolve(in: environmentValues)
+            let values = [resolved.linearRed, resolved.linearGreen, resolved.linearBlue]
+            let edits = ["red", "green", "blue"].enumerated().map { i, channel -> Edit in
+                let component = min(1, max(0, values[i])) * scale
+                if session.recording {
+                    return .key(path: path, target: .property(prefix + channel), time: session.elapsed, value: component)
+                }
+                return .set(path: path, field: prefix + channel, value: component)
+            }
+            let group = session.sliderGroup(path + "/" + prefix)
+            if session.recording {
+                session.cameraLane = false
+                session.record(edits, group: group)
+            } else {
+                session.change(edits, group: group)
+            }
+        })
+        return ColorPicker(emission ? "Glow Color" : "Base Color", selection: binding, supportsOpacity: false)
+            .simultaneousGesture(TapGesture().onEnded { session.sliderEditing(true) })
+    }
+
     @ViewBuilder private func material(_ node: Node, path: String) -> some View {
         let paint = node.material
         let fields = node.properties
@@ -237,9 +273,11 @@ struct PropertyForm: View {
                 ForEach([ShakerMaterials.Material.clay, .porcelain, .oak, .walnut, .steel, .brass], id: \.name) { value in
                     Button(value.name) { session.change(.finish(path: path, change: .base(value))) }
                 }
-            } label: { Label(paint.name, systemImage: "paintpalette") }
+            } label: { Label(title(paint.name), systemImage: "paintpalette") }
+            color(paint.base.color, path: path)
             controls(fields.filter {
-                $0.id.hasPrefix("material.") && !$0.id.hasPrefix("material.layer.")
+                !["material.red", "material.green", "material.blue"].contains($0.id)
+                && $0.id.hasPrefix("material.") && !$0.id.hasPrefix("material.layer.")
                 && !$0.id.hasPrefix("material.emission.")
                 && ($0.id != "material.frequency" || paint.pattern != .solid)
             })
@@ -278,7 +316,10 @@ struct PropertyForm: View {
             }
         }
         Section("Emission") {
-            controls(fields.filter { $0.id.hasPrefix("material.emission.") })
+            color(paint.base.emission, path: path, emission: true)
+            DisclosureGroup("High Dynamic Range") {
+                controls(fields.filter { $0.id.hasPrefix("material.emission.") })
+            }
         }
     }
 }

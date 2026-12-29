@@ -129,13 +129,17 @@ struct Inspector: View {
     }
 
     func control(_ f: Field, input: Bool = false) -> some View {
+        #if os(iOS) || os(macOS)
+        let label = f.id == "system.Physics.RigidBody.bounce" ? "Bounciness" :
+            f.label.prefix(1).uppercased() + f.label.dropFirst()
+        #endif
         let digits = f.step >= 1 ? 0 : f.unit == "m" ? 3 : 2
         let display = input ? session.suggestedInputs[f.id] ?? f.value : f.value
         let value = number(display, decimals: digits)
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 #if os(macOS) || os(iOS)
-                Text(f.label)
+                Text(label)
                 #else
                 Text(f.label).font(.system(size: 12))
                 #endif
@@ -164,7 +168,7 @@ struct Inspector: View {
                 )
                 .tint(Ink.accent)
                 #if os(macOS) || os(iOS)
-                .accessibilityLabel(f.label)
+                .accessibilityLabel(label)
                 .accessibilityValue(value + " " + f.unit)
                 #endif
             }
