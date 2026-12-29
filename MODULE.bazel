@@ -12,7 +12,7 @@ version too, as AgentUI and Shireworks' kit are.
 
 module(
     name = "shaker",
-    version = "0.66.0",
+    version = "0.67.0",
 )
 
 bazel_dep(name = "isomer", version = "0.86.1")
