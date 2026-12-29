@@ -381,6 +381,9 @@ swift_library(
         "//apple/metal_shell:feature",
         "@isomer//apple/libraries/native_runtime",
     ] + select({
+        "//studio:disabled": [],
+        "//conditions:default": ["//studio:Workspace"],
+    }) + select({
         ":embedded_toolchain_enabled": [":embedded_toolchain_libs"],
         "//conditions:default": [],
     }),

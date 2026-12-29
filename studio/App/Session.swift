@@ -138,16 +138,15 @@ final class Session {
     var finishApproved: Bool {
         hasCompiler && (editor.document.sources["Finish.swift"] ?? Self.defaultFinish) != blockedFinish
     }
-    var inputGesture: UInt64 = 0
+    @ObservationIgnored var inputGesture = SliderGesture()
     func sliderGroup(_ key: String) -> String {
         #if os(WASI)
             if let profiles { return key + "/" + String(profiles.gestureID()) }
         #endif
-        return key + "/" + String(inputGesture)
+        return inputGesture.group(key)
     }
-    func endSliderGesture() {
-        inputGesture &+= 1
-        editor.endGesture()
+    func sliderEditing(_ editing: Bool) {
+        inputGesture.editingChanged(editing)
     }
     var finishSource = Session.defaultFinish
     var source = LiveVase.defaultSource
@@ -404,9 +403,13 @@ final class Session {
     }
 
     func change(_ edit: Edit, group: String? = nil) {
+        change([edit], group: group)
+    }
+
+    func change(_ edits: [Edit], group: String? = nil) {
         attempt {
             if elapsed > 0 { seek(0) }
-            try editor.apply([edit], group: group)
+            try editor.apply(edits, group: group)
             simulation = nil
             try refresh()
         }

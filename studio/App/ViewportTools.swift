@@ -64,6 +64,7 @@ struct ViewportTools: View {
                 Divider().frame(height: 18)
                 camera
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal, 6).background(.regularMaterial, in: Capsule())
             if let placement = session.placement {
                 Button("Cancel placing " + placement.asset.title, role: .cancel) { session.cancelPlacement() }

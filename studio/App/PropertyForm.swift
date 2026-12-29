@@ -8,6 +8,10 @@ import ShakerMaterials
 import ShakerScene
 import SwiftUI
 
+private func title(_ name: String) -> String {
+    name.prefix(1).uppercased() + name.dropFirst()
+}
+
 struct ObjectList: View {
     let session: Session
     let inspect: () -> Void
@@ -38,7 +42,7 @@ struct ObjectList: View {
                 Button {
                     select(entry)
                 } label: {
-                    Label(entry.node.name, systemImage: entry.node.light != nil ? "lightbulb" :
+                    Label(title(entry.node.name), systemImage: entry.node.light != nil ? "lightbulb" :
                           entry.node.geometry == nil ? "folder" : "cube")
                         .lineLimit(2)
                         .foregroundStyle(entry.path == session.path ? Color.accentColor : Color.primary)
@@ -52,6 +56,7 @@ struct ObjectList: View {
                         .labelStyle(.iconOnly).frame(minWidth: hitSize, minHeight: hitSize)
                         .contentShape(Rectangle())
                 }.foregroundStyle(.secondary)
+                .accessibilityLabel((entry.node.hidden ? "Show " : "Hide ") + entry.node.name)
             }
             .padding(.leading, CGFloat(min(entry.depth, 5)) * 10)
             .buttonStyle(.plain)
@@ -74,8 +79,9 @@ struct ObjectList: View {
 
 struct PropertyForm: View {
     let session: Session
+    @Environment(\.self) private var environmentValues
+    let editingMaterial: Bool
     let importLighting: () -> Void
-    @State private var editingMaterial = false
 
     private func controls(_ fields: [Field], inputs: Bool = false) -> some View {
         ForEach(fields, id: \.id) { field in
@@ -92,12 +98,6 @@ struct PropertyForm: View {
                 }
             }
             if let node = session.node, let path = session.path {
-                if node.geometry != nil {
-                    Picker("Properties", selection: $editingMaterial) {
-                        Text("Object").tag(false)
-                        Text("Material").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden()
-                }
                 if node.geometry != nil && editingMaterial {
                     material(node, path: path)
                 } else {
@@ -120,12 +120,15 @@ struct PropertyForm: View {
                 }
             }
         }.formStyle(.grouped)
+        #if os(iOS)
+        .contentMargins(.top, 8, for: .scrollContent)
+        #endif
     }
 
     @ViewBuilder private func properties(_ node: Node, path: String) -> some View {
         let fields = node.properties
         let profile = fields.filter { $0.id.hasPrefix("geometry.") }
-        Section(node.name) {
+        Section(title(node.name)) {
             if let reference = node.asset, let asset = try? session.models.asset(reference.id) {
                 Picker("Finish", selection: Binding(get: { reference.style }, set: { session.restyle(path, style: $0) })) {
                     ForEach(asset.styles, id: \.id) { style in Text(style.title).tag(style.id) }
@@ -149,7 +152,7 @@ struct PropertyForm: View {
             let prefix = "system." + component.type + "."
             let sliders = fields.filter { $0.id.hasPrefix(prefix) }
             if !sliders.isEmpty {
-                Section(component.type) {
+                Section(componentTitle(component.type)) {
                     controls(sliders.filter { $0.id != "system.Destruction.Brittle.damage" })
                     if let initial = Durability(node: node), component.type == Brittle.type {
                         let damage = session.presented.node(at: path).flatMap(Durability.init(node:))?.damage ?? initial.health
@@ -160,6 +163,17 @@ struct PropertyForm: View {
         }
         Section {
             Button("Remove Object", role: .destructive) { session.change(.remove(path: path)) }
+        }
+    }
+
+    private func componentTitle(_ type: String) -> String {
+        switch type {
+        case RigidBody.type: "Physical Properties"
+        case Brittle.type: "Breakable"
+        case Launch.type: "Launch"
+        case StaticCollider.type: "Collision"
+        case "Physics.ContactSphere": "Contact"
+        default: type.split(separator: ".").last.map(String.init) ?? "Properties"
         }
     }
 
@@ -202,22 +216,51 @@ struct PropertyForm: View {
             Button("Load HDR…", action: importLighting)
             if let map = session.scene.environment {
                 Text("Rotation · " + number(map.yaw * 180 / .pi, decimals: 0) + "°")
-                Slider(value: Binding(get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) }, set: { value in
+                inspectorSlider(value: Binding(get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) }, set: { value in
                     var next = map
                     next.yaw = Float(value)
                     session.change(.environment(next), group: session.sliderGroup("environment.yaw"))
-                }), in: -Double.pi...Double.pi, onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                }), in: -Double.pi...Double.pi, onEditingChanged: { session.sliderEditing($0) })
                     .accessibilityLabel("Rotation")
                 Text("Intensity · " + number(map.intensity))
-                Slider(value: Binding(get: { Double(map.intensity) }, set: { value in
+                inspectorSlider(value: Binding(get: { Double(map.intensity) }, set: { value in
                     var next = map
                     next.intensity = Float(value)
                     session.change(.environment(next), group: session.sliderGroup("environment.intensity"))
-                }), in: 0...max(4, Double(map.intensity)), onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                }), in: 0...max(4, Double(map.intensity)), onEditingChanged: { session.sliderEditing($0) })
                     .accessibilityLabel("Intensity")
                 Button("Clear Lighting") { session.change(.environment(nil)) }
             }
         }
+    }
+
+    // SwiftUI resolves display colours to linear sRGB. Keep high dynamic
+    // range emission energy and edit all three components in one operation.
+    private func color(_ rgb: Vector3, path: String, emission: Bool = false) -> some View {
+        let prefix = emission ? "material.emission." : "material."
+        let scale = max(1, rgb.x, rgb.y, rgb.z)
+        let tint = rgb / scale
+        let binding = Binding<Color>(get: {
+            Color(.sRGBLinear, red: Double(tint.x), green: Double(tint.y), blue: Double(tint.z))
+        }, set: { value in
+            guard session.path == path else { return }
+            let resolved = value.resolve(in: environmentValues)
+            let values = [resolved.linearRed, resolved.linearGreen, resolved.linearBlue]
+            let edits = ["red", "green", "blue"].enumerated().map { i, channel -> Edit in
+                let component = min(1, max(0, values[i])) * scale
+                if session.recording {
+                    return .key(path: path, target: .property(prefix + channel), time: session.elapsed, value: component)
+                }
+                return .set(path: path, field: prefix + channel, value: component)
+            }
+            if session.recording {
+                session.cameraLane = false
+                session.record(edits)
+            } else {
+                session.change(edits)
+            }
+        })
+        return ColorPicker(emission ? "Glow Color" : "Base Color", selection: binding, supportsOpacity: false)
     }
 
     @ViewBuilder private func material(_ node: Node, path: String) -> some View {
@@ -228,9 +271,11 @@ struct PropertyForm: View {
                 ForEach([ShakerMaterials.Material.clay, .porcelain, .oak, .walnut, .steel, .brass], id: \.name) { value in
                     Button(value.name) { session.change(.finish(path: path, change: .base(value))) }
                 }
-            } label: { Label(paint.name, systemImage: "paintpalette") }
+            } label: { Label(title(paint.name), systemImage: "paintpalette") }
+            color(paint.base.color, path: path)
             controls(fields.filter {
-                $0.id.hasPrefix("material.") && !$0.id.hasPrefix("material.layer.")
+                !["material.red", "material.green", "material.blue"].contains($0.id)
+                && $0.id.hasPrefix("material.") && !$0.id.hasPrefix("material.layer.")
                 && !$0.id.hasPrefix("material.emission.")
                 && ($0.id != "material.frequency" || paint.pattern != .solid)
             })
@@ -269,7 +314,10 @@ struct PropertyForm: View {
             }
         }
         Section("Emission") {
-            controls(fields.filter { $0.id.hasPrefix("material.emission.") })
+            color(paint.base.emission, path: path, emission: true)
+            DisclosureGroup("High Dynamic Range") {
+                controls(fields.filter { $0.id.hasPrefix("material.emission.") })
+            }
         }
     }
 }

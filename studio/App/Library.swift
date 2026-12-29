@@ -70,12 +70,48 @@ struct AssetBrowser: View {
     @Binding var shown: Bool
     @State private var choice = 0
     @State private var finish = 0
+    #if os(iOS) || os(macOS)
+    @State private var image: SwiftUI.Image?
+    #else
     @State private var image: URL?
+    #endif
     @State private var detail = ""
     @State private var fault = ""
     private var asset: ModelAsset { session.models.assets[choice] }
     private var style: ModelAsset.Style { asset.styles[finish] }
     var body: some View {
+        #if os(iOS) || os(macOS)
+        Form {
+            Section {
+                Picker("Model", selection: Binding(get: { choice }, set: { finish = 0; choice = $0 })) {
+                    ForEach(session.models.assets.indices, id: \.self) { index in
+                        Text(session.models.assets[index].title).tag(index)
+                    }
+                }
+                Picker("Finish", selection: $finish) {
+                    ForEach(asset.styles.indices, id: \.self) { index in
+                        Text(asset.styles[index].title).tag(index)
+                    }
+                }
+            }
+            Section(asset.module) {
+                Group {
+                    if let image {
+                        image.resizable().scaledToFit()
+                    } else if !fault.isEmpty { Text(fault) }
+                    else { ProgressView() }
+                }.frame(maxWidth: .infinity, minHeight: 140)
+                    .task(id: asset.id + "/" + style.id) { await render(asset, style) }
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text("import " + asset.module + "\n" + style.expression)
+                    .font(.system(.callout, design: .monospaced)).textSelection(.enabled)
+                Button("Place " + asset.title) {
+                    session.beginPlacement(asset, style: style)
+                    shown = false
+                }.buttonStyle(.borderedProminent)
+            }
+        }.formStyle(.grouped)
+        #else
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Header("Asset library")
@@ -133,6 +169,7 @@ struct AssetBrowser: View {
                 }.frame(width: 384)
             }
         }.padding(20).frame(width: 620).background(Ink.panel).cornerRadius(14).foregroundColor(Ink.text)
+        #endif
     }
 
     @MainActor private func render(_ asset: ModelAsset, _ style: ModelAsset.Style) async {
@@ -171,7 +208,11 @@ struct AssetBrowser: View {
             detail =
                 String(objects.count) + " meshes   ·   " + String(objects.reduce(0) { $0 + $1.mesh.triangleCount })
                 + " triangles"
+            #if os(iOS) || os(macOS)
+            image = SwiftUI.Image(previewPNG: result.png())
+            #else
             image = URL(string: "data:image/png;base64," + result.png().base64EncodedString())
+            #endif
         } catch is CancellationError { return } catch { fault = String(describing: error) }
     }
 }

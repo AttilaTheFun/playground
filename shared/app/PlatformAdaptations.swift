@@ -14,6 +14,13 @@ import Isomer
 import SwiftUI
 
 enum PlatformTraits {
+    static var systemSearch: Bool {
+        #if (os(iOS) || os(macOS)) && !ISOMER_SWIFTUI
+        true
+        #else
+        false
+        #endif
+    }
     /// Whether Settings is a button in the sidebar's bar: everywhere but the
     /// Mac, whose Settings is a window (⌘,).
     static var settingsInToolbar: Bool {

@@ -129,13 +129,17 @@ struct Inspector: View {
     }
 
     func control(_ f: Field, input: Bool = false) -> some View {
+        #if os(iOS) || os(macOS)
+        let label = f.id == "system.Physics.RigidBody.bounce" ? "Bounciness" :
+            f.label.prefix(1).uppercased() + f.label.dropFirst()
+        #endif
         let digits = f.step >= 1 ? 0 : f.unit == "m" ? 3 : 2
         let display = input ? session.suggestedInputs[f.id] ?? f.value : f.value
         let value = number(display, decimals: digits)
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 #if os(macOS) || os(iOS)
-                Text(f.label)
+                Text(label)
                 #else
                 Text(f.label).font(.system(size: 12))
                 #endif
@@ -152,7 +156,7 @@ struct Inspector: View {
                 && (session.finishApproved || !f.id.hasPrefix("system.Shaker.FinishInputs."))
                 && !(session.frozenProfile && f.id.hasPrefix("geometry."))
             {
-                Slider(
+                inspectorSlider(
                     value: Binding(
                         get: { Double(display) },
                         set: { newValue in
@@ -160,11 +164,11 @@ struct Inspector: View {
                             if f.step > 0 { v = f.minimum + ((v - f.minimum) / f.step).rounded() * f.step }
                             if input { session.adjust(f, value: v) } else { session.set(f.id, to: v) }
                         }), in: input ? Double(f.minimum)...Double(f.maximum) : range(f),
-                    onEditingChanged: { if !$0 { session.endSliderGesture() } }
+                    onEditingChanged: { session.sliderEditing($0) }
                 )
                 .tint(Ink.accent)
                 #if os(macOS) || os(iOS)
-                .accessibilityLabel(f.label)
+                .accessibilityLabel(label)
                 .accessibilityValue(value + " " + f.unit)
                 #endif
             }
@@ -318,17 +322,17 @@ struct Inspector: View {
             }
             if let map = session.editor.document.scene.environment {
                 Text("Rotation  " + number(map.yaw * 180 / .pi, decimals: 0) + "°").font(.system(size: 12))
-                Slider(
+                inspectorSlider(
                     value: Binding(
                         get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) },
                         set: { value in
                             var next = map
                             next.yaw = Float(value)
                             session.change(.environment(next), group: session.sliderGroup("environment.yaw"))
-                        }), in: -Double.pi...Double.pi, onEditingChanged: { if !$0 { session.endSliderGesture() } }
+                        }), in: -Double.pi...Double.pi, onEditingChanged: { session.sliderEditing($0) }
                 )
                 Text("Intensity  " + number(map.intensity)).font(.system(size: 12))
-                Slider(
+                inspectorSlider(
                     value: Binding(
                         get: { Double(map.intensity) },
                         set: { value in
@@ -336,7 +340,7 @@ struct Inspector: View {
                             next.intensity = Float(value)
                             session.change(.environment(next), group: session.sliderGroup("environment.intensity"))
                         }), in: 0...max(4, Double(map.intensity)),
-                    onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                    onEditingChanged: { session.sliderEditing($0) })
                 Action("Clear lighting") { session.change(.environment(nil)) }
             }
         }.padding(.vertical, 12)

@@ -38,6 +38,18 @@ final class Display {
 }
 
 enum Ink {
+    #if os(macOS) || os(iOS)
+    static let backdrop = Color.clear
+    static let panel = Color.clear
+    static let raised = Color.secondary.opacity(0.09)
+    static let separator = Color.secondary.opacity(0.25)
+    static let text = Color.primary
+    static let muted = Color.secondary
+    static let accent = Color.accentColor
+    static let selected = Color.accentColor.opacity(0.15)
+    static let green = Color.green
+    static let amber = Color.orange
+    #else
     static let backdrop = Color(red: 0.064, green: 0.070, blue: 0.084)
     static let panel = Color(red: 0.103, green: 0.111, blue: 0.132)
     static let raised = Color(red: 0.15, green: 0.163, blue: 0.194)
@@ -48,6 +60,7 @@ enum Ink {
     static let selected = Color(red: 0.14, green: 0.235, blue: 0.335)
     static let green = Color(red: 0.43, green: 0.86, blue: 0.67)
     static let amber = Color(red: 1, green: 0.72, blue: 0.35)
+    #endif
     static func axis(_ i: Int) -> Color {
         i == 0 ? Color(red: 1, green: 0.42, blue: 0.43) : i == 1 ? green : accent
     }
@@ -65,6 +78,13 @@ struct Action: View {
         self.perform = perform
     }
     var body: some View {
+        #if os(macOS) || os(iOS)
+        if prominent || active {
+            Button(name, action: perform).buttonStyle(.borderedProminent)
+        } else {
+            Button(name, action: perform).buttonStyle(.bordered)
+        }
+        #else
         Button(action: perform) {
             Text(name).font(.system(size: 12, weight: .semibold))
                 .foregroundColor(prominent ? Ink.backdrop : active ? Ink.accent : Ink.text)
@@ -72,6 +92,7 @@ struct Action: View {
                 .background(prominent ? Ink.accent : active ? Ink.selected : Ink.raised)
                 .cornerRadius(6)
         }.buttonStyle(.plain)
+        #endif
     }
 }
 
@@ -79,11 +100,16 @@ struct Header: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
+        #if os(macOS) || os(iOS)
+        Text(text).font(.headline)
+        #else
         Text(text.uppercased()).font(.system(size: 10, weight: .bold))
             .foregroundColor(Ink.muted)
+        #endif
     }
 }
 
+#if os(WASI)
 struct Workspace: View {
     let width: CGFloat
     let session: Session
@@ -202,6 +228,8 @@ struct Workspace: View {
     }
 }
 
+#endif
+
 /// Own the editing session across transitions to the Swift project list.
 /// The first visit creates the preview lazily. No Metal resources live here.
 @MainActor
@@ -222,23 +250,22 @@ public struct StudioRoot: View {
     public var body: some View {
         Group {
             if let session {
+                #if os(WASI)
                 GeometryReader { geo in Workspace(width: geo.size.width, session: session, close: close) }
-                    #if os(WASI)
                         .onChange(of: session.isDirty) { dirty in
                             _ = profiles?.unsaved(value: dirty)
                         }
-                    #elseif os(macOS)
-                        .onDisappear {
-                            session.cancelBuild()
-                            session.attempt { try session.saveIfNeeded() }
-                        }
+                #else
+                AppleWorkspace(session: session)
+                    .onDisappear { session.leaveWorkspace() }
+                    #if os(macOS)
                         .onReceive(
                             NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
                         ) { _ in
-                            session.cancelBuild()
-                            session.attempt { try session.saveIfNeeded() }
+                            session.leaveWorkspace()
                         }
                     #endif
+                #endif
             } else if !error.isEmpty {
                 Text(error)
             } else {
@@ -251,6 +278,9 @@ public struct StudioRoot: View {
                 project?.session = next
                 session = next
             } catch { self.error = String(describing: error) }
-        }.preferredColorScheme(.dark)
+        }
+        #if os(WASI)
+        .preferredColorScheme(.dark)
+        #endif
     }
 }

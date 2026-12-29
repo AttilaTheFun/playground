@@ -95,6 +95,9 @@ struct ShakerApp: App {
             // View › Show Sidebar (⌃⌘S), and on the Mac below it Search
             // Projects.
             SidebarCommands()
+            #if os(macOS) && canImport(ShakerStudio)
+            StudioCommands()
+            #endif
             #if os(macOS)
             // View › Search Projects (⌥⌘F, Mail's and Notes' key for
             // searching the list): the sidebar's field. ⌘F stays Edit ›

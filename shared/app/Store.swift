@@ -114,7 +114,7 @@ final class WebProjectStore {
     private var seenTemplates: [String]?
     /// Whether the install had an index (projects.json) at launch: none is a
     /// fresh install, seeded with every template.
-    private var hasIndex = false
+    private(set) var hasIndex = false
 
     private(set) var migrationFailed = false
 
