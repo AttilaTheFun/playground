@@ -207,6 +207,7 @@ async function exercise() {
         ]});
         await score(page,"02");
         await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        await require("./Screens.cjs")(hash => open(base+hash));
         assert.deepEqual(errors,[]);
 
         // A pinned, read-only Gist. The GitHub API is simulated here so

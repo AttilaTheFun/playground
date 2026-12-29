@@ -18,7 +18,7 @@ Reloading the original link starts from the original source.
 
 ## Scope
 
-This is a standalone prototype with one game interface. It compiles Swift
+This standalone prototype supports one game interface and a small SwiftUI subset. It compiles Swift
 with FTLS in the browser. It does not load swift-frontend, LLVM or a
 compilation service. The game in [Main.swift](../Examples/Slalom/Main.swift)
 defines the physics, controls, collision rules, score and drawing commands.
@@ -39,6 +39,31 @@ eight Wasm values. Keep field order stable across edits.
   Rectangles (1) use origin and size, ellipses (2) center and radii, and
   triangles (3) three vertices. A zero kind terminates the list. Coordinates
   refer to a 360 by 600 canvas.
+
+## Try a SwiftUI screen
+
+Build `//apple/shaker_ios_application:counter_sample` with Bazel. This
+generates Shaker’s existing Counter project without building the iOS app.
+In the browser select **Remix → Open**, choose that Counter.swift file,
+review it and tap **Run**. Tap the button, change `count += 1` to
+`count += 3`, then run again. The next tap adds three to the existing
+count. A new link shares the source, so recipients start at the initial
+value. Set `COUNTER` to the generated file path for the Chromium test.
+
+An explicit `import SwiftUI` line selects FTLS snapshot mode. This
+renderer supports the FTV3.0 subset with Int and Bool state, text,
+buttons, conditions, stacks, navigation titles, colors and basic layout.
+A host-owned DOM tree renders the checked records. This is a browser
+preview, with approximate SwiftUI styling. Full Isomer rendering, gestures,
+collections and the other project templates still need work. Unsupported
+source produces a diagnostic. There is no second compiler attempt.
+
+Each redraw starts with a fresh instance of the compiled module, no
+imports and one fixed 64 KiB page. The worker validates module sections,
+signatures, schema, state types, action write masks, snapshot structure
+and node identity. It only publishes an action after validating both
+its complete state change and the resulting view. State migrates by
+screen type and property name. Changing a property's type is rejected.
 
 ## Prepare a private test site
 
