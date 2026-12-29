@@ -98,7 +98,31 @@ extension Session {
         status = "Cancelled scene build"
     }
 
-    func buildScene(group: String? = nil) {
+    /// Check the merged pose including editor-only nodes and active keys
+    /// before handing a new generation to the viewport.
+    func publishScript(_ scene: ShakerScene.Scene, source: String, group: String?, reset: Bool) throws {
+        var candidate = editor
+        let edit: ShakerDocument.Edit =
+            reset
+            ? .rebuild(scene: scene, swift: source)
+            : .reconcile(scene: scene, swift: source)
+        try candidate.apply([edit], group: group)
+        let resolved = candidate.document.scene
+        _ = try Frame(resolved)
+        let time: Float = candidate.document.animation == nil ? 0 : elapsed
+        if candidate.document.animation != nil { _ = try Frame(candidate.document.pose(at: time)) }
+        let useCamera = camera == self.scene.camera || resolved.camera != self.scene.camera
+        editor = candidate
+        if useCamera { camera = resolved.camera }
+        playing = false
+        elapsed = time
+        placement = nil
+        clearSimulation()
+        try refresh()
+        failure = ""
+    }
+
+    func buildScene(group: String? = nil, reset: Bool = false) {
         #if os(WASI)
             guard canCompileScene, hasScript, !buildingScene else { return }
             playing = false
@@ -110,7 +134,7 @@ extension Session {
             let saved = editor.document.sources["Scene.swift"] ?? ""
             let source = reuse ? saved : buffer
             var values: [String: Float] = [:]
-            if source == saved {
+            if source == saved && !reset {
                 for field in scene.inputs ?? [] { values[field.id] = suggestedInputs[field.id] ?? field.value }
             }
             let revision = editor.revision
@@ -134,18 +158,7 @@ extension Session {
                         return
                     }
                     let result = try ShakerDocument.Document.read(Data(response.utf8))
-                    var candidate = self.editor
-                    try candidate.apply([.rebuild(scene: result.scene, swift: source)], group: group)
-                    _ = try Frame(result.scene)
-                    let useCamera = self.camera == self.scene.camera || result.scene.camera != self.scene.camera
-                    self.editor = candidate
-                    if useCamera { self.camera = result.scene.camera }
-                    self.playing = false
-                    self.elapsed = 0
-                    self.placement = nil
-                    self.clearSimulation()
-                    try self.refresh()
-                    self.failure = ""
+                    try self.publishScript(result.scene, source: source, group: group, reset: reset)
                     self.status = (reuse ? "Updated inputs  ·  " : "Built Scene.swift  ·  ") + result.scene.name
                 } catch {
                     guard !Task.isCancelled, let self else { return }
@@ -168,8 +181,11 @@ struct ScriptPanel: View {
                 Header("Scene.swift")
                 Spacer()
                 if session.canCompileScene {
-                    Text("Rebuild replaces the scene. Undo restores it.").font(.system(size: 11)).foregroundColor(
-                        Ink.muted)
+                    if session.editor.document.generatedScene == nil {
+                        Text("First build replaces the scene.").font(.system(size: 11)).foregroundColor(Ink.muted)
+                    } else if !session.buildingScene {
+                        Action("Reset to Swift") { session.buildScene(reset: true) }
+                    }
                     if !session.buildingScene && session.sceneBuffer == ScriptExample.source {
                         Action("Inputs") { session.sceneBuffer = ScriptExample.inputs }
                     }

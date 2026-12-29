@@ -15,12 +15,16 @@ public struct Document: Equatable, Codable, Sendable {
     /// Unbuilt editor buffers. These never replace the source used for the
     /// current mesh, even if a draft contains a compiler error.
     public var drafts: [String: String]?
+    /// Value produced by the last successful scene program, before inspector
+    /// edits. Older files have no baseline and acquire one on the next build.
+    public fileprivate(set) var generatedScene: Scene?
 
     public init(_ scene: Scene, animation: Clip? = nil, sources: [String: String] = [:]) {
         version = Self.currentVersion
         self.scene = scene
         self.animation = animation
         self.sources = sources
+        if sources["Scene.swift"] != nil { generatedScene = scene }
     }
 
     public func validate() throws {
@@ -33,6 +37,7 @@ public struct Document: Equatable, Codable, Sendable {
             else { throw SceneError.invalidDocument }
         }
         try scene.validate()
+        if let generatedScene, generatedScene != scene { try generatedScene.validate() }
         try animation?.validate(for: scene)
     }
 
@@ -40,11 +45,15 @@ public struct Document: Equatable, Codable, Sendable {
     public func preflight() throws {
         try validate()
         var levels: [Geometry: Int] = [:]
-        scene.visit { _, node in
-            if let g = node.geometry {
-                levels[g] = max(node.subdivision, levels[g] ?? 0)
+        func collect(_ value: Scene) {
+            value.visit { _, node in
+                if let g = node.geometry {
+                    levels[g] = max(node.subdivision, levels[g] ?? 0)
+                }
             }
         }
+        collect(scene)
+        if let generatedScene, generatedScene != scene { collect(generatedScene) }
         for (g, count) in levels {
             _ = try g.mesh().subdivided(levels: count)
         }
@@ -82,6 +91,7 @@ public enum Edit: Equatable, Codable, Sendable {
     case remove(path: String)
     case source(file: String, swift: String)
     case rebuild(scene: Scene, swift: String)
+    case reconcile(scene: Scene, swift: String)
     case camera(Camera)
     case environment(EnvironmentMap?)
     case animate(Clip?)
@@ -126,7 +136,12 @@ public enum Edit: Equatable, Codable, Sendable {
             } else {
                 document.scene.roots.removeAll { $0.id == node.id }
             }
+        case .reconcile(let scene, let source):
+            let resolved = try document.reconciling(scene)
+            try Edit.rebuild(scene: scene, swift: source).apply(to: &document)
+            document.scene = resolved
         case .rebuild(let scene, let source):
+            document.generatedScene = scene
             document.scene = scene
             document.sources["Scene.swift"] = source
             document.drafts?["Scene.swift"] = nil
@@ -189,6 +204,7 @@ public struct Editor: Sendable {
             if case .add = $0 { return true }
             if case .replace = $0 { return true }
             if case .rebuild = $0 { return true }
+            if case .reconcile = $0 { return true }
             return false
         }) {
             try next.preflight()
