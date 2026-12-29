@@ -326,17 +326,24 @@ through `/compile` (17.8 MB reactor) and the overlay runs it.
 
 ## The site (`web/splash_web_application`)
 
-The front page is a small SwiftUI app running in Isomer’s DOM renderer.
-The counter beside its Swift snippet runs in the page. **Open Shaker**
-opens the editor at `app/`. The native links use the version already stamped
-into the web app’s HTML. An unstamped build links to the latest release.
+The homepage runs in Isomer’s DOM renderer. Its SwiftUI views live in
+`Website.swift` and `Articles.swift`. The site uses Isomer’s shared navigation
+and responsive documentation browser. `site_pages` gives each guide, Swift
+module and example an address and prerendered HTML. `site_docs` generates
+the searchable API reference from Shaker’s public symbols. The showcase
+uses Shaker renders and screenshots from `images/` and the shared app icon.
 
-The pencil opens `Splash.swift` in the Shaker as the “This website”
-template. Keep that file self-contained so a project can build it against
-the bundled SDK. The `splash` platform commands `shaker` and `edit`
-open `app/` and `app/?ISO_SHAKER_TEMPLATE=This%20website` respectively.
-The page links to the Three and Isomer sites. The project SDK does not yet
-include Three.
+**Open Shaker** goes to `app/`. The native download guide points to the
+latest published GitHub release. The links to Counter, Living Typography,
+2048 and the original landing page open existing projects by name or create
+a project from the template. Keep `Splash.swift` self-contained so the
+“This website” project still runs in the bundled SDK. The live counter
+on the examples page uses the same SwiftUI screen as the template.
+
+Release proof includes the homepage at phone and desktop widths in light
+and dark mode. Run `node tests/e2e/homepage.cjs <site>` with Chromium and
+Playwright to check navigation under `/shaker/`. Pass the unpacked directory
+containing `index.html` and `app/`.
 
 Two phone reports fixed 2026-09-10: the page could not be touch-scrolled
 because `.overlay` / `.background` layers on the web were full-size
@@ -479,7 +486,7 @@ compile too (`@Observable`: tools/browser_toolchain/README.md "Macros").
   (`ui_tree`/`tap`/`type_text`/`submit`/`swipe` — `hot_runner.js` reads the
   hot host's retained tree and sends node events; verified with
   `tools/shaker/cdp_eval.js` against `window.__shakerHost`).
-- The splash page: a short page linking to the apps, with "edit this page".
+- The SwiftUI site with guides, examples, an API reference and links into Shaker.
 - Sharing more of Shaker: the agent session + LLM client (iOS
   streams SSE over URLSession, the web goes through the host's `chat`),
   the composer with attachments, Settings.

@@ -4,47 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shaker</title>
-  <meta name="description" content="Write and run Swift apps with Isomer in your browser or download Shaker for iPhone, iPad, Mac and Android.">
+  <meta name="description" content="">
+  <meta property="og:site_name" content="Shaker">
+  <meta property="og:title" content="">
+  <meta property="og:description" content="">
+  <meta property="og:image" content="https://attilathefun.github.io/shaker/assets/meridian.webp">
   <link rel="icon" type="image/png" href="./assets/Shaker-1024.png">
   <link rel="apple-touch-icon" href="./assets/Shaker-1024.png">
   <style>
     :root { color-scheme: light dark; }
     html, body { margin: 0; height: 100%; background: light-dark(#e2dcde, #181922); }
-    #canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+    #canvas { width: 100%; height: 100%; display: block; }
   </style>
 </head>
 <body>
   <canvas id="canvas"></canvas>
   <script type="module">
-    function showError(error) {
-      let box = document.getElementById("iso-error");
-      if (!box) {
-        box = document.createElement("pre");
-        box.id = "iso-error";
-        box.setAttribute("role", "alert");
-        box.style.cssText = "position:fixed;inset:auto 8px 8px;z-index:2000;max-height:40%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;color:white;background:#a00";
-        document.body.append(box);
-      }
-      box.textContent = error?.message ?? String(error);
-    }
-    window.addEventListener("error", event => showError(event.error ?? event.message));
-    window.addEventListener("unhandledrejection", event => showError(event.reason));
-
-    // The page's commands (Splash.swift → platformCommand("splash", …)): open
-    // Shaker, or Shaker on this page's own source.
-    window.isoPlatformCommand = (key, value) => {
-      if (key !== "splash") return;
-      const command = value.split("#")[0];
-      if (command === "shaker") location.href = "./app/";
-      else if (command === "edit") location.href = "./app/?ISO_SHAKER_TEMPLATE=This%20website";
-    };
-
-    try {
-      const { boot } = await import("./runtime/boot.js");
-      await boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "dom", bundleVersion: "@VERSION@", dependencies: {}, bundleIdentifier: "dev.isomer.splash" });
-    } catch (error) {
-      showError("Couldn’t start Shaker. " + (error?.message ?? String(error)));
-    }
+    import {boot} from "./runtime/boot.js";
+    boot({canvas:document.getElementById("canvas"), wasmURL:"./app.wasm", rendererName:"dom",
+          bundleIdentifier:"dev.isomer.splash", bundleName:"Shaker", bundleVersion:"@VERSION@"})
+        .catch(error => console.error(error));
   </script>
 </body>
 </html>

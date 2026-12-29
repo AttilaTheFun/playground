@@ -57,7 +57,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 | --- | --- |
 | `apple/` | the iOS app and its embedded-compiler staging scripts, the Mac app, `compiler` (how both build a project: ToolchainCompiler and its backends, the iPhone's in-process compiler), `host` (the Apple host and @main), `platform_services_host` (the services a run gets in WasmView) |
 | `android/` | the Android app (Kotlin host: compile, run, the web-run site), `platform_services` (the services a run gets), the transcript stress app |
-| `web/` | the web app, the splash page (the whole site is `//web/splash_web_application:site`), the transcript stress app |
+| `web/` | the web app, the Isomer site with guides, examples and API reference (the whole site is `//web/splash_web_application:site`), the transcript stress app |
 | `linux/`, `windows/` | the desktop apps (built in a Linux container on a Mac, and on Windows) |
 | `shared/` | `app` (the shell), `compiler` (what every Shaker that carries its compiler shares: the build's arguments, the SDK, the build with a compiler carried as files, and that compiler assembled for the app, toolchain.bzl), `desktop_host` (Linux and Windows), `sample_sources` (the templates' sources), `transcript_stress_application` |
 | `tools/` | `shaker_toolchain` (the iOS and Android compilers), `browser_toolchain` (the compiler as WebAssembly), `shaker` (dev compile server, headless Chrome drivers, the site's packaging and the hot-reload publish scripts, template history), `ci` (CI's scripts), `proof` (the release's proof), `testing` (cdp.py, isomer's headless Chrome driver), `signing`, `variant`, `ci_device` |
@@ -214,6 +214,7 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   tier-1 platform, each with its one renderer (`review-<platform>-shaker`,
   app "Shaker", the version `version_name` says): its projects, a
   project open, and 2048 and the Pokédex built on the device and running,
+  plus the homepage on desktop and phone in both color schemes,
   written in Reviews' format 2 (`tools/ci/proof_write.swift`): each picture
   an item under an id stable from release to release,
   `<platform>/<device>/<screen>` (`ios/phone/game2048`,

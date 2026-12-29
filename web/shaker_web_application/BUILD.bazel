@@ -74,8 +74,7 @@ filegroup(
         "//apple/shaker_ios_application:date_planner_sample",
         "//apple/shaker_ios_application:map_explorer_sample",
         "//apple/shaker_ios_application:floating_menu_sample",
-        # The site's front page, editable in the Shaker ("This website"),
-        # with the example screens it embeds.
+        # The original one-file front page, editable as "This website".
         "//apple/shaker_ios_application:splash_sample",
     ],
 )
