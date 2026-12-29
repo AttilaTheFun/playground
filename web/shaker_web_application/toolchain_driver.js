@@ -631,6 +631,7 @@ export async function linkWithToolchain(toolchain, object, reuse = null) {
     T(sdk.sysroot) + "/lib/wasm32-wasip1/crt1-reactor.o", "--entry", "_initialize", "/work/UserApp.o", "--whole-archive"];
   for (const archive of sdk.archives) linkArgs.push(T(archive));
   linkArgs.push("--no-whole-archive");
+  if (toolchain.scene) linkArgs.push("--max-memory=268435456");
   // The hosts' entries exported and the rest dead-stripped, as isomer ships
   // its reactors (Foundation would otherwise be all there); an SDK without
   // the list exports everything.

@@ -266,7 +266,9 @@
     };
     if (Dependencies.profileService) {
       const {createStudioService} = await import("./StudioBridge.js");
-      const studio = await createStudioService(new URLSearchParams(location.search).get("compiler") === "swift");
+      const params = new URLSearchParams(location.search);
+      const scenes = params.get("scenes") === "swift" ? (await import("./scene_host.js")).createSceneHost() : null;
+      const studio = await createStudioService(new URLSearchParams(location.search).get("compiler") === "swift", scenes);
       dependencies.profiles = Dependencies.profileService(() => studio);
     }
     // Older runtimes use rendererName. Hosts with renderer settings read
