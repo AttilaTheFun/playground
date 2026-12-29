@@ -164,7 +164,7 @@ struct Inspector: View {
                             if f.step > 0 { v = f.minimum + ((v - f.minimum) / f.step).rounded() * f.step }
                             if input { session.adjust(f, value: v) } else { session.set(f.id, to: v) }
                         }), in: input ? Double(f.minimum)...Double(f.maximum) : range(f),
-                    onEditingChanged: { session.sliderEditing($0) }
+                    step: Double(f.step), onEditingChanged: { session.sliderEditing($0) }
                 )
                 .tint(Ink.accent)
                 #if os(macOS) || os(iOS)
