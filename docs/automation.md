@@ -2,6 +2,8 @@
 
 Build `//:shaker` with Bazel or use `swift build -c release --product shaker`. The commands below use the resulting executable on PATH. Run `shaker --help` to see the commands and `shaker render --help` for image controls. Standard output carries JSON. Command errors go to standard error with a nonzero exit status. No command executes a document's source files.
 
+To generate a project from a standalone Swift package, try [ReadingRoom](../Examples/ReadingRoom). It imports Furniture, accepts named inputs as JSON and can merge a Swift revision with an existing project.
+
 ## Reproduce the falling vase
 
 ```sh
