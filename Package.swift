@@ -29,6 +29,8 @@ let package = Package(
     targets: [
         .target(name: "ShakerMCP", dependencies: ["ShakerAutomation", "ShakerGLTF", "ShakerDocument", "ShakerOffline", "ShakerWorkspace"]),
         .testTarget(name: "ShakerMCPTests", dependencies: ["ShakerMCP", "ShakerAutomation"], path: "tests/ShakerMCPTests"),
+        .target(name: "ShakerGitHub"),
+        .testTarget(name: "ShakerGitHubTests", dependencies: ["ShakerGitHub"], path: "tests/ShakerGitHubTests"),
         .target(name: "ShakerWorkspace"),
         .testTarget(name: "ShakerWorkspaceTests", dependencies: ["ShakerWorkspace"], path: "tests/ShakerWorkspaceTests"),
         .testTarget(name: "FurnitureTests", dependencies: ["Furniture", "ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerRendering"], path: "tests/FurnitureTests"),
@@ -37,7 +39,7 @@ let package = Package(
         .target(name: "ShakerModifiers", dependencies: ["Physics", "Destruction", "ShakerScene", "ShakerDocument", "ShakerMaterials"]),
         .testTarget(name: "ShakerAutomationTests", dependencies: ["ShakerScene", "ShakerDocument", "ShakerGeometry", "ShakerAutomation", "ShakerOffline", "ShakerRendering", "ShakerAnimation"], path: "tests/ShakerAutomationTests"),
         .target(name: "ShakerAutomation", dependencies: ["Furniture", "ShakerScene", "ShakerGeometry", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerAnimation", "ShakerDocument", "ShakerExamples", "Physics", "Destruction", "ShakerLive"]),
-        .executableTarget(name: "shaker", dependencies: ["ShakerMCP", "ShakerWorkspace", .product(name: "ArgumentParser", package: "swift-argument-parser"), "Physics", "Destruction", "ShakerAutomation", "ShakerGLTF", "ShakerScene", "ShakerGeometry", "ShakerRendering", "ShakerOffline", "ShakerDocument"]),
+        .executableTarget(name: "shaker", dependencies: ["ShakerMCP", "ShakerWorkspace", "ShakerGitHub", .product(name: "ArgumentParser", package: "swift-argument-parser"), "Physics", "Destruction", "ShakerAutomation", "ShakerGLTF", "ShakerScene", "ShakerGeometry", "ShakerRendering", "ShakerOffline", "ShakerDocument"]),
         .testTarget(name: "ShakerGLTFTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerAnimation", "ShakerExamples", "ShakerGLTF"], path: "tests/ShakerGLTFTests"),
         .target(name: "ShakerGLTF", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerAnimation", "ShakerRendering"]),
         .testTarget(name: "ShakerLiveTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerDocument", "ShakerLive"], path: "tests/ShakerLiveTests"),

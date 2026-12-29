@@ -160,6 +160,20 @@ swift_test(
 )
 
 swift_library(
+    name = "ShakerGitHub",
+    srcs = glob(["Sources/ShakerGitHub/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerGitHub",
+    visibility = ["//visibility:public"],
+)
+
+swift_test(
+    name = "ShakerGitHubTests",
+    srcs = glob(["tests/ShakerGitHubTests/*.swift", "Sources/ShakerGitHub/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+)
+
+swift_library(
     name = "ShakerWorkspace",
     srcs = glob(["Sources/ShakerWorkspace/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
@@ -194,7 +208,7 @@ swift_binary(
     name = "shaker",
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = ["@shaker_ftls//:FTLS", "@shaker_wasmkit//:WasmKit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+    deps = ["@shaker_ftls//:FTLS", "@shaker_wasmkit//:WasmKit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":ShakerGitHub", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
 )
 
 swift_library(
