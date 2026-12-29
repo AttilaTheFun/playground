@@ -32,6 +32,10 @@ previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null 
     fi
     echo
     if [[ "$version" == 0.65.* ]]; then
+        echo "Playground is now Shaker. The sidebar now uses folders for Swift projects. On the web, you can search a list containing names like Pokédex without the editor stopping."
+        echo
+        echo "On desktop, Shaker can copy your Playground projects. On the web, use the same browser profile and origin. The original projects stay in Playground."
+        echo
         echo "Shaker is a new app on iPhone and Android. It does not import projects from Playground on those devices."
         echo
     fi
