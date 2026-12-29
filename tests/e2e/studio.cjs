@@ -103,7 +103,7 @@ async function check() {
       await item("8 meshes").waitFor();
       const titled = vessels.replace("Stoneware", "Studio pots");
       await build(titled);
-      await item("Studio pots").waitFor();
+      await item("Built Scene.swift · Studio pots").waitFor();
       await item("8 meshes").waitFor();
       await item("Reset to Swift").click();
       await item("4 meshes").waitFor();

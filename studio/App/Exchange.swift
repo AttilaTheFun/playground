@@ -165,8 +165,8 @@ extension Session {
                 case .png:
                     try Task.checkCancellation()
                     let renderer = try Renderer(captured, options: options)
-                    let image = try await renderer.render(camera: view) { [weak self] value in
-                        await self?.updateExport(value)
+                    let image = try await renderer.render(camera: view) { value in
+                        await self.updateExport(value)
                     }
                     try Task.checkCancellation()
                     data = image.png()
@@ -208,7 +208,10 @@ struct Exports: View {
             HStack {
                 Header("Export")
                 Spacer()
-                Action("Close") { shown = false }
+                Action("Close") {
+                    tracing = false
+                    shown = false
+                }
             }
             if tracing {
                 Header("Path tracing")
@@ -221,6 +224,7 @@ struct Exports: View {
                     Action("Back") { tracing = false }
                     Spacer()
                     Action("Render PNG", prominent: true) {
+                        tracing = false
                         shown = false
                         session.export(.png, trace: true)
                     }.disabled(session.exporting)
