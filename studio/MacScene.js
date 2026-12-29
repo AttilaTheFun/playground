@@ -1,4 +1,4 @@
-// Runs in the isolated page used by the opt-in macOS build. Only the
+// Runs in the isolated page used by the macOS Studio host. Only the
 // trusted bundled module loader executes in the page itself.
 (() => {
     let active, candidate, generation = 0;

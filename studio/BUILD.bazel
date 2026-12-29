@@ -63,8 +63,8 @@ swift_library(
 )
 
 config_setting(
-    name = "integrated",
-    define_values = {"shaker_studio": "1"},
+    name = "disabled",
+    define_values = {"shaker_studio": "0"},
     visibility = ["//visibility:public"],
 )
 

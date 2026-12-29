@@ -93,12 +93,14 @@ Auto key records gizmo movement, material and light sliders, and vase geometry w
 
 ## Switch between Swift projects and Studio
 
-The desktop layout of the Swift editor can host Studio in the same process. Build the development variant with one of the following commands.
+The Mac app and desktop browser layout show **3D Studio** in the project sidebar by default. The editor opens on a Swift project. Compact layouts keep the project list without the Studio button. Build either app with the following commands.
 
 ```sh
-bazel build -c opt --define=shaker_studio=1 //web/splash_web_application:site
-bazel build -c opt --define=shaker_studio=1 //apple/shaker_macos_application
+bazel build -c opt //web/splash_web_application:site
+bazel build -c opt //apple/shaker_macos_application
 ```
+
+Add `--define=shaker_studio=0` to either build to exclude the Studio workspace. The Mac opt-out also omits the scene SDK and worker. Test a packaged editor with `node tests/e2e/standard_editor.cjs /path/to/site`, adding `--without-studio` for that build.
 
 Serve the web site as described in [the web guide](shaker_web.md). The site target alone has no in-browser toolchain. The packaged Swift compiler and the optional Studio worker compiler are separate. In either desktop layout, choose **3D Studio** in the sidebar. **‹ Projects** saves changed scenes before returning to the Swift editor. A failed save keeps the scene open. Reopening Studio in the same window keeps the playhead, Swift buffers and undo history. A browser refresh ends that session. Open saved versions from Studio's Open menu.
 
@@ -108,7 +110,7 @@ A web host advertising the `local-preview` capability replaces the chat pane wit
 
 ### Build a whole scene from Swift
 
-The integrated browser build can run a Swift function that returns a Scene. This is a separate opt-in from the small FTL Swift profile editor. Package the normal local Swift compiler as described in the web guide and use a site built with `--define=shaker_studio=1`. Stage the additional modules from the matching Bazel build alongside its compiler.
+The browser can run a Swift function that returns a Scene when the host includes the scene SDK. This extra setup is independent of the sidebar and the small FTL Swift profile editor. Package the normal local Swift compiler as described in the web guide. Stage the additional modules from the matching Bazel build alongside its compiler.
 
 ```sh
 bazel build -c opt //studio:scene_sdk

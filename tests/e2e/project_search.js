@@ -1,6 +1,6 @@
 // Shared by the packaged editor check and the runner's headless Chrome.
 // Wait for each list update so an old frame cannot satisfy a later check.
-async function checkProjectSearch() {
+async function checkProjectSearch(expectStudio = true) {
   const visible = name => document.body.innerText.split("\n").includes(name);
   const search = () => document.querySelector('input[aria-label="Search projects"]');
   async function waitFor(condition, step) {
@@ -18,6 +18,7 @@ async function checkProjectSearch() {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
   await waitFor(() => search() && visible("Date Planner") && visible("Pokédex"), "launch");
+  if (visible("3D Studio") !== expectStudio) throw Error("Unexpected Studio sidebar visibility");
   enter("pLaNnEr");
   await waitFor(() => visible("Date Planner") && !visible("Pokédex"), "mixed-case search");
   enter("POKÉ");

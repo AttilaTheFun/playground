@@ -38,7 +38,9 @@ previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null 
         echo
         echo "Shaker is a new app on iPhone and Android. It does not import projects from Playground on those devices."
         echo
-        echo "The opt-in 3D Studio and the command-line tool now offer CPU path tracing for stills. The standard PNG export is unchanged."
+        echo "Open 3D Studio from the project sidebar on Mac or in a desktop browser. Edit a furnished room, animate a camera or try breaking a vase. Return to Projects to continue editing SwiftUI apps."
+        echo
+        echo "On Mac, choose Open → Swift scene to build a scene from Swift. Studio and the command-line tool also offer CPU path tracing for stills. The standard PNG export is unchanged."
         echo
     fi
     echo "Shaker $version for the iPhone, the Mac and Android, in Applications once this release is published. The web site (shaker-site.tar.gz) goes to this repository's Pages when the release is published."

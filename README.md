@@ -2,7 +2,7 @@
 
 [Shaker](https://attilathefun.github.io/shaker/app/) is a Swift editor that runs on six platforms.
 
-The [Shaker Studio development preview](docs/studio.md) adds a 3D scene editor for Mac and the browser.
+On Mac or in a desktop browser, choose [3D Studio](docs/studio.md) in the project sidebar to edit a scene.
 [Headless tools](docs/automation.md) can inspect, edit, simulate, render and export these scenes.
 Try [import Furniture](docs/furniture.md) to build a living room in Swift, or explore the gears in [Meridian](docs/meridian.md), an animated pocket watch.
 
