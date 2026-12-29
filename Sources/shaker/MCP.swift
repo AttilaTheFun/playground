@@ -13,7 +13,13 @@ struct MCP: AsyncParsableCommand {
   var port: UInt16?
 
   mutating func run() async throws {
-    let session = try AgentSession(url: URL(fileURLWithPath: path))
+    guard let executable = Bundle.main.executableURL else {
+      throw ValidationError("Cannot locate the Shaker executable.")
+    }
+    #if os(Linux) || os(macOS)
+      signal(SIGPIPE, SIG_IGN)
+    #endif
+    let session = try AgentSession(url: URL(fileURLWithPath: path), executable: executable)
     if daemon {
       #if os(Linux) || os(macOS)
         try await LoopbackMCP(port: port ?? 8420, session: session).serve()
@@ -43,5 +49,17 @@ struct MCP: AsyncParsableCommand {
         }
       }
     }
+  }
+}
+
+/// Re-enter this executable with just the document snapshot on stdin.
+struct MCPPreview: AsyncParsableCommand {
+  static let configuration = CommandConfiguration(commandName: "mcp-preview", shouldDisplay: false)
+  @Flag var export = false
+  @Option var focus: String?
+  func run() async throws {
+    let result = try await SceneWorker.preview(
+      FileHandle.standardInput.readToEnd() ?? Data(), focus: focus, export: export)
+    try FileHandle.standardOutput.write(contentsOf: result)
   }
 }

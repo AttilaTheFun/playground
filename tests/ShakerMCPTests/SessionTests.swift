@@ -40,7 +40,7 @@ private func fields(_ result: Object) throws -> Object {
     UUID().uuidString + ".swift")
   try Data("original".utf8).write(to: url)
   defer { try? FileManager.default.removeItem(at: url) }
-  let session = try AgentSession(url: url)
+  let session = try AgentSession(url: url, executable: shakerBinary)
   _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
   let inspected = try fields(await tool(session, "inspect"))
   let rev = try #require(inspected["revision"] as? String)
@@ -72,10 +72,21 @@ private func fields(_ result: Object) throws -> Object {
     UUID().uuidString + ".shaker")
   try Template.vase.document().encoded().write(to: url)
   defer { try? FileManager.default.removeItem(at: url) }
-  let session = try AgentSession(url: url)
+  let session = try AgentSession(url: url, executable: shakerBinary)
   _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
   let inspected = try fields(await tool(session, "inspect"))
   let rev = try #require(inspected["revision"] as? String)
+  let original = try Data(contentsOf: url)
+  for forbidden in [
+    ["source": ["file": "../escape.swift", "swift": "oops"]],
+    ["source": ["file": "Local.swift", "swift": "oops"]],
+    ["environment": ["url": "https://example.org/map.hdr"]],
+    ["import": ["path": "/outside.glb"]],
+  ] {
+    let result = try await tool(session, "edit", ["revision": rev, "edits": [forbidden]])
+    #expect(result["isError"] as? Bool == true)
+    #expect(try Data(contentsOf: url) == original)
+  }
   let edit: Object = ["set": ["path": "vase", "field": "geometry.bulge", "value": 0.1] as Object]
   _ = try fields(await tool(session, "edit", ["revision": rev, "edits": [edit]]))
   let png = try content(await tool(session, "render"))
@@ -84,4 +95,37 @@ private func fields(_ result: Object) throws -> Object {
   let model = try content(await tool(session, "export_glb"))
   let blob = try #require((model["resource"] as? Object)?["blob"] as? String)
   #expect(Data(base64Encoded: blob)?.starts(with: "glTF".utf8) == true)
+}
+
+var shakerBinary: URL {
+  let env = ProcessInfo.processInfo.environment
+  if let srcdir = env["TEST_SRCDIR"], let workspace = env["TEST_WORKSPACE"] {
+    return URL(fileURLWithPath: srcdir).appendingPathComponent(workspace).appendingPathComponent(
+      "shaker")
+  }
+  #if os(macOS)
+    if let test = Bundle.allBundles.first(where: { $0.bundleURL.pathExtension == "xctest" }) {
+      return test.bundleURL.deletingLastPathComponent().appendingPathComponent("shaker")
+    }
+  #endif
+  return Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("shaker")
+}
+
+@Test func previewDeadlinesKeepSessionUsable() async throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+    UUID().uuidString + ".shaker")
+  try Template.vase.document().encoded().write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let session = try AgentSession(url: url, executable: shakerBinary, timeout: 0)
+  let first = try await request(session, "tools/list")
+  #expect((first["error"] as? Object)?["message"] as? String == "Call initialize first")
+  let hello = try await request(session, "initialize", ["protocolVersion": "2025-03-26"])
+  #expect((hello["result"] as? Object)?["protocolVersion"] as? String == "2025-11-25")
+  for name in ["render", "export_glb"] {
+    let failed = try await tool(session, name)
+    #expect(failed["isError"] as? Bool == true)
+    let message = try #require(try content(failed)["text"] as? String)
+    #expect(message.contains("timed out"))
+    _ = try fields(await tool(session, "inspect"))
+  }
 }
