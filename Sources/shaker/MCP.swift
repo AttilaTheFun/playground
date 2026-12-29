@@ -19,7 +19,8 @@ struct MCP: AsyncParsableCommand {
     #if os(Linux) || os(macOS)
       signal(SIGPIPE, SIG_IGN)
     #endif
-    let session = try AgentSession(url: URL(fileURLWithPath: path), executable: executable)
+    let session = try AgentSession(
+      url: URL(fileURLWithPath: path), executable: executable, games: GameWorker.available)
     if daemon {
       #if os(Linux) || os(macOS)
         try await LoopbackMCP(port: port ?? 8420, session: session).serve()
