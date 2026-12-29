@@ -1,0 +1,116 @@
+// Run inside Player.cjs's loopback origin. Only real Swift and the pinned
+// compiler enter the production worker.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const {gzipSync} = require("node:zlib");
+
+module.exports = async function screens(open) {
+    const link = text => "#swift="+gzipSync(text).toString("base64url");
+    if (process.env.COUNTER) {
+        const source = fs.readFileSync(process.env.COUNTER,"utf8");
+        const page = await open(link(source));
+        const tap = () => page.tap("#screen button");
+        await tap();
+        await page.getByText("Tapped 1 times").waitFor();
+        await page.tap("#remix");
+        const changed = source.replace("count = 0","count = 28").replace("+= 1","+= 3");
+        await page.fill("#code",changed);
+        await page.tap("#run");
+        await page.getByText("Tapped 1 times").waitFor();
+        await tap();
+        await page.getByText("Tapped 4 times").waitFor();
+        await page.tap("#remix");
+        await page.fill("#code","import SwiftUI\nfunc broken(");
+        await page.tap("#run");
+        await page.waitForSelector("#error:visible");
+        await page.tap("#close");
+        await tap();
+        await page.getByText("Tapped 7 times").waitFor();
+        assert(await page.isDisabled("#share"));
+        await page.tap("#remix");
+        await page.fill("#code",changed);
+        await page.tap("#close");
+        await page.tap("#share");
+        await page.waitForSelector("dialog[open]");
+        const copy = await open(new URL(await page.inputValue("#link")).hash);
+        assert.equal(await copy.inputValue("#code"),changed);
+        await copy.getByText("Tapped 28 times").waitFor();
+        await copy.close();
+        await page.close();
+        console.log("Counter template passed compatible edit, diagnostic recovery and share");
+    }
+
+    const state = "@State private var count = 0\n    @State private var ready = false";
+    const probe = String.raw`import SwiftUI
+import Isomer
+import Observation
+@main
+struct DemoApp: App {
+    var body: some Scene { WindowGroup { NavigationStack { Meter() }.preferredColorScheme(.light) } }
+}
+struct Meter: View {
+    ${state}
+    var body: some View {
+        VStack(spacing: 8) {
+            Text("Score \(count) \(ready ? "yes" : "no")")
+            if ready { Text(verbatim: "Done") } else { Text(verbatim: "Wait") }
+            Button("Next") { ready = !ready; count += 1 }
+        }
+    }
+}`;
+    const page = await open(link(probe));
+    const tap = () => page.tap("#screen button");
+    const edit = async text => {
+        await page.tap("#remix");
+        await page.fill("#code",text);
+        await page.tap("#run");
+        await page.waitForFunction(()=>!document.querySelector("#run").disabled);
+    };
+    assert(await page.isVisible("#approximate"));
+    const button = page.locator("#screen button");
+    await button.focus();
+    for (const [key,expected] of [["Enter","Score 1 yes"],["Space","Score 2 no"]]) {
+        await page.keyboard.press(key);
+        await page.getByText(expected).waitFor();
+        assert(await button.evaluate(element=>element===document.activeElement));
+    }
+    await page.reload();
+    await button.waitFor();
+    await page.evaluate(()=>{ window.oldButton = document.querySelector("#screen button"); });
+    await tap();
+    await page.getByText("Score 1 yes").waitFor();
+    await page.getByText("Done").waitFor();
+    const reordered = probe.replace(state,state.split("\n    ").reverse().join("\n    "));
+    await edit(reordered);
+    await page.getByText("Score 1 yes").waitFor();
+    await page.evaluate(()=>window.oldButton.click());
+    await tap();
+    await page.getByText("Score 2 no").waitFor();
+    const hostile = reordered.replace("Wait","<img src=/probe>");
+    await edit(hostile);
+    await page.getByText("<img src=/probe>").waitFor();
+    assert.equal(await page.locator("img").count(),0);
+    const names = reordered.replaceAll("count","temporary").replaceAll("ready","count").replaceAll("temporary","ready");
+    await edit(names);
+    await page.waitForSelector("#error:visible");
+    assert.match(await page.innerText("#error"),/type/);
+    await page.tap("#close");
+    await tap();
+    await page.getByText("Score 3 yes").waitFor();
+
+    // Toggle before the overflowing addition. A failed call cannot publish
+    // the first assignment, even if the candidate cell is already written.
+    const overflow = probe.replaceAll("Meter","Overflow").replace("count = 0","count = 2147483647");
+    await edit(overflow);
+    await page.getByText("Score 2147483647 no").waitFor();
+    await tap();
+    await page.waitForSelector("#error:visible");
+    assert.match(await page.innerText("#error"),/trapped/);
+    await edit(overflow.replace("+= 1","-= 1"));
+    await page.getByText("Score 2147483647 no").waitFor();
+    await tap();
+    await page.getByText("Score 2147483646 yes").waitFor();
+    assert.equal(await page.locator("iframe").count(),2);
+    await page.close();
+    console.log("SwiftUI state reorder, stale taps, literal text and atomic recovery passed");
+};
