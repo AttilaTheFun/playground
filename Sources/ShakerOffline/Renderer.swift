@@ -6,7 +6,7 @@ import ShakerScene
 
 /// Camera and lighting samples come from a per-pixel stream, independent
 /// of how many workers render the image or which tiles finish first.
-private struct Sampler {
+struct Sampler {
     var state: UInt32
     mutating func uniform() -> Float {
         state = state &* 1_664_525 &+ 1_013_904_223
@@ -33,10 +33,11 @@ public struct RenderOptions: Sendable {
     public var ambient: Float
     public var seed: UInt32
     public var workers: Int
+    public var pathTrace: Bool
 
     public init(
         width: Int = 960, height: Int = 640, samples: Int = 4, bounces: Int = 1,
-        exposure: Float = 1, ambient: Float = 0.35, seed: UInt32 = 0, workers: Int = 4
+        exposure: Float = 1, ambient: Float = 0.35, seed: UInt32 = 0, workers: Int = 4, pathTrace: Bool = false
     ) {
         self.width = width
         self.height = height
@@ -46,6 +47,7 @@ public struct RenderOptions: Sendable {
         self.ambient = ambient
         self.seed = seed
         self.workers = workers
+        self.pathTrace = pathTrace
     }
 }
 
@@ -53,11 +55,11 @@ private func power5(_ x: Float) -> Float {
     let xx = x * x
     return xx * xx * x
 }
-private func fresnel(_ f0: Vector3, _ cosine: Float) -> Vector3 {
+func fresnel(_ f0: Vector3, _ cosine: Float) -> Vector3 {
     f0 + (Vector3.one - f0) * power5(1 - min(1, max(0, cosine)))
 }
 
-private func lighting(_ m: Surface, _ n: Vector3, _ v: Vector3, _ l: Vector3, _ f0: Vector3) -> Vector3 {
+func lighting(_ m: Surface, _ n: Vector3, _ v: Vector3, _ l: Vector3, _ f0: Vector3) -> Vector3 {
     let nl = max(0, dot(n, l))
     guard nl > 0 else { return .zero }
     let h = (l + v).normalized()
@@ -80,6 +82,7 @@ public struct Renderer: Sendable {
     public let index: RayIndex
     public let options: RenderOptions
     private let probe: LightProbe?
+    let emitters: Emitters?
     public init(_ frame: Frame, options: RenderOptions = RenderOptions()) throws {
         guard (1...8192).contains(options.width), (1...8192).contains(options.height),
             (1...65536).contains(options.samples), (0...10).contains(options.bounces),
@@ -89,9 +92,10 @@ public struct Renderer: Sendable {
         self.options = options
         probe = try frame.environment.map(LightProbe.init)
         index = try RayIndex(frame)
+        emitters = options.pathTrace ? Emitters(frame) : nil
     }
 
-    private func sky(_ d: Vector3) -> Vector3 {
+    func sky(_ d: Vector3) -> Vector3 {
         if let probe { return probe.radiance(d) }
         let base = index.frame.background
         let high = Vector3(0.72, 0.83, 1.1)
@@ -202,8 +206,13 @@ public struct Renderer: Sendable {
                     } else {
                         ray = Ray(camera.eye, direction)
                     }
-                    let value = radiance(ray, depth: options.bounces, rng: &rng)
-                    for channel in 0..<3 { color[channel] += min(32, max(0, value[channel])) }
+                    if let emitters {
+                        let value = pathRadiance(ray, emitters: emitters, rng: &rng)
+                        if value.finite { color += value }
+                    } else {
+                        let value = radiance(ray, depth: options.bounces, rng: &rng)
+                        for channel in 0..<3 { color[channel] += min(32, max(0, value[channel])) }
+                    }
                 }
                 color *= options.exposure / Float(options.samples)
                 for i in 0..<3 {
