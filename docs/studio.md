@@ -240,3 +240,7 @@ Paste [Eclipse.swift](scenes/Eclipse.swift) into a new Swift scene. It builds a 
 Open **Import** and choose a .glb or .stl file. Shaker inserts the model at the camera target. Undo removes the whole import. A .shaker file instead opens a project. The CLI also accepts `shaker import-model Model.glb -o Model.shaker`.
 
 Use static uncompressed triangles. GLB reads translation, rotation, scale, normals, UVs and basic material factors. Textures, embedded animations, cameras and lights are skipped. Bake skinning and node matrices before import. Binary and ASCII STL coordinates are interpreted in millimetres. Stay within 250,000 triangles and 64 MiB for both the input and the completed project.
+
+## Export a video
+
+Open an animated scene in the Apple app, choose **Export**, set **Framing** and choose **Export MP4**. Use 9∶16 for 540 × 960 pixels. Fit and 16∶9 export at 960 × 540. Shaker renders the whole clip at 30 frames per second with a separate playhead, including the camera track if enabled. The H.264 movie is silent. Clips can be up to 60 seconds. Tap sound belongs to the interactive website. Video export requires an available H.264 encoder.
