@@ -1,4 +1,6 @@
+import Destruction
 import Foundation
+import Physics
 import ShakerDocument
 import ShakerGLTF
 import ShakerOffline
@@ -100,6 +102,24 @@ extension Session {
         }
     }
 
+    private func physicsMovie() async throws -> Data {
+        var scene = try snapshot().scene
+        scene.camera = camera
+        var world = try PhysicsWorld(scene, systems: [FractureSystem()])
+        if fallingStudy { try world.applyImpulse([1.25, 0, 0], to: "vase") }
+        let steps = Int((duration * 120).rounded())
+        var take = try GLTF.Recording(world.scene, steps: steps)
+        for tick in 1...steps {
+            try world.step()
+            try take.append(world.scene)
+            if tick.isMultiple(of: 8) {
+                status = "Baking physics  " + String(tick) + " / " + String(steps)
+                try await Task.sleep(nanoseconds: 1_000_000)
+            }
+        }
+        return try take.binary()
+    }
+
     func export(_ format: Format, animated: Bool = false) {
         guard !exporting else { return }
         playing = false
@@ -113,7 +133,9 @@ extension Session {
                 switch format {
                 case .shaker: data = try snapshot().encoded()
                 case .glb:
-                    if animated {
+                    if animated && canShoot {
+                        data = try await physicsMovie()
+                    } else if animated {
                         var project = try snapshot()
                         if project.animation?.camera == nil { project.scene.camera = camera }
                         data = try GLTF.binary(project.scene, animation: project.animation)
@@ -151,6 +173,8 @@ struct Exports: View {
             row(.glb, "GLB", "Visible pose, materials and camera")
             if session.editor.document.animation != nil {
                 row(.glb, "Animated GLB", "Complete clip including camera motion", animated: true)
+            } else if session.canShoot {
+                row(.glb, "Physics GLB", "Bake two seconds from this camera", animated: true)
             }
             row(.png, "PNG", "Ray-traced still at 960 × 540")
         }.padding(18).frame(maxWidth: 430).background(Ink.panel).cornerRadius(12).foregroundColor(Ink.text)

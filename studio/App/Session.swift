@@ -50,7 +50,7 @@ final class Session {
         return true
     }
     var hasPhysics: Bool { scene.roots.contains { $0.component(RigidBody.type) != nil } }
-    private var fallingStudy: Bool {
+    var fallingStudy: Bool {
         scene.name == "The falling vase" && hasProfile && scene.node(at: "counter") != nil
             && scene.node(at: live.path)?.component(RigidBody.type) != nil
             && !scene.roots.contains { $0.component(Launch.type) != nil }
