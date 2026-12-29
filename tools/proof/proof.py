@@ -849,6 +849,26 @@ def build_web(toolchain):
     return os.path.join(work, "site")
 
 
+def shoot_homepage(review, cdp, chrome_env, url):
+    """Capture the packaged SwiftUI site after hydration, including the showcase."""
+    ready = ("window.__isoLastTree && document.body.innerText.includes('Open Shaker') && "
+             "Array.from(document.images).some(i=>i.src.includes('meridian.webp') && i.naturalWidth)")
+    for device, width, height, orientation in [
+            ("desktop", 1280, 800, "landscape"), ("phone", 390, 844, "portrait")]:
+        name = f"web-home-{device}"
+        shots = []
+        for scheme in ["light", "dark"]:
+            capture = f"homepage-{scheme}.png"
+            path = os.path.join(review.dir(name), capture)
+            shot = sh([sys.executable, cdp, url, path, "until=" + ready, "wait=0.5",
+                       f"width={width}", f"height={height}"],
+                      env=dict(chrome_env, CDP_COLOR_SCHEME=scheme))
+            if "UNTIL timed out" in shot.stdout:
+                raise RuntimeError(f"Homepage did not finish loading at {width} in {scheme} mode")
+            shots.append((f"Shaker homepage, {device}, {scheme}", capture))
+        review.cell(name, f"Chrome ({device} width)", orientation, shots)
+
+
 def web(review, site):
     port = 8700 + os.getpid() % 150
     server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"],
@@ -880,6 +900,7 @@ def web(review, site):
         # A fresh Chrome profile's first load compiles the reactor: warmed up
         # before the shots.
         launcher({}, 15, os.path.join(tempfile.mkdtemp(), "warm.png"))
+        shoot_homepage(review, cdp, chrome_env, f"http://127.0.0.1:{port}/")
         # A run fetches and starts the in-browser compiler first.
         shoot_shaker(review, "web", "Chrome (desktop width)", "landscape", launcher, {"open": 8, "run": 75})
     finally:

@@ -82,6 +82,8 @@ let devices: [String: String] = [
     "macos-shaker": "macos/window",
     "android-shaker": "android/phone",
     "web-shaker": "web/desktop",
+    "web-home-desktop": "web/desktop",
+    "web-home-phone": "web/phone",
     "linux-shaker": "linux/window",
     "windows-shaker": "windows/window",
 ]
