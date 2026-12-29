@@ -20,10 +20,18 @@ struct Viewport: View {
     let showHandles: Bool
     var body: some View {
         GeometryReader { geo in
-            let h = session.filmGate ? min(geo.size.height, geo.size.width * 9 / 16) : geo.size.height
-            let w = session.filmGate ? h * 16 / 9 : geo.size.width
+            let gate = session.framing.aspect.map { CGFloat($0) }
+            let h = gate.map { min(geo.size.height, geo.size.width / $0) } ?? geo.size.height
+            let w = gate.map { h * $0 } ?? geo.size.width
             CanvasView(session: session, showHandles: showHandles, dimensions: CGSize(width: w, height: h))
                 .frame(width: geo.size.width, height: geo.size.height)
+                .overlay(alignment: .topTrailing) {
+                    if session.waitingForPreview {
+                        Text("Rendering…").font(.caption).foregroundColor(.white)
+                            .padding(7).background(Color.black.opacity(0.75)).cornerRadius(8).padding(8)
+                            .allowsHitTesting(false)
+                    }
+                }
                 #if os(iOS) || os(macOS)
                 .overlay {
                     ViewportTools(session: session, size: geo.size)
@@ -90,6 +98,7 @@ private struct CanvasView: View {
                 HandleControl(session: session, handle: handle).allowsHitTesting(false)
             }
             #if os(WASI)
+            if !session.inPlayer {
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
                     ForEach(Tool.allCases, id: \.rawValue) { tool in
@@ -121,7 +130,11 @@ private struct CanvasView: View {
                     Spacer()
                     HStack(spacing: 3) {
                         if dimensions.width > 530 {
-                            Action("16∶9", active: session.filmGate) { session.filmGate.toggle() }
+                            Menu(session.framing.label) {
+                                Button("Fit") { session.framing = .fit }
+                                Button("16∶9") { session.framing = .landscape }
+                                Button("9∶16") { session.framing = .portrait }
+                            }
                         }
                         if session.hasGPU && dimensions.width > 495 {
                             Action(session.software ? "Metal" : "Trace", active: session.software) {
@@ -136,6 +149,7 @@ private struct CanvasView: View {
                     }.padding(4).background(Ink.panel.opacity(0.95)).cornerRadius(9)
                 }
             }.padding(13)
+            }
             #endif
         }.frame(width: dimensions.width, height: dimensions.height).clipped()
     }

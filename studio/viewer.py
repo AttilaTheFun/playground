@@ -1,0 +1,25 @@
+"""Assemble from the standalone Isomer target, never from the user's editor."""
+import pathlib
+import sys
+import zipfile
+
+source, site, license_file = map(pathlib.Path, sys.argv[1:])
+site.mkdir(exist_ok=True)
+with zipfile.ZipFile(site / "player.zip", "w") as bundle:
+    for file in sorted(source.rglob("*")) + [license_file]:
+        if not file.is_file():
+            continue
+        name = file.relative_to(source).as_posix() if file != license_file else "Shaker-LICENSE.txt"
+        data = file.read_bytes()
+        if name == "index.html":
+            assert b'data-player="studio"' in data
+            data = data.replace(b'data-player="studio"', b'data-player="preview"').replace(b"Shaker Studio", b"Shaker Viewer")
+        dest = site / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        if name == "index.html":
+            data = data.replace(b'data-player="preview"', b'data-player="published"')
+        info = zipfile.ZipInfo(name)
+        info.external_attr = 0o100644 << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        bundle.writestr(info, data)

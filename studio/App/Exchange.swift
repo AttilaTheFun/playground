@@ -13,11 +13,32 @@ import SwiftUI
 #endif
 
 enum Format: String {
-    case shaker, glb, png
+    case shaker, glb, png, zip
 }
 
 private enum ExchangeError: Error {
     case unsupported, invalidFile, changedDocument
+}
+
+private func playerArchive() async throws -> Data {
+    #if os(WASI)
+    guard let profiles, let data = try await Data(base64Encoded: profiles.playerArchive()) else {
+        throw ExchangeError.unsupported
+    }
+    return data
+    #elseif os(iOS) || os(macOS)
+    // Only the same public player is requested for every export. No project
+    // contents, file names, account credentials or query strings are sent.
+    guard let url = URL(string: "https://attilathefun.github.io/shaker/view/player.zip") else {
+        throw ExchangeError.unsupported
+    }
+    let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
+    guard response.url == url, (response as? HTTPURLResponse)?.statusCode == 200,
+          data.count <= 32 * 1024 * 1024 else { throw ExchangeError.invalidFile }
+    return data
+    #else
+    throw ExchangeError.unsupported
+    #endif
 }
 
 private func choose(hdr: Bool = false) async throws -> Data? {
@@ -145,12 +166,17 @@ extension Session {
         failure = ""
         let view = camera
         let captured = frame
+        let portrait = framing == .portrait
+        let short = trace ? traceHeight : 540
+        let long = short * 16 / 9
+        let width = portrait ? short : long
+        let height = portrait ? long : short
         let options =
             trace
             ? RenderOptions(
-                width: traceHeight * 16 / 9, height: traceHeight, samples: traceSamples,
+                width: width, height: height, samples: traceSamples,
                 bounces: traceBounces, workers: 4, pathTrace: true)
-            : RenderOptions(width: 960, height: 540, samples: 4, bounces: 0, workers: 4)
+            : RenderOptions(width: width, height: height, samples: 4, bounces: 0, workers: 4)
         if format == .png { exportPercent = 0 }
         exportTask = Task {
             defer {
@@ -161,6 +187,12 @@ extension Session {
             do {
                 let data: Data
                 switch format {
+                case .zip:
+                    let presentation = try Presentation(snapshot(), framing: framing, tap: tap, sound: sound)
+                    status = "Preparing interactive website"
+                    let runtime = try await playerArchive()
+                    try Task.checkCancellation()
+                    data = try presentation.website(player: runtime)
                 case .shaker: data = try snapshot().encoded()
                 case .glb:
                     if animated && canShoot {
@@ -233,7 +265,7 @@ struct Exports: View {
             }
             if tracing {
                 Header("Path tracing")
-                choices("Height · 16:9", [270, 540, 1080], \.traceHeight)
+                choices("Short side", [270, 540, 1080], \.traceHeight)
                 choices("Samples per pixel", [4, 8, 32, 64], \.traceSamples)
                 choices("Bounces", [1, 2, 4], \.traceBounces)
                 Text("Renders the current camera on the CPU. Start small for a quick lighting check.")
@@ -255,7 +287,23 @@ struct Exports: View {
                 } else if session.canShoot {
                     row(.glb, "Physics GLB", "Bake two seconds from this camera", animated: true)
                 }
-                row(.png, "PNG", "Ray-traced still at 960 × 540")
+                row(.png, "PNG", session.framing == .portrait ? "540 × 960" : "960 × 540")
+                Header("Interactive website")
+                HStack {
+                    Menu("Frame · " + session.framing.label) {
+                        Button("Fit") { session.framing = .fit }
+                        Button("Portrait") { session.framing = .portrait }
+                        Button("Landscape") { session.framing = .landscape }
+                    }
+                    Spacer()
+                    Menu("Tap · " + session.tap.rawValue) {
+                        Button("Play") { session.tap = .play }
+                        Button("Focus") { session.tap = .focus }
+                        Button("Reset") { session.tap = .reset }
+                    }
+                }
+                Toggle("Tap sound", isOn: Binding(get: { session.sound }, set: { session.sound = $0 }))
+                row(.zip, "Export site", "Static ZIP with scene data, no Swift files. Nothing is uploaded.")
                 HStack {
                     Action("Path trace") { tracing = true }
                     Text("Indirect light and mesh emitters").font(.system(size: 12)).foregroundColor(Ink.muted)

@@ -251,10 +251,14 @@ public struct StudioRoot: View {
         Group {
             if let session {
                 #if os(WASI)
-                GeometryReader { geo in Workspace(width: geo.size.width, session: session, close: close) }
+                if session.inPlayer {
+                    Player(session: session)
+                } else {
+                    GeometryReader { geo in Workspace(width: geo.size.width, session: session, close: close) }
                         .onChange(of: session.isDirty) { dirty in
                             _ = profiles?.unsaved(value: dirty)
                         }
+                }
                 #else
                 AppleWorkspace(session: session)
                     .onDisappear { session.leaveWorkspace() }
@@ -275,6 +279,11 @@ public struct StudioRoot: View {
             guard session == nil else { return }
             do {
                 let next = try project?.session ?? Session()
+                #if os(WASI)
+                if let profiles, !profiles.viewerMode().isEmpty {
+                    try await next.preparePlayer(profiles.viewerMode())
+                }
+                #endif
                 project?.session = next
                 session = next
             } catch { self.error = String(describing: error) }

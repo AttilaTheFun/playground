@@ -45,7 +45,50 @@ export async function createStudioService(enabled, scenes = null) {
     let gesture = 0;
     window.addEventListener("pointerdown", () => { gesture++; }, true);
     window.addEventListener("keydown", event => { if (!event.repeat) gesture++; }, true);
+    const mode = document.documentElement.dataset.player;
+    const viewer = mode === "published" || mode === "preview";
+    let audio;
+    async function load(path, limit) {
+        const response = await fetch(path, {credentials:"omit", redirect:"error"});
+        if (!response.ok || Number(response.headers.get("content-length")) > limit) throw Error("Cannot load " + path);
+        const data = await response.blob();
+        if (data.size > limit) throw Error("File too large");
+        return data;
+    }
     const service = {
+        viewerMode() { return viewer ? mode : ""; },
+        async presentation() {
+            if (mode === "published") return (await load("./scene.json", 64 * 1024 * 1024)).text();
+            // Links can only select built-ins. No source, remote files or URL-driven code.
+            const q = new URLSearchParams(location.search);
+            return JSON.stringify({scene:q.get("scene") || "watch", frame:q.get("frame"),
+                tap:q.get("tap"), sound:q.get("sound") === "1"});
+        },
+        async playerArchive() {
+            const data = await load(mode === "studio" ? "./player.zip" : "../view/player.zip", 32 * 1024 * 1024);
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = reader.onabort = () => reject(Error("Cannot read player"));
+                reader.onload = () => resolve(reader.result.split(",")[1]);
+                reader.readAsDataURL(data);
+            });
+        },
+        tapSound() {
+            try {
+                audio ??= new AudioContext();
+                if (audio.state === "suspended") audio.resume().catch(() => {});
+                // A short, non-musical contact sound, created only after a user tap.
+                const n = Math.floor(audio.sampleRate * 0.045);
+                const samples = audio.createBuffer(1, n, audio.sampleRate);
+                const channel = samples.getChannelData(0);
+                for (let i=0; i<n; i++) channel[i] = 0.11 * (2*Math.random()-1) * Math.exp(-7*i/n);
+                const source = audio.createBufferSource();
+                source.buffer = samples;
+                source.connect(audio.destination);
+                source.start();
+                return true;
+            } catch { return false; }
+        },
         gestureID() { return gesture; },
         available() { return enabled; },
         sceneCompiler() { return scenes !== null; },
@@ -84,7 +127,7 @@ export async function createStudioService(enabled, scenes = null) {
             });
         },
         download(kind, encoded) {
-            const types = {glb:"model/gltf-binary",png:"image/png",shaker:"application/json"};
+            const types = {zip:"application/zip",glb:"model/gltf-binary",png:"image/png",shaker:"application/json"};
             if (!Object.hasOwn(types, kind)) return false;
             const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) :
                 Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
