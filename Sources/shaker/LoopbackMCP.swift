@@ -30,6 +30,12 @@
       let listener = socket(AF_INET, type, 0)
       guard listener >= 0 else { throw ValidationError("Cannot open a TCP socket.") }
       defer { close(listener) }
+      var reuse: Int32 = 1
+      guard
+        setsockopt(
+          listener, SOL_SOCKET, SO_REUSEADDR, &reuse,
+          socklen_t(MemoryLayout.size(ofValue: reuse))) == 0
+      else { throw ValidationError("Cannot configure the listener.") }
       var address = sockaddr_in()
       #if os(macOS)
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -45,13 +51,18 @@
       guard bound == 0, listen(listener, 8) == 0 else {
         throw ValidationError("Cannot listen on 127.0.0.1:\(port).")
       }
-      signal(SIGPIPE, SIG_IGN)
       try FileHandle.standardError.write(
         contentsOf: Data("Shaker MCP at http://127.0.0.1:\(port)/mcp\n".utf8))
       while true {
         let client = accept(listener, nil, nil)
         if client < 0 {
-          if errno == EINTR { continue }
+          switch errno {
+          case EINTR, ECONNABORTED: continue
+          case EMFILE, ENFILE:
+            try await Task.sleep(for: .milliseconds(200))
+            continue
+          default: break
+          }
           throw ValidationError("Could not accept a connection.")
         }
         defer { close(client) }
@@ -115,7 +126,7 @@
         return reply(client, "415 Unsupported Media Type")
       }
       if let version = fields["mcp-protocol-version"],
-        !["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].contains(version)
+        !AgentSession.versions.contains(version)
       {
         return reply(client, "400 Bad Request")
       }

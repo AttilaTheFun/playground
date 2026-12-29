@@ -184,6 +184,7 @@ swift_library(
 
 swift_test(
     name = "ShakerMCPTests",
+    data = [":shaker"],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerMCP", ":ShakerAutomation"],

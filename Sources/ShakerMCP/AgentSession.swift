@@ -1,11 +1,9 @@
 import Foundation
 import ShakerAutomation
 import ShakerDocument
-import ShakerGLTF
-import ShakerOffline
 import ShakerWorkspace
 
-private struct ToolError: Error, CustomStringConvertible {
+struct ToolError: Error, CustomStringConvertible {
   let description: String
   init(_ message: String) { description = message }
 }
@@ -14,12 +12,18 @@ private struct ToolError: Error, CustomStringConvertible {
 /// The opaque revision identifies exactly the bytes the caller last read.
 public actor AgentSession {
   public static let maxRequest = 1024 * 1024
+  public static let versions = ["2025-11-25", "2025-06-18", "2024-11-05"]
   private typealias Object = [String: Any]
   private var project: ProjectFile
   private var revision = UUID().uuidString
   private var initialized = false
 
-  public init(url: URL) throws { project = try ProjectFile(opening: url) }
+  private let worker: SceneWorker
+
+  public init(url: URL, executable: URL, timeout: TimeInterval = 15) throws {
+    project = try ProjectFile(opening: url)
+    worker = SceneWorker(executable: executable, timeout: timeout)
+  }
 
   private var tools: [Object] {
     func tool(
@@ -85,16 +89,17 @@ public actor AgentSession {
       guard let requested = params["protocolVersion"] as? String else {
         return try fault(-32602, "Expected protocolVersion", id: id)
       }
-      let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
       initialized = true
       result = [
-        "protocolVersion": versions.contains(requested) ? requested : versions[0],
+        "protocolVersion": Self.versions.contains(requested) ? requested : Self.versions[0],
         "capabilities": ["tools": ["listChanged": false]],
         "serverInfo": ["name": "shaker", "version": "1"],
       ]
     case "ping": result = [:]
-    case "tools/list" where initialized: result = ["tools": tools]
-    case "tools/call" where initialized:
+    case "tools/list" where !initialized, "tools/call" where !initialized:
+      return try fault(-32002, "Call initialize first", id: id)
+    case "tools/list": result = ["tools": tools]
+    case "tools/call":
       guard let name = params["name"] as? String,
         let tool = tools.first(where: { $0["name"] as? String == name }),
         let schema = tool["inputSchema"] as? Object,
@@ -111,9 +116,24 @@ public actor AgentSession {
           "isError": true, "content": [["type": "text", "text": String(describing: error)]],
         ]
       }
-    default: return try fault(-32601, "Method not found or session not initialized", id: id)
+    default: return try fault(-32601, "Method not found", id: id)
     }
     return try response(id, "result", result)
+  }
+
+  private static func recognizes(_ input: Any, as encoded: Any) -> Bool {
+    if let fields = input as? Object {
+      guard let known = encoded as? Object else { return false }
+      return fields.allSatisfy { name, value in
+        guard let target = known[name] else { return value is NSNull }
+        return recognizes(value, as: target)
+      }
+    }
+    if let array = input as? [Any] {
+      guard let known = encoded as? [Any], array.count == known.count else { return false }
+      return zip(array, known).allSatisfy { recognizes($0, as: $1) }
+    }
+    return true
   }
 
   private func call(_ name: String, _ args: Object) async throws -> Object {
@@ -135,19 +155,11 @@ public actor AgentSession {
       return try text(info)
     }
     if name == "render" {
-      let scene = try Document.read(project.original).scene
-      let preview = try Preview(
-        scene, focus: args["focus"] as? String,
-        options: RenderOptions(width: 480, height: 320, samples: 1, workers: 2))
-      let image = try await preview.render(angle: 0)
-      return ["type": "image", "mimeType": "image/png", "data": image.png().base64EncodedString()]
+      let png = try worker.run(project.original, focus: args["focus"] as? String, export: false)
+      return ["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()]
     }
     if name == "export_glb" {
-      let doc = try Document.read(project.original)
-      let glb = try GLTF.binary(doc.scene, animation: doc.animation)
-      guard glb.count <= 16 * Self.maxRequest else {
-        throw ToolError("Use shaker export for large models.")
-      }
+      let glb = try worker.run(project.original, focus: nil, export: true)
       return [
         "type": "resource",
         "resource": [
@@ -166,6 +178,23 @@ public actor AgentSession {
       }
       let batch = try JSONDecoder().decode(
         [Edit].self, from: JSONSerialization.data(withJSONObject: edits))
+      // Codable normally drops unknown keys, including a URL in place of
+      // the optional inline environment map. Reject ignored fields at any depth.
+      let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(batch))
+      guard Self.recognizes(edits, as: encoded) else {
+        throw ToolError("Unknown scene edit field.")
+      }
+      // Only scene operations. In particular, .source accepts a document-relative
+      // file name, and .rebuild and .reconcile also change embedded Swift.
+      for edit in batch {
+        switch edit {
+        case .source, .rebuild, .reconcile:
+          throw ToolError("Scene edits cannot change source files.")
+        case .set, .appearance, .finish, .transform, .rename, .hide, .add, .replace, .remove,
+          .camera, .environment, .animate, .key, .keyCamera:
+          break
+        }
+      }
       var editor = try Editor(Document.read(candidate.original))
       try editor.apply(batch)
       candidate.draft = try editor.document.encoded()
