@@ -405,6 +405,9 @@ _RESOURCES = [
     ":shaker_sdk",
     ":shaker_site",
 ] + select({
+    "//studio:disabled": [],
+    "//conditions:default": ["//studio:player_archive"],
+}) + select({
     ":embedded_toolchain_enabled": [":embedded_toolchain_data"],
     "//conditions:default": [],
 })

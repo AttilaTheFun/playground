@@ -394,9 +394,10 @@ private struct ImportModel: ParsableCommand {
         let url = URL(fileURLWithPath: input)
         let data = try read(input)
         let model: Node
+        var skipped = 0
         switch url.pathExtension.lowercased() {
         case "glb": model = try ModelFile.glb(data)
-        case "stl": model = try ModelFile.stl(data)
+        case "stl": (model, skipped) = try ModelFile.readSTL(data)
         default: throw ValidationError("Choose a .glb or .stl file.")
         }
         var scene = Scene(url.deletingPathExtension().lastPathComponent) {
@@ -407,6 +408,11 @@ private struct ImportModel: ParsableCommand {
         if let fitted = frame.focus(model.id, from: scene.camera, aspect: 1) { scene.camera = fitted }
         let dataOut = try Document(scene).encoded()
         guard dataOut.count <= 64 * 1024 * 1024 else { throw ModelReadError.budget }
-        try destination.write(dataOut)
+        try destination.save(dataOut)
+        struct Result: Encodable {
+            let output: String
+            let skippedTriangles: Int
+        }
+        try report(Result(output: destination.output, skippedTriangles: skipped))
     }
 }

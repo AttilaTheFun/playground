@@ -16,13 +16,25 @@ public enum ModelReadError: Error, CustomStringConvertible {
 public enum ModelFile {
     /// STL has no unit tag. By default treat CAD coordinates as millimetres.
     public static func stl(_ data: Data, metresPerUnit: Float = 0.001) throws -> Node {
+        try readSTL(data, metresPerUnit: metresPerUnit).model
+    }
+
+    public static func readSTL(_ data: Data, metresPerUnit: Float = 0.001) throws -> (model: Node, skipped: Int) {
         guard data.count <= 64 * 1024 * 1024 else { throw ModelReadError.budget }
         guard metresPerUnit.isFinite && metresPerUnit > 0 else { throw ModelReadError.invalid }
         var vertices = [Vertex]()
+        var skipped = 0
         func triangle(_ a: Vector3, _ b: Vector3, _ c: Vector3) throws {
-            guard vertices.count < 750_000 else { throw ModelReadError.budget }
-            let normal = cross(b - a, c - a).normalized()
-            guard normal.finite, normal.lengthSquared > 0.99 else { throw ModelReadError.invalid }
+            guard vertices.count / 3 + skipped < 250_000 else { throw ModelReadError.budget }
+            guard a.finite, b.finite, c.finite else { throw ModelReadError.invalid }
+            let area = cross(b - a, c - a)
+            guard area.finite else { throw ModelReadError.invalid }
+            if area == .zero {
+                skipped += 1
+                return
+            }
+            let normal = area.normalized()
+            guard normal.lengthSquared > 0.99 else { throw ModelReadError.invalid }
             for p in [a,b,c] { vertices.append(Vertex(p * metresPerUnit, normal: normal)) }
         }
         try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
@@ -35,6 +47,7 @@ public enum ModelFile {
                     [Float(bitPattern: word(i)), Float(bitPattern: word(i + 4)), Float(bitPattern: word(i + 8))]
                 }
                 for i in stride(from: 84, to: data.count, by: 50) {
+                    guard point(i).finite else { throw ModelReadError.invalid }
                     try triangle(point(i + 12), point(i + 24), point(i + 36))
                 }
             } else {
@@ -51,7 +64,11 @@ public enum ModelFile {
                     guard let first = parts.first else { continue }
                     switch (state, first) {
                     case (0, "solid"): state = 1
-                    case (1, "facet") where parts.count == 5 && parts[1] == "normal": state = 2
+                    case (1, "facet") where parts.count == 5 && parts[1] == "normal":
+                        guard parts.dropFirst(2).allSatisfy({ Float($0)?.isFinite == true }) else {
+                            throw ModelReadError.invalid
+                        }
+                        state = 2
                     case (2, "outer") where parts.count == 2 && parts[1] == "loop": state = 3
                     case (3, "vertex") where parts.count == 4 && face.count < 3:
                         guard let x = Float(parts[1]), let y = Float(parts[2]), let z = Float(parts[3])
@@ -71,6 +88,6 @@ public enum ModelFile {
         }
         guard !vertices.isEmpty else { throw ModelReadError.invalid }
         let mesh = try Mesh(vertices: vertices, indices: vertices.indices.map { UInt32($0) })
-        return try Node("model", name: "STL model", geometry: .triangles(TriangleData(mesh)))
+        return (try Node("model", name: "STL model", geometry: .triangles(TriangleData(mesh))), skipped)
     }
 }

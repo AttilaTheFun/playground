@@ -31,15 +31,12 @@ private func playerArchive() async throws -> Data {
     }
     return data
     #elseif os(iOS) || os(macOS)
-    // Only the same public player is requested for every export. No project
-    // contents, file names, account credentials or query strings are sent.
-    guard let url = URL(string: "https://attilathefun.github.io/shaker/view/player.zip") else {
+    guard let url = Bundle.main.url(forResource: "ShakerPlayer", withExtension: "zip") else {
         throw ExchangeError.unsupported
     }
-    let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
-    guard response.url == url, (response as? HTTPURLResponse)?.statusCode == 200,
-          data.count <= 32 * 1024 * 1024 else { throw ExchangeError.invalidFile }
-    return data
+    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    guard let size, size <= 32 * 1024 * 1024 else { throw ExchangeError.invalidFile }
+    return try Data(contentsOf: url, options: .mappedIfSafe)
     #else
     throw ExchangeError.unsupported
     #endif
@@ -148,7 +145,10 @@ extension Session {
     }
 
     func addModel(_ data: Data, kind: String) throws {
-        var model = try kind == "glb" ? ModelFile.glb(data) : ModelFile.stl(data)
+        var model: Node
+        var skipped = 0
+        if kind == "glb" { model = try ModelFile.glb(data) }
+        else { (model, skipped) = try ModelFile.readSTL(data) }
         var number = 1
         while scene.node(at: "import-\(number)") != nil { number += 1 }
         model.id = "import-\(number)"
@@ -172,6 +172,7 @@ extension Session {
         tool = .move
         focus(aspect: Float(framing.aspect ?? 1))
         status = kind == "glb" ? "Imported static GLB · base colors only" : "Imported STL · millimetres"
+        if skipped > 0 { status += " · Skipped \(skipped) zero-area faces" }
     }
 
     private func physicsMovie() async throws -> Data {

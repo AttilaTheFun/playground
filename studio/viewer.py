@@ -4,6 +4,8 @@ import sys
 import zipfile
 
 source, site, license_file = map(pathlib.Path, sys.argv[1:])
+if not (source / "IsomerThirdPartyNotices.txt").is_file():
+    raise ValueError("Viewer requires the runtime and third-party notices")
 site.mkdir(exist_ok=True)
 with zipfile.ZipFile(site / "player.zip", "w") as bundle:
     for file in sorted(source.rglob("*")) + [license_file]:
