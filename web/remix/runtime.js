@@ -74,12 +74,12 @@ function compileWorker() {
             const encoder = new TextEncoder();
             const source = encoder.encode(data.source);
             // Three leading NULs request FTLS per-call metering.
-            const entry = encoder.encode("\0\0\0shakerV1\0Float");
+            const entry = data.screen ? new Uint8Array() : encoder.encode("\0\0\0shakerV1\0Float");
             const ptr = reactor.ftls_alloc(source.length + entry.length);
             new Uint8Array(reactor.memory.buffer, ptr, source.length).set(source);
             new Uint8Array(reactor.memory.buffer, ptr + source.length, entry.length).set(entry);
             output = null;
-            const code = reactor.ftls_compile(ptr, source.length, entry.length, 512);
+            const code = reactor.ftls_compile(ptr, source.length, data.screen ? -3 : entry.length, 512);
             if (!output) throw Error("No compiler result");
             if (code) postMessage({error:new TextDecoder().decode(output).slice(0,2048)});
             else postMessage({wasm:output, ms:performance.now()-start}, [output.buffer]);
@@ -216,6 +216,7 @@ export class Player {
     #compiler;
     #active;
     #generation = 0;
+    #snapshot;
     #state = Array(8).fill(0);
     #pending = false;
 
@@ -228,25 +229,44 @@ export class Player {
             this.#compiler = channel(compileWorker);
             await this.#compiler.send({bytes}, 10000);
         }
-        const {wasm,ms} = await this.#compiler.send({source},5000);
+        const screen = /^\s*import[ \t]+SwiftUI\b/m.test(source);
+        const {wasm,ms} = await this.#compiler.send({source,screen},5000);
+        const worker = screen ? (await import("./snapshot.js")).snapshotWorker : gameWorker;
         if (id !== this.#generation) return;
-        const candidate = channel(gameWorker);
+        const candidate = channel(worker);
         try {
-            const sample = validateFrame(await candidate.send({wasm, state:this.#state, dt:0, x:0, down:0},2000));
+            const sample = screen
+                ? await candidate.send({wasm, previous:this.#snapshot},2000)
+                : validateFrame(await candidate.send({wasm, state:this.#state, dt:0, x:0, down:0},2000));
             if (id !== this.#generation) {candidate.close();return;}
             this.#active?.close();
             this.#active = candidate;
-            this.#state = sample.state;
-            return {...sample,ms,size:wasm.length};
+            this.#snapshot = screen ? sample : undefined;
+            this.#state = screen ? Array(8).fill(0) : sample.state;
+            return Object.assign(sample,{ms,size:wasm.length});
         } catch (error) {
             candidate.close();
             throw error;
         }
     }
 
+    async tap(snapshot,id,action) {
+        if (!snapshot || snapshot !== this.#snapshot || this.#pending) return;
+        const generation = this.#generation;
+        this.#pending = true;
+        try {
+            const result = await this.#active.send({previous:snapshot,event:{id,action}},1500);
+            if (generation !== this.#generation || snapshot !== this.#snapshot) return;
+            this.#snapshot = result;
+            return result;
+        } catch (error) {
+            if (generation === this.#generation) throw error;
+        } finally { this.#pending = false; }
+    }
+
     async tick(dt,x,down) {
         const active = this.#active;
-        if (!active || this.#pending) return;
+        if (!active || this.#snapshot || this.#pending) return;
         this.#pending = true;
         try {
             const result = validateFrame(await active.send({state:this.#state,dt,x,down},1500));

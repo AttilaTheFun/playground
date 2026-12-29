@@ -9,7 +9,7 @@ public enum GameSite {
     }
 
     public static let assets = [
-        "index.html", "player.css", "player.js", "runtime.js", "site.js",
+        "index.html", "player.css", "player.js", "runtime.js", "snapshot.js", "site.js",
         "LICENSE", "FTLS-LICENSE.txt", "Swift-LICENSE.txt", "ftls.json", "ftls.wasm",
     ]
 

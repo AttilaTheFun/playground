@@ -10,7 +10,7 @@ const {gzipSync} = require("node:zlib");
 async function exercise() {
     const files = new Map();
     const types = {
-        "project.json":"application/json", "site.js":"text/javascript", "LICENSE":"text/plain",
+        "project.json":"application/json", "snapshot.js":"text/javascript", "site.js":"text/javascript", "LICENSE":"text/plain",
         "FTLS-LICENSE.txt":"text/plain", "Swift-LICENSE.txt":"text/plain",
         "index.html":"text/html", "player.css":"text/css", "Main.swift":"text/plain",
         "ftls.json":"application/json", "ftls.wasm":"application/wasm", "runtime.js":"text/javascript", "player.js":"text/javascript"

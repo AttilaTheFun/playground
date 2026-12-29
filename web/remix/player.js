@@ -78,6 +78,31 @@ async function loadProject() {
     return readLimited(response.body,65536);
 }
 
+async function present(result) {
+    if (!result) return;
+    const preview = el("screen");
+    if (result.tree) {
+        const {renderScreen} = await import("./snapshot.js");
+        const view = renderScreen(result.tree, async (id,action) => {
+            if (busy || el("sharing").open) return;
+            try {
+                error("");
+                await present(await player.tap(result,id,action));
+            } catch (e) { error(e.message); }
+        });
+        playing = starting = false;
+        if (projectName.value==="Shared Swift") projectName.value=result.screen.replace(/Screen$/,"") || "SwiftUI";
+        document.title = projectName.value+" · Shaker";
+        preview.replaceChildren(view);
+    } else {
+        preview.replaceChildren();
+        paint(result);
+    }
+    preview.hidden = !result.tree;
+    el("stage").hidden = !!result.tree;
+    el("play").setAttribute("aria-label",result.tree ? "SwiftUI project" : "Game");
+}
+
 function paint({state,frame}) {
     context.setTransform(2,0,0,2,0,0);
     context.clearRect(0,0,360,600);
@@ -223,7 +248,7 @@ async function build() {
     el("build").textContent = "Compiling Swift…";
     try {
         const result = await player.build(text);
-        paint(result);
+        await present(result);
         ready = true;
         runningSource = text;
         el("build").textContent = "FTLS · "+result.ms.toFixed(1)+" ms · "+result.size+" B Wasm";

@@ -1,7 +1,7 @@
 import {compilerPin, loadCompiler} from "./runtime.js";
 
 const encode = text => new TextEncoder().encode(text);
-const shell = ["index.html", "player.css", "player.js", "runtime.js", "site.js",
+const shell = ["index.html", "player.css", "player.js", "runtime.js", "snapshot.js", "site.js",
     "LICENSE", "FTLS-LICENSE.txt", "Swift-LICENSE.txt"];
 
 export async function website(source, mode, project) {
