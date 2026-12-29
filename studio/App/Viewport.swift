@@ -24,6 +24,11 @@ struct Viewport: View {
             let w = session.filmGate ? h * 16 / 9 : geo.size.width
             CanvasView(session: session, showHandles: showHandles, dimensions: CGSize(width: w, height: h))
                 .frame(width: geo.size.width, height: geo.size.height)
+                #if os(iOS) || os(macOS)
+                .overlay {
+                    ViewportTools(session: session, size: geo.size)
+                }
+                #endif
         }
     }
 }
@@ -33,6 +38,9 @@ private struct CanvasView: View {
     let showHandles: Bool
     let dimensions: CGSize
     @State private var display = Display()
+    #if os(macOS)
+    @State private var lastMagnification = 1.0
+    #endif
     @State private var fault = ""
 
     var body: some View {
@@ -53,18 +61,35 @@ private struct CanvasView: View {
                 }
                 .frame(width: dimensions.width, height: dimensions.height)
                 .contentShape(Rectangle())
+                #if os(iOS)
+                .overlay { ViewportTouch(session: session) }
+                #else
                 .gesture(
                     DragGesture(minimumDistance: 0).onChanged { event in
                         navigate(event, size, false)
                     }.onEnded { event in
                         navigate(event, size, true)
                     })
+                #if os(macOS)
+                .simultaneousGesture(MagnifyGesture().onChanged { value in
+                    session.zoom(Float(lastMagnification / value.magnification))
+                    lastMagnification = value.magnification
+                }.onEnded { _ in lastMagnification = 1 })
+                #endif
+                #endif
+                #if os(iOS) || os(macOS)
+                .onChange(of: dimensions) { session.endNavigation() }
+                #else
+                .onChange(of: dimensions) { _ in session.endNavigation() }
+                #endif
+                .onDisappear { session.endNavigation() }
             } else {
                 Text(fault).foregroundColor(Ink.amber)
             }
             ForEach(showHandles ? session.handles(viewport: size) : [], id: \.axis) { handle in
                 HandleControl(session: session, handle: handle).allowsHitTesting(false)
             }
+            #if os(WASI)
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
                     ForEach(Tool.allCases, id: \.rawValue) { tool in
@@ -111,6 +136,7 @@ private struct CanvasView: View {
                     }.padding(4).background(Ink.panel.opacity(0.95)).cornerRadius(9)
                 }
             }.padding(13)
+            #endif
         }.frame(width: dimensions.width, height: dimensions.height).clipped()
     }
 
@@ -136,7 +162,7 @@ private struct HandleControl: View {
                 .rotationEffect(.radians(Double(angle)))
                 .position(x: CGFloat((a.x + b.x) / 2), y: CGFloat((a.y + b.y) / 2))
             Text(["X", "Y", "Z"][handle.axis]).font(.system(size: 12, weight: .bold))
-                .foregroundColor(Ink.backdrop).frame(width: 25, height: 25)
+                .foregroundColor(.black).frame(width: 25, height: 25)
                 .background(color).cornerRadius(session.tool == .scale ? 4 : 13)
                 .position(x: CGFloat(b.x), y: CGFloat(b.y))
         }

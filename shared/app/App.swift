@@ -58,7 +58,13 @@ public struct ShakerRoot: View {
     @State private var selection: String?
     #if canImport(ShakerStudio)
     @State private var studioProject = StudioProject()
+    #if os(iOS) || os(macOS)
+    // Project IDs are single path components. This navigation tag never enters the project store.
+    private static let sceneTag = "/studio"
+    @AppStorage("dev.isomer.shaker.lastStudio") private var lastStudio = true
+    #else
     @State private var showsStudio = false
+    #endif
     #endif
     @State private var showNewProject = false
     @State private var showSettings = false
@@ -105,7 +111,7 @@ public struct ShakerRoot: View {
         if store.migrationFailed {
             Text("Shaker could not copy your existing projects. The originals are safe. Check free space and file permissions, then restart Shaker.").padding()
         } else {
-            #if canImport(ShakerStudio)
+            #if os(WASI) && canImport(ShakerStudio)
             if showsStudio {
                 StudioRoot(project: studioProject) { showsStudio = false }
             } else {
@@ -121,7 +127,15 @@ public struct ShakerRoot: View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
             sidebar
         } detail: {
+            #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
+            if selection == Self.sceneTag {
+                StudioRoot(project: studioProject)
+            } else {
+                page
+            }
+            #else
             page
+            #endif
         }
         .navigationSplitViewStyle(.balanced)
         .sheet(isPresented: $showNewProject) {
@@ -139,8 +153,7 @@ public struct ShakerRoot: View {
         }
         .onAppear {
             actions.canMakeProjects = hasProjects
-            actions.projectOpen = selection != nil
-            ShakerSurfaces.commandAvailability?(hasProjects, selection != nil)
+            updateProjectCommands(selection)
             openFirstPageIfWide()
             startLaunchRun()
         }
@@ -152,9 +165,11 @@ public struct ShakerRoot: View {
             if hasProjects { showNewProject = true }
         }
         .onChange(of: selection) { value in
-            actions.projectOpen = value != nil
-            ShakerSurfaces.commandAvailability?(hasProjects, value != nil)
-            if let value { store.select(value) }
+            updateProjectCommands(value)
+            #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
+            if let value { lastStudio = value == Self.sceneTag }
+            #endif
+            if let value, store.projects.contains(where: { $0.id == value }) { store.select(value) }
             if settingFirstSelection {
                 settingFirstSelection = false
                 return
@@ -163,11 +178,25 @@ public struct ShakerRoot: View {
         }
     }
 
+    private func updateProjectCommands(_ id: String?) {
+        let open = store.projects.contains { $0.id == id }
+        actions.projectOpen = open
+        ShakerSurfaces.commandAvailability?(hasProjects, open)
+    }
+
     /// Wide, the last project is open beside the sidebar; a phone stays on
     /// the sidebar, its main menu, with nothing selected (a selection there
     /// would open its page).
     private func openFirstPageIfWide() {
-        guard !compact, selection == nil, hasProjects, let last = store.selection ?? store.projects.first?.id else { return }
+        guard !compact, selection == nil else { return }
+        #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
+        if lastStudio && AppInfo.requestedTemplate.isEmpty {
+            settingFirstSelection = true
+            selection = Self.sceneTag
+            return
+        }
+        #endif
+        guard hasProjects, let last = store.selection ?? store.projects.first?.id else { return }
         settingFirstSelection = true
         selection = last
     }
@@ -218,17 +247,20 @@ public struct ShakerRoot: View {
 
     // MARK: Sidebar
 
-    /// Visor's sidebar: the projects under a search field, a compose button
-    /// for a new one (in the bar at the bottom on a phone, as Messages has
-    /// it; at the top beside the detail), and Settings at the top leading
-    /// edge, beside the sidebar's own button. The Mac has Settings in its
-    /// menu instead (⌘,: the app's Settings scene).
+    // Apple's system search field follows the sidebar on iPad and Mac.
+    // Other hosts use NavigationUI's search and compact compose bar.
+    @ViewBuilder private var searchableProjects: some View {
+        #if (os(iOS) || os(macOS)) && !ISOMER_SWIFTUI
+        projectList.searchable(text: $search, placement: .sidebar, prompt: "Search projects")
+        #else
+        let compose: (() -> Void)? = hasProjects && compact ? { showNewProject = true } : nil
+        ListSearchChrome(text: $search, prompt: "Search projects", composeLabel: "New Project",
+                         compose: compose) { projectList }
+        #endif
+    }
+
     private var sidebar: some View {
-        let compose: (() -> Void)? = hasProjects ? { showNewProject = true } : nil
-        return ListSearchChrome(text: $search, prompt: "Search projects", composeLabel: "New Project",
-                                compose: compact ? compose : nil) {
-            projectList
-        }
+        searchableProjects
         .navigationTitle("Shaker")
         .toolbar {
             if PlatformTraits.settingsInToolbar {
@@ -239,9 +271,9 @@ public struct ShakerRoot: View {
                         .help("Settings")
                 }
             }
-            if !compact, let compose {
+            if hasProjects && (!compact || PlatformTraits.systemSearch) {
                 ToolbarItem(placement: .primaryAction) {
-                    Button(action: compose) { Image(systemName: "square.and.pencil") }
+                    Button { showNewProject = true } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("New Project")
                         .accessibilityIdentifier("new-project")
                         .help("New Project")
@@ -255,6 +287,15 @@ public struct ShakerRoot: View {
     private var projectList: some View {
         List(selection: $selection) {
             #if canImport(ShakerStudio)
+            #if os(iOS) || os(macOS)
+            if search.isEmpty {
+                Section("Scenes") {
+                    Label("3D Studio", systemImage: "cube.transparent")
+                        .accessibilityIdentifier("open-studio")
+                        .tag(Self.sceneTag)
+                }
+            }
+            #else
             if !compact {
                 Section("Scenes") {
                     Button { showsStudio = true } label: {
@@ -262,6 +303,7 @@ public struct ShakerRoot: View {
                     }.accessibilityIdentifier("open-studio")
                 }
             }
+            #endif
             #endif
             if hasProjects {
                 Section("Projects") {
@@ -296,7 +338,7 @@ public struct ShakerRoot: View {
             Text("“\(project.name)”, its code and its chat are deleted. This can't be undone.")
         }
         .overlay(alignment: .center) {
-            if hasProjects, store.projects.isEmpty {
+            if hasProjects, store.projects.isEmpty, !offersScenes {
                 ContentUnavailableView {
                     Label("No Projects", systemImage: "folder")
                 } description: {
@@ -305,7 +347,7 @@ public struct ShakerRoot: View {
                     Button("New Project") { showNewProject = true }
                         .accessibilityIdentifier("empty-new-project")
                 }
-            } else if hasProjects, searchedProjects.isEmpty {
+            } else if hasProjects, searchedProjects.isEmpty, !search.isEmpty {
                 ContentUnavailableView {
                     Label("No Results", systemImage: "magnifyingglass")
                 } description: {
@@ -314,6 +356,14 @@ public struct ShakerRoot: View {
             }
         }
         .projectListStyle()
+    }
+
+    private var offersScenes: Bool {
+        #if canImport(ShakerStudio)
+        true
+        #else
+        false
+        #endif
     }
 
     private var searchedProjects: [WebProject] {
