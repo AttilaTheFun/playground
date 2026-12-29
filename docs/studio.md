@@ -93,16 +93,24 @@ Auto key records gizmo movement, material and light sliders, and vase geometry w
 
 ## Switch between Swift projects and Studio
 
-The Mac app and desktop browser layout show **3D Studio** in the project sidebar by default. The editor opens on a Swift project. Compact layouts keep the project list without the Studio button. Build either app with the following commands.
+On iPhone, open **3D Studio** from the same list as your Swift projects. On iPad and Mac the scene opens beside the project sidebar by default. Select a Swift project to return to its code, agent conversation and Run controls. The native workspace remembers which kind of project was last active on a wide screen. It keeps the scene, undo stack and camera in memory while the window stays open. The experimental Metal-rendered app shell remains a Swift project host. Use the default SwiftUI shell for the native scene workspace.
+
+- Tap a mesh to select it. Drag with one finger to orbit, two to pan, or pinch to zoom. Choose Move, Rotate or Scale and drag the handles to change a transform.
+- Open the inspector with the sidebar button. Choose **Objects** to find a mesh, **Details** for geometry and physics, or **Material** to change its finish. Drag the phone sheet upward to see more controls. In phone landscape the inspector sits beside the viewport.
+- Use the ellipsis menu for **Open Scene**, **Save Version**, **Import** and **Export**. The iOS Files picker accepts scene documents and HDR lighting maps up to 64 MiB. The phone edits geometry directly and previews scene source. Compiling a scene program requires Mac or a browser with the scene SDK. Ordinary Swift projects retain their own compiler.
+- On Mac, **File** opens a scene (⌘O), saves a version (⌘S) or exports (⇧⌘E). Use **Edit** for Undo and Redo. The inspector shortcut is ⌥⌘I.
+
+Build the app for your platform.
 
 ```sh
 bazel build -c opt //web/splash_web_application:site
 bazel build -c opt //apple/shaker_macos_application
+bazel build -c opt --ios_multi_cpus=sim_arm64 //apple/shaker_ios_application:shaker_ios_sim_application
 ```
 
-Add `--define=shaker_studio=0` to either build to exclude the Studio workspace. The Mac opt-out also omits the scene SDK and worker. Test a packaged editor with `node tests/e2e/standard_editor.cjs /path/to/site`, adding `--without-studio` for that build.
+Add `--define=shaker_studio=0` to an app build to exclude the Studio workspace. The Mac opt-out also omits the scene SDK and worker. Test a packaged editor with `node tests/e2e/standard_editor.cjs /path/to/site`, adding `--without-studio` for that build.
 
-Serve the web site as described in [the web guide](shaker_web.md). The site target alone has no in-browser toolchain. The packaged Swift compiler and the optional Studio worker compiler are separate. In either desktop layout, choose **3D Studio** in the sidebar. **‹ Projects** saves changed scenes before returning to the Swift editor. A failed save keeps the scene open. Reopening Studio in the same window keeps the playhead, Swift buffers and undo history. A browser refresh ends that session. Open saved versions from Studio's Open menu.
+Serve the web site as described in [the web guide](shaker_web.md). The site target alone has no in-browser toolchain. The packaged Swift compiler and the optional Studio worker compiler are separate. In a desktop browser, choose **3D Studio** in the sidebar. **‹ Projects** saves changed scenes before returning to the Swift editor. A failed save keeps the scene open. Reopening Studio in the same window keeps the playhead, Swift buffers and undo history. A browser refresh ends that session. Open saved versions from Studio's Open menu.
 
 Run `node tests/e2e/studio.cjs <combined-site-directory>` with Playwright Core and Chromium to check the transition with a camera key and undo. The test uses a fresh context, intercepts all requests and runs without a model account or GPU.
 

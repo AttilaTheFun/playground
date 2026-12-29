@@ -65,7 +65,7 @@ struct Article: View {
             """)
         heading("3. Open a 3D scene")
         paragraph(
-            "On a Mac or in a desktop browser, choose 3D Studio in the project sidebar. Choose Open, then Watch. Press Play and scrub the timeline to see how the gears turn."
+            "Choose 3D Studio in the project sidebar on iPhone, iPad, Mac or desktop web. Open Watch from the scene menu. Press Play and scrub the timeline to see how the gears turn."
         )
         Destination("Explore Meridian →", site.url("examples/meridian/"))
         Destination("Download the native apps →", site.url("documentation/downloads/"))
@@ -96,7 +96,7 @@ struct Article: View {
         case "studio":
             heading("3D Studio", true)
             paragraph(
-                "On Mac or in a desktop browser, open 3D Studio from the project sidebar. Use a wide window to see the hierarchy and inspector together."
+                "Choose 3D Studio from the project sidebar. On iPhone, open the inspector to switch between the object list, details and materials."
             )
             Picture(site: site, file: "eclipse", label: "Glazed vessels in the Studio viewport", width: width)
             heading("Choose a subject")
@@ -145,7 +145,7 @@ struct Article: View {
             Destination("Download from GitHub ↗", site.url(Site.downloads), filled: true)
             heading("Mac")
             paragraph(
-                "Open the macOS disk image and drag Shaker into Applications. The Mac app includes 3D Studio.")
+                "Open the macOS disk image and drag Shaker into Applications. The iPhone, iPad and Mac apps include 3D Studio.")
             heading("iPhone and iPad")
             paragraph(
                 "Choose the iOS IPA. Re-sign it with your Apple ID to install on your device. The simulator archive is for Xcode."
