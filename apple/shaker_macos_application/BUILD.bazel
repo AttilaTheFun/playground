@@ -104,6 +104,7 @@ macos_application(
     ] + select({
         "//studio:disabled": [],
         "//conditions:default": [
+            "//studio:player_archive",
             "//studio:mac_scene_resources",
             "//studio:MacScene.js",
             "//web/shaker_web_application:scene_runtime",

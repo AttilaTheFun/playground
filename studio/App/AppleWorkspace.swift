@@ -367,7 +367,7 @@ struct AppleWorkspace: View {
             } header: {
                 Text("Interactive website")
             } footer: {
-                Text("Downloads Shaker’s viewer. The ZIP includes scene data and animation, without Swift files. Nothing is uploaded.")
+                Text("The ZIP includes a viewer, scene data and animation. Swift files stay private. Nothing is uploaded.")
             }
             Section("Image") {
                 Button(session.framing == .portrait ? "Render PNG (540 × 960)" : "Render PNG (960 × 540)") { export(.png) }
