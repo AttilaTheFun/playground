@@ -192,3 +192,7 @@ The equivalent document edits for an initially uncoated vase are
 ]
 ```
 
+
+### Eclipse
+
+Paste [Eclipse.swift](scenes/Eclipse.swift) into a new Swift scene. It builds a celadon bottle, a turned jar and a shallow bowl. Change the bottle height and watch the brass bands follow its profile. Slide the luminous disc behind the pieces, then choose **Export → Path trace** to see its light on the table. All three pieces are decorative. Their nodes have no physics components.
