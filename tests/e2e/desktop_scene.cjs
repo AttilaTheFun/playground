@@ -24,6 +24,9 @@ async function check(toolchain, sdk) {
     assert.deepEqual(readdirSync(root).filter(file => /^(scene-|shaker-build-)/.test(file)), []);
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
     const page = await browser.newPage();
+    // Ensure a broken worker deadline also terminates the test.
+    const watchdog = setTimeout(() => browser.close(), 30000);
+    watchdog.unref();
     await page.route("**/*", route => route.abort());
     const resource = name => readFileSync("web/shaker_web_application/" + name + ".js", "utf8");
     await page.addScriptTag({ path: "studio/MacScene.js" });
@@ -49,8 +52,14 @@ async function check(toolchain, sdk) {
     assert.equal(cancelled, "!Build cancelled");
     assert.match(await evaluate("AA==", {}, "invalid"), /^!/);
     assert.match(await evaluate("", {}, "invalid"), /^!Scene cache unavailable/);
+    const started = performance.now();
+    const slow = await evaluate(readFileSync(wasm + ".loop").toString("base64"), {}, "loop");
+    assert.match(slow, /^!Scene evaluation exceeded five seconds/);
+    assert(performance.now() - started >= 4900);
+    assert.match(await evaluate("", {}, "loop"), /^!Scene cache unavailable/);
     assert.deepEqual(JSON.parse(await evaluate("")), JSON.parse(original));
-    console.log("Desktop scene compiler and worker passed");
+    clearTimeout(watchdog);
+    console.log("Desktop scene compiler, worker, five-second loop timeout and recovery passed");
   } finally {
     await browser?.close();
     rmSync(root, { recursive: true, force: true });

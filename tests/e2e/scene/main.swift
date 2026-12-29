@@ -66,6 +66,9 @@ print("Cancelled frontend and linker, checked deadline, process exit and directo
 
 do {
     try compile(text).write(to: output)
+    // Exercise the worker deadline with actual user code. Never call it in the host.
+    let loop = "import ShakerScene\nfunc makeScene() -> Scene { while true {} }"
+    try compile(loop).write(to: output.appendingPathExtension("loop"))
     do {
         _ = try compile("func makeScene( {")
         fatalError("Invalid source compiled")
