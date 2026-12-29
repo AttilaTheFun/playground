@@ -25,7 +25,7 @@ public struct ProjectFile: Sendable {
     public var draft: Data
     public var hasUnsavedChanges: Bool { draft != original }
 
-    public init(opening url: URL) throws {
+    public init(opening url: URL, sceneOnly: Bool = false) throws {
         let manager = FileManager.default
         let selected = url.standardizedFileURL
         guard selected.isFileURL else { throw ProjectError.unsafeFile }
@@ -37,14 +37,16 @@ public struct ProjectFile: Sendable {
         if directory.boolValue {
             let children = try manager.contentsOfDirectory(
                 at: selected, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
-            let projects = children.filter { Self.supports($0) }
+            let projects = children.filter {
+                Self.supports($0) && (!sceneOnly || $0.pathExtension.lowercased() == "shaker")
+            }
             let named = projects.filter { ["main.swift", "scene.shaker"].contains($0.lastPathComponent.lowercased()) }
             let candidates = named.isEmpty ? projects : named
             guard let first = candidates.first else { throw ProjectError.missing }
             guard candidates.count == 1 else { throw ProjectError.ambiguous }
             entry = first
         } else {
-            guard Self.supports(selected) else { throw ProjectError.missing }
+            guard Self.supports(selected), !sceneOnly || selected.pathExtension.lowercased() == "shaker" else { throw ProjectError.missing }
             entry = selected
         }
         root = entry.deletingLastPathComponent().resolvingSymlinksInPath()

@@ -22,6 +22,9 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
         try Data().write(to: folder.appendingPathComponent("Scene.shaker"))
         #expect(throws: ProjectError.self) { try ProjectFile(opening: folder) }
         #expect(try ProjectFile(opening: project.file).isSwift)
+        let scene = try ProjectFile(opening: folder, sceneOnly: true)
+        #expect(scene.file.lastPathComponent == "Scene.shaker")
+        #expect(throws: ProjectError.self) { try ProjectFile(opening: project.file, sceneOnly: true) }
     }
 }
 

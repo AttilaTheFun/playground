@@ -64,8 +64,7 @@ private struct Source: ParsableArguments {
         if input == "-" || !FileManager.default.fileExists(atPath: input, isDirectory: &directory) || !directory.boolValue {
             return try Document.read(read(input))
         }
-        let project = try ProjectFile(opening: URL(fileURLWithPath: input))
-        guard !project.isSwift else { throw ValidationError("This command expects a scene document.") }
+        let project = try ProjectFile(opening: URL(fileURLWithPath: input), sceneOnly: true)
         return try Document.read(project.original)
     }
 }
@@ -170,8 +169,7 @@ private struct EditScene: ParsableCommand {
         guard inPlace != (output != nil), !inPlace || (!overwrite && source.input != "-") else {
             throw ValidationError("Use -o FILE or --in-place with a local project. Only -o accepts --overwrite.")
         }
-        let project = try inPlace ? ProjectFile(opening: URL(fileURLWithPath: source.input)) : nil
-        if project?.isSwift == true { throw ValidationError("Select a scene to apply scene edits.") }
+        let project = try inPlace ? ProjectFile(opening: URL(fileURLWithPath: source.input), sceneOnly: true) : nil
         var editor = try Editor(project.map { try Document.read($0.original) } ?? source.open())
         let batch = try JSONDecoder().decode([Edit].self, from: read(edits))
         guard !batch.isEmpty else { throw ValidationError("The batch is empty.") }
