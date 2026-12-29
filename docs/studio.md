@@ -76,6 +76,6 @@ The Swift inputs section exposes Weight and Weathering. The host passes a snapsh
 
 Use Open → Watch for [Meridian](meridian.md), an animated skeleton pocket watch. Choose Animated GLB to include the full clip.
 
-Use Open → Living room for the furnished interior. The 16∶9 button shows the camera framing used for the exported still. Choose Trace to see software shadows and Metal to return to hardware rendering. The software preview prioritizes speed and may show aliasing.
+Use Open → Living room for the furnished interior. The 16∶9 button shows the camera framing used for the exported still. Choose Trace for soft shadows and Metal for interactive directional shadows. Scroll to Environment in the inspector to add [softboxes or an HDR panorama](rendering.md#environment-lighting). The software preview prioritizes speed and may show aliasing.
 
 Save keeps a version locally. Export → Project gives you a portable .shaker document for the [command line](automation.md). Export → GLB captures the visible pose, including simulated fragments, and PNG renders a 960 × 540 still. Use Open → Import to read a .shaker file from disk. It opens only after decoding and validating the scene. Source text in an imported document stays inert until you explicitly choose Build.

@@ -60,6 +60,9 @@ public final class MetalViewport {
     private var batches: [Batch] = []
     private var layers: (any MTLBuffer)?
     private var lamps: [Row] = []
+    private var environment: EnvironmentMap?
+    private var radiance: (any MTLBuffer)?
+    private var probeSettings = Row.zero
     public var drawCount: Int { batches.count }
     public let format: MTLPixelFormat
 
@@ -154,7 +157,7 @@ public final class MetalViewport {
             lights.append(Row(sun ? lamp.sun : lamp.position, sun ? 0 : 1))
             lights.append(Row(lamp.light.color * lamp.light.intensity, lamp.light.radius))
         }
-        if lights.isEmpty {
+        if lights.isEmpty && frame.environment == nil {
             lights = [
                 [-0.4, 0.8, 0.45, 0], [2.8, 2.55, 2.4, 0.16], [0.5, 0.2, -0.7, 0], [1.4, 1.55, 1.85, 0.3],
             ]
@@ -162,6 +165,16 @@ public final class MetalViewport {
         while lights.count < 8 {
             lights.append(Row(0, 1, 0, 0))
             lights.append(.zero)
+        }
+        if environment?.rgbe != frame.environment?.rgbe || radiance == nil {
+            let map = try frame.environment.map(LightProbe.init)
+            radiance = try upload(map?.atlas ?? [Row.zero], device: device)
+        }
+        environment = frame.environment
+        if let environment {
+            probeSettings = Row(environment.yaw.remainder(dividingBy: 2 * .pi), environment.intensity, 1, 0)
+        } else {
+            probeSettings = .zero
         }
         layers = try upload(finishes, device: device)
         lamps = lights
@@ -242,13 +255,14 @@ public final class MetalViewport {
                 Row(camera.eye, 0), Row(camera.right, scale * Float(h) / Float(w)),
                 Row(camera.vertical, scale), Row(camera.forward, 0.0001),
             ] + lamps + (sun.map(shadowRows) ?? [Row(0, 0, 0, -1), .zero, .zero, .zero])
-        constants.withUnsafeBytes { bytes in
+        (constants + [probeSettings]).withUnsafeBytes { bytes in
             if let data = bytes.baseAddress {
                 enc.setVertexBytes(data, length: bytes.count, index: 2)
                 enc.setFragmentBytes(data, length: bytes.count, index: 0)
             }
         }
         enc.setFragmentBuffer(layers, offset: 0, index: 1)
+        enc.setFragmentBuffer(radiance, offset: 0, index: 2)
         enc.setFragmentTexture(map, index: 0)
         draw(enc)
     }

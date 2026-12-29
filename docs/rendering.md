@@ -40,3 +40,22 @@ The same seed and scene give identical pixels across worker counts on the same b
 ### Depth of field
 
 The offline camera defaults to a pinhole. Set `camera.apertureRadius` in metres to sample a circular lens, for example 0.001 for a 2 mm opening. The focal plane passes through the target unless `camera.focusDistance` specifies a positive distance along the optical axis. Use several samples per pixel. The Metal viewport and glTF camera use the pinhole projection.
+
+## Environment lighting
+
+Choose **Softboxes** in the Studio inspector to light the object with a warm rectangular panel and a cool rim. **Load HDR** reads a 2∶1 Radiance panorama. Rotation changes the incident direction. Intensity multiplies linear radiance. Clear lighting restores the built-in sky, and undo restores the previous map. You can also author an environment in Swift.
+
+```swift
+import ShakerScene
+
+var scene = world.scene
+scene.environment = try .softboxes(yaw: .pi / 6, intensity: 0.7)
+let panorama = try Data(contentsOf: URL(fileURLWithPath: "workshop.hdr"))
+scene.environment = try EnvironmentMap(hdr: panorama)
+```
+
+The panorama center faces +Z. Positive yaw turns it toward +X. Swift takes radians, the inspector and CLI take degrees. A directional closure can generate a map with `try EnvironmentMap { d in d.y > 0 ? [1, 1.2, 2] : [0.25, 0.2, 0.15] }`.
+
+The importer reads RGBE files with a `-Y height +X width` layout, literal pixels or per-channel run-length encoding. It accepts up to 8192 × 4096 pixels and 64 MiB. The project embeds a reduced 256 × 128 RGBE map. Keep your original for future edits. The Metal and offline shaders share filtered reflection levels and a 16 × 8 cosine-weighted diffuse map. Rough reflections interpolate between levels. Metal keeps the editor backdrop, while offline rays that miss the scene show the panorama. Environment maps stay in the Shaker project when exporting glTF.
+
+The Metal viewport caches a 1536 × 1536 depth map for the first directional light among its four lights. Camera movement reuses that map. Point-light shadows and finite light sizes use the offline renderer.

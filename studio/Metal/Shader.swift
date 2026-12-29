@@ -31,6 +31,7 @@ extension MetalViewport {
             float4 sunRight;
             float4 sunUp;
             float4 sunAxis;
+            float4 probe;
         };
 
         struct Raster {
@@ -88,8 +89,15 @@ extension MetalViewport {
             return result;
         }
 
+        float2 panorama(float3 d, float yaw) {
+            float angle = atan2(d.x,d.z);
+            if (abs(d.x)+abs(d.z)<0.0000001) { angle=0.0; }
+            return float2(fract((angle-yaw)*0.159154943+0.5),acos(clamp(d.y,-1.0,1.0))*0.318309886);
+        }
+
         fragment float4 shadeModel(Raster data [[stage_in]], constant ViewData& view [[buffer(0)]],
-            const device float4 *finishes [[buffer(1)]], depth2d<float, access::read> sunDepth [[texture(0)]]) {
+            const device float4 *finishes [[buffer(1)]], const device float4 *atlas [[buffer(2)]],
+            depth2d<float, access::read> sunDepth [[texture(0)]]) {
             float3 n = normalize(data.normal);
             float3 v = normalize(view.camera.xyz-data.world);
             float nv = max(0.0, dot(n,v));
@@ -170,6 +178,37 @@ extension MetalViewport {
             float3 env = mix(float3(0.30,0.21,0.16),float3(0.60,0.74,0.95),horizon) + window*2.2;
             float3 light = data.finish.xyz + diffuse*(0.24+0.09*n.y) +
                 env*mix(spec,float3(1.0),fresnel)*(1.0-0.65*rough);
+            if (view.probe.z > 0.5) {
+                float2 reflection = panorama(r,view.probe.x);
+                float t = rough * 3.0;
+                int level = min(2,int(t));
+                float3 glossy = float3(0.0);
+                float3 ambient = float3(0.0);
+                // Two adjacent roughness levels and the irradiance at the normal.
+                for (int j=0; j<3; j++) {
+                    int mip = j == 2 ? 3 : level+j;
+                    float2 uv = j == 2 ? panorama(n,view.probe.x) : reflection;
+                    int offset = 34944;
+                    int width = 16;
+                    if (mip == 0) { offset = 0; width = 256; }
+                    if (mip == 1) { offset = 32768; width = 64; }
+                    if (mip == 2) { offset = 34816; }
+                    float x = uv.x*float(width)-0.5;
+                    float y = clamp(uv.y*float(width)*0.5-0.5,0.0,float(width/2-1));
+                    int first = (int(floor(x))+width)%width;
+                    int second = (first+1)%width;
+                    int a = offset+int(y)*width;
+                    int b = offset+min(int(y)+1,width/2-1)*width;
+                    float3 top = mix(atlas[a+first].xyz,atlas[a+second].xyz,fract(x));
+                    float3 bottom = mix(atlas[b+first].xyz,atlas[b+second].xyz,fract(x));
+                    float3 sampleColor = mix(top,bottom,fract(y));
+                    if (j == 0) { glossy = sampleColor; }
+                    if (j == 1) { glossy = mix(glossy,sampleColor,t-float(level)); }
+                    if (j == 2) { ambient = sampleColor; }
+                }
+                float3 f = mix(spec,float3(1.0),fresnel);
+                light = data.finish.xyz + view.probe.y * (ambient*diffuse*(float3(1.0)-f) + glossy*f);
+            }
             for (int k=0; k<4; k++) {
                 float4 lamp = view.lights[2*k];
                 float4 power = view.lights[2*k+1];

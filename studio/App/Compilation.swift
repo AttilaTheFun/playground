@@ -17,7 +17,7 @@ import ShakerScene
         func available() -> Bool
         func supportsMetal() -> Bool
         func unsaved(value: Bool) -> Bool
-        func pickDocument() async throws -> String
+        func pickDocument(hdr: Bool) async throws -> String
         func download(kind: String, encoded: String) -> Bool
     }
 
