@@ -213,3 +213,5 @@ swift_test(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":Furniture", ":ShakerGeometry", ":ShakerMaterials", ":ShakerScene", ":ShakerRendering"],
 )
+
+exports_files(["LICENSE"], visibility = ["//studio:__pkg__"])

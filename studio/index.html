@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-player="studio">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shaker Studio</title>
 <style>
 :root{color-scheme:dark;background:#141619;color:#e5e8eb;font:14px system-ui}
-body{margin:0;overflow:hidden}canvas{display:block}#canvas{width:100vw;height:100dvh}
+body{margin:0;overflow:hidden}html:not([data-player="studio"]) body{user-select:none;-webkit-user-select:none;touch-action:none}canvas{display:block}#canvas{width:100vw;height:100dvh}
 #failure{position:absolute;inset:32px;white-space:pre-wrap;overflow:auto}
 </style>
 <canvas id="canvas" aria-label="Shaker Studio"></canvas>
@@ -14,7 +14,7 @@ body{margin:0;overflow:hidden}canvas{display:block}#canvas{width:100vw;height:10
 import {boot} from "./runtime/boot.js";
 import {Dependencies} from "./app_bridge.js";
 import {createStudioService} from "./StudioBridge.js";
-const enabled = new URLSearchParams(location.search).get("compiler") === "swift";
+const enabled = document.documentElement.dataset.player === 'studio' && new URLSearchParams(location.search).get("compiler") === "swift";
 const service = await createStudioService(enabled);
 try {
     await boot({canvas:document.querySelector("#canvas"),wasmURL:"./app.wasm",rendererName:"dom",bundleIdentifier:"dev.shaker.studio",bundleName:"Shaker Studio",dependencies:{profiles:Dependencies.profileService(() => service)}});

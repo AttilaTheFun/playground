@@ -22,6 +22,10 @@ import ShakerScene
         func buildScene(source: String, values: String, reuse: Bool) async throws -> String
         func acceptScene() -> Bool
         func cancelScene() -> Bool
+        func viewerMode() -> String
+        func presentation() async throws -> String
+        func playerArchive() async throws -> String
+        func tapSound() -> Bool
         func supportsMetal() -> Bool
         func unsaved(value: Bool) -> Bool
         func pickDocument(hdr: Bool) async throws -> String

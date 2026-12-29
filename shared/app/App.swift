@@ -296,7 +296,7 @@ public struct ShakerRoot: View {
                 }
             }
             #else
-            if !compact {
+            if search.isEmpty {
                 Section("Scenes") {
                     Button { showsStudio = true } label: {
                         Label("3D Studio", systemImage: "square.stack.3d.up")

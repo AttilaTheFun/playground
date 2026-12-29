@@ -1,4 +1,5 @@
 #if os(iOS) || os(macOS)
+import ShakerDocument
 import SwiftUI
 
 extension Tool {
@@ -23,13 +24,17 @@ struct ViewportTools: View {
     private var camera: some View {
         Menu {
             Button("Focus Selection", systemImage: "viewfinder") {
-                session.focus(aspect: session.filmGate ? 16 / 9 : Float(size.width / max(1, size.height)))
+                session.focus(aspect: Float(session.framing.aspect ?? Double(size.width / max(1, size.height))))
             }.disabled(session.path == nil)
             Button("Reset View", systemImage: "arrow.counterclockwise") { session.resetView() }
             Divider()
             Button("Zoom In", systemImage: "plus.magnifyingglass") { session.zoom(0.82) }
             Button("Zoom Out", systemImage: "minus.magnifyingglass") { session.zoom(1.22) }
-            Toggle("16∶9 Camera", isOn: $session.filmGate)
+            Picker("Framing", selection: $session.framing) {
+                ForEach(ShakerDocument.Presentation.Framing.allCases, id: \.self) { frame in
+                    Text(frame.label).tag(frame)
+                }
+            }
             if session.hasGPU { Toggle("CPU Preview", isOn: $session.software) }
         } label: {
             Label("Camera", systemImage: "video").labelStyle(.iconOnly).frame(minWidth: tapSize, minHeight: tapSize)

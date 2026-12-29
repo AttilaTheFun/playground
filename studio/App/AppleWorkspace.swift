@@ -351,11 +351,29 @@ struct AppleWorkspace: View {
                     Button("Animated Scene (.glb)") { export(.glb, animated: true) }
                 }
             }
+            Section {
+                Picker("Framing", selection: $session.framing) {
+                    ForEach(ShakerDocument.Presentation.Framing.allCases, id: \.self) { frame in
+                        Text(frame.label).tag(frame)
+                    }
+                }
+                Picker("Tap", selection: $session.tap) {
+                    Text("Play or pause").tag(ShakerDocument.Presentation.Tap.play)
+                    Text("Focus object").tag(ShakerDocument.Presentation.Tap.focus)
+                    Text("Reset camera").tag(ShakerDocument.Presentation.Tap.reset)
+                }
+                Toggle("Tap sound", isOn: $session.sound)
+                Button("Export Interactive Website…") { export(.zip) }
+            } header: {
+                Text("Interactive website")
+            } footer: {
+                Text("The ZIP includes a viewer, scene data and animation. Swift files stay private. Nothing is uploaded.")
+            }
             Section("Image") {
-                Button("Render PNG (960 × 540)") { export(.png) }
+                Button(session.framing == .portrait ? "Render PNG (540 × 960)" : "Render PNG (960 × 540)") { export(.png) }
             }
             Section("Path Tracing") {
-                Picker("Height", selection: $session.traceHeight) {
+                Picker("Short side", selection: $session.traceHeight) {
                     ForEach([270, 540, 1080], id: \.self) { value in Text("\(value) px").tag(value) }
                 }
                 Picker("Samples", selection: $session.traceSamples) {

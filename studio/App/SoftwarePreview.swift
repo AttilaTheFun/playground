@@ -62,6 +62,7 @@ struct SoftwarePreview: View {
     @MainActor
     private func render() async {
         guard size.width > 1, size.height > 1 else { return }
+        session.renderedRevision = nil
         var previous: (UInt64, Camera, Bool)?
         while !Task.isCancelled {
             do {
@@ -82,8 +83,10 @@ struct SoftwarePreview: View {
                 #else
                 url = URL(string: "data:image/png;base64," + image.png().base64EncodedString())
                 #endif
+                session.renderedRevision = key.0
                 failure = ""
             } catch is CancellationError { return } catch {
+                session.renderedRevision = session.invalidated
                 session.playing = false
                 failure = String(describing: error)
             }

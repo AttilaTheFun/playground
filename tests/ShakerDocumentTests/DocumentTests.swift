@@ -388,3 +388,18 @@ private func study() -> Document {
         #expect(editor.document.scene.node(at: path)?.properties.first { $0.id == field }?.value == expected)
     }
 }
+
+@Test func interactiveExportOmitsEditingState() throws {
+    var file = study()
+    file.sources["Scene.swift"] = "SECRET_COMPILED"
+    file.drafts = ["Scene.swift": "SECRET_DRAFT"]
+    let data = try Presentation(file, framing: .portrait, tap: .focus, sound: true).encoded()
+    #expect(!String(decoding: data, as: UTF8.self).contains("SECRET"))
+    let value = try JSONDecoder().decode(Presentation.self, from: data)
+    #expect(value.document.scene == file.scene)
+    #expect(value.document.sources.isEmpty && value.document.drafts == nil && value.document.generatedScene == nil)
+    #expect(value.framing.aspect == 9.0 / 16 && value.tap == .focus && value.sound)
+    for bad in [Data(), Data(repeating: 0, count: 22), Data(repeating: 255, count: 256)] {
+        #expect(throws: SceneError.self) { try value.website(player: bad) }
+    }
+}

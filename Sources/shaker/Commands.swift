@@ -18,7 +18,7 @@ struct Shaker: AsyncParsableCommand {
         subcommands: [
             Create.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
             EditScene.self, Shoot.self, Simulate.self, Render.self,
-            SequenceCommand.self, Export.self, Environment.self,
+            SequenceCommand.self, Export.self, Website.self, Environment.self,
         ])
 }
 
@@ -362,5 +362,24 @@ private struct Restyle: ParsableCommand {
         guard let node = doc.scene.node(at: path) else { throw SceneError.missingNode(path) }
         try Catalog.restyle(node, path: path, style: style, in: Catalog.builtins).apply(to: &doc)
         try destination.write(doc.encoded())
+    }
+}
+
+private struct Website: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Package a scene as a self-hosted interactive website. Does not upload anything.")
+    @OptionGroup var source: Source
+    @OptionGroup var destination: Destination
+    @Option(help: "Trusted player.zip from Shaker's matching view/ distribution.") var player: String
+    @Option(help: "Camera gate (fit, portrait, landscape).") var frame = "fit"
+    @Option(help: "Tap behavior (play, focus, reset).") var tap = "play"
+    @Flag(help: "Include a short synthesized click on scene taps.") var sound = false
+
+    func run() throws {
+        guard let framing = Presentation.Framing(rawValue: frame), let action = Presentation.Tap(rawValue: tap)
+        else { throw ValidationError("Invalid --frame or --tap. See shaker website --help.") }
+        guard player != "-" else { throw ValidationError("Supply a path to player.zip.") }
+        let presentation = try Presentation(source.open(), framing: framing, tap: action, sound: sound)
+        try destination.write(presentation.website(player: read(player)))
     }
 }

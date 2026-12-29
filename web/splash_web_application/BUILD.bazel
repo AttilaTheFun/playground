@@ -109,6 +109,7 @@ page_site(
 combine_sites(
     name = "site",
     sites = {
+        "//studio:viewer": "view",
         ":moved": "playground",  # Redirect pre-0.60 bookmarks.
         ":splash_web_application_site": ".",
         "//web/shaker_web_application:shaker_web_application_site": "app",
@@ -119,9 +120,10 @@ site_imports_test(
     name = "site_imports_test",
     entries = [
         "app/index.html",
+        "view/index.html",
         "index.html",
     ],
-    optional = ["app/ftls/shaker.js", "app/compiler/compiler.js"],
+    optional = ["view/compiler/compiler.js", "app/ftls/shaker.js", "app/compiler/compiler.js"],
     site = ":site",
 )
 

@@ -47,7 +47,15 @@ final class Session {
     var canShoot: Bool { hasPhysics && editor.document.animation == nil }
     var showingCode = false
     var software = false
-    var filmGate = false
+    var framing = Presentation.Framing.fit
+    var tap = Presentation.Tap.play
+    var sound = false
+    var inPlayer = false
+    var brightness: Double = 1
+    var renderedRevision: UInt64?
+    var waitingForPreview: Bool {
+        !usesHardware && !playing && renderedRevision != invalidated
+    }
     #if os(iOS)
         var pickingFile = false
         var importingHDR = false
@@ -218,6 +226,17 @@ final class Session {
             if let world = simulation { shown = world.scene }
         }
         if tool == .shoot && !canShoot { tool = .orbit }
+        if inPlayer && brightness != 1 {
+            let factor = Float(brightness)
+            func light(_ nodes: inout [Node]) {
+                for i in nodes.indices {
+                    nodes[i].light?.intensity *= factor
+                    if !nodes[i].children.isEmpty { light(&nodes[i].children) }
+                }
+            }
+            light(&shown.roots)
+            shown.environment?.intensity *= factor
+        }
         frame = try Frame(shown, cache: &cache)
         presented = shown
         index = nil
@@ -239,6 +258,13 @@ final class Session {
     }
 
     func pick(_ point: Point2, viewport: Point2) {
+        if inPlayer {
+            #if os(WASI)
+            if sound { _ = profiles?.tapSound() }
+            #endif
+            if tap == .reset { resetView(); return }
+            if tap == .play && hasTimeline { toggle(); return }
+        }
         attempt {
             let direction = camera.ray(at: point / viewport, aspect: viewport.x / viewport.y)
             if index == nil { index = try RayIndex(frame) }
@@ -253,7 +279,10 @@ final class Session {
                     return
                 }
                 let path = frame.objects[hit.index].path
-                if scene.node(at: path) != nil { select(path) }
+                if scene.node(at: path) != nil {
+                    select(path)
+                    if inPlayer { focus(aspect: viewport.x / viewport.y); select(nil) }
+                }
             } else if tool == .shoot {
                 status = "Aim at a visible surface"
             } else {

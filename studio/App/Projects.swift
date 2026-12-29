@@ -95,7 +95,7 @@ extension Session {
         tool = .orbit
         autoKey = false
         cameraLane = false
-        filmGate = doc.scene.node(at: "seating/lounge/sofa") != nil || doc.scene.node(at: "watch/dial") != nil
+        framing = doc.scene.node(at: "seating/lounge/sofa") != nil || doc.scene.node(at: "watch/dial") != nil ? .landscape : .fit
         playing = false
         elapsed = 0
         live = restored

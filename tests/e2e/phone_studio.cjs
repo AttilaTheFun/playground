@@ -1,0 +1,62 @@
+// Run against the combined site built in opt mode. Exercise both phone
+// orientations and the independent, editor-free viewer with local assets.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+const { join, resolve } = require("node:path");
+
+async function main() {
+  const root = resolve(process.argv[2]);
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  const base = "https://shaker.test/shaker/";
+  const errors = [];
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true});
+    page.on("pageerror", e => errors.push(e.message));
+    await page.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (!url.href.startsWith(base)) return route.abort();
+      const path = url.pathname.slice("/shaker/".length);
+      try {
+        await route.fulfill({path: join(root, path, path.endsWith("/") ? "index.html" : ""),
+          headers: {"Cross-Origin-Embedder-Policy":"require-corp","Cross-Origin-Opener-Policy":"same-origin"}});
+      } catch { await route.fulfill({status:404}); }
+    });
+    const item = name => page.getByText(name, {exact:true}).first();
+    const tap = async name => {
+      const el = item(name);
+      await el.waitFor();
+      const bounds = await el.boundingBox();
+      assert(bounds && bounds.x >= -1 && bounds.x + bounds.width <= page.viewportSize().width + 1, name);
+      await el.tap();
+    };
+    await page.goto(base + "view/?scene=watch&frame=portrait&viewport=cpu");
+    await item("Play").waitFor();
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), "none");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).userSelect), "none");
+    for (const label of ["3D Studio", "Projects", "Inspector", "Export"]) assert.equal(await item(label).count(),0);
+    await page.touchscreen.tap(190, 410);
+    await item("Pause").waitFor();
+    await tap("Pause");
+    await tap("Light");
+    await item("Reset").waitFor();
+    await page.goto(base + "app/?viewport=cpu");
+    await tap("3D Studio");
+    await tap("Inspector");
+    await item("Paint").waitFor();
+    await tap("Scene");
+    await tap("Open");
+    await tap("Watch");
+    await tap("Play");
+    await item("Pause").waitFor();
+    await page.setViewportSize({width:844,height:390});
+    await tap("Pause");
+    await tap("Objects");
+    await item("HIERARCHY").waitFor();
+    await tap("‹ Projects");
+    await item("Counter").waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode=1; });

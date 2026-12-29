@@ -68,6 +68,7 @@ extension Session {
 struct AssetBrowser: View {
     let session: Session
     @Binding var shown: Bool
+    var compact = false
     @State private var choice = 0
     @State private var finish = 0
     #if os(iOS) || os(macOS)
@@ -112,6 +113,26 @@ struct AssetBrowser: View {
             }
         }.formStyle(.grouped)
         #else
+        if compact {
+            VStack(spacing: 16) {
+                Button("Close") { shown = false }
+                Picker("Model", selection: Binding(get: { choice }, set: { finish = 0; choice = $0 })) {
+                    ForEach(0..<session.models.assets.count, id: \.self) { i in
+                        Text(session.models.assets[i].title).tag(i)
+                    }
+                }
+                Picker("Finish", selection: $finish) {
+                    ForEach(0..<asset.styles.count, id: \.self) { i in Text(asset.styles[i].title).tag(i) }
+                }
+                Group {
+                    if let image {
+                        AsyncImage(url: image) { $0.resizable().frame(width: 240, height: 150) }
+                            placeholder: { ProgressView() }
+                    } else { Text(fault.isEmpty ? detail : fault) }
+                }.frame(height: 150).task(id: asset.id + "/" + style.id) { await render(asset, style) }
+                Button("Place " + asset.title) { session.beginPlacement(asset, style: style); shown = false }
+            }.padding(12)
+        } else {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Header("Asset library")
@@ -169,6 +190,7 @@ struct AssetBrowser: View {
                 }.frame(width: 384)
             }
         }.padding(20).frame(width: 620).background(Ink.panel).cornerRadius(14).foregroundColor(Ink.text)
+        }
         #endif
     }
 
