@@ -12,7 +12,7 @@ let package = Package(
     dependencies: [
         // Shaker command-line tool. Keep the version in sync with the root package.
         .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.82.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.86.1"),
         // AgentUI, whose Markdown is a product of its own (MarkdownViews, since
         // 0.39), shared with the other apps that render Markdown. 0.57.2 for
         // isomer 0.72: its Quick Look preview is Apple's alone, as the files
