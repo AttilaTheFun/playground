@@ -92,6 +92,7 @@ struct Workspace: View {
     @State private var showInspector = true
     @State private var showVersions = false
     @State private var showExport = false
+    @State private var showLibrary = false
 
     var body: some View {
         let wide = width >= 970
@@ -131,6 +132,10 @@ struct Workspace: View {
                     Action("Export") { showExport = true }
                 }
                 if wide {
+                    Action("Library") {
+                        session.playing = false
+                        showLibrary = true
+                    }
                     Action("Scene", active: showNavigator) { showNavigator.toggle() }
                 }
                 if session.hasProfile {
@@ -144,7 +149,7 @@ struct Workspace: View {
             HStack(spacing: 1) {
                 if wide && showNavigator { Hierarchy(session: session).frame(width: 214) }
                 VStack(spacing: 1) {
-                    Viewport(session: session)
+                    Viewport(session: session, showHandles: !showLibrary && !showVersions && !showExport)
                     if session.showingCode && session.hasProfile { CodePanel(session: session).frame(height: 211) }
                     if session.hasTimeline {
                         Timeline(session: session, keyControls: keyControls).frame(height: keyControls ? 134 : 85)
@@ -168,7 +173,12 @@ struct Workspace: View {
                 .foregroundColor(Ink.muted).background(Ink.backdrop)
         }.background(Ink.backdrop).foregroundColor(Ink.text)
             .overlay {
-                if showExport {
+                if showLibrary {
+                    ZStack {
+                        Color.black.opacity(0.5).onTapGesture { showLibrary = false }
+                        AssetBrowser(session: session, shown: $showLibrary)
+                    }
+                } else if showExport {
                     ZStack {
                         Color.black.opacity(0.5).onTapGesture { showExport = false }
                         Exports(session: session, shown: $showExport)

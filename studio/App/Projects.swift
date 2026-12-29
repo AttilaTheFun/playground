@@ -1,4 +1,5 @@
 import Foundation
+import ShakerAutomation
 import ShakerDocument
 import ShakerExamples
 import ShakerLive
@@ -77,6 +78,7 @@ extension Session {
         currentVersion = nil
         showingCode = false
         editingFinish = false
+        placement = nil
         tool = .orbit
         autoKey = false
         cameraLane = false
@@ -152,6 +154,13 @@ struct Versions: View {
                 }
             }
             HStack(spacing: 6) {
+                Action("Atelier") {
+                    session.attempt {
+                        try session.replace(Template.atelier.document())
+                        session.status = "Choose Library to furnish the studio"
+                        shown = false
+                    }
+                }
                 Action("Impacts") {
                     session.attempt {
                         try session.replace(ShakerDocument.Document(Impacts.scene()))
