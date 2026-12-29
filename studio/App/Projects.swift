@@ -114,7 +114,37 @@ extension Session {
     }
 }
 
-private func savedAt(_ name: String) -> String {
+enum ScenePreset: String, CaseIterable {
+    case vase = "Vase", room = "Living room", watch = "Watch", swift = "Swift scene"
+    case atelier = "Atelier", impacts = "Impacts"
+
+    @MainActor func open(in session: Session) {
+        session.attempt {
+            switch self {
+            case .vase: try session.replace(Session.study())
+            case .room: try session.replace(ShakerDocument.Document(LivingRoom.scene()))
+            case .watch:
+                try session.replace(ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.film()))
+                session.expanded = ["watch"]
+            case .swift:
+                try session.replace(ScriptExample.document)
+                session.showingCode = true
+            case .atelier: try session.replace(Template.atelier.document())
+            case .impacts: try session.replace(ShakerDocument.Document(Impacts.scene()))
+            }
+            session.status = switch self {
+            case .vase: "The falling vase"
+            case .room: "Sunday afternoon"
+            case .watch: "Meridian  ·  Five beats per second"
+            case .swift: "Edit Scene.swift and choose Build scene"
+            case .atelier: "Choose Library to furnish the studio"
+            case .impacts: "Three strikes  ·  Scrub to inspect damage"
+            }
+        }
+    }
+}
+
+func savedAt(_ name: String) -> String {
     guard let ms = Double(name.prefix(while: { $0.isNumber })) else { return "Local" }
     let date = Date(timeIntervalSince1970: ms / 1000)
     let calendar = Calendar.current
@@ -129,6 +159,12 @@ private func savedAt(_ name: String) -> String {
 struct Versions: View {
     let session: Session
     @Binding var shown: Bool
+    private func preset(_ scene: ScenePreset) -> some View {
+        Action(scene.rawValue) {
+            scene.open(in: session)
+            if session.failure.isEmpty { shown = false }
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -142,55 +178,14 @@ struct Versions: View {
                     : "Choose a scene or import a Shaker project."
             ).font(.system(size: 12)).foregroundColor(Ink.muted)
             HStack(spacing: 6) {
-                Action("Vase") {
-                    session.attempt {
-                        try session.replace(Session.study())
-                        session.status = "The falling vase"
-                        shown = false
-                    }
-                }
-                Action("Living room") {
-                    session.attempt {
-                        try session.replace(ShakerDocument.Document(LivingRoom.scene()))
-                        session.status = "Sunday afternoon"
-                        shown = false
-                    }
-                }
-                Action("Watch") {
-                    session.attempt {
-                        try session.replace(
-                            ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.film()))
-                        session.expanded = ["watch"]
-                        session.status = "Meridian  ·  Five beats per second"
-                        shown = false
-                    }
-                }
+                preset(.vase)
+                preset(.room)
+                preset(.watch)
             }
             HStack(spacing: 6) {
-                if session.canCompileScene {
-                    Action("Swift scene") {
-                        session.attempt {
-                            try session.replace(ScriptExample.document)
-                            session.showingCode = true
-                            session.status = "Edit Scene.swift and choose Build scene"
-                            shown = false
-                        }
-                    }
-                }
-                Action("Atelier") {
-                    session.attempt {
-                        try session.replace(Template.atelier.document())
-                        session.status = "Choose Library to furnish the studio"
-                        shown = false
-                    }
-                }
-                Action("Impacts") {
-                    session.attempt {
-                        try session.replace(ShakerDocument.Document(Impacts.scene()))
-                        session.status = "Three strikes  ·  Scrub to inspect damage"
-                        shown = false
-                    }
-                }
+                if session.canCompileScene { preset(.swift) }
+                preset(.atelier)
+                preset(.impacts)
                 Action("Import…") {
                     shown = false
                     session.importScene()

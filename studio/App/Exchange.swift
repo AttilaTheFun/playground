@@ -67,6 +67,11 @@ private func offer(_ data: Data, as format: Format) throws -> Bool {
 
 extension Session {
     func importLighting() {
+        #if os(iOS)
+        playing = false
+        importingHDR = true
+        pickingFile = true
+        #else
         let revision = editor.revision
         let stamp = invalidated
         playing = false
@@ -82,9 +87,15 @@ extension Session {
                 failure = "Cannot load lighting. Choose a 2:1 Radiance HDR panorama. " + String(describing: error)
             }
         }
+        #endif
     }
 
     func importScene() {
+        #if os(iOS)
+        playing = false
+        importingHDR = false
+        pickingFile = true
+        #else
         let revision = editor.revision
         let stamp = invalidated
         playing = false
@@ -100,6 +111,7 @@ extension Session {
                 status = "Imported " + doc.scene.name
             } catch { failure = String(describing: error) }
         }
+        #endif
     }
 
     private func physicsMovie() async throws -> Data {
@@ -172,8 +184,14 @@ extension Session {
                     data = image.png()
                 }
                 try Task.checkCancellation()
+                #if os(iOS)
+                pendingFile = SceneFile(data: data, format: format)
+                offeringFile = true
+                status = ""
+                #else
                 let saved = try offer(data, as: format)
                 status = saved ? "Exported " + format.rawValue.uppercased() : ""
+                #endif
             } catch is CancellationError {
                 status = "Export cancelled"
             } catch {

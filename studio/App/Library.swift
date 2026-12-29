@@ -19,7 +19,7 @@ extension Session {
         tool = .orbit
         showingCode = false
         placement = Placement(asset: asset, style: style)
-        status = "Click a floor or table to place " + asset.title
+        status = "Tap a floor or table to place " + asset.title
     }
     func cancelPlacement() {
         placement = nil

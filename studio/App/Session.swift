@@ -1,6 +1,9 @@
 import Destruction
 import Foundation
 import Observation
+#if os(iOS) || os(macOS)
+    import Metal
+#endif
 import Physics
 import ShakerAnimation
 import ShakerAutomation
@@ -45,12 +48,21 @@ final class Session {
     var showingCode = false
     var software = false
     var filmGate = false
+    #if os(iOS)
+        var pickingFile = false
+        var importingHDR = false
+        var pendingFile: SceneFile?
+        var offeringFile = false
+    #endif
     var exporting = false
     @ObservationIgnored var exportTask: Task<Void, Never>?
     var exportPercent: Int?
     var traceHeight = 270
     var traceSamples = 8
     var traceBounces = 2
+    #if os(iOS) || os(macOS)
+        @ObservationIgnored let metalAvailable = MTLCreateSystemDefaultDevice() != nil
+    #endif
     var usesHardware: Bool { hasGPU && !software }
     #if os(macOS)
         @ObservationIgnored let nativeScene = MacScene()
@@ -255,7 +267,7 @@ final class Session {
         if next == .shoot {
             if (fallingStudy && elapsed > 0) || elapsed >= duration { seek(0) }
             playing = false
-            status = "Click a surface to fire. Drag to orbit. Undo removes a shot."
+            status = "Tap a surface to fire. Drag to orbit. Undo removes a shot."
         }
         tool = next
     }
@@ -297,6 +309,13 @@ final class Session {
         camera = camera.dolly(factor)
     }
 
+    func endNavigation() {
+        navigation = nil
+        if drag != nil { editor.endGesture() }
+        drag = nil
+        dragPath = nil
+    }
+
     func navigate(start: Point2, delta: Point2, viewport: Point2, finished: Bool) {
         guard viewport.x > 1, viewport.y > 1 else { return }
         // Test the original press against screen-space handles once. Keeping
@@ -308,7 +327,7 @@ final class Session {
         if navigation == nil {
             for item in handles(viewport: viewport) {
                 let d = item.end - start
-                if d.x * d.x + d.y * d.y < 20 * 20 {
+                if d.x * d.x + d.y * d.y < 22 * 22 {
                     dragHandle(item, delta: delta, finished: finished)
                     return
                 }
