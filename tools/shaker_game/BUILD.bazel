@@ -49,7 +49,7 @@ player_pages(
 swift_test(
     name = "pages_test",
     srcs = ["PagesTests.swift"],
-    data = [":pages"],
+    data = [":combine_player", ":pages", "pages.sha256"],
     features = ["swift.enable_v6"],
     target_compatible_with = ["@platforms//os:linux"],
 )

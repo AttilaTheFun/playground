@@ -27,3 +27,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Browser source player
+
+The player includes [FTLS](https://github.com/AttilaTheFun/ftls) under
+the [Apache License 2.0](tools/shaker_game/Apache-2.0.txt). The
+[pin](web/remix/ftls.json) identifies the source archive and compiled
+module. The player includes the FTLS license, the
+[Swift runtime license](tools/shaker_game/Swift-LICENSE.txt) and
+[WASI C library notices](tools/shaker_game/WASI-LICENSES.txt) in its
+downloads. The notices come from the Swift 6.4.2 toolchain and
+[wasi-libc at the wasi-sdk-31 revision](https://github.com/WebAssembly/wasi-libc/tree/2fc32bc81b9f07f8d9525edea59bfbaf760c06d6).

@@ -391,6 +391,32 @@ smaller and faster. Verified 2026-09-10 headlessly (Counter tap, 2048
 board, Pokédex list over the network, all four pencils); on a phone it was
 still to be confirmed then.
 
+## The Swift source player
+
+On Linux, `//web/splash_web_application:site` adds the player under
+`play/` and the compiler at `runtime/ftls/<sha256>/ftls.wasm`. The other
+site routes, including Isomer's scripts under `runtime/`, stay in place.
+The packaging command below copies this whole tree. Other hosts still
+build the original routes. The player reads the pinned
+[FTLS revision](../web/remix/ftls.json) and compiles Swift locally in a
+sandboxed browser worker. It supports Slalom and a subset of SwiftUI.
+The existing app at `app/` still ships its own full compiler.
+
+Bazel builds the pinned FTLS sources with the Swift WASI SDK. It checks
+all player paths and file hashes against
+[pages.sha256](../tools/shaker_game/pages.sha256) before and after combining
+the sites. A conflict with either player directory fails the build.
+Review the exact changes to those files before updating the manifest.
+
+To test the final layout in Chromium without publishing, install Playwright
+Core and Chromium and run these commands on Linux. The test serves the
+built files at the intended URLs through a local request handler.
+
+```sh
+bazel test -c opt //tools/shaker_game:pages_test //web/splash_web_application:site_imports_test
+node tests/remix/Pages.cjs "$(bazel info -c opt bazel-bin)/web/splash_web_application/site"
+```
+
 ## Publishing
 
 The site is https://attilathefun.github.io/shaker/ (Shaker at
