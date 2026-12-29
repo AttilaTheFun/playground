@@ -20,6 +20,17 @@ import Testing
     #expect(decoded == model)
     #expect(try decoded.children[0].children[0].mesh() == child.mesh())
     #expect(throws: (any Error).self) { try ModelFile.glb(data.dropLast()) }
+    // The exporter writes positions, normals and UVs as consecutive streams.
+    let jsonBytes = data.withUnsafeBytes { raw in
+        Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 12, as: UInt32.self)))
+    }
+    let vertices = try #require(child.mesh()?.vertices.count)
+    for streamOffset in [0, 12 * vertices, 24 * vertices] {
+        var corrupt = data
+        let start = 28 + jsonBytes + streamOffset
+        corrupt.replaceSubrange(start..<(start + 4), with: [0, 0, 192, 127])
+        #expect(throws: ModelReadError.self) { try ModelFile.glb(corrupt) }
+    }
     var bad = data
     bad.replaceSubrange(12..<16, with: [255,255,255,255])
     #expect(throws: (any Error).self) { try ModelFile.glb(bad) }
@@ -45,6 +56,17 @@ import Testing
         withUnsafeBytes(of: f.bitPattern.littleEndian) { binary.append(contentsOf: $0) }
     }
     binary.append(contentsOf: [0,0])
+    var mixed = binary
+    mixed[80] = 2
+    mixed.append(Data(repeating: 0, count: 50))
+    let result = try ModelFile.readSTL(mixed)
+    #expect(result.skipped == 1)
+    #expect(try result.model.mesh() == a.mesh())
+    let flat = source.replacingOccurrences(of: "1000", with: "0")
+    #expect(throws: ModelReadError.self) { try ModelFile.stl(Data(flat.utf8)) }
+    let both = try ModelFile.readSTL(Data((flat + "\n" + source).utf8))
+    #expect(both.skipped == 1)
+    #expect(try both.model.mesh()?.triangleCount == 1)
     let b = try ModelFile.stl(binary)
     #expect(try a.mesh() == b.mesh())
     #expect(try a.mesh()?.vertices.last?.position == [0,1,0])

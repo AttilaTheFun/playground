@@ -146,12 +146,15 @@ private struct Reader {
         var points = [Vertex]()
         for i in 0..<positions.count {
             let position = vector(positions, i)
-            let normal = normals.map { vector($0, i).normalized() } ?? .zero
+            let normal = normals.map { vector($0, i) } ?? .zero
             let texture: Point2 = uv.map {
                 let pos = $0.offset + $0.stride * i
                 return [float(pos), float(pos + 4)]
             } ?? .zero
-            points.append(Vertex(position, normal: normal, uv: texture))
+            guard position.finite, normal.finite, texture.x.isFinite, texture.y.isFinite else {
+                throw ModelReadError.invalid
+            }
+            points.append(Vertex(position, normal: normal.normalized(), uv: texture))
         }
         var faces = [UInt32]()
         for i in 0..<count {

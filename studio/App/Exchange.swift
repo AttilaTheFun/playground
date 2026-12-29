@@ -142,7 +142,10 @@ extension Session {
     }
 
     func addModel(_ data: Data, kind: String) throws {
-        var model = try kind == "glb" ? ModelFile.glb(data) : ModelFile.stl(data)
+        var model: Node
+        var skipped = 0
+        if kind == "glb" { model = try ModelFile.glb(data) }
+        else { (model, skipped) = try ModelFile.readSTL(data) }
         var number = 1
         while scene.node(at: "import-\(number)") != nil { number += 1 }
         model.id = "import-\(number)"
@@ -166,6 +169,7 @@ extension Session {
         tool = .move
         focus(aspect: Float(framing.aspect ?? 1))
         status = kind == "glb" ? "Imported static GLB · base colors only" : "Imported STL · millimetres"
+        if skipped > 0 { status += " · Skipped \(skipped) zero-area faces" }
     }
 
     private func physicsMovie() async throws -> Data {
