@@ -466,3 +466,17 @@ signing_tool_archive(
 # Build the source player from the FTLS revision in web/remix/ftls.json.
 game_compiler = use_extension("//tools/shaker_game:compiler.bzl", "compiler")
 use_repo(game_compiler, "shaker_ftls")
+
+# Use Isomer's build and patch for the CLI's isolated Wasm interpreter.
+# Isomer 0.86.1 exposes the host runtime but no direct WasmKit target.
+# Replace this archive with @isomer//shared/wasm_host:wasmkit when available.
+game_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+game_archive(
+    name = "shaker_wasmkit",
+    build_file = "@isomer//tools/wasmkit:BUILD.wasmkit.bazel",
+    patch_args = ["-p1"],
+    patches = ["@isomer//tools/patches:wasmkit_host_linking.patch"],
+    sha256 = "1bc11e9a46cdbd80ccaa22544c11afe25646983af16f4fb0475a11c1fb0c54ea",
+    strip_prefix = "WasmKit-0.5.0",
+    url = "https://github.com/swiftwasm/WasmKit/archive/refs/tags/0.5.0.tar.gz",
+)

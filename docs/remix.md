@@ -70,7 +70,9 @@ The site needs HTTPS or loopback
 and ordinary static file serving with JavaScript and CSS content types.
 The Chromium test serves a temporary local site, checks the shared link
 in a second tab, and reports bytes transferred and time from navigation
-to the first rendered playable state. The test never publishes.
+to the first rendered playable state. Set `SHAKER_CLI` to the absolute path
+of a game-enabled Shaker binary to compare a 90-frame replay with the
+native host. The test never publishes.
 
 ## Review the proposed Pages files
 

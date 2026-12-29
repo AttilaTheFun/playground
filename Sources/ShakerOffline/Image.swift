@@ -5,6 +5,13 @@ public struct Image: Sendable, Equatable {
     public let height: Int
     public let rgb: [UInt8]
 
+    public init(width: Int, height: Int, rgb: [UInt8]) {
+        precondition(width > 0 && height > 0 && rgb.count == width * height * 3)
+        self.width = width
+        self.height = height
+        self.rgb = rgb
+    }
+
     /// An 8-bit RGB PNG with uncompressed DEFLATE blocks. Available on
     /// headless machines without platform image frameworks or helper tools.
     public func png() -> Data {

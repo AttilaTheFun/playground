@@ -19,9 +19,13 @@ public actor AgentSession {
   private var initialized = false
 
   private let worker: SceneWorker
+  private let player: GamePlayer?
+  private var activeRevision: String?
 
-  public init(url: URL, executable: URL, timeout: TimeInterval = 15) throws {
-    project = try ProjectFile(opening: url)
+  public init(url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false) throws {
+    let project = try ProjectFile(opening: url)
+    self.project = project
+    player = games && project.isSwift ? GamePlayer(executable: executable) : nil
     worker = SceneWorker(executable: executable, timeout: timeout)
   }
 
@@ -42,12 +46,30 @@ public actor AgentSession {
       "inspect", "Get current revision and Swift source or scene state.",
       project.isSwift ? [:] : ["path": string])
     if project.isSwift {
-      return [
+      var list = [
         read,
         tool(
           "replace_source", "Save UTF-8 Swift source without running it.",
           ["revision": string, "source": string], ["revision", "source"]),
       ]
+      if player != nil {
+        list.append(
+          tool(
+            "run",
+            "Compile and run the inspected Swift game locally with FTLS. Keep the last game on failure.",
+            ["revision": string], ["revision"]))
+        list.append(
+          tool(
+            "step",
+            "Run the last good Swift game at 60 Hz. Start sends a new-game press. Omit x to release.",
+            [
+              "start": ["type": "boolean"],
+              "frames": ["type": "integer", "minimum": 0, "maximum": 120] as Object,
+              "x": ["type": "number", "minimum": 0, "maximum": 360] as Object,
+            ]))
+        list.append(tool("render", "Return the last good game frame as a PNG."))
+      }
+      return list
     }
     return [
       read,
@@ -107,7 +129,9 @@ public actor AgentSession {
         let required = schema["required"] as? [String],
         let args = (params["arguments"] ?? Object()) as? Object,
         Set(args.keys).isSubset(of: fields.keys), Set(required).isSubset(of: args.keys),
-        args.allSatisfy({ $0.key == "edits" ? $0.value is [Object] : $0.value is String })
+        args.allSatisfy({
+          name == "step" || ($0.key == "edits" ? $0.value is [Object] : $0.value is String)
+        })
       else { return try fault(-32602, "Unknown tool or invalid arguments", id: id) }
       do {
         result = ["content": [try await call(name, args)]]
@@ -153,6 +177,36 @@ public actor AgentSession {
         info["scene"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(inspection))
       }
       return try text(info)
+    }
+    if let player, name == "run" || name == "step" {
+      let frame: GameFrame
+      if name == "run" {
+        guard args["revision"] as? String == revision else { throw ProjectError.conflict }
+        frame = try player.run(source: project.original)
+        activeRevision = revision
+      } else {
+        struct Input: Decodable {
+          var frames: Int?
+          var x: Float?
+          var start: Bool?
+        }
+        guard !args.values.contains(where: { $0 is NSNull }),
+          let input = try? JSONDecoder().decode(
+            Input.self, from: JSONSerialization.data(withJSONObject: args))
+        else { throw ToolError("Expected an integer frame count, numeric x and boolean start.") }
+        frame = try player.run(frames: input.frames ?? 1, x: input.x, start: input.start ?? false)
+      }
+      return try text([
+        "revision": activeRevision ?? "", "state": frame.state, "marks": frame.marks.count,
+        "wasmBytes": frame.wasmBytes, "compileMS": frame.compileMS,
+        "reusedFunctions": frame.reusedFunctions,
+      ])
+    }
+    if let player, name == "render" {
+      guard let frame = player.frame else { throw ToolError("Run the project first.") }
+      return [
+        "type": "image", "mimeType": "image/png", "data": try frame.png().base64EncodedString(),
+      ]
     }
     if name == "render" {
       let png = try worker.run(project.original, focus: args["focus"] as? String, export: false)

@@ -184,7 +184,7 @@ swift_library(
 
 swift_test(
     name = "ShakerMCPTests",
-    data = [":shaker"],
+    data = [":shaker", "tests/remix/Refusals.json"],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerMCP", ":ShakerAutomation"],
@@ -194,7 +194,7 @@ swift_binary(
     name = "shaker",
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+    deps = ["@shaker_ftls//:FTLS", "@shaker_wasmkit//:WasmKit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
 )
 
 swift_library(
