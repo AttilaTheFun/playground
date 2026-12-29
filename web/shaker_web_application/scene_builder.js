@@ -2,41 +2,6 @@
 // fall back to a server, modify project caches, or link the UI host.
 import { compileWithToolchain, MemFS, WASI } from "./toolchain_driver.js";
 
-const bridge = `
-import Foundation
-import ShakerDocument
-import ShakerScene
-private struct ShakerBuildInputs: Decodable {
-    var values: [String: Float]?
-    var previous: [Field]?
-}
-private var shakerInputs: UnsafeMutablePointer<UInt8>?
-private var shakerInputCount = 0
-@_cdecl("shakerPrepare") public func shakerPrepare(_ count: Int) -> UnsafeMutablePointer<UInt8>? {
-    guard count > 0 && count <= 524288 else { return nil }
-    shakerInputCount = count
-    shakerInputs = UnsafeMutablePointer<UInt8>.allocate(capacity: count)
-    return shakerInputs
-}
-private var shakerByteCount = 0
-@_cdecl("shakerLength") public func shakerLength() -> Int { shakerByteCount }
-@_cdecl("shakerBuild") public func shakerBuild() -> UnsafeMutablePointer<UInt8>? {
-    do {
-        guard let inputs = shakerInputs else { return nil }
-        let parameters = try JSONDecoder().decode(ShakerBuildInputs.self, from: Data(bytes: inputs, count: shakerInputCount))
-        let scene = try SceneInputs.evaluate(makeScene, values: parameters.values ?? [:], restoring: parameters.previous ?? [])
-        let data = try Document(scene).encoded()
-        guard data.count <= 8 * 1024 * 1024 else { return nil }
-        let p = UnsafeMutablePointer<UInt8>.allocate(capacity: data.count)
-        data.copyBytes(to: p, count: data.count)
-        shakerByteCount = data.count
-        return p
-    } catch {
-        print(error)
-        return nil
-    }
-}
-`;
 
 async function sceneKit(base) {
     const response = await fetch("./toolchain/scene-sdk.json", { cache: "no-cache" });
@@ -95,6 +60,9 @@ export async function evaluateScene(code, values) {
 
 export async function buildScene(base, source, values) {
     if (!base || source.length > 128 * 1024) throw Error("Missing compiler or source exceeds 128 KiB");
+    const harness = await fetch("./assets/SceneHarness.txt", { cache: "no-cache" });
+    if (!harness.ok) throw Error("Missing scene harness");
+    const bridge = await harness.text();
     const result = await compileWithToolchain(await sceneKit(base), source + "\n" + bridge);
     if (!result.ok) throw Error(result.diagnostics.slice(0, 4096));
     self.postMessage({ evaluating: true });

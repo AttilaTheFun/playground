@@ -51,15 +51,23 @@ enum ScriptExample {
     }
 }
 
-#if os(WASI)
+#if os(WASI) || os(macOS)
     private struct BuildInputs: Encodable {
         var values: [String: Float] = [:]
         var previous: [Field] = []
     }
-    private func compileSceneSource(_ text: String, values: BuildInputs, reuse: Bool) async throws -> String {
-        guard let profiles else { return "!Scene compiler unavailable" }
-        let json = String(decoding: try JSONEncoder().encode(values), as: UTF8.self)
-        return try await profiles.buildScene(source: text, values: json, reuse: reuse)
+    extension Session {
+        fileprivate func compileSceneSource(_ text: String, values: BuildInputs, reuse: Bool) async throws
+            -> String
+        {
+            let json = String(decoding: try JSONEncoder().encode(values), as: UTF8.self)
+            #if os(macOS)
+                return try await nativeScene.evaluate(text, values: json, reuse: reuse)
+            #else
+                guard let profiles else { return "!Scene compiler unavailable" }
+                return try await profiles.buildScene(source: text, values: json, reuse: reuse)
+            #endif
+        }
     }
 #endif
 
@@ -67,6 +75,8 @@ extension Session {
     var canCompileScene: Bool {
         #if os(WASI)
             profiles?.sceneCompiler() == true
+        #elseif os(macOS)
+            StudioSceneCompiler.compile != nil
         #else
             false
         #endif
@@ -76,6 +86,9 @@ extension Session {
         #if os(WASI)
             guard let code = editor.document.sources["Scene.swift"] else { return false }
             return profiles?.sceneReady(source: code) == true
+        #elseif os(macOS)
+            guard let code = editor.document.sources["Scene.swift"] else { return false }
+            return nativeScene.ready(code)
         #else
             return false
         #endif
@@ -98,6 +111,8 @@ extension Session {
         compileTask?.cancel()
         #if os(WASI)
             _ = profiles?.cancelScene()
+        #elseif os(macOS)
+            nativeScene.cancel()
         #endif
         status = "Cancelled scene build"
     }
@@ -127,7 +142,7 @@ extension Session {
     }
 
     func buildScene(group: String? = nil, reset: Bool = false) {
-        #if os(WASI)
+        #if os(WASI) || os(macOS)
             guard canCompileScene, hasScript, !buildingScene else { return }
             playing = false
             let reuse = group != nil
@@ -152,8 +167,9 @@ extension Session {
             compileTask = Task { [weak self] in
                 do {
                     if reuse { try await Task.sleep(nanoseconds: 18_000_000) }
-                    let response = try await compileSceneSource(source, values: values, reuse: reuse)
-                    guard !Task.isCancelled, let self else { return }
+                    guard let response = try await self?.compileSceneSource(source, values: values, reuse: reuse),
+                        !Task.isCancelled, let self
+                    else { return }
                     self.buildingScene = false
                     self.adjustingInputs = false
                     self.suggestedInputs = [:]

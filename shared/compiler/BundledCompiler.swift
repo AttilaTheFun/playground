@@ -29,6 +29,7 @@ struct CompilerSDK {
     var archives: [URL]
     /// The hosts' entries (isomer 0.31's SDKs list them): exported, the
     /// rest dead-stripped; nil exports everything.
+    var maximumMemoryBytes: Int?
     var exports: [String]?
     /// Clang modules the SDK's Swift modules import (module map + headers).
     var clangModuleMaps: [URL] = []

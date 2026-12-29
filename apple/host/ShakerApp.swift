@@ -7,6 +7,9 @@ import ShireworksKit
 import SwiftUI
 #if os(macOS)
 import AppKit
+#if canImport(ShakerStudio)
+import ShakerStudio
+#endif
 #endif
 
 @main
@@ -16,6 +19,9 @@ struct ShakerApp: App {
 
     init() {
         ShakerHost.service = AppleHost()
+        #if os(macOS) && canImport(ShakerStudio)
+        installSceneCompiler()
+        #endif
         NSLog("[shaker] shell renderer: %@", AppleHost.shellRenderer == "metal" ? "MetalRenderer" : "SwiftUI")
         ShakerSurfaces.run = { onStopped in AnyView(AppleRunSurface(onStopped: onStopped)) }
         // A shake is the run cover's way out, so the kit's shake stands down

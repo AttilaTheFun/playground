@@ -79,6 +79,7 @@ enum CompilerArguments {
         ]
         arguments += sdk.archives.map(\.fileSystemPath)
         arguments += ["--no-whole-archive"]
+        if let limit = sdk.maximumMemoryBytes { arguments.append("--max-memory=" + String(limit)) }
         // The hosts' entries exported, the rest dead-stripped (an SDK that
         // lists none exports everything).
         if let exports = sdk.exports {

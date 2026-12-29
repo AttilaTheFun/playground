@@ -82,6 +82,8 @@ extension Session {
         cancelBuild()
         #if os(WASI)
             _ = profiles?.forgetScenes()
+        #elseif os(macOS)
+            nativeScene.clear()
         #endif
         sceneBuffer = doc.drafts?["Scene.swift"] ?? doc.sources["Scene.swift"] ?? ""
         scriptDiagnostic = ""

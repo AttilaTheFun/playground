@@ -101,6 +101,9 @@ macos_application(
         "//apple/shaker_ios_application:shaker_sdk",
         # Run on the web's page, and the web view engine's (WebRunServer).
         "//apple/shaker_ios_application:shaker_site",
-    ],
+    ] + select({
+        "//studio:integrated": ["//studio:scene_sdk", "//studio:MacScene.js", "//web/shaker_web_application:scene_runtime"],
+        "//conditions:default": [],
+    }),
     deps = [":shaker_macos_lib"],
 )

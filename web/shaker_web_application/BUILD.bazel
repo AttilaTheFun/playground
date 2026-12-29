@@ -80,10 +80,17 @@ filegroup(
     ],
 )
 
+filegroup(
+    name = "scene_runtime",
+    srcs = ["SceneHarness.txt", "scene_builder.js", "toolchain_driver.js"],
+    visibility = ["//apple/shaker_macos_application:__pkg__"],
+)
+
 isomer_web_app(
     name = "shaker_web_application",
     assets = [
         ":templates",
+        "SceneHarness.txt",
         "//artwork/shaker_icon:web_icon",
     ],
     # The same import test below lists the optional local compiler.
