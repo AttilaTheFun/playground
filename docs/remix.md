@@ -45,6 +45,49 @@ eight Wasm values. Keep field order stable across edits.
   triangles (3) three vertices. A zero kind terminates the list. Coordinates
   refer to a 360 by 600 canvas.
 
+## Try a SwiftUI screen
+
+Build `//apple/shaker_ios_application:counter_sample` with Bazel. This
+generates Shaker’s existing Counter project without building the iOS app.
+In the browser select **Remix → Open**, choose that Counter.swift file,
+review it and tap **Run**. Tap the button, change `count += 1` to
+`count += 3`, then run again. The next tap adds three to the existing
+count. A new link shares the source, so recipients start at the initial
+value. Set `COUNTER` to the generated file path for the Chromium test.
+
+An explicit `import SwiftUI` line selects FTLS snapshot mode. This
+renderer supports the FTV3.0 and 3.1 subset with Int and Bool state,
+text, buttons, conditions, stacks, navigation titles, colors and basic
+layout. The shape subset includes rectangles, rounded rectangles, circles,
+capsules and ellipses with one constant fill. Use an explicit RGB color,
+white or black. A default scroll anchor has no visual effect until
+ScrollView support arrives.
+A host-owned DOM tree renders the checked records. This is a browser
+preview, with approximate SwiftUI styling. Full Isomer rendering, gestures,
+mutable collections and the other project templates still need work. Unsupported
+source produces a diagnostic. There is no second compiler attempt.
+
+Each redraw starts with a fresh instance of the compiled module, no
+imports and one fixed 64 KiB page. The worker validates module sections,
+signatures, schema, state types, action write masks, snapshot structure
+and node identity. It only publishes an action after validating both
+its complete state change and the resulting view. State migrates by
+screen type and property name. Changing a property's type or a record's fields
+keeps the previous preview running. Choose **Start over with this version**
+to retry with the new Swift's initial values. A failed retry still keeps
+the old preview. If an edited screen traps with the previous values,
+Shaker offers a reset only after checking that the initial values draw.
+A failed tap leaves the previous state intact. The reset affects only
+preview state.
+
+FTV3.2 adds one read-only collection of up to 32 Identifiable records.
+The player can restore host-provided rows when their layout still matches.
+It checks unique integer IDs, fields, optional enum tags and both memory
+banks on each call. Swift source currently initializes the list empty.
+Only the browser test supplies saved rows. It checks that reordering the
+rows preserves view identity, and that malformed rows and incompatible
+edits do not replace the last working preview.
+
 ## Prepare a private test site
 
 On Linux, build from the FTLS revision and source archive checksum in

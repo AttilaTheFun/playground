@@ -211,6 +211,7 @@ async function exercise() {
         ]});
         await score(page,"02");
         await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        await require("./Screens.cjs")(hash => open(base+hash));
         const counter = fs.readFileSync(
             process.env.COUNTER || path.resolve(__dirname,"../../shared/sample_sources/Counter.swift"),"utf8");
         await require("./Offline.cjs")(browser,base,original,counter);
