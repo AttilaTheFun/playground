@@ -8,18 +8,17 @@ import UniformTypeIdentifiers
 struct SceneFile: FileDocument {
     static var readableContentTypes: [UTType] { [.data] }
     let data: Data
-    let format: Format
-    var filename = "Scene.shaker"
+    let filename: String
 
     init(data: Data, format: Format, name: String) {
         filename = name + "." + format.rawValue
         self.data = data
-        self.format = format
     }
 
     init(configuration: ReadConfiguration) throws {
         guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
-        self.init(data: data, format: .shaker)
+        self.data = data
+        filename = configuration.file.preferredFilename ?? "Scene.shaker"
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
