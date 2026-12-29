@@ -10,7 +10,7 @@ const {gzipSync} = require("node:zlib");
 async function exercise() {
     const files = new Map();
     const types = {
-        "site.js":"text/javascript", "LICENSE":"text/plain",
+        "project.json":"application/json", "site.js":"text/javascript", "LICENSE":"text/plain",
         "FTLS-LICENSE.txt":"text/plain", "Swift-LICENSE.txt":"text/plain",
         "index.html":"text/html", "player.css":"text/css", "Main.swift":"text/plain",
         "ftls.json":"application/json", "ftls.wasm":"application/wasm", "runtime.js":"text/javascript", "player.js":"text/javascript"
@@ -230,11 +230,12 @@ async function exercise() {
         assert.equal(await gist.innerText("#author"),"Gist @<img src=/probe>");
         await gist.click("#remix");
         assert.equal(await gist.innerText("#author"),"Remix of Gist @<img src=/probe>");
-        await gist.goto(base+"#gist=abcd12345/latest");
-        await gist.waitForSelector("#error:visible");
-        assert.match(await gist.innerText("#error"),/pinned revision/);
-        assert.equal(calls.length,1);
-        await gist.close();
+        await gist.click("#close");
+        await gist.click("#share");
+        await gist.click("#site summary");
+        assert.equal(await gist.locator("#runtime").count(),0);
+        await gist.fill("#projectName","../Powder Day");
+        assert.equal(await gist.innerText("#download"),"Download Powder-Day.zip");
 
         // Start a fresh browser for each downloaded ZIP. Serve only its files
         // under a different prefix. The Pages endpoint is a local route mock.
@@ -250,18 +251,25 @@ async function exercise() {
         await author.route(remote, route => available ? serveCompiler(route) : route.abort());
         await author.goto(link);
         await author.waitForSelector("#share:enabled");
-        await author.tap("#share");
-        await author.tap("#site summary");
-        await author.selectOption("#runtime","pages");
-        await author.tap("#download");
-        await author.waitForFunction(() => document.querySelector("#siteStatus").textContent.includes("unavailable"));
+        const hosted = async () => author.evaluate(async () => {
+            const {website} = await import("./site.js");
+            try {
+                const blob = await website(document.querySelector("#code").value, "pages",
+                    {name:"Shared Swift",origin:document.querySelector("#author").textContent});
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = "Shared-Swift.zip";
+                a.click();
+            } catch (e) { return e.message; }
+        });
+        assert.match(await hosted(),/unavailable/);
         available = true;
         for (const mode of ["local","pages"]) {
-            await author.selectOption("#runtime",mode);
-            const pending = author.waitForEvent("download");
-            await author.tap("#download");
+            const pending = (mode==="local" ? gist : author).waitForEvent("download");
+            if (mode==="local") await gist.click("#download");
+            else await hosted();
             const zip = await pending;
-            assert.equal(zip.suggestedFilename(),"Slalom.zip");
+            assert.equal(zip.suggestedFilename(),mode==="local"?"Powder-Day.zip":"Shared-Swift.zip");
             const archive = await zip.path();
             const extract = (...args) => execFileSync("unzip",args,{maxBuffer:16*1024*1024});
             const names = extract("-Z1",archive).toString().trim().split("\n");
@@ -286,6 +294,8 @@ async function exercise() {
             await test.goto(where);
             await test.waitForFunction(()=>performance.getEntriesByName("shaker:ready").length);
             assert.equal(await test.inputValue("#code"),modified);
+            assert.equal(await test.innerText("#author"),mode==="local" ? "Remix of Gist @<img src=/probe>" : "Shared Swift · Unverified");
+            assert.equal(await test.locator("img").count(),0);
             await test.click("#start");
             await score(test,"01");
             assert.equal(requests,mode==="pages"?1:0);
@@ -294,6 +304,13 @@ async function exercise() {
             await test.close();
         }
         await author.close();
+        await gist.goto(base+"#gist=abcd12345/latest");
+        await gist.waitForSelector("#error:visible");
+        assert.match(await gist.innerText("#error"),/pinned revision/);
+        assert.equal(calls.length,1);
+        await gist.close();
+
+
 
         tamper = true;
         const invalid = await browser.newPage();

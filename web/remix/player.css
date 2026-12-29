@@ -54,7 +54,7 @@ pre{max-height:25dvh} summary{cursor:pointer}
 #site{border-top:1px solid #394364;padding-top:14px;margin-top:10px}
 #site summary{color:#ffbd97;font-weight:650}
 #site p{font-size:14px;color:#ccd3ef}
-#runtime{display:block;margin-top:6px;width:100%;font:inherit;background:#11152a;color:inherit;border:1px solid #556188;border-radius:10px;min-height:44px;padding:6px}
+#projectName{font-size:16px;display:block;margin-top:6px;width:100%;font-family:inherit;background:#11152a;color:inherit;border:1px solid #556188;border-radius:10px;min-height:44px;padding:6px}
 #download{width:100%;background:#3c486f}
 dialog{max-height:88dvh;overflow:auto}
 summary,button,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}

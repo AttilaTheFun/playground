@@ -28,5 +28,5 @@ import Testing
     try export(source)
     #expect(throws: (any Error).self) { try export(Data("replace".utf8)) }
     #expect(try Data(contentsOf: output.appendingPathComponent("Main.swift")) == source)
-    #expect(try Set(files.contentsOfDirectory(atPath: output.path)) == Set(GameSite.assets + ["Main.swift"]))
+    #expect(try Set(files.contentsOfDirectory(atPath: output.path)) == Set(GameSite.assets + ["Main.swift","project.json"]))
 }

@@ -4,7 +4,7 @@ const encode = text => new TextEncoder().encode(text);
 const shell = ["index.html", "player.css", "player.js", "runtime.js", "site.js",
     "LICENSE", "FTLS-LICENSE.txt", "Swift-LICENSE.txt"];
 
-export async function website(source, mode) {
+export async function website(source, mode, project) {
     if (!["local","pages"].includes(mode)) throw Error("Unknown compiler source");
     const main = encode(source);
     if (main.length > 65536) throw Error("Swift source exceeds 64 KiB");
@@ -31,7 +31,7 @@ export async function website(source, mode) {
         }
         files.push([name,content]);
     }
-    files.push(["ftls.json",encode(JSON.stringify(await pin))], ["Main.swift",main]);
+    files.push(["project.json",encode(JSON.stringify(project))], ["ftls.json",encode(JSON.stringify(await pin))], ["Main.swift",main]);
     if (!hosted) files.push(["ftls.wasm",new Uint8Array(compiler)]);
     return archive(files);
 }

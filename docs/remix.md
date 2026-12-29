@@ -68,18 +68,19 @@ native host. The test never publishes.
 
 ## Export a static website
 
-Open **Share → Export website** after a successful run. The downloaded
-Slalom.zip contains the player, licenses and the exact running Main.swift.
+Open **Share → Export website** after a successful run. Review the source,
+the displayed credit and the project name. The name determines the ZIP
+filename. The archive contains the player, licenses, the exact running
+Main.swift and project.json. Credits are plain text and unverified.
 Unpack it on a static HTTPS host. You can also serve the folder on a local
 loopback address with no internet connection. Browsers need an HTTP origin
 for module loading. A file URL is insufficient.
 
-The default bundles the compiler. The smaller option uses the compiler at
+The download bundles the compiler. Tests exercise a smaller format using
 `https://attilathefun.github.io/shaker/runtime/ftls/<reactorSHA256>/ftls.wasm`.
 Both export and playback verify the compiler bytes against ftls.json.
-Until a matching bundle is deployed there with cross-origin reads enabled,
-the smaller export reports that the compiler is unavailable. Use the bundled
-option for an independent copy. The Chromium check uses a local Pages mock
+The smaller format is hidden until a matching compiler has been deployed
+with cross-origin reads enabled. The Chromium check uses a local Pages mock
 and `unzip` to reopen each exported game under another path.
 
 A Linux agent can also package a game without a browser. Supply a trusted
@@ -89,6 +90,7 @@ staged player directory from the previous section and a new output path.
 shaker game-site Examples/Slalom/Main.swift --player "$SITE" -o Slalom
 ```
 
+The new directory name becomes the project name unless you pass `--name`.
 This command copies a fixed list of player files and replaces the example
 with the selected Swift. It does not build the Swift or upload anything.
 The browser compiles it when a visitor opens the site. Never use a player

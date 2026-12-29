@@ -369,11 +369,13 @@ private struct GameWebsite: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "game-site", abstract: "Export one Swift game and its player to a new static site directory.")
     @Argument(help: "Swift source path, or - for standard input.") var input: String
+    @Option(help: "Project name for the website.") var name: String?
     @Option(help: "Trusted, staged game player directory with the bundled compiler.") var player: String
     @Option(name: .shortAndLong, help: "New site directory.") var output: String
 
     func run() throws {
         try GameSite.export(source: read(input), player: URL(fileURLWithPath: player),
+                            name: name ?? URL(fileURLWithPath: output).lastPathComponent,
                             to: URL(fileURLWithPath: output))
         try report(["output": output])
     }

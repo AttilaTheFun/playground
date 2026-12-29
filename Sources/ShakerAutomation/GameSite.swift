@@ -13,7 +13,7 @@ public enum GameSite {
         "LICENSE", "FTLS-LICENSE.txt", "Swift-LICENSE.txt", "ftls.json", "ftls.wasm",
     ]
 
-    public static func export(source: Data, player: URL, to destination: URL) throws {
+    public static func export(source: Data, player: URL, name: String = "Shaker", to destination: URL) throws {
         guard source.count <= 65536, String(data: source, encoding: .utf8) != nil else {
             throw Invalid("Supply a UTF-8 Swift game up to 64 KiB.")
         }
@@ -39,6 +39,10 @@ public enum GameSite {
             }
             try data.write(to: stage.appendingPathComponent(name), options: .withoutOverwriting)
         }
+        let info = ["name": String(name.prefix(64)), "origin": "Local Swift"]
+        let metadata = try JSONEncoder().encode(info)
+        guard metadata.count <= 8192 else { throw Invalid("Project name is too long.") }
+        try metadata.write(to: stage.appendingPathComponent("project.json"), options: .withoutOverwriting)
         try source.write(to: stage.appendingPathComponent("Main.swift"), options: .withoutOverwriting)
         try files.moveItem(at: stage, to: destination)
     }

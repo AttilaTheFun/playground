@@ -9,6 +9,14 @@ const utf8 = new TextDecoder("utf-8",{fatal:true});
 const bytes = text => new TextEncoder().encode(text);
 const parameters = new URLSearchParams(location.hash.slice(1));
 let originLabel = "Shaker Slalom";
+const projectName = el("projectName");
+function fileName() {
+    const stem = projectName.value.trim().replace(/[^a-zA-Z0-9_-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,64);
+    const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+    return (stem && !reserved.test(stem) ? stem : "Shaker")+".zip";
+}
+function updateDownload() { el("download").textContent = "Download "+fileName(); }
+projectName.oninput = updateDownload;
 let runningSource, remix = false, playing = false, ready = false;
 let pointer = 180, down = 0, starting = false, key = 0, last = 0, phase = 0;
 let busy = false;
@@ -35,6 +43,7 @@ async function loadProject() {
         const data = parameters.get("swift");
         if (data.length > 90000 || !/^[\w-]+$/.test(data)) throw Error("Invalid source link");
         const zipped = Uint8Array.from(atob(data.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
+        projectName.value = "Shared Swift";
         originLabel = "an unverified link";
         el("author").textContent = "Shared Swift · Unverified";
         document.title = "Shared Swift · Shaker";
@@ -49,13 +58,22 @@ async function loadProject() {
         const file = gist.files?.["Main.swift"];
         if (file?.truncated || typeof file?.content!=="string" || file.encoding==="base64")
             throw Error("Use a Gist with a complete UTF-8 Main.swift file");
-        originLabel = "Gist @" + (gist.owner?.login ?? "unknown");
+        projectName.value = "Shared Swift";
+        originLabel = "Gist @" + String(gist.owner?.login ?? "unknown").slice(0,128);
         el("author").textContent = originLabel;
         document.title = "Gist · Shaker";
         return file.content;
     }
     if (location.hash) throw Error("Unknown project link");
-    const response = await fetch("./Main.swift", {credentials:"omit"});
+    const [metadata,response] = await Promise.all(["project.json","Main.swift"].map(name =>
+        fetch("./"+name, {credentials:"omit",redirect:"error"})));
+    if (!metadata.ok) throw Error("Missing project.json");
+    const project = JSON.parse(await readLimited(metadata.body,8192));
+    if (typeof project.name!=="string" || typeof project.origin!=="string") throw Error("Invalid project metadata");
+    projectName.value = project.name.slice(0,64);
+    originLabel = project.origin.slice(0,256);
+    el("author").textContent = originLabel;
+    document.title = projectName.value+" · Shaker";
     if (!response.ok) throw Error("Missing Main.swift");
     return readLimited(response.body,65536);
 }
@@ -170,6 +188,7 @@ el("file").onchange = async event => {
         if (file.size > 65536) throw Error("Select a Swift file up to 64 KiB");
         if (remix && !confirm("Replace your editable copy? Save it first if you want to keep it.")) return;
         code.value = utf8.decode(await file.arrayBuffer());
+        projectName.value = file.name.replace(/\.swift$/i,"").slice(0,64);
         originLabel = "a local file";
         el("remix").click();
         el("author").textContent = "Local Swift";
@@ -239,7 +258,8 @@ el("share").onclick = async () => {
         el("send").hidden = !navigator.share;
         el("site").open = false;
         el("siteStatus").textContent = "";
-        el("runtime").value = "local";
+        el("credit").textContent = el("author").textContent;
+        updateDownload();
         el("sharing").showModal();
     } catch (e) { error(e.message); }
 };
@@ -270,34 +290,30 @@ try {
     await build();
 } catch (e) { error(e.message); }
 
-el("runtime").onchange = () => {
-    el("siteStatus").textContent = el("runtime").value === "pages"
-        ? "Requires internet. Shaker will check that the pinned compiler is available before exporting."
-        : "";
-};
 let shareGeneration = 0;
 el("sharing").addEventListener("close", () => shareGeneration++);
 el("download").onclick = async () => {
     const generation = shareGeneration;
     const source = runningSource;
-    const mode = el("runtime").value;
+    const project = {name:projectName.value.trim() || "Shaker", origin:el("author").textContent};
+    const filename = fileName();
     const status = el("siteStatus");
-    el("download").disabled = el("runtime").disabled = true;
+    el("download").disabled = projectName.disabled = true;
     status.textContent = "Preparing website…";
     try {
         const {website} = await import("./site.js");
-        const zip = await website(source, mode);
+        const zip = await website(source, "local", project);
         if (generation !== shareGeneration || !el("sharing").open || runningSource !== source) return;
         const url = URL.createObjectURL(zip);
         const anchor = document.createElement("a");
         anchor.href = url;
-        anchor.download = "Slalom.zip";
+        anchor.download = filename;
         anchor.click();
         setTimeout(() => URL.revokeObjectURL(url), 60000);
-        status.textContent = "Slalom.zip · "+(zip.size / 1024).toFixed(0)+" KiB";
+        status.textContent = filename+" · "+(zip.size / 1024).toFixed(0)+" KiB";
     } catch (e) {
         if (generation === shareGeneration) status.textContent = e.message;
     } finally {
-        el("download").disabled = el("runtime").disabled = false;
+        el("download").disabled = projectName.disabled = false;
     }
 };

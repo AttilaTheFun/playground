@@ -49,11 +49,9 @@
     <details id="site">
         <summary>Export website</summary>
         <p>Download the running Swift, player and licenses as a ZIP. Unpack it on a static web host. Nothing is published.</p>
-        <label for="runtime">Compiler</label>
-        <select id="runtime">
-            <option value="local">Include in the ZIP</option>
-            <option value="pages">Load from Shaker on GitHub Pages</option>
-        </select>
+        <label for="projectName">Project name</label>
+        <input id="projectName" maxlength="64" value="Slalom">
+        <p id="credit"></p>
         <p id="siteStatus" role="status"></p>
         <button id="download">Download Slalom.zip</button>
     </details>
