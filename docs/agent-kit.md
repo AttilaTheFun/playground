@@ -13,3 +13,15 @@ Work on copies in a private scratch directory. Use a trusted Shaker distribution
 5. Return the website ZIP and the editable document to the owner separately. The ZIP runs from a static HTTP server, including inside an iframe. Opening index.html directly from Files does not serve Wasm. Offer hosting only when requested and confirm the audience before sending work outside the conversation.
 
 Swift source edits require a Shaker build or compiler. The viewer only plays scene data. Never claim to have compiled Swift by changing a source string inside a document.
+
+## Build the kit from source
+
+Run these commands at the root of a trusted checkout. The three starter files are the built-in countertop, watch and living room.
+
+```sh
+bazel build -c opt //:shaker //studio:viewer
+bin="$(bazel info bazel-bin)"
+python3 tools/shaker/kit.py --shaker "$bin/shaker" --player "$bin/studio/viewer/player.zip" -o Shaker-Kit.zip
+```
+
+To share only the result, upload the unpacked website to a static host with Wasm support. Keep the project and kit separate. To embed it, use an iframe with a title, dimensions and the published page URL. The player needs JavaScript and Wasm. It reads scene.json next to its own index.html. Test the link on the intended device before sending it.
