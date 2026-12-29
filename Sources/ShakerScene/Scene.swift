@@ -200,10 +200,12 @@ public struct Scene: Equatable, Codable, Sendable {
     public var camera: Camera
     public var roots: [Node]
     public var background: Vector3
+    public var environment: EnvironmentMap?
     public init(
         _ name: String, camera: Camera = Camera(), background: Vector3 = [0.12, 0.15, 0.2],
-        @SceneBuilder content: () -> [Node]
+        environment: EnvironmentMap? = nil, @SceneBuilder content: () -> [Node]
     ) {
+        self.environment = environment
         self.name = name
         self.camera = camera
         self.background = background
@@ -250,7 +252,7 @@ public struct Scene: Equatable, Codable, Sendable {
     }
 
     public func validate() throws {
-        guard camera.isValid, background.finite else { throw SceneError.invalidDocument }
+        guard camera.isValid, background.finite, environment?.isValid != false else { throw SceneError.invalidDocument }
         var budget = 100_000
         func validate(_ nodes: [Node], depth: Int) throws {
             guard depth <= 128 else { throw SceneError.budgetExceeded }

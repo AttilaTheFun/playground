@@ -81,6 +81,7 @@ public enum Edit: Equatable, Codable, Sendable {
     case remove(path: String)
     case source(file: String, swift: String)
     case camera(Camera)
+    case environment(EnvironmentMap?)
     case animate(Clip?)
 
     public func apply(to document: inout Document) throws {
@@ -118,6 +119,7 @@ public enum Edit: Equatable, Codable, Sendable {
             }
         case .source(let file, let swift):
             document.sources[file] = swift
+        case .environment(let map): document.scene.environment = map
         case .camera(let camera): document.scene.camera = camera
         case .animate(let clip): document.animation = clip
         }

@@ -15,7 +15,7 @@ struct Shaker: AsyncParsableCommand {
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
             Create.self, Validate.self, Inspect.self, EditScene.self, Simulate.self, Render.self,
-            SequenceCommand.self, Export.self,
+            SequenceCommand.self, Export.self, Environment.self,
         ])
 }
 
@@ -71,6 +71,29 @@ private struct Create: ParsableCommand {
             throw ValidationError("Unknown template: " + template)
         }
         try destination.write(preset.document().encoded())
+    }
+}
+
+private struct Environment: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Embed HDR lighting in a scene or remove it.")
+    @OptionGroup var source: Source
+    @OptionGroup var destination: Destination
+    @Option(help: "A 2:1 Radiance .hdr file, softboxes, or none.") var map: String
+    @Option(help: "Turn the panorama around Y, in degrees.") var yaw: Float = 0
+    @Option(help: "Linear brightness multiplier.") var intensity: Float = 1
+
+    func run() throws {
+        var document = try source.open()
+        let angle = yaw * .pi / 180
+        switch map {
+        case "none": document.scene.environment = nil
+        case "softboxes": document.scene.environment = try .softboxes(yaw: angle, intensity: intensity)
+        default:
+            guard source.input != "-" || map != "-" else { throw ValidationError("Only one input may use stdin.") }
+            document.scene.environment = try EnvironmentMap(hdr: read(map), yaw: angle, intensity: intensity)
+        }
+        try destination.write(document.encoded())
     }
 }
 

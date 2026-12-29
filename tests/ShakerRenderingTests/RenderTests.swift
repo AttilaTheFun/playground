@@ -140,3 +140,61 @@ private func stage() -> Scene {
         }
     }
 }
+
+private func hdrHeader(_ w: Int, _ h: Int) -> Data {
+    Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y \(h) +X \(w)\n".utf8)
+}
+
+@Test func hdrScanlinesPreserveEnergyAndRejectCorruption() throws {
+    var literal = hdrHeader(2, 1)
+    literal.append(contentsOf: [128, 64, 32, 130, 128, 64, 32, 130])
+    var encoded = hdrHeader(8, 4)
+    for _ in 0..<4 { encoded.append(contentsOf: [2, 2, 0, 8, 136, 128, 136, 64, 136, 32, 136, 130]) }
+    let light = try EnvironmentMap(hdr: encoded)
+    #expect(light == (try EnvironmentMap(hdr: literal)))
+    let probe = try LightProbe(light)
+    for n: Vector3 in [[0, 1, 0], [0, 0, -1], [1, 0, 0]] {
+        #expect((probe.diffuse(n) - Vector3(2, 1, 0.5)).length < 0.0001)
+        #expect((probe.radiance(n, roughness: 0.78) - Vector3(2, 1, 0.5)).length < 0.0001)
+    }
+    for suffix: [UInt8] in [[], [2, 2, 0, 8, 0], [2, 2, 0, 8, 137, 128], [2, 2, 0, 9], [2, 2, 0, 8, 2, 1]] {
+        let bad = hdrHeader(8, 4) + Data(suffix)
+        #expect(throws: SceneError.self) { try EnvironmentMap(hdr: bad) }
+    }
+    #expect(throws: SceneError.self) { try EnvironmentMap(hdr: hdrHeader(1, 4097)) }
+    #expect(throws: SceneError.self) { try EnvironmentMap(hdr: encoded.dropLast()) }
+    #expect(throws: SceneError.self) { try EnvironmentMap.softboxes(intensity: -1) }
+}
+
+@Test func brightSubpixelSurvivesAndSeamWraps() throws {
+    var input = hdrHeader(512, 256)
+    var pixels = Data(repeating: 0, count: 512 * 256 * 4)
+    let start = 128 * 512 * 4
+    pixels[start] = 128
+    pixels[start + 3] = 134
+    input.append(pixels)
+    let light = try LightProbe(EnvironmentMap(hdr: input))
+    let a = light.radiance([0.000001, 0, -1])
+    let b = light.radiance([-0.000001, 0, -1])
+    #expect(abs(a.x - 2) < 0.01)
+    #expect((a - b).length < 0.01)
+    #expect(light.radiance([0, 0, -1], roughness: 0.8).x < a.x)
+    #expect(light.diffuse([0, 0, -1]).x > 0)
+}
+
+@Test func rotationAndExposureSurviveSceneRoundTrip() async throws {
+    let map = try EnvironmentMap(yaw: .pi / 2, intensity: 2) { n in n.z > 0 ? [1, 0, 0] : [0, 0, 1] }
+    var scene = stage()
+    scene.environment = map
+    let decoded = try JSONDecoder().decode(Scene.self, from: JSONEncoder().encode(scene))
+    #expect(decoded == scene)
+    let probe = try LightProbe(map)
+    #expect(probe.radiance([1, 0, 0]) == [2, 0, 0])
+    #expect(probe.radiance([-1, 0, 0]) == [0, 0, 2])
+    let opts = RenderOptions(width: 8, height: 8, samples: 1, bounces: 0)
+    let result = try await Renderer(Frame(decoded), options: opts).render()
+    let standard = try await Renderer(Frame(stage()), options: opts).render()
+    #expect(result.rgb != standard.rgb)
+    scene.environment?.yaw = .nan
+    #expect(throws: SceneError.self) { try Frame(scene) }
+}
