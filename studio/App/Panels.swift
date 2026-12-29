@@ -156,7 +156,7 @@ struct Inspector: View {
                 && (session.finishApproved || !f.id.hasPrefix("system.Shaker.FinishInputs."))
                 && !(session.frozenProfile && f.id.hasPrefix("geometry."))
             {
-                InspectorSlider(
+                inspectorSlider(
                     value: Binding(
                         get: { Double(display) },
                         set: { newValue in
@@ -322,7 +322,7 @@ struct Inspector: View {
             }
             if let map = session.editor.document.scene.environment {
                 Text("Rotation  " + number(map.yaw * 180 / .pi, decimals: 0) + "°").font(.system(size: 12))
-                InspectorSlider(
+                inspectorSlider(
                     value: Binding(
                         get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) },
                         set: { value in
@@ -332,7 +332,7 @@ struct Inspector: View {
                         }), in: -Double.pi...Double.pi, onEditingChanged: { session.sliderEditing($0) }
                 )
                 Text("Intensity  " + number(map.intensity)).font(.system(size: 12))
-                InspectorSlider(
+                inspectorSlider(
                     value: Binding(
                         get: { Double(map.intensity) },
                         set: { value in

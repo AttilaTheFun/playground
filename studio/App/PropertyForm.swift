@@ -216,14 +216,14 @@ struct PropertyForm: View {
             Button("Load HDR…", action: importLighting)
             if let map = session.scene.environment {
                 Text("Rotation · " + number(map.yaw * 180 / .pi, decimals: 0) + "°")
-                InspectorSlider(value: Binding(get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) }, set: { value in
+                inspectorSlider(value: Binding(get: { Double(map.yaw.remainder(dividingBy: 2 * .pi)) }, set: { value in
                     var next = map
                     next.yaw = Float(value)
                     session.change(.environment(next), group: session.sliderGroup("environment.yaw"))
                 }), in: -Double.pi...Double.pi, onEditingChanged: { session.sliderEditing($0) })
                     .accessibilityLabel("Rotation")
                 Text("Intensity · " + number(map.intensity))
-                InspectorSlider(value: Binding(get: { Double(map.intensity) }, set: { value in
+                inspectorSlider(value: Binding(get: { Double(map.intensity) }, set: { value in
                     var next = map
                     next.intensity = Float(value)
                     session.change(.environment(next), group: session.sliderGroup("environment.intensity"))
