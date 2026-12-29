@@ -215,3 +215,21 @@ swift_test(
 )
 
 exports_files(["LICENSE"], visibility = ["//studio:__pkg__"])
+
+# Only this explicit list can reach the standalone Pages player.
+filegroup(
+    name = "player_files",
+    srcs = [
+        "Examples/Slalom/Main.swift",
+        "LICENSE",
+        "web/remix/ftls.json",
+        "web/remix/index.html",
+        "web/remix/player.css",
+        "web/remix/player.js",
+        "web/remix/project.json",
+        "web/remix/runtime.js",
+        "web/remix/site.js",
+        "web/remix/snapshot.js",
+    ],
+    visibility = ["//tools/shaker_game:__pkg__"],
+)
