@@ -1,4 +1,4 @@
-// Run against the combined splash site built with --define=shaker_studio=1.
+// Run against the default splash site.
 // Only the local files under that site are served. No API key is needed.
 const { chromium } = require("playwright-core");
 const { join, resolve } = require("node:path");

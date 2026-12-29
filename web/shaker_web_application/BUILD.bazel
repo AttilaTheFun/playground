@@ -37,8 +37,8 @@ swift_library(
         "@isomer//wasm/libraries/swift_ui:isomer",
         "@isomer//wasm/libraries/swift_ui:project_renderer",
     ] + select({
-        "//studio:integrated": ["//studio:Workspace"],
-        "//conditions:default": [],
+        "//studio:disabled": [],
+        "//conditions:default": ["//studio:Workspace"],
     }),
 )
 

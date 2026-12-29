@@ -26,8 +26,9 @@ async function check() {
       }
     });
     const item = name => page.getByText(name, { exact: true }).first();
-    // Run on a packaged standard site. Even preview URL options must not
-    // activate the Studio bridge, fetch its workers or replace the agent.
+    // The default editor keeps the agent and loads the Studio bridge.
+    // The explicit opt-out must ignore even a preview URL.
+    const disabled = process.argv.includes("--without-studio");
     const studioRequests = [];
     page.on("request", request => {
       if (/\/(StudioBridge|RadiusHost|scene_host|scene_builder)\.js/.test(request.url())) {
@@ -39,12 +40,17 @@ async function check() {
       await item("Counter").waitFor();
       await item("What should we build?").waitFor();
       await page.getByPlaceholder("Describe the app…").waitFor();
-      assert.equal(await item("3D Studio").count(), 0);
+      assert.equal(await item("3D Studio").count(), disabled ? 0 : 1);
       assert.equal(await item("Run project").count(), 0);
     };
-    await page.goto(base + "app/?scenes=swift&compiler=swift");
+    await page.goto(base + "app/" + (disabled ? "?scenes=swift&compiler=swift" : ""));
     await checkEditor();
-    await page.evaluate(require("./project_search.js"));
+    await page.evaluate(require("./project_search.js"), !disabled);
+    if (disabled) assert.deepEqual(studioRequests, []);
+    else {
+      assert(studioRequests.some(path => path.endsWith("/StudioBridge.js")));
+      assert(!studioRequests.some(path => path.includes("scene_")));
+    }
     if (process.argv.includes("--search-only")) {
       assert.deepEqual(errors, []);
       console.log("Mixed-case and accented project search passed");
@@ -68,7 +74,7 @@ async function check() {
     await page.evaluate(() => window.__shakerHost.tap("Tap me"));
     await page.waitForFunction(() => window.__shakerHost.uiTree().includes("Tapped 1 times"));
     await page.evaluate(() => window.__shakerHost.stop());
-    assert.deepEqual(studioRequests, []);
+    if (disabled) assert.deepEqual(studioRequests, []);
     assert.deepEqual(errors, []);
     console.log("Standard editor retained chat, settings, search, saved Swift and Counter interaction");
   } finally {
