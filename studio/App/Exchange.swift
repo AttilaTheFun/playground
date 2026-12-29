@@ -7,6 +7,7 @@ import SwiftUI
 
 #if os(macOS)
     import AppKit
+    import UniformTypeIdentifiers
 #endif
 
 enum Format: String {
@@ -31,6 +32,7 @@ private func choose(hdr: Bool = false) async throws -> Data? {
     #elseif os(macOS)
         return try await MainActor.run {
             let dialog = NSOpenPanel()
+            if hdr, let type = UTType(filenameExtension: "hdr") { dialog.allowedContentTypes = [type] }
             dialog.canChooseDirectories = false
             dialog.allowsMultipleSelection = false
             guard dialog.runModal() == .OK, let url = dialog.url else { return nil }

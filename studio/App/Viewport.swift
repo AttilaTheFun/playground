@@ -128,6 +128,7 @@ private struct HandleControl: View {
 
 struct Timeline: View {
     let session: Session
+    let keyControls: Bool
     var body: some View {
         VStack(spacing: 9) {
             HStack(spacing: 9) {
@@ -146,11 +147,13 @@ struct Timeline: View {
                 }
                 Text(number(session.duration) + " s").font(.system(size: 12)).foregroundColor(Ink.muted)
             }
+            if keyControls { KeyMarkers(session: session) }
             Slider(
-                value: Binding(get: { Double(session.elapsed) }, set: { session.seek(Float($0)) }),
+                value: Binding(get: { Double(session.elapsed) }, set: { session.slideTo(Float($0)) }),
                 in: 0...Double(session.duration)
             )
             .tint(Ink.accent)
+            if keyControls { KeyControls(session: session) }
         }.padding(.horizontal, 16).frame(maxWidth: .infinity, maxHeight: .infinity).background(Ink.panel)
     }
 }

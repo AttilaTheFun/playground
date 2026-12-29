@@ -73,7 +73,7 @@ public struct EnvironmentMap: Sendable, Equatable, Codable {
 
 extension EnvironmentMap {
     /// Read a Radiance RGBE panorama, accepting the common -Y +X layout,
-    /// modern channel RLE and literal scanlines. Accumulate one row at a time.
+    /// modern channel RLE, legacy pixel RLE and literal scanlines. Accumulate one row at a time.
     public init(hdr data: Data, yaw: Float = 0, intensity: Float = 1) throws {
         guard data.count <= 64 * 1024 * 1024 else { throw SceneError.budgetExceeded }
         var cursor = data.startIndex
@@ -127,7 +127,25 @@ extension EnvironmentMap {
                     }
                 }
             } else {
-                for i in row.indices { row[i] = try byte() }
+                // A legacy run repeats the preceding pixel. Adjacent markers
+                // give successive low-to-high bytes of the repeat count.
+                var x = 0
+                var shift = 0
+                while x < width {
+                    let start = 4 * x
+                    for i in start..<(start + 4) { row[i] = try byte() }
+                    if row[start] == 1 && row[start + 1] == 1 && row[start + 2] == 1 {
+                        guard x > 0, shift < 16 else { throw invalid }
+                        let count = Int(row[start + 3]) << shift
+                        guard count <= width - x, count > 0 || shift == 0 else { throw invalid }
+                        for i in start..<(start + 4 * count) { row[i] = row[i - 4] }
+                        shift += 8
+                        x += count
+                    } else {
+                        shift = 0
+                        x += 1
+                    }
+                }
             }
             // Area overlap keeps small bright emitters even at nonintegral scales.
             let y0 = y * Self.height

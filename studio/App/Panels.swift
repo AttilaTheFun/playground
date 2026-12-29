@@ -265,6 +265,15 @@ struct Inspector: View {
                     } else {
                         Text("Select an object").foregroundColor(Ink.muted)
                     }
+                    if session.editor.document.animation == nil {
+                        Ink.separator.frame(height: 1)
+                        Header("Animation")
+                        Action("Create clip") { session.newAnimation() }
+                        if session.hasPhysics {
+                            Text("Keyframes replace physics playback. Undo restores the simulation.")
+                                .font(.system(size: 11)).foregroundColor(Ink.muted)
+                        }
+                    }
                     lighting
                 }.padding(.bottom, 22)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)

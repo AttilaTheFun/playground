@@ -193,3 +193,56 @@ private func study() -> Document {
     #expect(throws: SceneError.self) { try editor.apply([.environment(invalid)]) }
     #expect(editor.document.scene.environment == map)
 }
+
+@Test func recordingPreservesOtherKeysAndCoalescesDrags() throws {
+    let base = study()
+    var editor = try Editor(base)
+    try editor.apply([.animate(Clip("Move", duration: 4, tracks: []))])
+    func motion(_ t: Float, _ x: Float?) -> Edit {
+        .key(path: "display", target: .property("position.x"), time: t, value: x)
+    }
+    try editor.apply([motion(4, 2)])
+    let first = editor.document
+    for x: Float in [0.1, 0.5, 0.75] { try editor.apply([motion(2, x)], group: "first move") }
+    editor.endGesture()
+    let recorded = editor.document
+    let clip = try #require(recorded.animation)
+    #expect(clip.times(for: "display") == [0, 2, 4])
+    #expect(try recorded.pose(at: 1).node(at: "display")?.transform.position.x == 0.375)
+    #expect(recorded.scene == base.scene)
+    editor.undo()
+    #expect(editor.document == first)
+    editor.redo()
+    #expect(editor.document == recorded)
+    #expect(throws: SceneError.self) { try editor.apply([motion(3, 0.1), motion(5, 1)]) }
+    #expect(editor.document == recorded)
+    try editor.apply([motion(2, nil)])
+    #expect(editor.document == first)
+    try editor.apply([motion(0, nil), motion(4, nil)])
+    #expect(editor.document.animation?.tracks.isEmpty == true)
+}
+
+@Test func recordingCameraAndUnwrappedRotation() throws {
+    var doc = study()
+    doc.animation = Clip("Turn", duration: 3, tracks: [])
+    var camera = doc.scene.camera
+    camera.eye.x += 1
+    let turn = Track.Target.rotation(axis: [0, 1, 0])
+    let batch: [Edit] = [
+        .key(path: "display", target: turn, time: 3, value: 4 * .pi),
+        .keyCamera(time: 3, camera: camera),
+    ]
+    var editor = try Editor(doc)
+    try editor.apply(JSONDecoder().decode([Edit].self, from: JSONEncoder().encode(batch)))
+    let saved = try Document.read(editor.document.encoded())
+    #expect(saved.animation?.times(for: nil) == [0, 3])
+    #expect(saved.animation?.camera?.keys.first?.camera == doc.scene.camera)
+    #expect(try saved.pose(at: 3).camera == camera)
+    #expect(try saved.animation?.tracks.first?.sample(at: 1.5) == 2 * .pi)
+    #expect(throws: SceneError.self) {
+        try editor.apply([.key(path: "display", target: .rotation(axis: [1, 0, 0]), time: 1, value: 0.5)])
+    }
+    #expect(editor.document == saved)
+    try editor.apply([.keyCamera(time: 0, camera: nil), .keyCamera(time: 3, camera: nil)])
+    #expect(editor.document.animation?.camera == nil)
+}

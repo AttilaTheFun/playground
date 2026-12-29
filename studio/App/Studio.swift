@@ -95,6 +95,9 @@ struct Workspace: View {
     var body: some View {
         let wide = width >= 970
         let regular = width >= 720
+        let centerWidth =
+            width - (wide && showNavigator ? 215 : 0) - (regular && showInspector ? (wide ? 276 : 238) : 0)
+        let keyControls = centerWidth >= 475 && session.editor.document.animation != nil
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("◈").font(.system(size: 24, weight: .bold)).foregroundColor(Ink.accent)
@@ -130,7 +133,9 @@ struct Workspace: View {
                 VStack(spacing: 1) {
                     Viewport(session: session)
                     if session.showingCode && session.hasProfile { CodePanel(session: session).frame(height: 211) }
-                    if session.hasTimeline { Timeline(session: session).frame(height: 85) }
+                    if session.hasTimeline {
+                        Timeline(session: session, keyControls: keyControls).frame(height: keyControls ? 134 : 85)
+                    }
                 }
                 if regular && showInspector { Inspector(session: session).frame(width: wide ? 275 : 237) }
             }

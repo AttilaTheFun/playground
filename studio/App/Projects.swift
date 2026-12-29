@@ -78,6 +78,8 @@ extension Session {
         showingCode = false
         editingFinish = false
         tool = .orbit
+        autoKey = false
+        cameraLane = false
         filmGate = doc.scene.node(at: "seating/lounge/sofa") != nil || doc.scene.node(at: "watch/dial") != nil
         playing = false
         elapsed = 0

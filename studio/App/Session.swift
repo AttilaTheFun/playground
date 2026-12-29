@@ -31,6 +31,9 @@ final class Session {
     var editor: Editor
     var camera: Camera
     var followingCamera = false
+    var autoKey = false
+    var cameraLane = false
+    @ObservationIgnored private var initialAngle: Float = 0
     var hasCameraTrack: Bool { editor.document.animation?.camera != nil }
     var tool: Tool = .orbit
     var showingCode = false
@@ -75,7 +78,10 @@ final class Session {
     var invalidated: UInt64 = 1
     var triangleCount: Int { frame.triangleCount }
     var path: String? { editor.selection }
-    var node: Node? { editor.selected }
+    var node: Node? {
+        if recording, let path { return presented.node(at: path) }
+        return editor.selected
+    }
     var scene: Scene { editor.document.scene }
     var duration: Float { editor.document.animation?.duration ?? 2 }
     static let defaultFinish = """
@@ -248,9 +254,10 @@ final class Session {
     }
 
     func handles(viewport: Point2) -> [Handle] {
-        guard elapsed == 0, let tool = tool.transform, let node, let path, !node.hidden else { return [] }
+        guard !playing, elapsed == 0 || recording, let tool = tool.transform, let node, let path, !node.hidden
+        else { return [] }
         var parent = Basis()
-        var children = scene.roots
+        var children = recording ? presented.roots : scene.roots
         for part in path.split(separator: "/").dropLast() {
             guard let n = children.first(where: { $0.id == part }) else { return [] }
             parent = parent.appending(n.transform)
@@ -265,9 +272,37 @@ final class Session {
         if drag == nil {
             drag = handle
             dragPath = path
+            let track = editor.document.animation?.tracks.first { track in
+                if case .rotation = track.target { return track.path == path }
+                return false
+            }
+            initialAngle = (try? track?.sample(at: elapsed)) ?? 0
         }
         if let path, let drag, path == dragPath {
-            change(.transform(path: path, transform: drag.applying(delta)), group: "handle")
+            let transform = drag.applying(delta)
+            if recording {
+                cameraLane = false
+                let axis = ["x", "y", "z"][drag.axis]
+                var unit = Vector3.zero
+                unit[drag.axis] = 1
+                let target: Track.Target
+                let value: Float
+                switch tool {
+                case .move:
+                    target = .property("position." + axis)
+                    value = transform.position[drag.axis]
+                case .scale:
+                    target = .property("scale." + axis)
+                    value = transform.scale[drag.axis]
+                case .rotate:
+                    target = .rotation(axis: unit)
+                    value = initialAngle + drag.rotationDelta(delta)
+                default: return
+                }
+                record([.key(path: path, target: target, time: elapsed, value: value)], group: "handle")
+            } else {
+                change(.transform(path: path, transform: transform), group: "handle")
+            }
         }
         if finished {
             drag = nil
@@ -295,6 +330,15 @@ final class Session {
 
     func set(_ key: String, to value: Float) {
         guard let path else { return }
+        if recording
+            && (key.hasPrefix("material.") || key.hasPrefix("light.")
+                || (key.hasPrefix("geometry.") && live.active == nil))
+        {
+            cameraLane = false
+            record(
+                [.key(path: path, target: .property(key), time: elapsed, value: value)], group: path + "/" + key)
+            return
+        }
         if key.hasPrefix("system.Shaker.FinishInputs.") {
             setInput(key, value)
             return
@@ -307,10 +351,16 @@ final class Session {
     }
     func undo(_ redo: Bool = false) {
         attempt {
-            if elapsed > 0 { seek(0) }
+            playing = false
+            if elapsed > 0 && editor.document.animation == nil { seek(0) }
             let previous = editor.document.sources["Radius.swift"]
             let oldFinish = editor.document.sources["Finish.swift"]
             if redo { editor.redo() } else { editor.undo() }
+            if editor.document.animation == nil {
+                elapsed = 0
+                autoKey = false
+            }
+            elapsed = min(duration, elapsed)
             if oldFinish != editor.document.sources["Finish.swift"] {
                 finishSource = editor.document.sources["Finish.swift"] ?? Self.defaultFinish
                 finishDiagnostic = nil

@@ -97,13 +97,19 @@ public struct Handle: Sendable {
         end = start + delta * (78 / norm)
     }
 
+    public func rotationDelta(_ displacement: Point2) -> Float {
+        let d = (end - start) / 78
+        return (d.x * displacement.x + d.y * displacement.y) * 0.014
+    }
+
     public func applying(_ displacement: Point2) -> Transform {
         let d = (end - start) / 78
         let pixels = d.x * displacement.x + d.y * displacement.y
         var transform = initial
         switch tool {
         case .move: transform.position += unit * (pixels / pixelsPerUnit)
-        case .rotate: transform.rotation = initial.rotation * Quaternion(axis: unit, radians: pixels * 0.014)
+        case .rotate:
+            transform.rotation = initial.rotation * Quaternion(axis: unit, radians: rotationDelta(displacement))
         case .scale: transform.scale[axis] *= exp(max(-6, min(6, pixels * 0.01)))
         }
         return transform
