@@ -2,6 +2,11 @@ import Foundation
 import ShakerAutomation
 import ShakerMCP
 import Testing
+#if os(Linux)
+  import Glibc
+#elseif os(macOS)
+  import Darwin
+#endif
 
 private typealias Object = [String: Any]
 
@@ -111,12 +116,18 @@ var shakerBinary: URL {
   return Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("shaker")
 }
 
-@Test func previewDeadlinesKeepSessionUsable() async throws {
+@Test(arguments: [0.0, 0.000_000_001])
+func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
   let url = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString + ".shaker")
   try Template.vase.document().encoded().write(to: url)
   defer { try? FileManager.default.removeItem(at: url) }
-  let session = try AgentSession(url: url, executable: shakerBinary, timeout: 0)
+  // A caller with no time left must fail before process launch. Using a
+  // missing executable distinguishes the deadline from a launch failure.
+  let missing = url.appendingPathExtension("missing")
+  // Also exercise the running worker with a positive one-nanosecond budget.
+  let session = try AgentSession(
+    url: url, executable: timeout == 0 ? missing : shakerBinary, timeout: timeout)
   let first = try await request(session, "tools/list")
   #expect((first["error"] as? Object)?["message"] as? String == "Call initialize first")
   let hello = try await request(session, "initialize", ["protocolVersion": "2025-03-26"])
@@ -243,3 +254,72 @@ var shakerBinary: URL {
   }
   _ = try frame(zero, Array(repeating: mark, count: 512))
 }
+
+#if os(Linux) || os(macOS)
+  // Only the test worker signals itself. It records its PID so the parent
+  // can check that the timeout has already reaped it before returning.
+  @Test(arguments: ["kill -STOP $$", "trap '' TERM"])
+  func unresponsivePreview(_ fault: String) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let worker = folder.appendingPathComponent("worker")
+    let frame = try GameFrame(
+      state: [1, 3, 180, 0, 0, 0, 0, 0], marks: [], compileMS: 0, reusedFunctions: 0, wasmBytes: 1)
+    let reply = String(decoding: try JSONEncoder().encode(GameReply.frame(frame)), as: UTF8.self)
+    let script = """
+      #!/bin/sh
+      if [ "$1" = game-worker ]; then
+        IFS= read -r request || exit 1
+        if [ -f "$0.pid" ]; then
+          printf '%s\\n' "$request" > "$0.restored"
+          echo '\(reply)'
+          exit 0
+        fi
+        echo '\(reply)'
+        IFS= read -r request || exit 1
+      fi
+      echo $$ > "$0.pid"
+      \(fault)
+      exec /bin/sleep 15
+      """
+    try Data(script.utf8).write(to: worker)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: worker.path)
+    func checkReaped() throws {
+      let text = try String(contentsOf: worker.appendingPathExtension("pid"), encoding: .utf8)
+      let pid = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
+      try #require(pid > 0)
+      var status: Int32 = 0
+      let result = waitpid(pid, &status, WNOHANG)
+      let code = errno
+      #expect(result == -1 && code == ECHILD)
+    }
+
+    let game = GamePlayer(executable: worker)
+    _ = try game.run(source: Data("swift".utf8))
+    let start = ContinuousClock.now
+    #expect(throws: (any Error).self) { try game.run(frames: 1) }
+    let elapsed = start.duration(to: .now)
+    #expect(elapsed >= .seconds(5) && elapsed < .seconds(7))
+    try checkReaped()
+    _ = try game.run(frames: 1)
+    let restored = try Data(contentsOf: worker.appendingPathExtension("restored"))
+    let resumed = try JSONDecoder().decode(GameRequest.self, from: restored)
+    #expect(resumed.state == frame.state)
+    #expect(resumed.source == "swift")
+
+    try FileManager.default.removeItem(at: worker.appendingPathExtension("pid"))
+    let file = folder.appendingPathComponent("scene.shaker")
+    try Template.vase.document().encoded().write(to: file)
+    let session = try AgentSession(url: file, executable: worker, timeout: 0.25)
+    _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+    let before = ContinuousClock.now
+    let failed = try await tool(session, "render")
+    #expect(failed["isError"] as? Bool == true)
+    let message = try #require(try content(failed)["text"] as? String)
+    #expect(message.contains("timed out"))
+    #expect(before.duration(to: .now) < .seconds(2))
+    try checkReaped()
+    _ = try fields(await tool(session, "inspect"))
+  }
+#endif

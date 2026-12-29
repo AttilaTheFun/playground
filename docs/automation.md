@@ -213,5 +213,7 @@ Each exported call starts with 512 fuel units. Entering a function or
 visiting a loop header costs one unit. Linux also caps the worker's
 address space at 512 MiB, including the compiler, and preserves a lower
 inherited limit. The macOS worker has no equivalent address space cap.
-A timeout or worker crash discards the child. The host can reconstruct
+At the deadline, Shaker asks the worker to stop. After 100 ms it forces
+any remaining worker to exit and waits for cleanup. A timeout or worker
+crash discards the child. The host can reconstruct
 the last game from its source and validated state in a new worker.
