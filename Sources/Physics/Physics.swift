@@ -68,6 +68,7 @@ struct Body: Sendable {
     var origin: Vector3
     var offsets: [Vector3]
     var collision: CollisionShape
+    var ballRadius: Float?
     var family: String?
     var mass: Float
     var bounce: Float
@@ -101,6 +102,25 @@ struct Body: Sendable {
         let transform = spawn.node.transform
         let bounds = mesh.bounds
         collision = try CollisionShape(node: node, mesh: mesh, bounds: bounds)
+        // The support point of a round body is independent of its visual
+        // tessellation. Odd segment counts can even bias mesh.bounds.center.
+        let scale = transform.scale
+        if case .sphere(let radius, _, _) = node.geometry,
+            abs(scale.x) == abs(scale.y), abs(scale.y) == abs(scale.z), node.subdivision == 0
+        {
+            let r = radius * abs(scale.x)
+            ballRadius = r
+            center = transform.position
+            origin = .zero
+            offsets = []
+            inertia = max(1e-12, 0.4 * m * r * r)
+            if var tip = collision.tip {
+                tip.offset += bounds.center * scale
+                collision.tip = tip
+                collision.radius = max(r, tip.offset.length + tip.radius)
+            }
+            return
+        }
         center = transform.point(bounds.center)
         origin = transform.scale * bounds.center
         let dimension = bounds.size * transform.scale
@@ -147,6 +167,16 @@ struct Body: Sendable {
             var lowest = Float.infinity
             var arm = Vector3.zero
             var count = 0
+            if let radius = ballRadius {
+                let dx = max(s.minimum.x, min(s.maximum.x, center.x)) - center.x
+                let dz = max(s.minimum.z, min(s.maximum.z, center.z)) - center.z
+                let square = radius * radius - dx * dx - dz * dz
+                guard square >= 0 else { continue }
+                arm = Vector3(dx, -square.squareRoot(), dz)
+                lowest = center.y + arm.y
+                guard lowest <= top else { continue }
+                count = 1
+            }
             for offset in offsets {
                 let r = q.rotate(offset)
                 let p = center + r

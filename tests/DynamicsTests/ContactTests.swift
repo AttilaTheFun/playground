@@ -183,3 +183,28 @@ private func pellet(_ id: String, _ center: Vector3, mass: Float = 1) -> Node {
     let shot = pellet("ball", .zero).launched(velocity: .one, atTick: -1)
     #expect(throws: SceneError.self) { try PhysicsWorld(Scene("Invalid") { shot }) }
 }
+
+@Test func sphericalRollingIgnoresVisualTessellation() throws {
+    func roll(_ sides: Int, _ rings: Int) throws -> [Transform] {
+        let floor = Node("floor", geometry: .box(size: [10, 0.2, 10])).positioned([0, -0.1, 0]).collider()
+        let ball = Node("ball", geometry: .sphere(radius: 0.05, segments: sides, rings: rings))
+            .positioned([0, 0.05, 0]).physical(mass: 0.02).launched(velocity: [1, 0, 0.2])
+        var world = try PhysicsWorld(
+            Scene("Roll") {
+                floor
+                ball
+            })
+        var poses: [Transform] = []
+        for _ in 0..<120 {
+            try world.step()
+            let pose = try #require(world.scene.node(at: "ball")?.transform)
+            #expect(abs(pose.position.y - 0.05) < 1e-6)
+            poses.append(pose)
+        }
+        return poses
+    }
+    let low = try roll(7, 5)
+    let high = try roll(32, 16)
+    #expect(low == high)
+    #expect(try #require(low.last).position.x > 0.3)
+}
