@@ -10,6 +10,8 @@ const {gzipSync} = require("node:zlib");
 async function exercise() {
     const files = new Map();
     const types = {
+        "site.js":"text/javascript", "LICENSE":"text/plain",
+        "FTLS-LICENSE.txt":"text/plain", "Swift-LICENSE.txt":"text/plain",
         "index.html":"text/html", "player.css":"text/css", "Main.swift":"text/plain",
         "ftls.json":"application/json", "ftls.wasm":"application/wasm", "runtime.js":"text/javascript", "player.js":"text/javascript"
     };
@@ -233,6 +235,65 @@ async function exercise() {
         assert.match(await gist.innerText("#error"),/pinned revision/);
         assert.equal(calls.length,1);
         await gist.close();
+
+        // Start a fresh browser for each downloaded ZIP. Serve only its files
+        // under a different prefix. The Pages endpoint is a local route mock.
+        const {execFileSync} = require("node:child_process");
+        const pin = JSON.parse(fs.readFileSync(path.join(process.argv[2],"ftls.json")));
+        const remote = "https://attilathefun.github.io/shaker/runtime/ftls/"+pin.reactorSHA256+"/ftls.wasm";
+        const serveCompiler = route => route.fulfill({
+            path:path.join(process.argv[2],"ftls.wasm"),contentType:"application/wasm",
+            headers:{"Access-Control-Allow-Origin":"*"}
+        });
+        const author = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+        let available = false;
+        await author.route(remote, route => available ? serveCompiler(route) : route.abort());
+        await author.goto(link);
+        await author.waitForSelector("#share:enabled");
+        await author.tap("#share");
+        await author.tap("#site summary");
+        await author.selectOption("#runtime","pages");
+        await author.tap("#download");
+        await author.waitForFunction(() => document.querySelector("#siteStatus").textContent.includes("unavailable"));
+        available = true;
+        for (const mode of ["local","pages"]) {
+            await author.selectOption("#runtime",mode);
+            const pending = author.waitForEvent("download");
+            await author.tap("#download");
+            const zip = await pending;
+            assert.equal(zip.suggestedFilename(),"Slalom.zip");
+            const archive = await zip.path();
+            const extract = (...args) => execFileSync("unzip",args,{maxBuffer:16*1024*1024});
+            const names = extract("-Z1",archive).toString().trim().split("\n");
+            assert.deepEqual(names.sort(),Object.keys(types).filter(n=>n!=="ftls.wasm"||mode==="local").sort());
+            const exported = new Map(names.map(n=>[n,extract("-p",archive,n)]));
+            assert.equal(exported.get("Main.swift").toString(),modified);
+            for (const license of ["LICENSE","FTLS-LICENSE.txt","Swift-LICENSE.txt"])
+                assert(exported.get(license).equals(fs.readFileSync(path.join(process.argv[2],license))));
+            const test = await browser.newPage();
+            const where = base+"published/";
+            const unexpected = [];
+            let requests = 0;
+            await test.route("**/*", route => {
+                const url = route.request().url();
+                const name = url.slice(where.length) || "index.html";
+                if (url.startsWith(where) && exported.has(name))
+                    return route.fulfill({body:exported.get(name),contentType:types[name]});
+                if (mode==="pages" && url===remote) {requests++;return serveCompiler(route);}
+                unexpected.push(url);
+                return route.abort();
+            });
+            await test.goto(where);
+            await test.waitForFunction(()=>performance.getEntriesByName("shaker:ready").length);
+            assert.equal(await test.inputValue("#code"),modified);
+            await test.click("#start");
+            await score(test,"01");
+            assert.equal(requests,mode==="pages"?1:0);
+            assert.deepEqual(unexpected,[]);
+            console.log(mode,fs.statSync(archive).size,"bytes, reopened exported game");
+            await test.close();
+        }
+        await author.close();
 
         tamper = true;
         const invalid = await browser.newPage();

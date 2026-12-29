@@ -237,6 +237,9 @@ el("share").onclick = async () => {
         el("link").value = url.href;
         el("link").hidden = true;
         el("send").hidden = !navigator.share;
+        el("site").open = false;
+        el("siteStatus").textContent = "";
+        el("runtime").value = "local";
         el("sharing").showModal();
     } catch (e) { error(e.message); }
 };
@@ -266,3 +269,35 @@ try {
     el("remix").disabled = false;
     await build();
 } catch (e) { error(e.message); }
+
+el("runtime").onchange = () => {
+    el("siteStatus").textContent = el("runtime").value === "pages"
+        ? "Requires internet. Shaker will check that the pinned compiler is available before exporting."
+        : "";
+};
+let shareGeneration = 0;
+el("sharing").addEventListener("close", () => shareGeneration++);
+el("download").onclick = async () => {
+    const generation = shareGeneration;
+    const source = runningSource;
+    const mode = el("runtime").value;
+    const status = el("siteStatus");
+    el("download").disabled = el("runtime").disabled = true;
+    status.textContent = "Preparing website…";
+    try {
+        const {website} = await import("./site.js");
+        const zip = await website(source, mode);
+        if (generation !== shareGeneration || !el("sharing").open || runningSource !== source) return;
+        const url = URL.createObjectURL(zip);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "Slalom.zip";
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        status.textContent = "Slalom.zip · "+(zip.size / 1024).toFixed(0)+" KiB";
+    } catch (e) {
+        if (generation === shareGeneration) status.textContent = e.message;
+    } finally {
+        el("download").disabled = el("runtime").disabled = false;
+    }
+};

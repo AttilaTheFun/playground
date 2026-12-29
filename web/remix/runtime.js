@@ -2,11 +2,24 @@
 // cross the opaque frame boundary as structured messages on a private port.
 const sourceLimit = 65536;
 
-export async function loadCompiler() {
-    const options = {credentials:"omit", referrerPolicy:"no-referrer", redirect:"error"};
-    const [pin,response] = await Promise.all([fetch("./ftls.json", options),fetch("./ftls.wasm", options)]);
-    if (!pin.ok || !response.ok) throw Error("Could not load FTLS");
-    const {reactorSHA256:compilerHash} = await pin.json();
+const fetchOptions = {credentials:"omit", referrerPolicy:"no-referrer", redirect:"error"};
+
+export async function compilerPin() {
+    const pin = await fetch("./ftls.json", fetchOptions);
+    if (!pin.ok) throw Error("Could not load FTLS");
+    const value = await pin.json();
+    if (!/^[a-f0-9]{64}$/.test(value.reactorSHA256)) throw Error("Invalid FTLS pin");
+    return value;
+}
+
+export async function loadCompiler(mode = document.documentElement.dataset.runtime, pin = compilerPin()) {
+    const path = mode === "pages"
+        ? pin.then(p => "https://attilathefun.github.io/shaker/runtime/ftls/"+p.reactorSHA256+"/ftls.wasm")
+        : Promise.resolve("./ftls.wasm");
+    const [{reactorSHA256:compilerHash}, response] = await Promise.all([
+        pin, path.then(url => fetch(url, fetchOptions))
+    ]);
+    if (!response.ok) throw Error("Could not load FTLS");
     const bytes = await response.arrayBuffer();
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash)

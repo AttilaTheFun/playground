@@ -66,6 +66,34 @@ to the first rendered playable state. Set `SHAKER_CLI` to the absolute path
 of a game-enabled Shaker binary to compare a 90-frame replay with the
 native host. The test never publishes.
 
+## Export a static website
+
+Open **Share → Export website** after a successful run. The downloaded
+Slalom.zip contains the player, licenses and the exact running Main.swift.
+Unpack it on a static HTTPS host. You can also serve the folder on a local
+loopback address with no internet connection. Browsers need an HTTP origin
+for module loading. A file URL is insufficient.
+
+The default bundles the compiler. The smaller option uses the compiler at
+`https://attilathefun.github.io/shaker/runtime/ftls/<reactorSHA256>/ftls.wasm`.
+Both export and playback verify the compiler bytes against ftls.json.
+Until a matching bundle is deployed there with cross-origin reads enabled,
+the smaller export reports that the compiler is unavailable. Use the bundled
+option for an independent copy. The Chromium check uses a local Pages mock
+and `unzip` to reopen each exported game under another path.
+
+A Linux agent can also package a game without a browser. Supply a trusted
+staged player directory from the previous section and a new output path.
+
+```sh
+shaker game-site Examples/Slalom/Main.swift --player "$SITE" -o Slalom
+```
+
+This command copies a fixed list of player files and replaces the example
+with the selected Swift. It does not build the Swift or upload anything.
+The browser compiles it when a visitor opens the site. Never use a player
+supplied by an untrusted project.
+
 ## Isolation and limits
 
 The parent accepts at most 64 KiB of UTF-8 source. A remote reference

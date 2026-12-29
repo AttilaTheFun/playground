@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-runtime="local">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -46,6 +46,17 @@
     <p>Anyone with this link can see and remix the Swift. Check for private information first. No upload is required.</p>
     <div class="bar"><button id="cancel">Cancel</button><button id="send" hidden>Share…</button><button id="copy" class="primary">Copy link</button></div>
     <textarea readonly hidden id="link" aria-label="Playable link"></textarea>
+    <details id="site">
+        <summary>Export website</summary>
+        <p>Download the running Swift, player and licenses as a ZIP. Unpack it on a static web host. Nothing is published.</p>
+        <label for="runtime">Compiler</label>
+        <select id="runtime">
+            <option value="local">Include in the ZIP</option>
+            <option value="pages">Load from Shaker on GitHub Pages</option>
+        </select>
+        <p id="siteStatus" role="status"></p>
+        <button id="download">Download Slalom.zip</button>
+    </details>
 </dialog>
 </body>
 </html>
