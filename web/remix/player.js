@@ -8,6 +8,7 @@ const code = el("code");
 const utf8 = new TextDecoder("utf-8",{fatal:true});
 const bytes = text => new TextEncoder().encode(text);
 const parameters = new URLSearchParams(location.hash.slice(1));
+let originLabel = "Shaker Slalom";
 let runningSource, remix = false, playing = false, ready = false;
 let pointer = 180, down = 0, starting = false, key = 0, last = 0, phase = 0;
 let busy = false;
@@ -34,6 +35,7 @@ async function loadProject() {
         const data = parameters.get("swift");
         if (data.length > 90000 || !/^[\w-]+$/.test(data)) throw Error("Invalid source link");
         const zipped = Uint8Array.from(atob(data.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
+        originLabel = "an unverified link";
         el("author").textContent = "Shared Swift · Unverified";
         document.title = "Shared Swift · Shaker";
         return readLimited(new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip")),65536);
@@ -47,7 +49,8 @@ async function loadProject() {
         const file = gist.files?.["Main.swift"];
         if (file?.truncated || typeof file?.content!=="string" || file.encoding==="base64")
             throw Error("Use a Gist with a complete UTF-8 Main.swift file");
-        el("author").textContent = "Gist · @" + (gist.owner?.login ?? "unknown");
+        originLabel = "Gist @" + (gist.owner?.login ?? "unknown");
+        el("author").textContent = originLabel;
         document.title = "Gist · Shaker";
         return file.content;
     }
@@ -167,6 +170,7 @@ el("file").onchange = async event => {
         if (file.size > 65536) throw Error("Select a Swift file up to 64 KiB");
         if (remix && !confirm("Replace your editable copy? Save it first if you want to keep it.")) return;
         code.value = utf8.decode(await file.arrayBuffer());
+        originLabel = "a local file";
         el("remix").click();
         el("author").textContent = "Local Swift";
         el("share").disabled = true;
@@ -180,7 +184,7 @@ el("remix").onclick = () => {
     remix = true;
     el("remix").textContent = "Edit Swift";
     el("filename").textContent = "Main.swift";
-    el("author").textContent = "Your remix";
+    el("author").textContent = "Remix of " + originLabel;
     editor(true);
     code.focus();
     code.setSelectionRange(0,0);

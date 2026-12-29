@@ -52,6 +52,34 @@ async function exercise() {
         };
         const page = await open(base);
         const original = await page.inputValue("#code");
+        // Exercise the actual runtime boundaries independently of compiler diagnostics.
+        const rejected = await page.evaluate(async () => {
+            const {gameWorker,validateFrame} = await import("./runtime.js");
+            const url = URL.createObjectURL(new Blob(["("+gameWorker.toString()+")()"],{type:"text/javascript"}));
+            const worker = new Worker(url);
+            const results = [];
+            try {
+                for (const suffix of [[2,1,0],[5,1,0],[4,1,0],[8,1,0],[0,1,0],[1,128]]) {
+                    const wasm = new Uint8Array([0,97,115,109,1,0,0,0,...suffix]);
+                    const response = await new Promise((resolve,reject) => {
+                        worker.onmessage = e => resolve(e.data);
+                        worker.onerror = reject;
+                        worker.postMessage({wasm});
+                    });
+                    results.push(response.error);
+                }
+            } finally { worker.terminate(); URL.revokeObjectURL(url); }
+            for (const frame of [
+                Float32Array.of(1,0,NaN,0,1,1,0,0),new Float32Array(4104),
+                Float32Array.of(2,0,0,0,-1,1,0,0),Float32Array.of(4,0,0,0,1,1,0,0)
+            ]) {
+                try { validateFrame({state:Array(8).fill(0),frame}); results.push("accepted"); }
+                catch (error) { results.push(error.message); }
+            }
+            return results;
+        });
+        assert.deepEqual(rejected,[...Array(5).fill("Unsupported module section"),"Invalid section length",
+            "Invalid coordinate","Invalid game frame","Invalid radius","Invalid shape"]);
         const submit = async source => {
             await page.fill("#code",source);
             await page.tap("#run");
@@ -159,7 +187,9 @@ async function exercise() {
         assert.deepEqual(calls,[["https://api.github.com/gists/"+revision,"GET",undefined]]);
         assert.equal(await gist.inputValue("#code"),modified);
         assert.equal(await gist.locator("img").count(),0);
-        assert.equal(await gist.innerText("#author"),"Gist · @<img src=/probe>");
+        assert.equal(await gist.innerText("#author"),"Gist @<img src=/probe>");
+        await gist.click("#remix");
+        assert.equal(await gist.innerText("#author"),"Remix of Gist @<img src=/probe>");
         await gist.goto(base+"#gist=abcd12345/latest");
         await gist.waitForSelector("#error:visible");
         assert.match(await gist.innerText("#error"),/pinned revision/);

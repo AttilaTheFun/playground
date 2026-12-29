@@ -1,6 +1,6 @@
 # Slalom, a Swift source player experiment
 
-Open the player on a phone or desktop. Start a run and steer between the
+Opening a link runs its Swift immediately in the sandbox, without a prompt. Start a run and steer between the
 flags by dragging over the slope or holding an arrow key. Clear the first
 gate, tap **Remix**, change the return value of `gateWidth()` from 92 to
 240 and tap **Run**. The second gate is now wide enough to clear without
@@ -43,7 +43,7 @@ eight Wasm values. Keep field order stable across edits.
 ## Prepare a private test site
 
 Use the browser reactor built from FTLS commit
-`8dda99051210c77a05cf6710650bfd1868f42553` with Swift 6.4.2 and matching
+`2e3e965f24fece7605bed2652adff454a913eccc` with Swift 6.4.2 and matching
 WASI SDK. From that checkout run
 `swift Tools/BrowserWorker/Check.swift "$WASI_ROOT" --stage "$BUNDLE"`
 with Playwright Core and Chromium installed. Then from Shaker, with SITE
@@ -70,13 +70,13 @@ The parent accepts at most 64 KiB of UTF-8 source. A remote reference
 must be a pinned `#gist=ID/REVISION` with a complete Main.swift in the
 GitHub API response. Remote fetches omit credentials and disallow
 redirects. Source text is never interpolated into executable script or
-HTML. The compiler bytes are checked on every load. The loader adds a
-128 MiB memory maximum to this exact reactor before instantiation.
+HTML. The compiler bytes are checked on every load. The pinned compiler reactor has a
+128 MiB memory maximum.
 
 The compiler and game each run in a Worker inside a separate sandboxed
 frame with an opaque origin, a restrictive content policy and a private
 message port. The guest has no imports, memory, table, filesystem or
-network. A fresh instance each frame resets its fuel. The parent accepts
+network. One guest instance runs with fresh fuel on each call. The parent accepts
 only bounded numeric frames, with at most 512 marks. A candidate must
 draw a valid frame before it can replace the active module. A later trap
 pauses the game. The editor remains available.

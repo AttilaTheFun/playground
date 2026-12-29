@@ -1,6 +1,6 @@
 // Only the host supplies executable JavaScript. User Swift and render data
 // cross the opaque frame boundary as structured messages on a private port.
-const compilerHash = "1c70b0cf28038e6b13eec931bb397980ebcedb32ba76fd8a88eaa72ea4650900";
+const compilerHash = "2ad380377f8a6c7d6c9f8da203420fa666596defa796b8d41e8220f43076006b";
 const sourceLimit = 65536;
 
 export async function loadCompiler() {
@@ -10,18 +10,7 @@ export async function loadCompiler() {
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash)
         throw Error("FTLS version mismatch. Reload the player.");
-    // FTLS 8dda9905 has a fixed table and unbounded compiler memory.
-    // Require its exact memory declaration and add a 128 MiB maximum
-    // (2048 Wasm pages). Only the pinned reactor ever goes through this step.
-    const original = new Uint8Array(bytes);
-    const offset = 42805;
-    if (![5,4,1,0,0x99,1].every((v,i) => original[offset+i] === v))
-        throw Error("Unexpected FTLS memory layout");
-    const capped = new Uint8Array(original.length + 2);
-    capped.set(original.subarray(0,offset));
-    capped.set([5,6,1,1,0x99,1,0x80,0x10], offset);
-    capped.set(original.subarray(offset+6), offset+8);
-    return capped.buffer;
+    return bytes;
 }
 
 // The compiler has a private WASI reactor. No stdin, files or networking.
@@ -70,12 +59,13 @@ function compileWorker() {
             const start = performance.now();
             const encoder = new TextEncoder();
             const source = encoder.encode(data.source);
-            const entry = encoder.encode("shakerV1\0Float");
+            // Three leading NULs request FTLS per-call metering.
+            const entry = encoder.encode("\0\0\0shakerV1\0Float");
             const ptr = reactor.ftls_alloc(source.length + entry.length);
             new Uint8Array(reactor.memory.buffer, ptr, source.length).set(source);
             new Uint8Array(reactor.memory.buffer, ptr + source.length, entry.length).set(entry);
             output = null;
-            const code = reactor.ftls_compile(ptr, source.length, entry.length, 250000);
+            const code = reactor.ftls_compile(ptr, source.length, entry.length, 512);
             if (!output) throw Error("No compiler result");
             if (code) postMessage({error:new TextDecoder().decode(output).slice(0,2048)});
             else postMessage({wasm:output, ms:performance.now()-start}, [output.buffer]);
@@ -84,9 +74,9 @@ function compileWorker() {
 }
 
 // Each project receives numeric inputs only. Keep its state outside the
-// guest, so every frame gets fresh fuel and a trap cannot mutate live state.
-function gameWorker() {
-    let module;
+// guest. FTLS resets fuel on every exported call.
+export function gameWorker() {
+    let guest;
     function checkSections(bytes) {
         let pos = 8;
         while (pos < bytes.length) {
@@ -108,10 +98,10 @@ function gameWorker() {
         try {
             if (data.wasm) {
                 checkSections(data.wasm);
-                module = new WebAssembly.Module(data.wasm);
+                const module = new WebAssembly.Module(data.wasm);
                 if (WebAssembly.Module.imports(module).length) throw Error("Guest imports disabled");
+                guest = new WebAssembly.Instance(module, {}).exports;
             }
-            const guest = new WebAssembly.Instance(module, {}).exports;
             if (guest.shakerV1() !== 1) throw Error("Incompatible Shaker player version");
             const state = guest.step(...data.state, data.dt, data.x, data.down);
             if (!Array.isArray(state) || state.length !== 8 || !state.every(Number.isFinite))
@@ -139,7 +129,7 @@ function sandbox() {
         const url = URL.createObjectURL(new Blob([event.data], {type:"text/javascript"}));
         const worker = new Worker(url);
         URL.revokeObjectURL(url);
-        worker.onerror = () => port.postMessage({fatal:"Worker stopped"});
+        worker.onerror = () => port.postMessage({fatal:"The isolated Swift worker stopped or is unsupported in this browser."});
         worker.onmessage = e => port.postMessage(e.data);
         port.onmessage = e => worker.postMessage(e.data);
         port.postMessage({connected:true});
@@ -167,7 +157,7 @@ function channel(program) {
         return new Promise((resolve,reject) => {
             if (closed || pending) return reject(Error("Worker unavailable"));
             const timer = setTimeout(() => {
-                reject(Error("Worker timed out"));
+                reject(Error("The isolated Swift worker timed out. Check browser support for sandboxed workers and Wasm."));
                 close();
             }, timeout);
             pending = {reject:e => {clearTimeout(timer); reject(e)}};
