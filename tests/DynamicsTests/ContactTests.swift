@@ -151,3 +151,60 @@ private func pellet(_ id: String, _ center: Vector3, mass: Float = 1) -> Node {
     #expect(d.remaining < 70 && d.remaining > 55)
     #expect(!node.children.isEmpty)
 }
+
+@Test func scheduledBodiesEnterOnTheChosenBoundary() throws {
+    let start = Vector3(-1, 1.2, 0)
+    let target = Vector3(0, 1.2, 0)
+    let velocity = try Launch.aimed(from: start, at: target, speed: 10)
+    let shot = pellet("brass", start).launched(velocity: velocity, atTick: 9)
+    var world = try PhysicsWorld(Scene("Shot") { shot })
+    for _ in 0..<9 {
+        #expect(world.velocity(of: "brass") == nil)
+        #expect(world.scene.roots.isEmpty)
+        try world.step()
+    }
+    #expect(world.scene.roots == [shot])
+    #expect(world.velocity(of: "brass") == velocity)
+    for _ in 0..<12 { try world.step() }
+    let ball = try #require(world.scene.node(at: "brass"))
+    #expect((ball.transform.position - target).length < 1e-5)
+    #expect(Launch(.zero).component.fields.count == 3)
+    var immediate = shot
+    immediate.components[1].fields[3].value = 0
+    let instant = try PhysicsWorld(Scene("Instant") { immediate })
+    #expect(instant.scene.roots == [immediate])
+}
+
+@Test func invalidTrajectoriesRejected() throws {
+    for speed: Float in [0, -2, .infinity, .nan, 0.000001] {
+        #expect(throws: SceneError.self) { try Launch.aimed(from: .zero, at: .one, speed: speed) }
+    }
+    #expect(throws: SceneError.self) { try Launch.aimed(from: .zero, at: .zero, speed: 10) }
+    let shot = pellet("ball", .zero).launched(velocity: .one, atTick: -1)
+    #expect(throws: SceneError.self) { try PhysicsWorld(Scene("Invalid") { shot }) }
+}
+
+@Test func sphericalRollingIgnoresVisualTessellation() throws {
+    func roll(_ sides: Int, _ rings: Int) throws -> [Transform] {
+        let floor = Node("floor", geometry: .box(size: [10, 0.2, 10])).positioned([0, -0.1, 0]).collider()
+        let ball = Node("ball", geometry: .sphere(radius: 0.05, segments: sides, rings: rings))
+            .positioned([0, 0.05, 0]).physical(mass: 0.02).launched(velocity: [1, 0, 0.2])
+        var world = try PhysicsWorld(
+            Scene("Roll") {
+                floor
+                ball
+            })
+        var poses: [Transform] = []
+        for _ in 0..<120 {
+            try world.step()
+            let pose = try #require(world.scene.node(at: "ball")?.transform)
+            #expect(abs(pose.position.y - 0.05) < 1e-6)
+            poses.append(pose)
+        }
+        return poses
+    }
+    let low = try roll(7, 5)
+    let high = try roll(32, 16)
+    #expect(low == high)
+    #expect(try #require(low.last).position.x > 0.3)
+}

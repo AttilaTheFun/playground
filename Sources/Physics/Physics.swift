@@ -68,6 +68,7 @@ struct Body: Sendable {
     var origin: Vector3
     var offsets: [Vector3]
     var collision: CollisionShape
+    var ballRadius: Float?
     var family: String?
     var mass: Float
     var bounce: Float
@@ -101,6 +102,25 @@ struct Body: Sendable {
         let transform = spawn.node.transform
         let bounds = mesh.bounds
         collision = try CollisionShape(node: node, mesh: mesh, bounds: bounds)
+        // The support point of a round body is independent of its visual
+        // tessellation. Odd segment counts can even bias mesh.bounds.center.
+        let scale = transform.scale
+        if case .sphere(let radius, _, _) = node.geometry,
+            abs(scale.x) == abs(scale.y), abs(scale.y) == abs(scale.z), node.subdivision == 0
+        {
+            let r = radius * abs(scale.x)
+            ballRadius = r
+            center = transform.position
+            origin = .zero
+            offsets = []
+            inertia = max(1e-12, 0.4 * m * r * r)
+            if var tip = collision.tip {
+                tip.offset += bounds.center * scale
+                collision.tip = tip
+                collision.radius = max(r, tip.offset.length + tip.radius)
+            }
+            return
+        }
         center = transform.point(bounds.center)
         origin = transform.scale * bounds.center
         let dimension = bounds.size * transform.scale
@@ -147,6 +167,16 @@ struct Body: Sendable {
             var lowest = Float.infinity
             var arm = Vector3.zero
             var count = 0
+            if let radius = ballRadius {
+                let dx = max(s.minimum.x, min(s.maximum.x, center.x)) - center.x
+                let dz = max(s.minimum.z, min(s.maximum.z, center.z)) - center.z
+                let square = radius * radius - dx * dx - dz * dz
+                guard square >= 0 else { continue }
+                arm = Vector3(dx, -square.squareRoot(), dz)
+                lowest = center.y + arm.y
+                guard lowest <= top else { continue }
+                count = 1
+            }
             for offset in offsets {
                 let r = q.rotate(offset)
                 let p = center + r
@@ -219,6 +249,7 @@ public struct PhysicsWorld: Sendable {
     public private(set) var tick = 0
     public private(set) var impacts: [Impact] = []
     private var bodies: [Body] = []
+    private var scheduled: [Int: [Body]] = [:]
     private var supports: [Support] = []
     private let systems: [any ImpactSystem]
     private let gravity: Float
@@ -229,13 +260,21 @@ public struct PhysicsWorld: Sendable {
         self.scene = scene
         self.systems = systems
         self.gravity = gravity
+        var inactive: Set<String> = []
         try scene.visit { path, node in
             let dynamic = node.component(RigidBody.type) != nil
             let fixed = node.component(StaticCollider.type) != nil
             guard dynamic || fixed else { return }
             guard path == node.id, dynamic != fixed else { throw SceneError.invalidComponent(path) }
             if dynamic {
-                bodies.append(try Body(Spawn(node, velocity: Launch.velocity(node), angularVelocity: .zero)))
+                let launch = try Launch.read(node)
+                let body = try Body(Spawn(node, velocity: launch.velocity, angularVelocity: .zero))
+                if launch.tick == 0 {
+                    bodies.append(body)
+                } else {
+                    scheduled[launch.tick, default: []].append(body)
+                    inactive.insert(node.id)
+                }
             } else {
                 guard case .box(let size, _, _) = node.geometry, node.transform.rotation == .identity,
                     size.finite, size.x > 0, size.y > 0, size.z > 0
@@ -246,6 +285,7 @@ public struct PhysicsWorld: Sendable {
                 supports.append(Support(id: node.id, minimum: p - half, maximum: p + half))
             }
         }
+        if !inactive.isEmpty { self.scene.roots.removeAll { inactive.contains($0.id) } }
         supports.sort { $0.maximum.y > $1.maximum.y }
     }
 
@@ -310,7 +350,16 @@ public struct PhysicsWorld: Sendable {
         }
         var candidate = scene
         candidate.roots = scene.roots.flatMap { replacements[$0.id] ?? [$0] }
-        if !events.isEmpty { try candidate.validate() }
+        // Activate at the boundary, ready to travel on the following step.
+        // Keep the queue intact if validation fails (e.g. a duplicate fragment ID).
+        if let due = scheduled[tick + 1] {
+            candidate.roots.append(contentsOf: due.map(\.node))
+            next.append(contentsOf: due)
+            try candidate.validate()
+            scheduled.removeValue(forKey: tick + 1)
+        } else if !events.isEmpty {
+            try candidate.validate()
+        }
         scene = candidate
         bodies = next
         impacts = events

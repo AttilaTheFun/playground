@@ -44,6 +44,15 @@ private struct Manifest: Decodable {
             let output: Int
             let interpolation: String
         }
+        struct Channel: Decodable {
+            struct Target: Decodable {
+                let node: Int
+                let path: String
+            }
+            let target: Target
+            let sampler: Int
+        }
+        let channels: [Channel]
         let samplers: [Sampler]
     }
     struct Mesh: Decodable {
@@ -216,4 +225,89 @@ private func manifest(_ data: Data) throws -> Manifest {
             }
         }
     }
+}
+
+@Test func bakedMotionUsesSteppedLifetimesAndContinuousMovement() throws {
+    let prop = Node("prop", geometry: .box(size: [1, 1, 1]))
+    let crack = Node("crack", geometry: .sphere(radius: 0.03))
+    let shard = Node("piece", geometry: .box(size: [1, 0.2, 1]))
+    var tick = 0
+    let data = try GLTF.baked(Scene("Take") { prop }, steps: 4, rate: 2) {
+        tick += 1
+        if tick == 1 {
+            var changed = prop
+            changed.children = [crack]
+            return Scene("Take") { changed }
+        }
+        return Scene("Take") {
+            shard.positioned([Float(tick), 0, 0]).rotated(Float(tick) * 0.4, around: [0, 1, 0])
+        }
+    }
+    let m = try manifest(data)
+    let animation = try #require(m.animations?.first)
+    #expect(tick == 4)
+    #expect(m.nodes[1].extras?["shakerPath"] == "prop/crack")
+    #expect(m.nodes[1].scale == [0, 0, 0])
+    #expect(m.nodes[2].scale == [0, 0, 0])
+    func values(_ index: Int, _ width: Int) throws -> [Float] {
+        let stream = m.accessors[index]
+        let offset = try #require(m.bufferViews[stream.bufferView]["byteOffset"])
+        return (0..<(stream.count * width)).map {
+            Float(bitPattern: UInt32(word(data, 28 + word(data, 12) + offset + 4 * $0)))
+        }
+    }
+    #expect(animation.channels.count == 5)
+    for channel in animation.channels {
+        let sampler = animation.samplers[channel.sampler]
+        let times = try values(sampler.input, 1)
+        if channel.target.path == "scale" {
+            #expect(sampler.interpolation == "STEP")
+            let x = try values(sampler.output, 3).enumerated().compactMap { $0.offset % 3 == 0 ? $0.element : nil }
+            switch channel.target.node {
+            case 0:
+                #expect(times == [0, 1, 2])
+                #expect(x == [1, 0, 0])
+            case 1:
+                #expect(times == [0, 0.5, 1, 2])
+                #expect(x == [0, 1, 0, 0])
+            default:
+                #expect(times == [0, 1, 2])
+                #expect(x == [0, 1, 1])
+            }
+        } else {
+            #expect(times == [1, 1.5, 2])
+            #expect(sampler.interpolation == "LINEAR")
+            if channel.target.path == "translation" {
+                #expect(try values(sampler.output, 3) == [2, 0, 0, 3, 0, 0, 4, 0, 0])
+            }
+        }
+    }
+}
+
+@Test func bakeRejectsReusedPathsAndChangingGeometry() throws {
+    let start = Scene("Take") { Vase() }
+    var tick = 0
+    #expect(throws: GLTFError.unsupportedTrack("vase")) {
+        try GLTF.baked(start, steps: 2) {
+            tick += 1
+            return tick == 1 ? Scene("Gap") {} : start
+        }
+    }
+    #expect(throws: GLTFError.unsupportedTrack("vase")) {
+        try GLTF.baked(start, steps: 1) { Scene("Take") { Vase(height: 1) } }
+    }
+    #expect(throws: GLTFError.unsupportedTrack("no motion")) {
+        try GLTF.baked(start, steps: 1) { start }
+    }
+}
+
+@Test func recordingRejectsTruncationAndAbortsOnBadFrame() throws {
+    let scene = Scene("Take") { Vase() }
+    var take = try GLTF.Recording(scene, steps: 1)
+    #expect(throws: SceneError.invalidDocument) { try take.binary() }
+    var broken = scene
+    broken.roots[0].transform.scale = .zero
+    #expect(throws: SceneError.self) { try take.append(broken) }
+    #expect(throws: SceneError.invalidDocument) { try take.append(scene) }
+    #expect(throws: SceneError.invalidDocument) { try take.binary() }
 }

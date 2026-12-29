@@ -1,4 +1,6 @@
+import Destruction
 import Foundation
+import Physics
 import ShakerAnimation
 import ShakerDocument
 import ShakerGeometry
@@ -94,7 +96,8 @@ struct Hierarchy: View {
             Ink.separator.frame(height: 1)
             VStack(alignment: .leading, spacing: 9) {
                 Header("View controls")
-                Text("Drag to orbit  ·  Tap to select").font(.system(size: 12)).foregroundColor(Ink.muted)
+                Text(session.tool == .shoot ? "Drag to orbit  ·  Tap to fire" : "Drag to orbit  ·  Tap to select")
+                    .font(.system(size: 12)).foregroundColor(Ink.muted)
             }.padding(8)
         }.padding(.horizontal, 9).padding(.vertical, 12).background(Ink.panel)
     }
@@ -108,6 +111,7 @@ struct Inspector: View {
         case "geometry.height": limit = 0.9
         case "geometry.wall": limit = 0.02
         case "geometry.base", "geometry.neck", "geometry.bulge": limit = 0.21
+        case "system.Physics.Launch.tick": return 0...Double(max(field.value, 240))
         case "system.Physics.RigidBody.mass": limit = 10
         case "system.Destruction.Brittle.health": limit = 200
         case "system.Destruction.Brittle.energy": limit = 5
@@ -150,7 +154,13 @@ struct Inspector: View {
     }
 
     private func properties(_ node: Node, _ path: String) -> some View {
-        let fields = node.properties
+        var fields = node.properties
+        if let index = fields.firstIndex(where: { $0.id == "system.Destruction.Brittle.damage" }),
+            let authored = Durability(node: node)
+        {
+            fields[index].value =
+                session.presented.node(at: path).flatMap(Durability.init(node:))?.damage ?? authored.health
+        }
         let shape = fields.filter { $0.id.hasPrefix("geometry.") }
         return VStack(alignment: .leading, spacing: 13) {
             Text(node.name).font(.system(size: 18, weight: .semibold)).lineLimit(1)
@@ -163,6 +173,11 @@ struct Inspector: View {
                     }.font(.system(size: 11, weight: .medium, design: .monospaced))
                         .frame(maxWidth: .infinity).frame(height: 29).background(Ink.raised).cornerRadius(5)
                 }
+            }
+            if session.editor.document.animation == nil && node.geometry != nil && path == node.id
+                && node.component(StaticCollider.type) == nil && node.component(Launch.type) == nil
+            {
+                systems(node, path: path)
             }
             if node.component("Shaker.FinishInputs") != nil {
                 Ink.separator.frame(height: 1)
@@ -216,6 +231,50 @@ struct Inspector: View {
             }
             Ink.separator.frame(height: 1)
             Action("Remove") { session.change(.remove(path: path)) }
+        }
+    }
+
+    private func systems(_ node: Node, path: String) -> some View {
+        let physical = node.component(RigidBody.type) != nil
+        let brittle = node.component(Brittle.type) != nil
+        let pieces = node.component(Brittle.type)?["pieces"].flatMap { Int(exactly: $0) } ?? 9
+        let cumulative = Durability(node: node) != nil
+        func update(_ result: Node) {
+            session.change(.appearance(path: path, material: node.material, components: result.components))
+        }
+        func remove(_ type: String) {
+            var next = node
+            next.components.removeAll { $0.type == type }
+            update(next)
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            Header("Systems")
+            HStack(spacing: 4) {
+                Action("Physical", active: physical) {
+                    if physical { remove(RigidBody.type) } else { update(node.physical(mass: 0.65)) }
+                }
+                if case .vase = node.geometry {
+                    Action("Breakable", active: brittle) {
+                        if brittle {
+                            remove(Brittle.type)
+                        } else {
+                            update(node.destructible(health: 60, pieces: 9))
+                        }
+                    }
+                }
+            }
+            if brittle && !physical {
+                Text("Enable Physical for impacts.").font(.system(size: 11)).foregroundColor(Ink.muted)
+            } else if brittle {
+                HStack(spacing: 4) {
+                    Action("Single hit", active: !cumulative) {
+                        if cumulative { update(node.destructible(energy: 0.61, pieces: pieces)) }
+                    }
+                    Action("Health", active: cumulative) {
+                        if !cumulative { update(node.destructible(health: 60, pieces: pieces)) }
+                    }
+                }
+            }
         }
     }
 

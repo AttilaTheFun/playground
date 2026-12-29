@@ -1,5 +1,7 @@
 import ArgumentParser
+import Destruction
 import Foundation
+import Physics
 import ShakerAutomation
 import ShakerDocument
 import ShakerGLTF
@@ -14,7 +16,7 @@ struct Shaker: AsyncParsableCommand {
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            Create.self, Validate.self, Inspect.self, EditScene.self, Simulate.self, Render.self,
+            Create.self, Validate.self, Inspect.self, EditScene.self, Shoot.self, Simulate.self, Render.self,
             SequenceCommand.self, Export.self, Environment.self,
         ])
 }
@@ -152,6 +154,29 @@ private struct EditScene: ParsableCommand {
     }
 }
 
+private struct Shoot: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Add a brass ball aimed from the document camera at a world point.")
+    @OptionGroup var source: Source
+    @Option(help: "World-space target in metres, x,y,z.") var target: String
+    @Option(help: "Launch tick at 120 Hz.") var tick: Int = 0
+    @Option(help: "Mass in kilograms.") var mass: Float = 0.04
+    @Option(help: "Nominal speed in metres per second.") var speed: Float = 8
+    @OptionGroup var destination: Destination
+    func run() throws {
+        var doc = try source.open()
+        guard doc.animation == nil else { throw ValidationError("Use a physics scene without a keyframed clip.") }
+        let xyz = target.split(separator: ",", omittingEmptySubsequences: false)
+        guard xyz.count == 3, let x = Float(xyz[0]), let y = Float(xyz[1]), let z = Float(xyz[2])
+        else { throw ValidationError("Supply --target x,y,z.") }
+        let shot = try Shot.ball(
+            in: doc.scene, from: doc.scene.camera, at: [x, y, z], tick: tick, mass: mass, speed: speed)
+        try Edit.add(parent: nil, node: shot).apply(to: &doc)
+        try destination.save(doc.encoded())
+        try report(["output": destination.output, "path": shot.id])
+    }
+}
+
 private struct Simulate: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Save a simulated pose and emit impact events as JSON.")
@@ -263,10 +288,28 @@ private struct Export: ParsableCommand {
         abstract: "Export binary glTF with local transform animation, or one pose.")
     @OptionGroup var source: Source
     @Option(help: "Bake a still at this time instead of exporting a clip.") var time: Float?
+    @Option(help: "Bake this many physics ticks at 120 Hz, including appearing and disappearing bodies.")
+    var physicsSteps: Int?
+    @Option(help: "Apply a 1.25 N·s push along X to this body before baking.") var push: String?
     @Flag(help: "Omit the perspective camera.") var noCamera = false
     @OptionGroup var destination: Destination
     func run() throws {
         let document = try source.open()
+        if let physicsSteps {
+            guard document.animation == nil, time == nil else {
+                throw ValidationError("Physics baking requires a scene without a clip or --time.")
+            }
+            var world = try PhysicsWorld(document.scene, systems: [FractureSystem()])
+            if let push { try world.applyImpulse([1.25, 0, 0], to: push) }
+            let initial = world.scene
+            let bytes = try GLTF.baked(initial, steps: physicsSteps, includeCamera: !noCamera) {
+                try world.step()
+                return world.scene
+            }
+            try destination.write(bytes)
+            return
+        }
+        guard push == nil else { throw ValidationError("Use --push with --physics-steps.") }
         let scene = try time.map { try document.pose(at: $0) } ?? document.scene
         try destination.write(
             GLTF.binary(scene, animation: time == nil ? document.animation : nil, includeCamera: !noCamera))
