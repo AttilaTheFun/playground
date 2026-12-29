@@ -27,11 +27,12 @@ public struct Editable: Hashable, Codable, Sendable {
     }
     public init(
         wrappedValue: Float, _ id: String, _ label: String, _ range: ClosedRange<Float>,
-        unit: String = "m", step: Float = 0
+        unit: String = "m", step: Float = 0, in inputs: SceneInputs? = nil
     ) {
         projectedValue = Field(
             id: id, label: label, unit: unit, minimum: range.lowerBound,
             maximum: range.upperBound, step: step, value: wrappedValue)
+        if let inputs { projectedValue.value = inputs.register(projectedValue) }
     }
 }
 
