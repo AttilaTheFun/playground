@@ -198,6 +198,9 @@ struct Timeline: View {
                 ) { session.toggle() }
                 Text(number(session.elapsed) + " s").font(.system(size: 12, weight: .medium, design: .monospaced))
                 Spacer()
+                if keyControls {
+                    Text(session.sceneKeySummary).font(.system(size: 11)).foregroundColor(Ink.muted)
+                }
                 if session.hasCameraTrack {
                     Action("Follow camera", active: session.followingCamera) { session.toggleCamera() }
                 } else {

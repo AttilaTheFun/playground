@@ -244,3 +244,17 @@ Use static uncompressed triangles. GLB reads translation, rotation, scale, norma
 ## Export a video
 
 Open an animated scene in the Apple app, choose **Export**, set **Framing** and choose **Export MP4**. Use 9∶16 for 540 × 960 pixels. Fit and 16∶9 export at 960 × 540. Shaker renders the whole clip at 30 frames per second with a separate playhead, including the camera track if enabled. The H.264 movie is silent. Clips can be up to 60 seconds. Tap sound belongs to the interactive website. Video export requires an available H.264 encoder.
+
+## Find animated objects and save work
+
+A filled diamond marks an animated object in the hierarchy. An outline in
+the animation column marks a group with animated descendants. The scene
+count includes all objects and the camera. Multiple changes on one object
+at one time share a marker. Choose **Find keys** on the web timeline or
+**Find Keys** in the Apple keyframe menu to reveal a keyed object when
+the current selection has no keys. On a narrow web screen tap the scene
+key count.
+
+Undoing back to the saved document clears the unsaved indicator, unless a
+source draft still differs. Exports use the scene name with the selected
+extension. Characters that cannot be used in a filename become spaces.

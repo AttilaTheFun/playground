@@ -127,7 +127,7 @@ export async function createStudioService(enabled, scenes = null) {
                 picker.click();
             });
         },
-        download(kind, encoded) {
+        download(kind, name, encoded) {
             const types = {zip:"application/zip",glb:"model/gltf-binary",png:"image/png",shaker:"application/json"};
             if (!Object.hasOwn(types, kind)) return false;
             const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(encoded) :
@@ -135,7 +135,7 @@ export async function createStudioService(enabled, scenes = null) {
             const url = URL.createObjectURL(new Blob([bytes], {type:types[kind]}));
             const link = document.createElement("a");
             link.href = url;
-            link.download = "Scene." + kind;
+            link.download = name + "." + kind;
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 60000);
             return true;
