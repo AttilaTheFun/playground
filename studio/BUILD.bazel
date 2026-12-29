@@ -108,6 +108,7 @@ macos_application(
     bundle_id = "dev.shaker.studio",
     infoplists = ["Info.plist"],
     minimum_os_version = "15.0",
+    resources = [":player_archive"],
     tags = ["manual"],
     deps = [":Studio"],
 )
@@ -128,4 +129,17 @@ viewer_site(
     name = "viewer",
     site = ":web_site",
     visibility = ["//web/splash_web_application:__pkg__"],
+)
+
+# Ship the player built from the same Swift sources, including its notices.
+# Apple exports stay local even on a first launch without a network.
+genrule(
+    name = "player_archive",
+    srcs = [":viewer"],
+    outs = ["ShakerPlayer.zip"],
+    cmd = "cp $(location :viewer)/player.zip $@",
+    visibility = [
+        "//apple/shaker_ios_application:__pkg__",
+        "//apple/shaker_macos_application:__pkg__",
+    ],
 )

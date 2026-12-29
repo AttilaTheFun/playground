@@ -24,7 +24,7 @@ The browser puts the viewport first. At narrow widths, tap **Inspector** to open
 
 Choose **Export** and select Fit, 9∶16 or 16∶9. Choose whether a tap plays or pauses, focuses a mesh or resets the view. Tap sound adds a synthesized click. The recipient can rotate the view, adjust lighting and scrub animated scenes. This is a player for one scene. It does not compile Swift.
 
-Choose **Export site** in the web app or **Export Interactive Website** in the Apple app. Save the ZIP, review its contents, then serve the unpacked folder over HTTP with Wasm support. No scene data is uploaded by Shaker. The ZIP includes scene names, hidden geometry, lighting and animation, so review them before publishing. Keep a separate editable .shaker document. The web app reads the player from the same site. Apple apps download the player from Shaker's public GitHub Pages site during export and require a network connection.
+Choose **Export site** in the web app or **Export Interactive Website** in the Apple app. Save the ZIP, review its contents, then serve the unpacked folder over HTTP with Wasm support. No scene data is uploaded by Shaker. The ZIP includes scene names, hidden geometry, lighting and animation, so review them before publishing. Keep a separate editable .shaker document. The web app reads the player from the same site. Apple apps include a matching player for offline export. Both include Shaker’s license and Isomer’s third-party notices.
 
 To work in a file-capable chat, use the [agent kit](agent-kit.md). For a local build, build the combined site or place `//studio:viewer`'s player.zip beside a **copy** of the standalone Studio index.html. For headless export, build `//:shaker` and `//studio:viewer`, then run
 

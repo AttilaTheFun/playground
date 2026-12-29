@@ -28,15 +28,12 @@ private func playerArchive() async throws -> Data {
     }
     return data
     #elseif os(iOS) || os(macOS)
-    // Only the same public player is requested for every export. No project
-    // contents, file names, account credentials or query strings are sent.
-    guard let url = URL(string: "https://attilathefun.github.io/shaker/view/player.zip") else {
+    guard let url = Bundle.main.url(forResource: "ShakerPlayer", withExtension: "zip") else {
         throw ExchangeError.unsupported
     }
-    let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
-    guard response.url == url, (response as? HTTPURLResponse)?.statusCode == 200,
-          data.count <= 32 * 1024 * 1024 else { throw ExchangeError.invalidFile }
-    return data
+    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    guard let size, size <= 32 * 1024 * 1024 else { throw ExchangeError.invalidFile }
+    return try Data(contentsOf: url, options: .mappedIfSafe)
     #else
     throw ExchangeError.unsupported
     #endif
