@@ -24,7 +24,9 @@ h1{font-size:16.8cqw;letter-spacing:-.07em;font-style:italic;font-weight:950;lin
 #hud strong{display:block;letter-spacing:-.05em;line-height:1;font-size:12cqw;font-variant-numeric:tabular-nums}
 footer,.bar{justify-content:space-between;min-height:56px}
 footer{color:#bec6e3;font-size:13px;padding:0 4px}
-#author{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer>div{min-width:0}
+#approximate{display:block;color:#faaf8d;font-size:12px}
+#author{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #share,#close,#cancel{color:#ffbd97;background:transparent}
 #editor{flex:1;max-width:665px;min-width:0;background:#1a2039;border-radius:20px;padding:0 14px;display:flex;flex-direction:column;height:calc(var(--page) - 92px)}
 #code,pre,#link{font:14px/1.6 ui-monospace,Menlo,monospace;background:#0f1426;color:#e0e6ff;resize:none;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;border:none;border-radius:10px;padding:14px;width:100%}

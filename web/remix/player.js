@@ -93,12 +93,22 @@ async function present(result) {
         playing = starting = false;
         if (projectName.value==="Shared Swift") projectName.value=result.screen.replace(/Screen$/,"") || "SwiftUI";
         document.title = projectName.value+" · Shaker";
+        // Only restore focus if it is still in the preview at publication.
+        // IDs are unsigned 64-bit values, so keep them as decimal strings.
+        const focus = document.activeElement;
+        const identity = preview.contains(focus) && focus.dataset.nodeId;
         preview.replaceChildren(view);
+        if (identity) {
+            for (const button of preview.querySelectorAll("button[data-node-id]")) {
+                if (button.dataset.nodeId === identity) { button.focus(); break; }
+            }
+        }
     } else {
         preview.replaceChildren();
         paint(result);
     }
     preview.hidden = !result.tree;
+    el("approximate").hidden = !result.tree;
     el("stage").hidden = !!result.tree;
     el("play").setAttribute("aria-label",result.tree ? "SwiftUI project" : "Game");
 }

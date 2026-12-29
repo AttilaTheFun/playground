@@ -66,6 +66,16 @@ struct Meter: View {
         await page.tap("#run");
         await page.waitForFunction(()=>!document.querySelector("#run").disabled);
     };
+    assert(await page.isVisible("#approximate"));
+    const button = page.locator("#screen button");
+    await button.focus();
+    for (const [key,expected] of [["Enter","Score 1 yes"],["Space","Score 2 no"]]) {
+        await page.keyboard.press(key);
+        await page.getByText(expected).waitFor();
+        assert(await button.evaluate(element=>element===document.activeElement));
+    }
+    await page.reload();
+    await button.waitFor();
     await page.evaluate(()=>{ window.oldButton = document.querySelector("#screen button"); });
     await tap();
     await page.getByText("Score 1 yes").waitFor();

@@ -334,6 +334,7 @@ export function renderScreen(tree, tap) {
         case 18: view.style.display="contents"; break;
         case 12:
             view.type="button";
+            view.dataset.nodeId=String(node.id);
             view.textContent=node.text;
             view.onclick=()=>tap(node.id,node.action);
             break;
