@@ -135,10 +135,38 @@ private func study() -> Document {
     var doc = study()
     let a = try store.save(doc)
     doc.scene.name = "../My / new room"
+    doc.drafts = ["Radius.swift": "func broken("]
     let b = try store.save(doc)
+    try Data([1, 2]).write(to: directory.appendingPathComponent(".unfinished.pending"))
+    var invalid = doc
+    invalid.drafts = ["../escape": "bad"]
+    #expect(throws: SceneError.invalidDocument) { try store.save(invalid) }
     #expect(a != b)
     #expect(try store.versions().count == 2)
     #expect(try store.open(a) == study())
     #expect(try store.open(b) == doc)
     #expect(throws: SceneError.invalidDocument) { try store.open("../" + a) }
+}
+
+@Test func orbitAroundTargetAndFocus() throws {
+    let start = Camera(eye: [0, 0, 3], target: .zero, apertureRadius: 0.01)
+    let end = Camera(eye: [0, 0, -1], target: .zero, apertureRadius: 0.03, focusDistance: 0.5)
+    let track = CameraTrack([CameraKey(0, start), CameraKey(2, end)])
+    var doc = study()
+    doc.animation = Clip("Orbit", duration: 2, tracks: [], camera: track)
+    let restored = try Document.read(doc.encoded())
+    let mid = try restored.pose(at: 1).camera
+    #expect(abs(mid.eye.length - 2) < 0.00001)
+    #expect(abs(mid.eye.z) < 0.00001)
+    #expect(abs((mid.apertureRadius ?? 0) - 0.02) < 0.00001)
+    #expect(abs((mid.focusDistance ?? 0) - 1.75) < 0.00001)
+    #expect(try restored.pose(at: 2).camera == end)
+    #expect(try restored.pose(at: 2, looping: true).camera == start)
+    for c in [start, mid, end, Camera(eye: [-2, 5, -7], up: [1, 1, 1])] {
+        #expect((c.orientation.rotate([0, 0, -1]) - c.forward).length < 0.00001)
+        #expect((c.orientation.rotate([0, 1, 0]) - c.vertical).length < 0.00001)
+    }
+    var invalid = track
+    invalid.keys[1].time = 0
+    #expect(throws: SceneError.self) { try invalid.validate(duration: 2) }
 }

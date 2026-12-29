@@ -108,11 +108,15 @@ struct Inspector: View {
         case "geometry.height": limit = 0.9
         case "geometry.wall": limit = 0.02
         case "geometry.base", "geometry.neck", "geometry.bulge": limit = 0.21
-        case "system.Physics.RigidBody.mass": limit = 3
+        case "system.Physics.RigidBody.mass": limit = 10
+        case "system.Destruction.Brittle.health": limit = 200
         case "system.Destruction.Brittle.energy": limit = 5
         case "light.intensity": limit = 16
         case "light.radius": limit = 2
         default: limit = field.maximum
+        }
+        if field.id.hasPrefix("system.Physics.Launch.") {
+            return Double(min(-10, field.value))...Double(max(10, field.value))
         }
         return Double(field.minimum)...Double(max(field.value, min(field.maximum, limit)))
     }
@@ -127,7 +131,10 @@ struct Inspector: View {
                 Text(value + (f.unit.isEmpty ? "" : " " + f.unit))
                     .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(Ink.accent)
             }
-            if f.maximum > f.minimum && !(session.frozenProfile && f.id.hasPrefix("geometry.")) {
+            if f.maximum > f.minimum && f.id != "system.Destruction.Brittle.damage"
+                && (session.finishApproved || !f.id.hasPrefix("system.Shaker.FinishInputs."))
+                && !(session.frozenProfile && f.id.hasPrefix("geometry."))
+            {
                 Slider(
                     value: Binding(
                         get: { Double(f.value) },
@@ -135,7 +142,7 @@ struct Inspector: View {
                             var v = Float(input)
                             if f.step > 0 { v = f.minimum + ((v - f.minimum) / f.step).rounded() * f.step }
                             session.set(f.id, to: v)
-                        }), in: range(f), onEditingChanged: { if !$0 { session.editor.endGesture() } }
+                        }), in: range(f), onEditingChanged: { if !$0 { session.endSliderGesture() } }
                 )
                 .tint(Ink.accent)
             }
@@ -157,11 +164,21 @@ struct Inspector: View {
                         .frame(maxWidth: .infinity).frame(height: 29).background(Ink.raised).cornerRadius(5)
                 }
             }
+            if node.component("Shaker.FinishInputs") != nil {
+                Ink.separator.frame(height: 1)
+                Header("Swift inputs")
+                if !session.finishApproved {
+                    Text("Build Finish.swift to enable inputs.").font(.system(size: 12)).foregroundColor(Ink.muted)
+                }
+                ForEach(fields.filter { $0.id.hasPrefix("system.Shaker.FinishInputs.") }, id: \.id) { f in
+                    control(f)
+                }
+            }
             if !shape.isEmpty {
                 Ink.separator.frame(height: 1)
                 Header("Profile")
                 if session.frozenProfile {
-                    Text("Saved shape. Editing the profile requires a Swift compiler.").font(.system(size: 12))
+                    Text("Saved shape. Build Radius.swift to edit this profile.").font(.system(size: 12))
                         .foregroundColor(Ink.muted)
                 }
                 ForEach(shape, id: \.id) { f in control(f) }
@@ -190,7 +207,7 @@ struct Inspector: View {
                 Header("Light")
                 ForEach(fields.filter { $0.id.hasPrefix("light.") }, id: \.id) { f in control(f) }
             }
-            ForEach(node.components, id: \.type) { component in
+            ForEach(node.components.filter { $0.type != "Shaker.FinishInputs" }, id: \.type) { component in
                 Ink.separator.frame(height: 1)
                 Header(component.type)
                 ForEach(fields.filter { $0.id.hasPrefix("system." + component.type + ".") }, id: \.id) { f in

@@ -75,7 +75,9 @@ public final class MetalViewport {
         state.depthAttachmentPixelFormat = .depth32Float
         pipeline = try device.makeRenderPipelineState(descriptor: state)
         let descriptor = MTLDepthStencilDescriptor()
-        descriptor.depthCompareFunction = .less
+        // With floating-point depth, near/z keeps precision for both the
+        // submillimetre faces of a dial and artwork across a room.
+        descriptor.depthCompareFunction = .greater
         descriptor.isDepthWriteEnabled = true
         guard let ds = device.makeDepthStencilState(descriptor: descriptor) else { throw ViewportError.pipeline }
         depthState = ds
@@ -175,7 +177,7 @@ public final class MetalViewport {
         pass.depthAttachment.texture = depth
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.storeAction = .dontCare
-        pass.depthAttachment.clearDepth = 1
+        pass.depthAttachment.clearDepth = 0
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0.095, 0.106, 0.125, 1)
         pass.colorAttachments[0].loadAction = .clear
         guard let enc = command.makeRenderCommandEncoder(descriptor: pass) else { throw ViewportError.pass }
@@ -186,7 +188,7 @@ public final class MetalViewport {
         let constants: [Row] =
             [
                 Row(camera.eye, 0), Row(camera.right, scale * Float(h) / Float(w)),
-                Row(camera.vertical, scale), Row(camera.forward, 0.003),
+                Row(camera.vertical, scale), Row(camera.forward, 0.0001),
             ] + lamps
         constants.withUnsafeBytes { bytes in
             if let data = bytes.baseAddress {

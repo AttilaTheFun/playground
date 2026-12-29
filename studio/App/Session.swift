@@ -30,10 +30,41 @@ enum Tool: String, CaseIterable {
 final class Session {
     var editor: Editor
     var camera: Camera
+    var followingCamera = false
+    var hasCameraTrack: Bool { editor.document.animation?.camera != nil }
     var tool: Tool = .orbit
     var showingCode = false
+    var software = false
+    var filmGate = false
+    var exporting = false
+    var usesHardware: Bool { hasGPU && !software }
+    var hasProfile: Bool {
+        guard case .vase = scene.node(at: live.path)?.geometry else { return false }
+        return true
+    }
+    var hasPhysics: Bool { scene.roots.contains { $0.component(RigidBody.type) != nil } }
+    private var fallingStudy: Bool {
+        scene.name == "The falling vase" && hasProfile && scene.node(at: "counter") != nil
+            && scene.node(at: live.path)?.component(RigidBody.type) != nil
+            && !scene.roots.contains { $0.component(Launch.type) != nil }
+    }
+    var physicsLabel: String {
+        guard let vase = scene.node(at: live.path), Durability(node: vase) != nil else { return "Physics" }
+        guard let current = presented.node(at: live.path), let state = Durability(node: current) else {
+            return "Broken"
+        }
+        return "Health " + number(state.remaining, decimals: 1) + " / " + number(state.health, decimals: 1)
+    }
+    var hasTimeline: Bool { hasPhysics || editor.document.animation != nil }
+    var presented: Scene
     var versions: [String] = []
     var currentVersion: String?
+    var savedRevision: UInt64 = 0
+    var savedRadius = LiveVase.defaultSource
+    var savedFinish = Session.defaultFinish
+    var isDirty: Bool {
+        editor.revision != savedRevision || source != savedRadius || finishSource != savedFinish
+    }
     var versionTitles: [String: String] = [:]
     var status = ""
     var failure = ""
@@ -59,6 +90,16 @@ final class Session {
         """
     var editingFinish = false
     var finishDiagnostic: String?
+    var blockedFinish: String?
+    var blockedProfile: String?
+    var finishApproved: Bool {
+        hasCompiler && (editor.document.sources["Finish.swift"] ?? Self.defaultFinish) != blockedFinish
+    }
+    var inputGesture: UInt64 = 0
+    func endSliderGesture() {
+        inputGesture &+= 1
+        editor.endGesture()
+    }
     var finishSource = Session.defaultFinish
     var source = LiveVase.defaultSource
     var code: String {
@@ -79,15 +120,20 @@ final class Session {
     @ObservationIgnored private var drag: Handle?
     @ObservationIgnored private var dragPath: String?
 
-    init() throws {
-        let source = LiveVase.defaultSource
+    static func study() throws -> Document {
         var scene = Countertop.scene()
         scene.camera = Countertop.camera(tick: 0)
         try scene.edit("vase") { $0.name = "Lagoon vase" }
-        var editor = try Editor(
-            Document(scene, sources: ["Radius.swift": source, "Finish.swift": Self.defaultFinish]))
+        return Document(
+            scene, sources: ["Radius.swift": LiveVase.defaultSource, "Finish.swift": Self.defaultFinish])
+    }
+
+    init() throws {
+        var editor = try Editor(Self.study())
+        let scene = editor.document.scene
         try editor.select("vase")
         self.editor = editor
+        presented = scene
         camera = scene.camera
         frame = try Frame(scene)
     }
@@ -109,16 +155,18 @@ final class Session {
         let tick = Int((elapsed * 120).rounded())
         if let clip = editor.document.animation {
             shown = try clip.pose(shown, at: elapsed)
-        } else if tick > 0, let vase = scene.node(at: "vase"), vase.component(RigidBody.type) != nil {
+            if followingCamera && clip.camera != nil { camera = shown.camera }
+        } else if tick > 0, hasPhysics {
             if simulation == nil || (simulation?.tick ?? 0) > tick {
                 var world = try PhysicsWorld(shown, systems: [FractureSystem()])
-                try world.applyImpulse([1.25, 0, 0], to: "vase")
+                if fallingStudy { try world.applyImpulse([1.25, 0, 0], to: "vase") }
                 simulation = world
             }
             while let t = simulation?.tick, t < tick { try simulation?.step() }
             if let world = simulation { shown = world.scene }
         }
         frame = try Frame(shown, cache: &cache)
+        presented = shown
         index = nil
         invalidated &+= 1
     }
@@ -151,11 +199,24 @@ final class Session {
     }
 
     func focus(aspect: Float) {
-        if let path, let next = frame.focus(path, from: camera, aspect: aspect) { camera = next }
+        if let path, let next = frame.focus(path, from: camera, aspect: aspect) {
+            followingCamera = false
+            camera = next
+        }
     }
 
-    func resetView() { camera = scene.camera }
-    func zoom(_ factor: Float) { camera = camera.dolly(factor) }
+    func toggleCamera() {
+        followingCamera.toggle()
+        if followingCamera { camera = presented.camera }
+    }
+    func resetView() {
+        followingCamera = hasCameraTrack
+        camera = followingCamera ? presented.camera : scene.camera
+    }
+    func zoom(_ factor: Float) {
+        followingCamera = false
+        camera = camera.dolly(factor)
+    }
 
     func navigate(start: Point2, delta: Point2, viewport: Point2, finished: Bool) {
         guard viewport.x > 1, viewport.y > 1 else { return }
@@ -180,6 +241,7 @@ final class Session {
             return
         }
         if navigation == nil { navigation = camera }
+        followingCamera = false
         guard let begin = navigation else { return }
         let amount = delta / viewport.y
         camera = tool == .pan ? begin.pan(amount) : begin.orbit(amount)
@@ -225,13 +287,18 @@ final class Session {
 
     var frozenProfile: Bool {
         if let active = live.active, path == live.path {
-            return !hasCompiler && active.request.source != LiveVase.defaultSource
+            return (!hasCompiler || blockedProfile == active.request.source)
+                && active.request.source != LiveVase.defaultSource
         }
         return false
     }
 
     func set(_ key: String, to value: Float) {
         guard let path else { return }
+        if key.hasPrefix("system.Shaker.FinishInputs.") {
+            setInput(key, value)
+            return
+        }
         if frozenProfile && key.hasPrefix("geometry.") { return }
         change(.set(path: path, field: key, value: value), group: path + "/" + key)
         if path == live.path && key.hasPrefix("geometry.") && live.active != nil {
@@ -249,7 +316,7 @@ final class Session {
                 finishDiagnostic = nil
                 status = "Restored vase finish"
             }
-            syncCodeHistory(previous: previous)
+            try syncCodeHistory(previous: previous)
             simulation = nil
             try refresh()
         }
@@ -266,7 +333,7 @@ final class Session {
     func seek(_ seconds: Float, manual: Bool = true) {
         if manual { playing = false }
         elapsed = min(duration, max(0, seconds))
-        if editor.document.animation == nil {
+        if fallingStudy && editor.document.animation == nil {
             camera = elapsed == 0 ? scene.camera : Countertop.camera(tick: Int(elapsed * 120))
         }
         attempt { try refresh() }
@@ -289,8 +356,11 @@ final class Session {
         let delta = now - lastUpdate
         guard delta >= 1 / 60.0 else { return }
         lastUpdate = now
-        let speed: Float = editor.document.animation == nil ? 0.32 : 1
-        seek(elapsed + min(Float(delta), 0.10) * speed, manual: false)
+        // A keyframed pose is independent of the previous frame. Keep
+        // the clock running even if the GPU skipped a frame. The impact
+        // demonstration uses slow motion and bounded fixed-step catch-up.
+        let increment = editor.document.animation == nil ? min(Float(delta), 0.10) * 0.32 : Float(delta)
+        seek(elapsed + increment, manual: false)
         if elapsed >= duration { playing = false }
     }
 }

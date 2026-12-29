@@ -159,6 +159,7 @@ public enum Geometry: Hashable, Codable, Sendable {
     case lathe(profile: [Point2], segments: Int = 48, smooth: Bool = true)
     case extrude(contour: [Point2], depth: Float)
     case tube(path: [Vector3], radius: Float, sides: Int = 12, splineSteps: Int = 1)
+    case spurGear(SpurGear)
     case vase(Vase)
     case sector(section: [Point2], start: Int, count: Int, divisions: Int)
 
@@ -178,6 +179,7 @@ public enum Geometry: Hashable, Codable, Sendable {
             return try .tube(path: Mesh.spline(path, steps: steps), radius: radius, sides: sides)
         case .sector(let points, let start, let count, let divisions):
             return try .sector(section: points, start: start, count: count, divisions: divisions)
+        case .spurGear(let wheel): return try wheel.mesh()
         case .vase(let vase):
             let section = try vase.resolvedProfile()
             return try .lathe(profile: section, segments: Int(vase.segments))

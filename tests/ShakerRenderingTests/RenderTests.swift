@@ -97,3 +97,26 @@ private func stage() -> Scene {
         Handle(axis: 1, tool: .scale, node: .identity, parent: parent, camera: c, viewport: [800, 600]))
     #expect(scale.applying([0, 10000]).scale.y > 0)
 }
+
+@Test func thinLensAndPinhole() async throws {
+    let frame = try Frame(stage())
+    var settings = RenderOptions(width: 48, height: 40, samples: 12, bounces: 0, workers: 1)
+    let renderer = try Renderer(frame, options: settings)
+    let sharp = try await renderer.render()
+    var camera = frame.camera
+    camera.apertureRadius = 0
+    #expect(try await renderer.render(camera: camera) == sharp)
+    camera.apertureRadius = 0.19
+    let defocused = try await renderer.render(camera: camera)
+    #expect(defocused != sharp)
+    camera.focusDistance = 2.5
+    let focused = try await renderer.render(camera: camera)
+    #expect(focused != defocused)
+    settings.workers = 3
+    #expect(try await Renderer(frame, options: settings).render(camera: camera) == focused)
+    camera.focusDistance = 0
+    #expect(!camera.isValid)
+    camera.focusDistance = nil
+    camera.apertureRadius = -.infinity
+    #expect(!camera.isValid)
+}

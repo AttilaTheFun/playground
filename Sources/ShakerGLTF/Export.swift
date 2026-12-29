@@ -12,15 +12,27 @@ public enum GLTF {
         let frame = try Frame(scene)
         if let animation { try animation.validate(for: scene) }
         var writer = Writer()
+        try writer.measureColors(frame.objects)
         let instances = Dictionary(uniqueKeysWithValues: frame.objects.map { ($0.path, $0) })
         var roots = try writer.visit(scene.roots, prefix: "", instances: instances)
-        let c = scene.camera
+        var animatedCamera: Int?
         var cameras: [CameraRecord] = []
         if includeCamera {
             roots.append(writer.nodes.count)
-            let matrix =
-                c.right.triple + [0] + c.vertical.triple + [0] + (-c.forward).triple + [0] + c.eye.triple + [1]
-            writer.nodes.append(ObjectRecord(name: "Camera", matrix: matrix, camera: 0))
+            let c = try animation?.camera?.sample(at: 0) ?? scene.camera
+            if let track = animation?.camera {
+                guard track.keys.allSatisfy({ $0.camera.verticalFOV == c.verticalFOV }) else {
+                    throw GLTFError.unsupportedTrack("camera.verticalFOV")
+                }
+                animatedCamera = writer.nodes.count
+                writer.nodes.append(
+                    ObjectRecord(
+                        name: "Camera", translation: c.eye.triple, rotation: c.orientation.xyzw, camera: 0))
+            } else {
+                let matrix =
+                    c.right.triple + [0] + c.vertical.triple + [0] + (-c.forward).triple + [0] + c.eye.triple + [1]
+                writer.nodes.append(ObjectRecord(name: "Camera", matrix: matrix, camera: 0))
+            }
             cameras.append(CameraRecord(perspective: ["yfov": c.verticalFOV, "znear": 0.001]))
         }
         guard !roots.isEmpty else { throw SceneError.invalidDocument }
@@ -31,8 +43,12 @@ public enum GLTF {
             result.extensionsUsed = [lightsKey]
             result.extensions = [lightsKey: ["lights": writer.lights]]
         }
-        if let animation, !animation.tracks.isEmpty {
-            result.animations = [try writer.animation(animation, scene: scene)]
+        if let animation, !animation.tracks.isEmpty || animatedCamera != nil {
+            var record = try writer.animation(animation, scene: scene)
+            if let index = animatedCamera, let track = animation.camera {
+                try writer.addCamera(track, duration: animation.duration, index: index, to: &record)
+            }
+            result.animations = [record]
         }
         if !writer.meshes.isEmpty {
             result.meshes = writer.meshes
@@ -59,6 +75,28 @@ struct Writer {
     private var primitives: [MeshKey: Primitive] = [:]
     private var painted: [MeshKey: [Material: Int]] = [:]
     private var paints: [Material: Int] = [:]
+    private var peaks: [Material: Vector3] = [:]
+
+    // glTF multiplies vertex colors by the material factor. Keep the hue
+    // visible even in readers that only support material factors. A material
+    // can span many meshes, so measure each distinct paint/shape pair once.
+    mutating func measureColors(_ objects: [Instance]) throws {
+        var seen: [MeshKey: Set<Material>] = [:]
+        for object in objects {
+            let paint = object.material
+            guard paint.pattern != .solid || !paint.layers.isEmpty,
+                seen[object.key, default: []].insert(paint).inserted
+            else { continue }
+            var peak = peaks[paint] ?? .zero
+            for vertex in object.mesh.vertices {
+                let color = paint.sample(at: vertex.position, normal: vertex.normal).color
+                guard color.finite else { throw SceneError.invalidNode(object.path) }
+                let rgb = color.unitRange
+                peak = Vector3(max(peak.x, rgb.x), max(peak.y, rgb.y), max(peak.z, rgb.z))
+            }
+            peaks[paint] = peak
+        }
+    }
 
     mutating func visit(_ group: [Node], prefix: String, instances: [String: Instance]) throws -> [Int] {
         var result: [Int] = []
@@ -129,14 +167,15 @@ struct Writer {
             primitives[object.key] = primitive
         }
 
-        let bake = paint.pattern != .solid || !paint.layers.isEmpty
-        if bake {
+        if let peak = peaks[paint] {
+            var divisor = peak
+            for i in 0..<3 where divisor[i] == 0 { divisor[i] = 1 }
+            let scale = divisor
             primitive.attributes["COLOR_0"] = try binary.stream("VEC3", count: shape.vertices.count, target: 34962)
             { data in
                 for v in shape.vertices {
                     let sample = paint.sample(at: v.position, normal: v.normal)
-                    guard sample.color.finite else { throw SceneError.invalidNode(object.path) }
-                    data.vector(sample.color.unitRange)
+                    data.vector(sample.color.unitRange / scale)
                 }
             }
         }
@@ -144,7 +183,7 @@ struct Writer {
             primitive.material = saved
         } else {
             let s = paint.sample(at: .zero, normal: [0, 1, 0])
-            let rgb = bake ? Vector3.one : s.color
+            let rgb = peaks[paint] ?? s.color.unitRange
             let pbr = PBR(
                 baseColorFactor: rgb.triple + [s.opacity], metallicFactor: s.metallic, roughnessFactor: s.roughness
             )

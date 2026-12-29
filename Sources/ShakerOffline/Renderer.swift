@@ -167,6 +167,10 @@ public struct Renderer: Sendable {
         let u = camera.right * (aspect * h)
         let v = camera.vertical * h
         let forward = camera.forward
+        let lens = camera.apertureRadius ?? 0
+        let focus = camera.focusDistance ?? (camera.target - camera.eye).length
+        let right = camera.right
+        let vertical = camera.vertical
         var output: [UInt8] = []
         output.reserveCapacity(rows.count * width * 3)
         for y in rows {
@@ -180,7 +184,18 @@ public struct Renderer: Sendable {
                     let dy = options.samples == 1 ? 0.5 : phase - phase.rounded(.down)
                     let a = 2 * (Float(x) + dx) / Float(width) - 1
                     let b = 1 - 2 * (Float(y) + dy) / Float(height)
-                    let ray = Ray(camera.eye, forward + u * a + v * b)
+                    let direction = forward + u * a + v * b
+                    let ray: Ray
+                    if lens > 0 {
+                        // All points on the lens aim at the same point on
+                        // the plane perpendicular to the optical axis.
+                        let radius = lens * rng.uniform().squareRoot()
+                        let angle = 2 * Float.pi * rng.uniform()
+                        let shift = right * (radius * cos(angle)) + vertical * (radius * sin(angle))
+                        ray = Ray(camera.eye + shift, direction * focus - shift)
+                    } else {
+                        ray = Ray(camera.eye, direction)
+                    }
                     let value = radiance(ray, depth: options.bounces, rng: &rng)
                     for channel in 0..<3 { color[channel] += min(32, max(0, value[channel])) }
                 }
@@ -219,6 +234,13 @@ public struct Renderer: Sendable {
             for try await (rows, pixels) in group {
                 let low = rows.lowerBound * width * 3
                 rgb.replaceSubrange(low..<(low + pixels.count), with: pixels)
+                #if os(WASI)
+                    // In a single-threaded host, yield to the browser between
+                    // groups of scanlines so input and painting can proceed.
+                    if rows.lowerBound % 32 == 0 && width * height > 65_536 {
+                        try await Task.sleep(nanoseconds: 1_000_000)
+                    }
+                #endif
                 if start < height {
                     submit(start)
                     start += tile

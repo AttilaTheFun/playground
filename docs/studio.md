@@ -16,7 +16,7 @@ Open [localhost](http://127.0.0.1:8200/). Stop the server with Control-C. On a M
 1. Drag in Orbit or Pan. Click an object or a hierarchy row to select it. Focus frames the selection. Reset restores the camera.
 2. Pick Move, Rotate or Scale and drag a colored axis. A single undo rolls back that drag. Use the inspector to change the profile or finish.
 3. Press Play to apply an impulse to the vase, then scrub over the impact. Start restores the authored scene. Try increasing the mass, raising the breaking energy or removing the destruction component. See [physics limits](dynamics.md).
-4. Save writes a local version including the last built profile and its samples. Open replaces the working document and starts fresh undo history. Save before switching. Browser storage belongs to this site and can be cleared. The native app writes under Application Support/Shaker Studio.
+4. Save writes a local version with the last built profile and its samples. Unbuilt Swift drafts are stored separately in that same version. A dot beside the title marks unsaved changes. Opening a different scene saves edits first and starts fresh undo history. If saving fails, the current scene stays open. The native app also attempts to save edits under Application Support/Shaker Studio when the window closes. Browsers can prompt before leaving a modified scene but may skip the prompt, especially on mobile. Save explicitly and export important work to a file. Browser storage belongs to this site and can be cleared.
 
 The layout puts the viewport first. At 970 points the hierarchy and inspector fit side by side. Below 720 points use a wider window to access the inspector and local versions.
 
@@ -52,4 +52,30 @@ public func finish(_ node: Node) -> Node {
 
 Build, press Play, then Start. Remove the last call, build again and play. The vase falls intact. Undo restores both the earlier source and fracture behavior. A build always starts with the vase's current geometry and transform, the original lagoon glaze and no rigid body or brittle component. This makes repeated builds predictable. The inspector can adjust the resulting values until the next build.
 
-This compiler interface accepts a chain of calls on the node with literal arguments. Use oak or steel to choose a material, then varnished, scratched, dusty, dirty, rusty or wet with an optional amount from zero to one. Physical adds mass, bounce and friction. Destructible takes energy in joules and three to 32 slices per band. The host checks the version, selector, arguments, numeric ranges and document revision before installing the whole edit. The compiler cannot change selection, allocate Metal resources or modify the scene directly.
+The first compiler interface accepts a chain of calls on the node with literal arguments. Use oak or steel to choose a material, then varnished, scratched, dusty, dirty, rusty or wet with an optional amount from zero to one. Physical adds mass, bounce and friction. Destructible takes energy in joules and three to 32 slices per band. The host checks the version, selector, arguments, numeric ranges and document revision before installing the whole edit. The compiler cannot change selection, allocate Metal resources or modify the scene directly.
+
+### Drive modifiers from the inspector
+
+With the original Finish.swift showing, choose Inputs to load and build a second example. It requires version 2 of the compiler interface.
+
+```swift
+import ShakerScene
+import Physics
+import Destruction
+
+public func finish(_ node: Node, weight: Float, weathering: Float) -> Node {
+    node.steel().rusty(amount: weathering)
+        .physical(mass: weight)
+        .destructible(energy: 0.61, pieces: 9)
+}
+```
+
+The Swift inputs section exposes Weight and Weathering. The host passes a snapshot in that order to the compiled function on each change. Raising Weight changes how far the same impulse moves the vase. Weathering drives the amount of rust. Both values, the resulting appearance and the system components travel together through undo and project files. After a failed build the controls continue to use the last good source. Reopening a saved file restores its appearance. Build Finish.swift to enable its inputs again.
+
+## Moving between tools
+
+Use Open → Watch for [Meridian](meridian.md), an animated skeleton pocket watch. Choose Animated GLB to include the full clip.
+
+Use Open → Living room for the furnished interior. The 16∶9 button shows the camera framing used for the exported still. Choose Trace to see software shadows and Metal to return to hardware rendering. The software preview prioritizes speed and may show aliasing.
+
+Save keeps a version locally. Export → Project gives you a portable .shaker document for the [command line](automation.md). Export → GLB captures the visible pose, including simulated fragments, and PNG renders a 960 × 540 still. Use Open → Import to read a .shaker file from disk. It opens only after decoding and validating the scene. Source text in an imported document stays inert until you explicitly choose Build.

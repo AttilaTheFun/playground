@@ -29,7 +29,19 @@ public struct Archive: Sendable {
         let ms = Int64(Date().timeIntervalSince1970 * 1000)
         let name = String(ms) + "-" + UUID().uuidString + ".shaker"
         let url = directory.appendingPathComponent(name)
-        try data.write(to: url)
+        guard data.count <= 64 * 1024 * 1024 else { throw SceneError.budgetExceeded }
+        // Publish only a complete document. Foundation's atomic writer can
+        // replace an existing destination, so use a private staging name.
+        let staging = directory.appendingPathComponent("." + UUID().uuidString + ".pending")
+        defer { try? fm.removeItem(at: staging) }
+        #if os(WASI)
+            // The browser filesystem supports same-directory rename but
+            // doesn't provide Foundation's atomic temporary-file writer.
+            try data.write(to: staging)
+        #else
+            try data.write(to: staging, options: .atomic)
+        #endif
+        try fm.moveItem(at: staging, to: url)
         return name
     }
 }
