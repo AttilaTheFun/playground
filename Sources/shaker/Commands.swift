@@ -16,7 +16,8 @@ struct Shaker: AsyncParsableCommand {
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            Create.self, Validate.self, Inspect.self, EditScene.self, Shoot.self, Simulate.self, Render.self,
+            Create.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
+            EditScene.self, Shoot.self, Simulate.self, Render.self,
             SequenceCommand.self, Export.self, Environment.self,
         ])
 }
@@ -313,5 +314,49 @@ private struct Export: ParsableCommand {
         let scene = try time.map { try document.pose(at: $0) } ?? document.scene
         try destination.write(
             GLTF.binary(scene, animation: time == nil ? document.animation : nil, includeCamera: !noCamera))
+    }
+}
+
+private struct CatalogCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "catalog", abstract: "List registered Swift assets, finishes, dimensions and example source.")
+    func run() throws { try report(Catalog.describe(Catalog.builtins)) }
+}
+
+private struct Place: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Place a Swift component on a surface.")
+    @OptionGroup var source: Source
+    @Argument(help: "Qualified symbol, for example Furniture.Chair.") var asset: String
+    @Option(help: "Root identifier. Defaults to a fresh ID.") var id: String?
+    @Option(help: "Style identifier from the catalog.") var style: String?
+    @Option(help: "Bottom centre of the model in metres, x,y,z.") var at = "0,0,0"
+    @Option(help: "Rotation around vertical in degrees.") var yaw: Float = 0
+    @Option(help: "Uniform scale.") var scale: Float = 1
+    @OptionGroup var destination: Destination
+    func run() throws {
+        let xyz = at.split(separator: ",", omittingEmptySubsequences: false)
+        guard xyz.count == 3, let x = Float(xyz[0]), let y = Float(xyz[1]), let z = Float(xyz[2])
+        else { throw ValidationError("Supply --at x,y,z.") }
+        var doc = try source.open()
+        let node = try Catalog.place(
+            Catalog.builtins.asset(asset), in: doc.scene, at: [x, y, z], id: id, style: style,
+            yaw: yaw * .pi / 180, scale: scale)
+        try Edit.add(parent: nil, node: node).apply(to: &doc)
+        try destination.save(doc.encoded())
+        try report(["output": destination.output, "path": node.id])
+    }
+}
+
+private struct Restyle: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Change the default finish of a placed component.")
+    @OptionGroup var source: Source
+    @Option var path: String
+    @Option var style: String
+    @OptionGroup var destination: Destination
+    func run() throws {
+        var doc = try source.open()
+        guard let node = doc.scene.node(at: path) else { throw SceneError.missingNode(path) }
+        try Catalog.restyle(node, path: path, style: style, in: Catalog.builtins).apply(to: &doc)
+        try destination.write(doc.encoded())
     }
 }

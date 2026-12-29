@@ -78,6 +78,7 @@ public enum Edit: Equatable, Codable, Sendable {
     case rename(path: String, name: String)
     case hide(path: String, hidden: Bool)
     case add(parent: String?, node: Node)
+    case replace(path: String, node: Node)
     case remove(path: String)
     case source(file: String, swift: String)
     case camera(Camera)
@@ -109,6 +110,11 @@ public enum Edit: Equatable, Codable, Sendable {
                 try document.scene.edit(parent) { $0.children.append(node) }
             } else {
                 document.scene.roots.append(node)
+            }
+        case .replace(let path, let node):
+            try document.scene.edit(path) { old in
+                guard old.id == node.id else { throw SceneError.invalidNode(node.id) }
+                old = node
             }
         case .remove(let path):
             guard let node = document.scene.node(at: path) else { throw SceneError.missingNode(path) }
@@ -176,6 +182,7 @@ public struct Editor: Sendable {
         // Scalar edits validate the vase parameters while changing them.
         if edits.contains(where: {
             if case .add = $0 { return true }
+            if case .replace = $0 { return true }
             return false
         }) {
             try next.preflight()

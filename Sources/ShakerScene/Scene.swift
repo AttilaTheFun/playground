@@ -88,6 +88,7 @@ public struct Node: Codable, Equatable, Model {
     public var material: Material
     public var light: Light?
     public var components: [Component] = []
+    public var asset: AssetReference?
     public var children: [Node]
     public var hidden = false
     public var node: Node { self }

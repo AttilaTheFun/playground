@@ -126,3 +126,39 @@ import Testing
     let repeatRun = try Simulation(doc.scene, steps: 80)
     #expect(result.scene == repeatRun.scene)
 }
+
+@Test func catalogRegistrationAndInstanceEditing() throws {
+    let library = try Catalog.builtins
+    let assets = try Catalog.describe(library)
+    #expect(assets.count == 12)
+    #expect(assets.allSatisfy { $0.meshes > 0 && $0.triangles > 0 })
+    let chair = try library.asset("Furniture.Chair")
+    #expect(throws: SceneError.self) { try ModelLibrary([chair, chair]) }
+    var editor = try Editor(Template.atelier.document())
+    let first = try Catalog.place(chair, in: editor.document.scene, at: [1, 2, 3], yaw: 0.6)
+    try editor.apply([.add(parent: nil, node: first)])
+    try editor.select(first.id)
+    let repeatChair = try Catalog.place(chair, in: editor.document.scene, at: [3, 0, 0])
+    #expect(repeatChair.id == "chair-2")
+    #expect(throws: SceneError.duplicateID("chair")) {
+        try Catalog.place(chair, in: editor.document.scene, at: .zero, id: "chair")
+    }
+    let old = try #require(editor.document.scene.node(at: "chair/seat"))
+    try editor.apply([.set(path: "chair/seat", field: "material.roughness", value: 0.11)])
+    let adjusted = try #require(editor.selected)
+    try editor.apply([Catalog.restyle(adjusted, path: first.id, style: "flax", in: library)])
+    #expect(editor.selected?.asset?.style == "flax")
+    #expect(editor.selected?.transform == first.transform)
+    #expect(editor.document.scene.node(at: "chair/seat")?.material.name == old.material.name)
+    #expect(editor.document.scene.node(at: "chair/seat")?.material.base.roughness == 0.11)
+    #expect(editor.document.scene.node(at: "chair/left/foreleg")?.material.name == "Oak")
+    let placed = try Document.read(editor.document.encoded())
+    #expect(placed == editor.document)
+    let state = try Inspection(placed.scene)
+    let y = state.items.filter { $0.path.hasPrefix("chair/") }.compactMap { $0.worldBounds?.minimum.y }.min()
+    #expect(try abs(#require(y) - 2) < 1e-5)
+    editor.undo()
+    #expect(editor.selected == adjusted)
+    editor.redo()
+    #expect(editor.document == placed)
+}
