@@ -40,6 +40,18 @@ async function check() {
     await page.goto(base + "app/?viewport=cpu" + (scenes ? "&scenes=swift" : ""));
     await item("Counter").waitFor();
     await enter();
+    await item("Paint").click();
+    await item("Steel").click();
+    await item("+ Rust").click();
+    await item("+ Wet").click();
+    await item("↓").click();
+    const layers = () => page.getByText(/^(rust|wet)$/).allTextContents();
+    await page.getByText(/^(rust|wet)$/).first().and(page.getByText("wet", { exact: true })).waitFor();
+    assert.deepEqual(await layers(), ["wet", "rust"]);
+    await item("↶").click();
+    await page.getByText(/^(rust|wet)$/).first().and(page.getByText("rust", { exact: true })).waitFor();
+    assert.deepEqual(await layers(), ["rust", "wet"]);
+    await item("Object").click();
     await item("Create clip").click();
     await item("Key camera").click();
     await item("1 key").waitFor();

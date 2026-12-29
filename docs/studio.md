@@ -174,3 +174,21 @@ Run `node tests/e2e/studio.cjs /path/to/site --scenes` with Playwright and Chrom
 **Export → PNG** uses the fast 960 × 540 preview. **Export → Path trace** lets you set image height, samples per pixel and bounce count for a 16:9 image. Start with 270 lines and four samples. Raise the samples to reduce grain and the bounces for more indirect light. Light comes from lamps, luminous surfaces and the sky. The renderer uses the CPU, including in the browser.
 
 The render uses the camera and visible pose at the moment you choose **Render PNG**. The export button shows the completed percentage. Press it to cancel before the download or save dialog. Opening a different document also cancels an unfinished export. See [rendering](rendering.md) for headless commands and limitations.
+
+### Paint and layer finishes
+
+Select a mesh and choose **Paint** at the top of the inspector. Try **Steel → + Rust → + Wet → + Dirt**. Finishes run from top to bottom. Move dirt above wetness to wet the grime, or below it to cover the wet surface. Arrows change the order, and each amount is independently editable. Changing the base material keeps these layers. Choose **Object** to return to the normal controls.
+
+Animation tracks follow their layer when you move it. Remove the keys on an animated layer before deleting it. A Swift finish function can overwrite hand-edited materials the next time it runs. Emission lights nearby objects when using **Export → Path trace**.
+
+The equivalent document edits for an initially uncoated vase are
+
+```json
+[
+  {"finish":{"path":"vase","change":{"append":{"_0":{"finish":"rust","amount":0.55}}}}},
+  {"finish":{"path":"vase","change":{"append":{"_0":{"finish":"wet","amount":1}}}}},
+  {"finish":{"path":"vase","change":{"append":{"_0":{"finish":"dirt","amount":0.5}}}}},
+  {"finish":{"path":"vase","change":{"move":{"from":2,"to":1}}}}
+]
+```
+
