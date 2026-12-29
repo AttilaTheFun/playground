@@ -42,8 +42,8 @@ eight Wasm values. Keep field order stable across edits.
 
 ## Prepare a private test site
 
-Use the browser reactor built from FTLS commit
-`2e3e965f24fece7605bed2652adff454a913eccc` with Swift 6.4.2 and matching
+Use the browser reactor built from the FTLS revision in
+[ftls.json](../web/remix/ftls.json) with Swift 6.4.2 and matching
 WASI SDK. From that checkout run
 `swift Tools/BrowserWorker/Check.swift "$WASI_ROOT" --stage "$BUNDLE"`
 with Playwright Core and Chromium installed. Then from Shaker, with SITE
@@ -58,11 +58,13 @@ node tests/remix/Player.cjs "$SITE"
 ```
 
 Use the matching Swift runtime license from the toolchain. The reactor
-hash must match the pin in runtime.js. The site needs HTTPS or loopback
+hash must match the reactor hash in ftls.json. The site needs HTTPS or loopback
 and ordinary static file serving with JavaScript and CSS content types.
 The Chromium test serves a temporary local site, checks the shared link
 in a second tab, and reports bytes transferred and time from navigation
-to the first rendered playable state. It never publishes.
+to the first rendered playable state. Set `SHAKER_CLI` to the absolute path
+of a game-enabled Shaker binary to compare a 90-frame replay with the
+native host. The test never publishes.
 
 ## Isolation and limits
 

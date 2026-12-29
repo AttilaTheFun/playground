@@ -11,7 +11,7 @@ async function exercise() {
     const files = new Map();
     const types = {
         "index.html":"text/html", "player.css":"text/css", "Main.swift":"text/plain",
-        "ftls.wasm":"application/wasm", "runtime.js":"text/javascript", "player.js":"text/javascript"
+        "ftls.json":"application/json", "ftls.wasm":"application/wasm", "runtime.js":"text/javascript", "player.js":"text/javascript"
     };
     for (const name in types)
         files.set(name, gzipSync(fs.readFileSync(path.join(process.argv[2], name))));
@@ -53,13 +53,13 @@ async function exercise() {
         const page = await open(base);
         const original = await page.inputValue("#code");
         // Exercise the actual runtime boundaries independently of compiler diagnostics.
-        const rejected = await page.evaluate(async () => {
+        const rejected = await page.evaluate(async cases => {
             const {gameWorker,validateFrame} = await import("./runtime.js");
             const url = URL.createObjectURL(new Blob(["("+gameWorker.toString()+")()"],{type:"text/javascript"}));
             const worker = new Worker(url);
             const results = [];
             try {
-                for (const suffix of [[2,1,0],[5,1,0],[4,1,0],[8,1,0],[0,1,0],[1,128]]) {
+                for (const suffix of cases.sections) {
                     const wasm = new Uint8Array([0,97,115,109,1,0,0,0,...suffix]);
                     const response = await new Promise((resolve,reject) => {
                         worker.onmessage = e => resolve(e.data);
@@ -69,17 +69,43 @@ async function exercise() {
                     results.push(response.error);
                 }
             } finally { worker.terminate(); URL.revokeObjectURL(url); }
-            for (const frame of [
-                Float32Array.of(1,0,NaN,0,1,1,0,0),new Float32Array(4104),
-                Float32Array.of(2,0,0,0,-1,1,0,0),Float32Array.of(4,0,0,0,1,1,0,0)
-            ]) {
-                try { validateFrame({state:Array(8).fill(0),frame}); results.push("accepted"); }
+            const numbers = values => values.map(x => x === null ? NaN : x);
+            const zero = Array(8).fill(0);
+            const frames = [
+                ...cases.marks.map(mark => ({state:zero,frame:new Float32Array(numbers(mark))})),
+                ...cases.states.map(state => ({state:numbers(state),frame:new Float32Array()})),
+                {state:zero,frame:new Float32Array(Array(cases.markCount).fill([1,0,0,0,1,1,0,0]).flat())}
+            ];
+            for (const frame of frames) {
+                try { validateFrame(frame); results.push("accepted"); }
                 catch (error) { results.push(error.message); }
             }
             return results;
-        });
+        }, require("./Refusals.json"));
         assert.deepEqual(rejected,[...Array(5).fill("Unsupported module section"),"Invalid section length",
-            "Invalid coordinate","Invalid game frame","Invalid radius","Invalid shape"]);
+            "Incomplete module","Invalid coordinate","Invalid radius","Invalid shape","Invalid shape",
+            "Invalid shape","Invalid coordinate",...Array(6).fill("Invalid game frame")]);
+
+        // Compare logical drawing commands before the different rasterizers run.
+        if (process.env.SHAKER_CLI) {
+            const {execFileSync} = require("node:child_process");
+            const native = JSON.parse(execFileSync(process.env.SHAKER_CLI,
+                ["run",path.resolve(process.argv[2],"Main.swift"),"--start","--frames","90","--x","180"]));
+            const probe = await mobile.newPage();
+            await probe.goto(base + "Main.swift");
+            const replay = await probe.evaluate(async source => {
+                const {Player} = await import("./runtime.js");
+                const player = new Player();
+                await player.build(source);
+                let result = await player.tick(0,180,2);
+                for (let i=0;i<90;i++) result = await player.tick(1/60,180,1);
+                return {state:result.state,frame:Array.from(result.frame)};
+            }, original);
+            await probe.close();
+            assert.deepEqual(native.state.map(Math.fround), replay.state);
+            assert.deepEqual(native.marks.flat().map(Math.fround), replay.frame);
+            console.log("Matched native state and %d marks after 90 frames",native.marks.length);
+        }
         const submit = async source => {
             await page.fill("#code",source);
             await page.tap("#run");

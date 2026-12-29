@@ -1,11 +1,12 @@
 // Only the host supplies executable JavaScript. User Swift and render data
 // cross the opaque frame boundary as structured messages on a private port.
-const compilerHash = "2ad380377f8a6c7d6c9f8da203420fa666596defa796b8d41e8220f43076006b";
 const sourceLimit = 65536;
 
 export async function loadCompiler() {
-    const response = await fetch("./ftls.wasm", {credentials:"omit", referrerPolicy:"no-referrer"});
-    if (!response.ok) throw Error("Could not load FTLS");
+    const options = {credentials:"omit", referrerPolicy:"no-referrer", redirect:"error"};
+    const [pin,response] = await Promise.all([fetch("./ftls.json", options),fetch("./ftls.wasm", options)]);
+    if (!pin.ok || !response.ok) throw Error("Could not load FTLS");
+    const {reactorSHA256:compilerHash} = await pin.json();
     const bytes = await response.arrayBuffer();
     const hash = await crypto.subtle.digest("SHA-256", bytes);
     if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash)
