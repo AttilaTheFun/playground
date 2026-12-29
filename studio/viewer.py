@@ -14,13 +14,18 @@ with zipfile.ZipFile(site / "player.zip", "w") as bundle:
         name = file.relative_to(source).as_posix() if file != license_file else "Shaker-LICENSE.txt"
         data = file.read_bytes()
         if name == "index.html":
-            assert b'data-player="studio"' in data
-            data = data.replace(b'data-player="studio"', b'data-player="preview"').replace(b"Shaker Studio", b"Shaker Viewer")
+            # Only change the mode on the HTML element. The stylesheet also
+            # uses data-player="studio" to exempt the source editor from touch rules.
+            marker = b'<html lang="en" data-player="studio">'
+            if marker not in data:
+                raise ValueError("Missing editor mode")
+            data = data.replace(marker, marker.replace(b"studio", b"preview"), 1)
+            data = data.replace(b"Shaker Studio", b"Shaker Viewer")
         dest = site / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
         if name == "index.html":
-            data = data.replace(b'data-player="preview"', b'data-player="published"')
+            data = data.replace(b'data-player="preview"', b'data-player="published"', 1)
         info = zipfile.ZipInfo(name)
         info.external_attr = 0o100644 << 16
         info.compress_type = zipfile.ZIP_DEFLATED

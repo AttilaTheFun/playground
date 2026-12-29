@@ -31,6 +31,8 @@ async function main() {
     };
     await page.goto(base + "view/?scene=watch&frame=portrait&viewport=cpu");
     await item("Play").waitFor();
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).touchAction), "none");
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).userSelect), "none");
     for (const label of ["3D Studio", "Projects", "Inspector", "Export"]) assert.equal(await item(label).count(),0);
     await page.touchscreen.tap(190, 410);
     await item("Pause").waitFor();
