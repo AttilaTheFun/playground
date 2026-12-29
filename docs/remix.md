@@ -1,0 +1,85 @@
+# Slalom, a Swift source player experiment
+
+Open the player on a phone or desktop. Start a run and steer between the
+flags by dragging over the slope or holding an arrow key. Clear the first
+gate, tap **Remix**, change the return value of `gateWidth()` from 92 to
+240 and tap **Run**. The second gate is now wide enough to clear without
+steering. The score survives. A syntax error leaves the last working build
+available through **Play**.
+
+**View Source** opens a read-only copy. **Save** downloads Main.swift and
+**Open** lets you load a local file for review. **Share** previews the
+running source before copying or sending a link. The link contains the
+complete gzip-compressed Swift file in its URL fragment. Anyone with the
+link can read it. Keep private information out of it, and save a file for
+anything you need to keep. Some messaging services truncate long URLs.
+The server receives the path, while the browser decodes the fragment.
+Reloading the original link starts from the original source.
+
+## Scope
+
+This is a standalone prototype with one game interface. It compiles Swift
+with FTLS in the browser. It does not load swift-frontend, LLVM or a
+compilation service. The game in [Main.swift](../Examples/Slalom/Main.swift)
+defines the physics, controls, collision rules, score and drawing commands.
+The web shell paints those commands on Canvas 2D. The title and controls
+belong to this example. Full SwiftUI projects, local package dependencies
+and external assets need other hosts.
+
+The versioned entry point `shakerV1() -> Float` returns 1. For this experiment
+the pinned FTLS build flattens a Swift record of eight Float fields to
+eight Wasm values. Keep field order stable across edits.
+
+* `step` receives the previous eight numbers, elapsed seconds since the last
+  tick, horizontal input in canvas coordinates and a button value (0 up,
+  1 held, 2 start). It returns the next eight numbers. Slot 0 is the phase
+  (0 ready, 1 playing, 2 finished) and slot 1 is the score.
+* `draw` receives that state and a zero-based index. It returns eight
+  numbers defining one shape, starting with a kind and 24-bit RGB color.
+  Rectangles (1) use origin and size, ellipses (2) center and radii, and
+  triangles (3) three vertices. A zero kind terminates the list. Coordinates
+  refer to a 360 by 600 canvas.
+
+## Prepare a private test site
+
+Use the browser reactor built from FTLS commit
+`8dda99051210c77a05cf6710650bfd1868f42553` with Swift 6.4.2 and matching
+WASI SDK. From that checkout run
+`swift Tools/BrowserWorker/Check.swift "$WASI_ROOT" --stage "$BUNDLE"`
+with Playwright Core and Chromium installed. Then from Shaker, with SITE
+set to a new directory outside the checkout, run
+
+```sh
+mkdir "$SITE"
+cp web/remix/* Examples/Slalom/Main.swift LICENSE "$BUNDLE/ftls.wasm" "$SITE/"
+cp "$FTLS/LICENSE" "$SITE/FTLS-LICENSE.txt"
+cp "$SWIFT_LICENSE" "$SITE/Swift-LICENSE.txt"
+node tests/remix/Player.cjs "$SITE"
+```
+
+Use the matching Swift runtime license from the toolchain. The reactor
+hash must match the pin in runtime.js. The site needs HTTPS or loopback
+and ordinary static file serving with JavaScript and CSS content types.
+The Chromium test serves a temporary local site, checks the shared link
+in a second tab, and reports bytes transferred and time from navigation
+to the first rendered playable state. It never publishes.
+
+## Isolation and limits
+
+The parent accepts at most 64 KiB of UTF-8 source. A remote reference
+must be a pinned `#gist=ID/REVISION` with a complete Main.swift in the
+GitHub API response. Remote fetches omit credentials and disallow
+redirects. Source text is never interpolated into executable script or
+HTML. The compiler bytes are checked on every load. The loader adds a
+128 MiB memory maximum to this exact reactor before instantiation.
+
+The compiler and game each run in a Worker inside a separate sandboxed
+frame with an opaque origin, a restrictive content policy and a private
+message port. The guest has no imports, memory, table, filesystem or
+network. A fresh instance each frame resets its fuel. The parent accepts
+only bounded numeric frames, with at most 512 marks. A candidate must
+draw a valid frame before it can replace the active module. A later trap
+pauses the game. The editor remains available.
+
+Keep this experiment separate from signed-in pages until deployment,
+native isolation and device testing are complete.

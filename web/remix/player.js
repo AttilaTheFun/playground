@@ -1,0 +1,264 @@
+import {Player} from "./runtime.js";
+
+const el = id => document.getElementById(id);
+const canvas = document.querySelector("canvas");
+const context = canvas.getContext("2d");
+const player = new Player();
+const code = el("code");
+const utf8 = new TextDecoder("utf-8",{fatal:true});
+const bytes = text => new TextEncoder().encode(text);
+const parameters = new URLSearchParams(location.hash.slice(1));
+let runningSource, remix = false, playing = false, ready = false;
+let pointer = 180, down = 0, starting = false, key = 0, last = 0, phase = 0;
+let busy = false;
+let nextFrame;
+
+async function readLimited(stream, limit) {
+    const reader = stream.getReader();
+    const buffer = new Uint8Array(limit);
+    let used = 0;
+    try {
+        for (;;) {
+            const {done,value} = await reader.read();
+            if (done) break;
+            if (used + value.length > limit) throw Error("Link exceeds the size limit");
+            buffer.set(value,used);
+            used += value.length;
+        }
+        return utf8.decode(buffer.subarray(0,used));
+    } finally { await reader.cancel(); }
+}
+
+async function loadProject() {
+    if (parameters.has("swift")) {
+        const data = parameters.get("swift");
+        if (data.length > 90000 || !/^[\w-]+$/.test(data)) throw Error("Invalid source link");
+        const zipped = Uint8Array.from(atob(data.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
+        el("author").textContent = "Shared Swift · Unverified";
+        document.title = "Shared Swift · Shaker";
+        return readLimited(new Blob([zipped]).stream().pipeThrough(new DecompressionStream("gzip")),65536);
+    }
+    if (parameters.has("gist")) {
+        const id = parameters.get("gist");
+        if (!/^[a-f0-9]{5,64}\/[a-f0-9]{40}$/.test(id)) throw Error("A Gist ID and pinned revision are required");
+        const response = await fetch("https://api.github.com/gists/"+id, {credentials:"omit",redirect:"error"});
+        if (!response.ok) throw Error("Could not open this Gist ("+response.status+")");
+        const gist = JSON.parse(await readLimited(response.body,524288));
+        const file = gist.files?.["Main.swift"];
+        if (file?.truncated || typeof file?.content!=="string" || file.encoding==="base64")
+            throw Error("Use a Gist with a complete UTF-8 Main.swift file");
+        el("author").textContent = "Gist · @" + (gist.owner?.login ?? "unknown");
+        document.title = "Gist · Shaker";
+        return file.content;
+    }
+    if (location.hash) throw Error("Unknown project link");
+    const response = await fetch("./Main.swift", {credentials:"omit"});
+    if (!response.ok) throw Error("Missing Main.swift");
+    return readLimited(response.body,65536);
+}
+
+function paint({state,frame}) {
+    context.setTransform(2,0,0,2,0,0);
+    context.clearRect(0,0,360,600);
+    for (let i=0;i<frame.length;i+=8) {
+        const [kind,color,x,y,a,b,c,d] = frame.subarray(i,i+8);
+        context.fillStyle = "#"+color.toString(16).padStart(6,"0");
+        if (kind===1) context.fillRect(x,y,a,b);
+        else {
+            context.beginPath();
+            if (kind===2) context.ellipse(x,y,a,b,0,0,Math.PI*2);
+            else {context.moveTo(x,y);context.lineTo(a,b);context.lineTo(c,d);}
+            context.fill();
+        }
+    }
+    phase = state[0];
+    const score = state[1];
+    playing = phase===1;
+    el("hud").hidden = !playing;
+    el("score").textContent = String(score).padStart(2,"0");
+    el("intro").hidden = playing;
+    if (!playing) {
+        el("start").disabled = false;
+        el("start").textContent = phase===0 ? "Start run" : "Try again";
+        el("hint").textContent = phase===0 ? "Drag to ski between the flags" :
+            score+" "+(score===1 ? "gate" : "gates")+" cleared";
+    }
+}
+
+function error(message) {
+    el("error").textContent = message;
+    el("error").hidden = !message;
+}
+
+function schedule() {
+    if (nextFrame === undefined && (playing || starting) && !busy && el("editor").hidden)
+        nextFrame = requestAnimationFrame(tick);
+}
+
+async function tick(now) {
+    nextFrame = undefined;
+    if (busy || !el("editor").hidden) return;
+    const dt = Math.min(0.04,Math.max(0,(now - last)/1000));
+    last = now;
+    if (key) pointer = Math.min(360, Math.max(0, pointer + key * 330 * dt));
+    const action = starting ? 2 : down || Math.abs(key);
+    starting = false;
+    try {
+        const result = await player.tick(dt,pointer,action);
+        if (result) paint(result);
+        schedule();
+    } catch (e) { error("Game paused. " + e.message); }
+}
+
+function resetInput() { down = key = 0; }
+function start() {
+    if (!ready || busy || playing) return;
+    last = performance.now();
+    pointer = 180;
+    starting = true;
+    schedule();
+}
+el("start").onclick = start;
+function steer(e) {
+    const rect = canvas.getBoundingClientRect();
+    pointer = Math.max(0,Math.min(360,360*(e.clientX-rect.left)/rect.width));
+}
+canvas.onpointerdown = e => {
+    if (!playing || !e.isPrimary) return;
+    canvas.setPointerCapture(e.pointerId);
+    down = 1;
+    steer(e);
+};
+canvas.onpointermove = e => { if (down && e.isPrimary) steer(e); };
+canvas.onlostpointercapture = resetInput;
+window.addEventListener("blur",resetInput);
+window.addEventListener("keydown",e => {
+    if (!el("editor").hidden || el("sharing").open) return;
+    if (e.key==="ArrowLeft" || e.key==="ArrowRight") {
+        e.preventDefault();
+        key = e.key==="ArrowLeft" ? -1 : 1;
+    }
+});
+window.addEventListener("keyup",e => { if (e.key==="ArrowLeft" || e.key==="ArrowRight") key=0; });
+
+function editor(show) {
+    el("editor").hidden = !show;
+    code.readOnly = !remix;
+    if (!show && ready) error("");
+    el("run").hidden = !remix;
+    resetInput();
+    if (!show) {last=performance.now(); schedule();}
+}
+el("source").onclick = () => editor(true);
+el("save").onclick = () => {
+    const anchor = document.createElement("a");
+    const url = URL.createObjectURL(new Blob([code.value],{type:"text/plain;charset=utf-8"}));
+    anchor.href = url;
+    anchor.download = "Main.swift";
+    anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(url), 60000);
+};
+el("open").onclick = () => el("file").click();
+el("file").onchange = async event => {
+    try {
+        const file = event.target.files[0];
+        if (!file) return;
+        event.target.value = "";
+        if (file.size > 65536) throw Error("Select a Swift file up to 64 KiB");
+        if (remix && !confirm("Replace your editable copy? Save it first if you want to keep it.")) return;
+        code.value = utf8.decode(await file.arrayBuffer());
+        el("remix").click();
+        el("author").textContent = "Local Swift";
+        el("share").disabled = true;
+        el("build").textContent = "Review and run";
+        error("");
+    } catch (e) { error(e.message); }
+};
+window.addEventListener("hashchange", () => location.reload());
+el("close").onclick = () => editor(false);
+el("remix").onclick = () => {
+    remix = true;
+    el("remix").textContent = "Edit Swift";
+    el("filename").textContent = "Main.swift";
+    el("author").textContent = "Your remix";
+    editor(true);
+    code.focus();
+    code.setSelectionRange(0,0);
+    code.scrollTop = 0;
+};
+code.oninput = () => {
+    el("share").disabled = code.value !== runningSource;
+    error("");
+};
+async function build() {
+    if (busy) return;
+    busy = true;
+    el("run").disabled = true;
+    code.readOnly = true;
+    error("");
+    const text = code.value;
+    el("build").textContent = "Compiling Swift…";
+    try {
+        const result = await player.build(text);
+        paint(result);
+        ready = true;
+        runningSource = text;
+        el("build").textContent = "FTLS · "+result.ms.toFixed(1)+" ms · "+result.size+" B Wasm";
+        el("share").disabled = code.value !== runningSource;
+        if (text === code.value) editor(false);
+        performance.mark("shaker:ready");
+    } catch (e) {
+        el("build").textContent = ready ? "Previous build retained" : "Build failed";
+        error(e.message);
+        editor(true);
+    } finally {
+        busy = false;
+        code.readOnly = !remix;
+        el("run").disabled = false;
+        schedule();
+    }
+}
+el("run").onclick = build;
+
+el("share").onclick = async () => {
+    try {
+        const data = bytes(runningSource);
+        const stream = new Blob([data]).stream().pipeThrough(new CompressionStream("gzip"));
+        const zipped = new Uint8Array(await new Response(stream).arrayBuffer());
+        const slug = btoa(String.fromCharCode(...zipped)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+        const url = new URL(location.pathname,location.origin);
+        url.hash = "swift="+slug;
+        el("summary").textContent = "Main.swift · "+data.length+" bytes · "+zipped.length+" compressed. No external assets.";
+        el("preview").textContent = runningSource;
+        el("link").value = url.href;
+        el("link").hidden = true;
+        el("send").hidden = !navigator.share;
+        el("sharing").showModal();
+    } catch (e) { error(e.message); }
+};
+el("send").onclick = async () => {
+    try {
+        await navigator.share({url:el("link").value});
+        el("sharing").close();
+    } catch (e) {
+        if (e.name !== "AbortError") el("link").hidden = false;
+    }
+};
+el("cancel").onclick = () => el("sharing").close();
+el("copy").onclick = async () => {
+    try {
+        await navigator.clipboard.writeText(el("link").value);
+        el("sharing").close();
+        el("share").textContent = "Copied";
+        setTimeout(()=>el("share").textContent="Share",1500);
+    } catch {
+        el("link").hidden = false;
+        el("link").select();
+    }
+};
+el("remix").disabled = true;
+try {
+    code.value = await loadProject();
+    el("remix").disabled = false;
+    await build();
+} catch (e) { error(e.message); }

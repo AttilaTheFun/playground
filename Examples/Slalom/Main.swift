@@ -1,7 +1,7 @@
 // Slalom • drag left and right to ski through the flags.
 // Try a wider gate or a faster descent, then press Run.
-func gateWidth() -> Float { 92 }
-func downhillSpeed() -> Float { 178 }
+func gateWidth() -> Float { return 92 }
+func downhillSpeed() -> Float { return 178 }
 
 // The player retains these eight numbers across compatible edits.
 struct Run {

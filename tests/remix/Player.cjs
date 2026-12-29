@@ -1,0 +1,154 @@
+// Real FTLS bytes in Chromium. Run against a staged site under a subpath,
+// with static files only. Never publish a Gist or contact a remote host.
+const { chromium } = require("playwright-core");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {createServer} = require("node:http");
+const {gzipSync} = require("node:zlib");
+
+async function exercise() {
+    const files = new Map();
+    const types = {
+        "index.html":"text/html", "player.css":"text/css", "Main.swift":"text/plain",
+        "ftls.wasm":"application/wasm", "runtime.js":"text/javascript", "player.js":"text/javascript"
+    };
+    for (const name in types)
+        files.set(name, gzipSync(fs.readFileSync(path.join(process.argv[2], name))));
+    let tamper = false;
+    const server = createServer((req, res) => {
+        const name = req.url.slice("/play/".length) || "index.html";
+        if (req.method !== "GET" || !req.url.startsWith("/play/") || !files.has(name)) {
+            res.writeHead(404);
+            return res.end();
+        }
+        res.writeHead(200, {"Content-Type":types[name], "Cache-Control":"public,max-age=3600", "Content-Encoding":"gzip"});
+        res.end(tamper && name === "ftls.wasm" ? gzipSync("bad") : files.get(name));
+    });
+    const browser = await chromium.launch({executablePath:process.env.CHROMIUM});
+    try {
+        await new Promise(r => server.listen(0,"127.0.0.1",r));
+        const base = "http://127.0.0.1:" + server.address().port + "/play/";
+        const mobile = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+        const errors = [];
+        mobile.on("request", req => {
+            if (!req.url().startsWith(base) && !req.url().startsWith("blob:")) errors.push(req.url());
+        });
+        mobile.on("page", page => {
+            page.on("pageerror", e => errors.push(e.message));
+            page.setDefaultTimeout(8000);
+        });
+        const open = async url => {
+            const page = await mobile.newPage();
+            await page.goto(url);
+            await page.waitForFunction(() => performance.getEntriesByName("shaker:ready").length);
+            console.log(await page.evaluate(() => ({
+                readyMs:performance.getEntriesByName("shaker:ready")[0].startTime,
+                build:document.querySelector("#build").textContent,
+                transferred:performance.getEntries().filter(e => ["resource","navigation"].includes(e.entryType))
+                    .reduce((n,e) => n + e.transferSize,0)
+            })));
+            return page;
+        };
+        const page = await open(base);
+        const original = await page.inputValue("#code");
+        const submit = async source => {
+            await page.fill("#code",source);
+            await page.tap("#run");
+            await page.waitForFunction(() => !document.querySelector("#run").disabled);
+        };
+
+        // Probe from both opaque frames, even though guest Wasm has no imports.
+        await page.evaluate(() => {
+            localStorage.setItem("test","sentinel");
+            document.cookie = "test=sentinel";
+            window.testToken = "sentinel";
+        });
+        const frames = page.frames().slice(1);
+        assert.equal(frames.length,2);
+        for (const frame of frames) {
+            const failures = await frame.evaluate(async () => {
+                const accessible = [];
+                const probes = {
+                    parent:() => parent.document, credentials:() => parent.testToken,
+                    cookies:() => document.cookie, storage:() => localStorage.getItem("test"),
+                    database:() => indexedDB.open("test"), cache:() => caches.keys(),
+                    serviceWorker:() => navigator.serviceWorker.getRegistrations(),
+                    network:() => fetch("/probe")
+                };
+                for (const name in probes) {
+                    try { await probes[name](); accessible.push(name); } catch {}
+                }
+                return accessible;
+            });
+            assert.deepEqual(failures,[]);
+        }
+
+        await page.tap("#source");
+        const download = page.waitForEvent("download");
+        await page.tap("#save");
+        const file = await download;
+        assert.equal(file.suggestedFilename(),"Main.swift");
+        assert.equal(fs.readFileSync(await file.path(),"utf8"),original);
+        await page.tap("#close");
+
+        const score = (p, value) => p.waitForFunction(v => document.querySelector("#score").textContent === v,value);
+        await page.tap("#start");
+        await score(page,"01");
+        await page.tap("#remix");
+        for (const invalid of [
+            "func broken(",
+            original.replace("return 92","while true {}\nreturn 92"),
+            original.replace("return 92","return 0 / 0"),
+            original.replace("return 92","return 900000"),
+            original.replace("return Mark(kind: 0","return Mark(kind: 1")
+        ]) {
+            await submit(invalid);
+            assert.match(await page.innerText("#build"),/retained/);
+            assert.equal(await page.innerText("#score"),"01");
+        }
+        const modified = original.replace("return 92","return 240") +
+            '\n// </script><img src="/unexpected" onerror="alert(1)">';
+        await submit(modified);
+        assert.equal(await page.innerText("#score"),"01");
+        assert.equal(await page.locator("iframe").count(),2);
+        console.log("Compatible edit",await page.innerText("#build"));
+        await score(page,"02");
+        await page.tap("#share");
+        await page.waitForSelector("dialog[open]");
+        assert.equal(await page.locator("img").count(),0);
+        const link = await page.inputValue("#link");
+        assert(link.startsWith(base+"#swift="));
+        await page.tap("#cancel");
+        const copy = await open(link);
+        assert.equal(await copy.inputValue("#code"),modified);
+        await copy.tap("#start");
+        await score(copy,"02");
+        await copy.close();
+        await page.reload();
+        await page.waitForFunction(() => performance.getEntriesByName("shaker:ready").length);
+        assert.equal(await page.inputValue("#code"),original);
+
+        // Move right by touch to clear the second, narrower gate in the original.
+        await page.tap("#start");
+        await score(page,"01");
+        const box = await page.locator("canvas").boundingBox();
+        const session = await mobile.newCDPSession(page);
+        await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[
+            {x:box.x+box.width*0.72, y:box.y+box.height*0.7}
+        ]});
+        await score(page,"02");
+        await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+        assert.deepEqual(errors,[]);
+
+        tamper = true;
+        const invalid = await browser.newPage();
+        await invalid.goto(base);
+        await invalid.waitForSelector("#error:visible");
+        assert.match(await invalid.innerText("#error"),/version mismatch/);
+    } finally {
+        await browser.close();
+        server.close();
+    }
+}
+exercise().catch(e => { console.error(e); process.exitCode = 1; });

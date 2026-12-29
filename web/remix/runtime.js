@@ -1,0 +1,251 @@
+// Only the host supplies executable JavaScript. User Swift and render data
+// cross the opaque frame boundary as structured messages on a private port.
+const compilerHash = "1c70b0cf28038e6b13eec931bb397980ebcedb32ba76fd8a88eaa72ea4650900";
+const sourceLimit = 65536;
+
+export async function loadCompiler() {
+    const response = await fetch("./ftls.wasm", {credentials:"omit", referrerPolicy:"no-referrer"});
+    if (!response.ok) throw Error("Could not load FTLS");
+    const bytes = await response.arrayBuffer();
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash)
+        throw Error("FTLS version mismatch. Reload the player.");
+    // FTLS 8dda9905 has a fixed table and unbounded compiler memory.
+    // Require its exact memory declaration and add a 128 MiB maximum
+    // (2048 Wasm pages). Only the pinned reactor ever goes through this step.
+    const original = new Uint8Array(bytes);
+    const offset = 42805;
+    if (![5,4,1,0,0x99,1].every((v,i) => original[offset+i] === v))
+        throw Error("Unexpected FTLS memory layout");
+    const capped = new Uint8Array(original.length + 2);
+    capped.set(original.subarray(0,offset));
+    capped.set([5,6,1,1,0x99,1,0x80,0x10], offset);
+    capped.set(original.subarray(offset+6), offset+8);
+    return capped.buffer;
+}
+
+// The compiler has a private WASI reactor. No stdin, files or networking.
+// Both fresh downloads and HTTP cache hits have the same verified bytes.
+function compileWorker() {
+    let reactor, output;
+    const view = () => new DataView(reactor.memory.buffer);
+    function empty(count, size) {
+        view().setUint32(count, 0, true);
+        view().setUint32(size, 0, true);
+        return 0;
+    }
+    const denied = () => 8;
+    const wasi = {
+        args_get: () => 0, args_sizes_get: empty, environ_get: () => 0, environ_sizes_get: empty,
+        fd_close: denied, fd_fdstat_get: denied, fd_prestat_get: denied,
+        fd_prestat_dir_name: denied, fd_read: denied, fd_seek: denied, path_open: denied,
+        fd_write: denied, poll_oneoff: () => 52,
+        proc_exit(code) { throw Error("FTLS stopped (" + code + ")"); },
+        clock_time_get(clock, precision, ptr) {
+            const ms = clock === 0 ? Date.now() : performance.now();
+            view().setBigUint64(ptr, BigInt(Math.floor(ms * 1e6)), true);
+            return 0;
+        },
+        clock_res_get(clock, ptr) { view().setBigUint64(ptr, 1000000n, true); return 0; },
+        random_get(ptr, length) {
+            crypto.getRandomValues(new Uint8Array(reactor.memory.buffer, ptr, length));
+            return 0;
+        }
+    };
+    self.onmessage = async ({data}) => {
+        try {
+            if (data.bytes) {
+                const result = await WebAssembly.instantiate(data.bytes, {
+                    wasi_snapshot_preview1:wasi,
+                    ftls: {output(ptr, size) {
+                        if (size < 1 || size > 524288) throw Error("Compiler output exceeds the player limit");
+                        output = new Uint8Array(reactor.memory.buffer, ptr, size).slice();
+                    }}
+                });
+                reactor = result.instance.exports;
+                reactor._initialize();
+                postMessage({ready:true});
+                return;
+            }
+            const start = performance.now();
+            const encoder = new TextEncoder();
+            const source = encoder.encode(data.source);
+            const entry = encoder.encode("shakerV1\0Float");
+            const ptr = reactor.ftls_alloc(source.length + entry.length);
+            new Uint8Array(reactor.memory.buffer, ptr, source.length).set(source);
+            new Uint8Array(reactor.memory.buffer, ptr + source.length, entry.length).set(entry);
+            output = null;
+            const code = reactor.ftls_compile(ptr, source.length, entry.length, 250000);
+            if (!output) throw Error("No compiler result");
+            if (code) postMessage({error:new TextDecoder().decode(output).slice(0,2048)});
+            else postMessage({wasm:output, ms:performance.now()-start}, [output.buffer]);
+        } catch (e) { postMessage({fatal:e.message}); }
+    };
+}
+
+// Each project receives numeric inputs only. Keep its state outside the
+// guest, so every frame gets fresh fuel and a trap cannot mutate live state.
+function gameWorker() {
+    let module;
+    function checkSections(bytes) {
+        let pos = 8;
+        while (pos < bytes.length) {
+            const section = bytes[pos++];
+            // FTLS scalar output needs types, functions, a fuel global, exports and code.
+            if (![1,3,6,7,10].includes(section)) throw Error("Unsupported module section");
+            let n = 0, shift = 0, b;
+            do {
+                if (pos >= bytes.length || shift > 28) throw Error("Invalid section length");
+                b = bytes[pos++];
+                n += (b & 127) * 2**shift;
+                shift += 7;
+            } while (b & 128);
+            pos += n;
+        }
+        if (pos !== bytes.length) throw Error("Incomplete module");
+    }
+    self.onmessage = ({data}) => {
+        try {
+            if (data.wasm) {
+                checkSections(data.wasm);
+                module = new WebAssembly.Module(data.wasm);
+                if (WebAssembly.Module.imports(module).length) throw Error("Guest imports disabled");
+            }
+            const guest = new WebAssembly.Instance(module, {}).exports;
+            if (guest.shakerV1() !== 1) throw Error("Incompatible Shaker player version");
+            const state = guest.step(...data.state, data.dt, data.x, data.down);
+            if (!Array.isArray(state) || state.length !== 8 || !state.every(Number.isFinite))
+                throw Error("Invalid state");
+            const marks = [];
+            for (let i=0; i<=512; i++) {
+                const mark = guest.draw(...state, i);
+                if (!Array.isArray(mark) || mark.length !== 8) throw Error("Invalid drawing");
+                if (mark[0] === 0) {
+                    const frame = new Float32Array(marks);
+                    postMessage({state, frame}, [frame.buffer]);
+                    return;
+                }
+                marks.push(...mark);
+            }
+            throw Error("Too many drawing commands");
+        } catch (e) { postMessage({error:e.message}); }
+    };
+}
+
+function sandbox() {
+    addEventListener("message", event => {
+        if (event.source !== parent || event.ports.length !== 1) return;
+        const port = event.ports[0];
+        const url = URL.createObjectURL(new Blob([event.data], {type:"text/javascript"}));
+        const worker = new Worker(url);
+        URL.revokeObjectURL(url);
+        worker.onerror = () => port.postMessage({fatal:"Worker stopped"});
+        worker.onmessage = e => port.postMessage(e.data);
+        port.onmessage = e => worker.postMessage(e.data);
+        port.postMessage({connected:true});
+    }, {once:true});
+}
+
+function channel(program) {
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    frame.setAttribute("sandbox","allow-scripts");
+    const {port1, port2} = new MessageChannel();
+    const csp = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src blob:; base-uri 'none'; form-action 'none'";
+    frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="'+csp+'"><script>('
+        + sandbox.toString() + ')()</script>';
+    frame.onload = () => frame.contentWindow.postMessage("("+program.toString()+")()", "*", [port2]);
+    document.body.append(frame);
+    let pending, closed = false;
+    function close() {
+        closed = true;
+        frame.remove();
+        port1.close();
+        if (pending) pending.reject(Error("Worker closed"));
+    }
+    function exchange(message, timeout) {
+        return new Promise((resolve,reject) => {
+            if (closed || pending) return reject(Error("Worker unavailable"));
+            const timer = setTimeout(() => {
+                reject(Error("Worker timed out"));
+                close();
+            }, timeout);
+            pending = {reject:e => {clearTimeout(timer); reject(e)}};
+            port1.onmessage = ({data}) => {
+                clearTimeout(timer);
+                pending = null;
+                if (data.fatal) { close(); reject(Error(data.fatal)); }
+                else if (data.error) reject(Error(String(data.error).slice(0,2048)));
+                else resolve(data);
+            };
+            if (message) port1.postMessage(message);
+        });
+    }
+    const connected = exchange(null, 5000);
+    return {close, get closed(){return closed}, async send(message, timeout) {
+        await connected;
+        return exchange(message,timeout);
+    }};
+}
+
+export function validateFrame({state,frame}) {
+    if (!Array.isArray(state) || state.length !== 8 ||
+        !state.every(x=>Number.isFinite(x) && Math.abs(x)<=1e7) ||
+        ![0,1,2].includes(state[0]) || !Number.isInteger(state[1]) || state[1]<0 ||
+        !(frame instanceof Float32Array) || frame.length>4096 || frame.length%8)
+        throw Error("Invalid game frame");
+    for (let i=0;i<frame.length;i+=8) {
+        if (![1,2,3].includes(frame[i]) || !Number.isInteger(frame[i+1]) || frame[i+1]<0 || frame[i+1]>0xffffff)
+            throw Error("Invalid shape");
+        for (let j=2;j<8;j++) if (!(Math.abs(frame[i+j])<=8192)) throw Error("Invalid coordinate");
+        if (frame[i]===2 && (frame[i+4]<0 || frame[i+5]<0)) throw Error("Invalid radius");
+    }
+    return {state, frame};
+}
+
+export class Player {
+    #compiler;
+    #active;
+    #generation = 0;
+    #state = Array(8).fill(0);
+    #pending = false;
+
+    async build(source) {
+        const id = ++this.#generation;
+        if (new TextEncoder().encode(source).length > sourceLimit) throw Error("Swift source exceeds 64 KiB");
+        if (!this.#compiler || this.#compiler.closed) {
+            const bytes = await loadCompiler();
+            if (id !== this.#generation) return;
+            this.#compiler = channel(compileWorker);
+            await this.#compiler.send({bytes}, 10000);
+        }
+        const {wasm,ms} = await this.#compiler.send({source},5000);
+        if (id !== this.#generation) return;
+        const candidate = channel(gameWorker);
+        try {
+            const sample = validateFrame(await candidate.send({wasm, state:this.#state, dt:0, x:0, down:0},2000));
+            if (id !== this.#generation) {candidate.close();return;}
+            this.#active?.close();
+            this.#active = candidate;
+            this.#state = sample.state;
+            return {...sample,ms,size:wasm.length};
+        } catch (error) {
+            candidate.close();
+            throw error;
+        }
+    }
+
+    async tick(dt,x,down) {
+        const active = this.#active;
+        if (!active || this.#pending) return;
+        this.#pending = true;
+        try {
+            const result = validateFrame(await active.send({state:this.#state,dt,x,down},1500));
+            if (active !== this.#active) return;
+            this.#state = result.state;
+            return result;
+        } catch (e) {
+            if (active === this.#active) throw e;
+        } finally { this.#pending = false; }
+    }
+}
