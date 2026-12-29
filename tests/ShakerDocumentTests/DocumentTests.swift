@@ -342,3 +342,49 @@ private func study() -> Document {
         #expect(editor.document == first)
     }
 }
+
+@Test func pickerSessionsAndAccessibilityAdjustmentsHaveIndependentUndoSteps() throws {
+    let path = "display/vase"
+    for recording in [false, true] {
+        var original = study()
+        if recording { original.animation = Clip("Color", duration: 3, tracks: []) }
+        var editor = try Editor(original)
+        var colors = ColorEdits()
+        var time = ContinuousClock.now
+        func pick(_ values: [Float]) throws {
+            time += .seconds(1)
+            for value in values {
+                time += .milliseconds(70)
+                let edits = ["red", "green", "blue"].map { channel -> Edit in
+                    let field = "material." + channel
+                    if recording {
+                        return .key(path: path, target: .property(field), time: 1, value: value)
+                    }
+                    return .set(path: path, field: field, value: value)
+                }
+                try editor.apply(edits, group: colors.group(path + "/material", at: time))
+            }
+        }
+        try pick([0.2, 0.3, 0.4])
+        let first = editor.document
+        try pick([0.6, 0.7, 0.8])
+        #expect(editor.document != first)
+        editor.undo()
+        #expect(editor.document == first)
+        editor.undo()
+        #expect(editor.document == original)
+    }
+
+    var editor = try Editor(study())
+    var gesture = SliderGesture()
+    let field = "geometry.height"
+    for value: Float in [0.3, 0.4, 0.5] {
+        gesture.editingChanged(true)
+        try editor.apply([.set(path: path, field: field, value: value)], group: gesture.group(field))
+        gesture.editingChanged(false)
+    }
+    for expected: Float in [0.4, 0.3] {
+        editor.undo()
+        #expect(editor.document.scene.node(at: path)?.properties.first { $0.id == field }?.value == expected)
+    }
+}

@@ -14,3 +14,20 @@ public struct SliderGesture: Sendable {
         field + "/" + String(number)
     }
 }
+
+/// The system color panel streams values but has no public editing callbacks.
+/// A short idle interval separates consecutive changes to the same well.
+public struct ColorEdits: Sendable {
+    private var previous: ContinuousClock.Instant?
+    private var gesture = SliderGesture()
+
+    public init() {}
+
+    public mutating func group(_ field: String, at now: ContinuousClock.Instant) -> String {
+        if let previous, previous.duration(to: now) > .milliseconds(600) {
+            gesture.editingChanged(true)
+        }
+        previous = now
+        return gesture.group("color/" + field)
+    }
+}

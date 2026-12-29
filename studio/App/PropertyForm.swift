@@ -253,11 +253,15 @@ struct PropertyForm: View {
                 }
                 return .set(path: path, field: prefix + channel, value: component)
             }
+            // ColorPicker streams values during a spectrum drag. Keep all
+            // channels and their keys together without intercepting taps.
+            let field = path + "/" + prefix + (session.recording ? String(session.elapsed) : "base")
+            let group = session.colorEdits.group(field, at: .now)
             if session.recording {
                 session.cameraLane = false
-                session.record(edits)
+                session.record(edits, group: group)
             } else {
-                session.change(edits)
+                session.change(edits, group: group)
             }
         })
         return ColorPicker(emission ? "Glow Color" : "Base Color", selection: binding, supportsOpacity: false)
