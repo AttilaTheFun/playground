@@ -213,7 +213,7 @@ swift_library(
 
 swift_test(
     name = "ShakerMCPTests",
-    data = [":shaker", "tests/remix/Refusals.json"],
+    data = [":shaker", "tests/remix/Refusals.json", "//shared/sample_sources:Counter.swift"],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerMCP", ":ShakerAutomation"],

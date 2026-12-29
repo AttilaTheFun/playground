@@ -9,6 +9,7 @@ public final class GamePlayer {
   private var output: FileHandle?
   private var active: String?
   public private(set) var frame: GameFrame?
+  public private(set) var screen: ScreenFrame?
 
   public init(executable: URL) { self.executable = executable }
 
@@ -55,7 +56,7 @@ public final class GamePlayer {
     } catch {
       stop()
       throw ToolError(
-        "FTLS stopped or exceeded its five-second limit. The previous game is unchanged.")
+        "FTLS stopped or exceeded its five-second limit. The previous preview is unchanged.")
     }
   }
 
@@ -73,7 +74,7 @@ public final class GamePlayer {
         throw ToolError("Use a UTF-8 game source of at most 64 KiB.")
       }
       swift = text
-    } else if let active {
+    } else if let active, frame != nil {
       swift = active
     } else {
       throw ToolError("Run the project first.")
@@ -83,10 +84,49 @@ public final class GamePlayer {
       frames: frames, x: x, start: start)
     switch try exchange(request) {
     case .failure(let message): throw ToolError(message)
+    case .screen: throw ToolError("Unexpected SwiftUI result.")
     case .frame(let result):
       try result.validate()
       active = swift
+      screen = nil
       frame = result
+      return result
+    }
+  }
+
+  @discardableResult
+  public func runScreen(source: Data? = nil, tap: String? = nil, reset: Bool = false) throws
+    -> ScreenFrame
+  {
+    let text: String
+    if let source {
+      guard source.count <= 65536, let swift = String(data: source, encoding: .utf8),
+        tap == nil
+      else { throw ToolError("Use UTF-8 Swift up to 64 KiB. Tap after running.") }
+      text = swift
+    } else if let active, screen != nil, let tap, !reset,
+      screen?.buttons.contains(where: { $0.id == tap }) == true
+    {
+      text = active
+    } else {
+      throw ToolError("Choose a visible button ID from the last SwiftUI preview.")
+    }
+    let previous = reset ? nil : screen
+    let input = ScreenInput(screen: previous?.screen, values: previous?.state ?? [:], tap: tap)
+    let request = GameRequest(
+      source: text, state: [], frames: 0, x: nil, start: false, screen: input)
+    switch try exchange(request) {
+    case .failure(let message): throw ToolError(message)
+    case .frame: throw ToolError("Unexpected game result.")
+    case .screen(let result):
+      guard (1...128).contains(result.screen.utf8.count), result.state.count <= 32,
+        result.buttons.count + result.labels.count <= 1024,
+        Set(result.buttons.map(\.id)).count == result.buttons.count,
+        result.compileMS.isFinite, (1...1_048_576).contains(result.wasmBytes)
+      else { throw ToolError("Invalid SwiftUI result.") }
+      active = text
+      frame = nil
+      screen = result
       return result
     }
   }

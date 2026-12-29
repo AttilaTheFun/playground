@@ -399,3 +399,105 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     }
   }
 }
+
+#if !SWIFT_PACKAGE
+  @Test func counterScreenRunsTapsAndPreservesTheLastGoodRevision() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(
+      UUID().uuidString + ".swift")
+    let source = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+    try source.write(to: url, atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let session = try AgentSession(url: url, executable: shakerBinary, games: true)
+    _ = try await request(session, "initialize", ["protocolVersion": "2025-06-18"])
+    func revision() async throws -> String {
+      let info = try fields(await tool(session, "inspect"))
+      return try #require(info["revision"] as? String)
+    }
+    func verify(_ response: Object, _ count: Int) throws -> Object {
+      let frame = try #require(response["screen"] as? Object)
+      let state = try #require(frame["state"] as? Object)
+      #expect(state["count"] as? Int == count)
+      #expect(frame["title"] as? String == "Counter")
+      #expect(frame["labels"] as? [String] == ["Hello from Isomer!", "Tapped \(count) times"])
+      let buttons = try #require(frame["buttons"] as? [Object])
+      #expect(buttons.count == 1)
+      #expect(buttons.first?["label"] as? String == "Tap me")
+      return [
+        "preview": try #require(response["preview"] as? String),
+        "id": try #require(buttons.first?["id"] as? String),
+      ]
+    }
+    let first = try await revision()
+    let zero = try fields(await tool(session, "run", ["revision": first]))
+    let tap = try verify(zero, 0)
+    let one = try fields(await tool(session, "tap", tap))
+    _ = try verify(one, 1)
+    let stale = try await tool(session, "tap", tap)
+    #expect(stale["isError"] as? Bool == true)
+    let changed = source.replacingOccurrences(of: "count = 0", with: "count = 28")
+      .replacingOccurrences(of: "+= 1", with: "+= 3")
+    _ = try fields(await tool(session, "replace_source", ["revision": first, "source": changed]))
+    let second = try await revision()
+    let kept = try fields(await tool(session, "run", ["revision": second]))
+    let again = try verify(kept, 1)
+    let four = try fields(await tool(session, "tap", again))
+    let after = try verify(four, 4)
+    try "import SwiftUI\nfunc broken(".write(to: url, atomically: true, encoding: .utf8)
+    let broken = try await revision()
+    let failure = try await tool(session, "run", ["revision": broken])
+    #expect(failure["isError"] as? Bool == true)
+    let seven = try fields(await tool(session, "tap", after))
+    _ = try verify(seven, 7)
+    #expect(seven["revision"] as? String == second)
+    try changed.write(to: url, atomically: true, encoding: .utf8)
+    let fixed = try await revision()
+    let invalid = try await tool(session, "run", ["revision": fixed, "reset": 1])
+    #expect(invalid["isError"] as? Bool == true)
+    let fresh = try fields(await tool(session, "run", ["revision": fixed, "reset": true]))
+    _ = try verify(fresh, 28)
+  }
+#endif
+
+#if !SWIFT_PACKAGE
+  @Test func screenEditsAreAtomicAcrossTrapsAndSlotReordering() throws {
+    let player = GamePlayer(executable: shakerBinary)
+    let source = #"""
+      import SwiftUI
+      struct Meter: View {
+          @State private var count = 2147483647
+          @State private var ready = false
+          var body: some View {
+              VStack {
+                  Text("Value \(count)")
+                  if ready { Text("Done") } else { Text("Wait") }
+                  Button("Next") { ready = !ready; count += 1 }
+              }
+          }
+      }
+      """#
+    let initial = try player.runScreen(source: Data(source.utf8))
+    #expect(initial.labels == ["Value 2147483647", "Wait"])
+    let id = try #require(initial.buttons.first?.id)
+    #expect(throws: (any Error).self) { try player.runScreen(tap: id) }
+    #expect(player.screen?.state["ready"] == .boolean(false))
+    #expect(player.screen?.state["count"] == .integer(Int32.max))
+    let fixed = source.replacingOccurrences(of: "+= 1", with: "-= 1")
+    _ = try player.runScreen(source: Data(fixed.utf8))
+    let updated = try player.runScreen(tap: id)
+    #expect(updated.labels == ["Value 2147483646", "Done"])
+    let reordered = fixed.replacingOccurrences(
+      of: "@State private var count = 2147483647\n    @State private var ready = false",
+      with: "@State private var ready = false\n    @State private var count = 0")
+    #expect(reordered != fixed)
+    let kept = try player.runScreen(source: Data(reordered.utf8))
+    #expect(kept.state == updated.state)
+    let changed = reordered.replacingOccurrences(of: "count", with: "other")
+      .replacingOccurrences(of: "ready", with: "count")
+    #expect(throws: (any Error).self) { try player.runScreen(source: Data(changed.utf8)) }
+    let next = try player.runScreen(tap: id)
+    #expect(next.labels == ["Value 2147483645", "Wait"])
+    let reset = try player.runScreen(source: Data(changed.utf8), reset: true)
+    #expect(reset.state["count"] == .boolean(false))
+    #expect(reset.state["other"] == .integer(0))
+  }
+#endif

@@ -10,7 +10,7 @@ import ShakerMCP
   #endif
 
   /// The input is Swift, never externally supplied Wasm. Only standalone,
-  /// metered scalar modules may reach the interpreter.
+  /// metered scalar modules may reach this game interpreter.
   private struct Game {
     let source: String
     let size: Int
@@ -118,11 +118,16 @@ struct GameWorker: ParsableCommand {
         }
       #endif
       let session = EngineSession()
+      let screens = ScreenSession()
       while let line = readLine() {
         let reply: GameReply
         do {
           let request = try JSONDecoder().decode(GameRequest.self, from: Data(line.utf8))
-          reply = .frame(try session.handle(request))
+          if let input = request.screen {
+            reply = .screen(try screens.handle(request.source, input: input))
+          } else {
+            reply = .frame(try session.handle(request))
+          }
         } catch {
           reply = .failure(String(String(describing: error).prefix(2048)))
         }
