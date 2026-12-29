@@ -9,6 +9,10 @@ import ShakerScene
 /// For a simulated or parameter-animated frame, pass the evaluated scene without a clip.
 public enum GLTF {
     public static func binary(_ scene: Scene, animation: Clip? = nil, includeCamera: Bool = true) throws -> Data {
+        try encode(scene, animation: animation, includeCamera: includeCamera, motion: nil)
+    }
+
+    static func encode(_ scene: Scene, animation: Clip?, includeCamera: Bool, motion: Motion?) throws -> Data {
         let frame = try Frame(scene)
         if let animation { try animation.validate(for: scene) }
         var writer = Writer()
@@ -49,6 +53,10 @@ public enum GLTF {
                 try writer.addCamera(track, duration: animation.duration, index: index, to: &record)
             }
             result.animations = [record]
+        }
+        if let motion {
+            result.animations = [try writer.animation(motion)]
+            result.nodes = writer.nodes
         }
         if !writer.meshes.isEmpty {
             result.meshes = writer.meshes

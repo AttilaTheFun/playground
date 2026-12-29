@@ -163,7 +163,7 @@ swift_binary(
     name = "shaker",
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
 )
 
 swift_library(

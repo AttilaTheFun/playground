@@ -1,5 +1,7 @@
 import ArgumentParser
+import Destruction
 import Foundation
+import Physics
 import ShakerAutomation
 import ShakerDocument
 import ShakerGLTF
@@ -286,10 +288,28 @@ private struct Export: ParsableCommand {
         abstract: "Export binary glTF with local transform animation, or one pose.")
     @OptionGroup var source: Source
     @Option(help: "Bake a still at this time instead of exporting a clip.") var time: Float?
+    @Option(help: "Bake this many physics ticks at 120 Hz, including appearing and disappearing bodies.")
+    var physicsSteps: Int?
+    @Option(help: "Apply a 1.25 N·s push along X to this body before baking.") var push: String?
     @Flag(help: "Omit the perspective camera.") var noCamera = false
     @OptionGroup var destination: Destination
     func run() throws {
         let document = try source.open()
+        if let physicsSteps {
+            guard document.animation == nil, time == nil else {
+                throw ValidationError("Physics baking requires a scene without a clip or --time.")
+            }
+            var world = try PhysicsWorld(document.scene, systems: [FractureSystem()])
+            if let push { try world.applyImpulse([1.25, 0, 0], to: push) }
+            let initial = world.scene
+            let bytes = try GLTF.baked(initial, steps: physicsSteps, includeCamera: !noCamera) {
+                try world.step()
+                return world.scene
+            }
+            try destination.write(bytes)
+            return
+        }
+        guard push == nil else { throw ValidationError("Use --push with --physics-steps.") }
         let scene = try time.map { try document.pose(at: $0) } ?? document.scene
         try destination.write(
             GLTF.binary(scene, animation: time == nil ? document.animation : nil, includeCamera: !noCamera))
