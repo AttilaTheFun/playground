@@ -194,6 +194,9 @@ and unverified. Anyone with the file can inspect the Swift.
 Tests exercise a smaller hosted format using
 `https://attilathefun.github.io/shaker/runtime/ftls/<reactorSHA256>/ftls.wasm`.
 Both export and playback verify the compiler bytes against ftls.json.
+If the online player reports a version mismatch, choose **Remix** and **Run**.
+Shaker requests a fresh compiler and checks it again, keeping the Swift in
+the editor. Offline copies cannot fetch a replacement.
 The smaller format is hidden until a matching compiler has been deployed
 with cross-origin reads enabled. The Chromium check uses a local Pages mock
 and `unzip` to reopen each exported game under another path.

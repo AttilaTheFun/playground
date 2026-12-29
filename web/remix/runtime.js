@@ -18,16 +18,27 @@ export async function compilerPin() {
     return value;
 }
 
+// A bad HTTP response can remain in the browser cache after the host
+// recovers. Only bypass that entry on a new, explicit attempt.
+const failedCompiler = new Set();
 export async function loadCompiler(mode = document.documentElement.dataset.runtime, pin = compilerPin()) {
+    const options = failedCompiler.has(mode) ? {...fetchOptions, cache:"reload"} : fetchOptions;
     const bytesRequest = mode === "pages"
-        ? pin.then(p => fetch("https://attilathefun.github.io/shaker/runtime/ftls/"+p.reactorSHA256+"/ftls.wasm",fetchOptions))
-        : asset("ftls.wasm");
+        ? pin.then(p => fetch("https://attilathefun.github.io/shaker/runtime/ftls/"+p.reactorSHA256+"/ftls.wasm",options))
+        : mode === "offline" ? asset("ftls.wasm") : fetch("./ftls.wasm",options);
     const [{reactorSHA256:compilerHash}, response] = await Promise.all([pin,bytesRequest]);
-    if (!response.ok) throw Error("Could not load FTLS");
+    if (!response.ok) {
+        failedCompiler.add(mode);
+        throw Error("Could not load FTLS");
+    }
     const bytes = await response.arrayBuffer();
     const hash = await crypto.subtle.digest("SHA-256", bytes);
-    if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash)
-        throw Error("FTLS version mismatch. Reload the player.");
+    if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash) {
+        if (mode === "offline") throw Error("FTLS version mismatch. Open a new offline copy.");
+        failedCompiler.add(mode);
+        throw Error("FTLS version mismatch. Choose Remix, then Run to download the compiler again.");
+    }
+    failedCompiler.delete(mode);
     return bytes;
 }
 

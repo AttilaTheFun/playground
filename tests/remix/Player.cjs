@@ -18,6 +18,7 @@ async function exercise() {
     for (const name in types)
         files.set(name, gzipSync(fs.readFileSync(path.join(process.argv[2], name))));
     let tamper = false;
+    let compilerRequests = 0;
     const served=[];
     const server = createServer((req, res) => {
         const name = req.url.slice("/play/".length) || "index.html";
@@ -25,6 +26,7 @@ async function exercise() {
             res.writeHead(404);
             return res.end();
         }
+        if (name === "ftls.wasm") compilerRequests++;
         res.writeHead(200, {"Content-Type":types[name], "Cache-Control":"public,max-age=3600", "Content-Encoding":"gzip"});
         if (process.env.SHAKER_TIMING) served.push({name,bytes:files.get(name).length});
         res.end(tamper && name === "ftls.wasm" ? gzipSync("bad") : files.get(name));
@@ -369,11 +371,43 @@ async function exercise() {
         await phone.close();
         console.log("Pinned Slalom → Remix → standalone link and original revision passed");
 
+        // Keep the real HTTP cache active. A page route would hide the
+        // stale response and allow a retry with the wrong fetch policy.
         tamper = true;
+        compilerRequests = 0;
         const invalid = await browser.newPage();
+        invalid.setDefaultTimeout(8000);
+        const badCompiler = async attempts => {
+            await invalid.waitForSelector("#error:visible");
+            assert.match(await invalid.innerText("#error"),/version mismatch/);
+            assert.equal(await invalid.locator("iframe").count(),0);
+            assert(await invalid.isDisabled("#share"));
+            assert.equal(compilerRequests,attempts);
+        };
         await invalid.goto(base);
-        await invalid.waitForSelector("#error:visible");
-        assert.match(await invalid.innerText("#error"),/version mismatch/);
+        await badCompiler(1);
+        await invalid.click("#remix");
+        await invalid.fill("#code",edited);
+        await invalid.click("#run");
+        await badCompiler(2);
+        tamper = false;
+        await invalid.click("#run");
+        await invalid.waitForSelector("#share:enabled");
+        assert.equal(await invalid.inputValue("#code"),edited);
+        assert.equal(compilerRequests,3);
+        await invalid.click("#start");
+        await score(invalid,"02");
+        // A new file gets a fresh compiler instance from the repaired cache.
+        await invalid.click("#source");
+        invalid.once("dialog",dialog=>dialog.accept());
+        await invalid.setInputFiles("#file",{name:"Counter.swift",mimeType:"text/plain",buffer:Buffer.from(counter)});
+        await invalid.getByText("Review and run",{exact:true}).waitFor();
+        await invalid.click("#run");
+        await invalid.click("#screen button");
+        await invalid.getByText("Tapped 1 times").waitFor();
+        assert.equal(compilerRequests,3);
+        await invalid.close();
+        console.log("Rejected stale compiler twice, recovered edits on Run and reused the verified response");
     } finally {
         await browser.close();
         server.close();
