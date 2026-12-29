@@ -101,7 +101,9 @@ export function snapshotWorker() {
 
     function readSchema(bytes) {
         const r = reader(bytes);
-        require(bytes.length<=8192 && r.text(4)==="FTS3" && r.short()===0 && r.short()===bytes.length);
+        require(bytes.length<=8192 && r.text(4)==="FTS3");
+        const minor=r.short();
+        require(minor<=1 && r.short()===bytes.length,"Unsupported SwiftUI version");
         const slots=r.byte(), inputs=r.byte(), count=r.byte(), nameLength=r.byte();
         require(slots<=32 && inputs===0 && count<=64 && r.word()===0,"Unsupported SwiftUI schema or inputs");
         function name(length) {
@@ -124,15 +126,16 @@ export function snapshotWorker() {
             actions.push({id,mask});
         }
         require(r.done());
-        return {screen,state,actions};
+        return {screen,state,actions,minor};
     }
 
     function snapshot(bytes, schema) {
         const r=reader(bytes);
-        require(bytes.length<=49152 && r.text(4)==="FTV3" && r.short()===0);
+        require(bytes.length<=49152 && r.text(4)==="FTV3" && r.short()===schema.minor);
         const count=r.short();
         require(count>=1 && count<=1024 && r.word()===bytes.length && !r.word());
         const arity=[1,-1,-1,4,0,1,0,0,1,0,1,1,1,1,0,0,0,1,1,0,0,1,4,5,2,1];
+        if (schema.minor===1) Object.assign(arity,{28:2,29:4,30:4,56:1,57:1});
         const rows=[];
         for (let i=0;i<count;i++) {
             const op=r.byte(), n=r.byte(), length=r.short(), id=r.cell();
@@ -217,9 +220,15 @@ export function snapshotWorker() {
                 read(20,id);
                 break;
             }
+            case 28:
+                node.shape=integer(args[0],4);
+                require(node.shape===1 || !args[1]);
+                node.radius=real(args[1]);
+                node.fill=read(29,id).args.map(v=>real(v,0,1));
+                break;
             default: throw Error("Unsupported SwiftUI view");
             }
-            while ([10,11,13,14,15,16,22,23,24].includes(rows[at]?.op)) {
+            while ([10,11,13,14,15,16,22,23,24,30,56,57].includes(rows[at]?.op)) {
                 const modifier=rows[at].op;
                 const {args:a,text}=read(modifier,id);
                 let values=[];
@@ -227,7 +236,9 @@ export function snapshotWorker() {
                 case 10: values=[integer(a[0],10)]; break;
                 case 11: values=[integer(a[0],7)]; break;
                 case 13: require(op===12); values=[integer(a[0],2)]; break;
-                case 22: values=a.map(v=>real(v,0,1)); break;
+                case 22: case 30: values=a.map(v=>real(v,0,1)); break;
+                case 56: values=[integer(a[0],2)]; break;
+                case 57: values=[integer(a[0],8)]; break;
                 case 23:
                     for (const i of [0,2]) require(integer(a[i],2)===1 || !a[i+1]);
                     values=[Number(a[0]),real(a[1]),Number(a[2]),real(a[3]),integer(a[4],8)];
@@ -315,7 +326,8 @@ export function renderScreen(tree, tap) {
         "start start","start end","end start","end end"];
     const fonts=[34,28,22,20,17,17,16,15,13,12,11];
     const colors=["CanvasText","GrayText","#e54842","#ee821d","#087bf4","#248349","#ac5ed3","#ec4381"];
-    let title;
+    const rgba = v => "rgba("+v.slice(0,3).map(n=>n*255).join(",")+","+v[3]+")";
+    let title, titleMode;
     function build(node) {
         let view=make(node.op===12?"button":"div");
         const control=view;
@@ -338,6 +350,16 @@ export function renderScreen(tree, tap) {
             view.textContent=node.text;
             view.onclick=()=>tap(node.id,node.action);
             break;
+        case 28:
+            view.className="swift-shape";
+            view.setAttribute("aria-hidden","true");
+            view.style.backgroundColor=rgba(node.fill);
+            view.style.borderRadius=["0",node.radius+"px","50%","100vmax","50%"][node.shape];
+            if (node.shape===2) {
+                view.style.width="auto";
+                view.style.aspectRatio="1";
+            }
+            break;
         default: view.textContent=node.text;
         }
         for (const [index,child] of (node.children??[]).entries()) {
@@ -355,7 +377,11 @@ export function renderScreen(tree, tap) {
             } else if (op===11) style.color=colors[v[0]];
             else if (op===13) control.dataset.style=["plain","border","tint"][v[0]];
             else if (op===16) title=text;
-            else if (op===22) style.color="rgba("+v.slice(0,3).map(n=>n*255).join(",")+","+v[3]+")";
+            else if (op===22) style.color=rgba(v);
+            else if (op===30) style.backgroundColor=rgba(v);
+            else if (op===56) titleMode=v[0];
+            // The subset currently has no SwiftUI ScrollView descendants.
+            else if (op===57) continue;
             else {
                 const wrapper=make("div");
                 wrapper.append(view);
@@ -363,8 +389,15 @@ export function renderScreen(tree, tap) {
                 if (op===14 || op===23) {
                     const frame=op===14?[2,0,2,0,0]:v;
                     const length=i=>frame[i]===0?"auto":frame[i]===1?frame[i+1]+"px":"100%";
+                    if (node.op===28) {
+                        if (frame[1] || frame[3]) control.style.flex="none";
+                        if (frame[0]===1 && (node.shape!==2 || frame[2]!==1)) control.style.width=frame[1]+"px";
+                        if (frame[2]===1) control.style.height=frame[3]+"px";
+                        if (node.shape===2 && frame[0]===1 && frame[2]===1)
+                            control.style.width=control.style.height=Math.min(frame[1],frame[3])+"px";
+                    }
                     Object.assign(wrapper.style,{display:"grid",placeItems:align[frame[4]],
-                        width:length(0),height:length(2)});
+                        width:node.op===28 && !frame[0] ? "100%" : length(0),height:length(2)});
                 } else if (op===15) wrapper.style.padding="16px";
                 else if (op===24) {
                     const prefix=v[1]<0?"margin":"padding";
@@ -380,6 +413,7 @@ export function renderScreen(tree, tap) {
     if (tree.navigation && title) {
         const heading=make("h2");
         heading.textContent=title;
+        if (titleMode===1) Object.assign(heading.style,{fontSize:"17px",alignSelf:"center"});
         page.append(heading);
     }
     page.append(content);
