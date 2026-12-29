@@ -142,12 +142,14 @@ struct AppleWorkspace: View {
                 #else
                 ViewThatFits(in: .horizontal) {
                     tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
-                    tabPicker.pickerStyle(.menu)
+                    tabPicker.pickerStyle(.menu).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 Button("Done") { inspectorVisible = false }.frame(minWidth: 44, minHeight: 44)
                 #endif
-            }.padding(.horizontal).padding(.vertical, 6)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .padding(.horizontal).padding(.vertical, 6)
             Divider()
             if tab == .objects {
                 ObjectList(session: session) { tab = .details }
@@ -172,6 +174,7 @@ struct AppleWorkspace: View {
             #endif
             if session.hasTimeline {
                 PlaybackBar(session: session)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             if session.exporting {
                 HStack {
