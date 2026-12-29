@@ -77,7 +77,8 @@ root. Use your normal Git tools to switch branches, review diffs and push.
 A directory can contain Main.swift or Scene.shaker, or a single visible
 Swift or Shaker file with a different name. Select a file explicitly if the
 choice is ambiguous. Scene commands also accept a directory that resolves
-to a scene. They never execute Swift.
+to a scene. They ignore Swift files when selecting a scene, so Main.swift and
+Scene.shaker can live together. They never execute Swift.
 
 ```sh
 shaker project Games/Vase
