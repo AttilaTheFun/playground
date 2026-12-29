@@ -140,6 +140,25 @@ import ShakerScene
 func makeScene() -> Scene { LivingRoom.scene() }
 ```
 
+### Generate inspector controls from Swift
+
+In a fresh **Swift scene**, choose **Inputs → Build scene**. Drag Vessels to change the number of pots or Weight to change every rigid body. One drag produces one undo step. The example uses the following pattern.
+
+```swift
+import ShakerScene
+import Physics
+import Destruction
+
+func makeScene(_ inputs: SceneInputs) -> Scene {
+    @Editable("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
+    return Scene("Stoneware") {
+        Vase().identified("pot").physical(mass: weight).destructible(health: 60)
+    }
+}
+```
+
+Use a stable unique ID per control. The generated scene carries each field’s ID, label, limits, step, unit and current value. Inspect these with `shaker inspect Stoneware.shaker`. A slider change runs the compiled function in a fresh worker with the new values. The browser keeps up to two compiled modules in memory for undo. A syntax error leaves the last working inputs usable. Opening a saved project requires an explicit build before sliders can run its source again.
+
 The browser compiler runs locally on demand. Build replaces the scene, including visual edits, as one undo step. A compiler diagnostic, trap, invalid mesh, cancellation or stale result leaves the previous scene intact. A saved document carries its resolved nodes, the last successfully built source and any unbuilt draft separately. Opening it executes no source.
 
 Each explicit build gets a dedicated worker. The compiler has two minutes and the scene reactor has five seconds including instantiation. The reactor links the scene libraries, with no application services or open directories. Its linear memory is capped at 256 MiB. The returned document is limited to 8 MiB and the source to 131,072 UTF-16 code units. Compiler memory and browser overhead are additional. Use source you trust. This is a desktop browser development feature.

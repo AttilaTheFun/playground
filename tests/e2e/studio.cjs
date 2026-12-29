@@ -69,16 +69,42 @@ async function check() {
       await item("101 meshes").waitFor();
       await item("↶").click();
       await item("106 meshes").waitFor();
-      assert.equal(await editor.inputValue(), initial);
+      await page.waitForFunction(expected => document.querySelector("textarea")?.value === expected, initial);
       await item("↷").click();
+      await page.waitForFunction(expected => document.querySelector("textarea")?.value === expected, updated);
       await build(updated.replace("Chair(", "NoSuchChair("));
       await page.getByText(/cannot find 'NoSuchChair'/).first().waitFor();
       await item("101 meshes").waitFor();
       await item("Save").click();
-      await editor.fill(initial);
+      await editor.fill(initial + "\n// cancellation");
       await item("Build scene").click();
       await item("Cancel build").click();
       await item("101 meshes").waitFor();
+      await editor.fill(initial);
+      await item("Inputs").click();
+      await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("@Editable"));
+      const vessels = await editor.inputValue();
+      await build(vessels);
+      await item("4 meshes").waitFor();
+      await item("Vessels").waitFor();
+      // The Vessels control is below the label and above Weight.
+      const slider = async fraction => {
+        const label = await item("Vessels").boundingBox();
+        const next = await item("Weight").boundingBox();
+        const right = await item("0.65 kg").boundingBox();
+        const width = right.x + right.width - label.x;
+        await page.mouse.click(label.x + fraction * width, (label.y + label.height + next.y) / 2 - 4);
+      };
+      await slider(0.96);
+      await item("8 meshes").waitFor();
+      await slider(0.5);
+      await item("5 meshes").waitFor();
+      await item("↶").click();
+      await item("8 meshes").waitFor();
+      await build(vessels.replace("Vase(height:", "Missing(height:"));
+      await page.getByText(/cannot find 'Missing'/).first().waitFor();
+      await slider(0.5);
+      await item("5 meshes").waitFor();
       await returnToProjects();
       console.log("Swift built a Furniture scene, retained the last good pose and cancelled an edit");
     }

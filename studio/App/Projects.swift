@@ -79,6 +79,9 @@ extension Session {
         _ = try Frame(doc.scene)
         try saveIfNeeded()
         cancelBuild()
+        #if os(WASI)
+            _ = profiles?.forgetScenes()
+        #endif
         sceneBuffer = doc.drafts?["Scene.swift"] ?? doc.sources["Scene.swift"] ?? ""
         scriptDiagnostic = ""
         compileTask?.cancel()

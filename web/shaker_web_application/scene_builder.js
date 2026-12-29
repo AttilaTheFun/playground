@@ -5,11 +5,23 @@ import { compileWithToolchain, MemFS, WASI } from "./toolchain_driver.js";
 const bridge = `
 import Foundation
 import ShakerDocument
+import ShakerScene
+private var shakerInputs: UnsafeMutablePointer<UInt8>?
+private var shakerInputCount = 0
+@_cdecl("shakerPrepare") public func shakerPrepare(_ count: Int) -> UnsafeMutablePointer<UInt8>? {
+    guard count > 0 && count <= 65536 else { return nil }
+    shakerInputCount = count
+    shakerInputs = UnsafeMutablePointer<UInt8>.allocate(capacity: count)
+    return shakerInputs
+}
 private var shakerByteCount = 0
 @_cdecl("shakerLength") public func shakerLength() -> Int { shakerByteCount }
 @_cdecl("shakerBuild") public func shakerBuild() -> UnsafeMutablePointer<UInt8>? {
     do {
-        let data = try Document(makeScene()).encoded()
+        guard let inputs = shakerInputs else { return nil }
+        let values = try JSONDecoder().decode([String: Float].self, from: Data(bytes: inputs, count: shakerInputCount))
+        let scene = try SceneInputs.evaluate(makeScene, values: values)
+        let data = try Document(scene).encoded()
         guard data.count <= 8 * 1024 * 1024 else { return nil }
         let p = UnsafeMutablePointer<UInt8>.allocate(capacity: data.count)
         data.copyBytes(to: p, count: data.count)
@@ -38,13 +50,12 @@ async function sceneKit(base) {
     const files = new Map(base.files);
     for (const { path, offset, size } of sdk.files) files.set(path, blob.subarray(offset, offset + size));
     const manifest = { ...base.manifest, sdk: {
-        ...base.manifest.sdk, archives: sdk.archives, exports: ["shakerBuild", "shakerLength"],
+        ...base.manifest.sdk, archives: sdk.archives, exports: ["shakerPrepare", "shakerBuild", "shakerLength"],
     }};
     return { manifest, files, modules: base.modules, scene: true };
 }
 
-export async function evaluateScene(bytes) {
-    const code = await WebAssembly.compile(bytes);
+export async function evaluateScene(code, values) {
     // Only basic process, clock, diagnostic and random services. No file
     // descriptors for directories, host objects, networking or app bridge.
     let diagnostic = "";
@@ -64,6 +75,10 @@ export async function evaluateScene(bytes) {
     const { exports: run } = await WebAssembly.instantiate(code, { wasi_snapshot_preview1: imports });
     wasi.memory = run.memory;
     run._initialize();
+    const input = new TextEncoder().encode(values);
+    const at = run.shakerPrepare(input.length) >>> 0;
+    if (!at || at + input.length > run.memory.buffer.byteLength) throw Error("Invalid scene inputs");
+    new Uint8Array(run.memory.buffer, at, input.length).set(input);
     const start = run.shakerBuild() >>> 0;
     const length = run.shakerLength() >>> 0;
     if (!start || !length || length > 8 * 1024 * 1024 || start + length > run.memory.buffer.byteLength) {
@@ -74,10 +89,12 @@ export async function evaluateScene(bytes) {
     return json;
 }
 
-export async function buildScene(base, source) {
+export async function buildScene(base, source, values) {
     if (!base || source.length > 128 * 1024) throw Error("Missing compiler or source exceeds 128 KiB");
     const result = await compileWithToolchain(await sceneKit(base), source + "\n" + bridge);
     if (!result.ok) throw Error(result.diagnostics.slice(0, 4096));
     self.postMessage({ evaluating: true });
-    return evaluateScene(result.wasm);
+    const code = await WebAssembly.compile(result.wasm);
+    const document = await evaluateScene(code, values);
+    return { document, code };
 }
