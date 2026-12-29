@@ -20,6 +20,7 @@ struct ProjectFileSheet: View {
     @State private var text = ""
     @State private var status = ""
     @State private var conflict = false
+    @State private var saveError: String?
     @State private var discard = false
     @State private var diagnostics: String?
     @State private var compiling = false
@@ -41,7 +42,8 @@ struct ProjectFileSheet: View {
                     }
                     Text(file.file.path).font(.caption).lineLimit(2)
                     if !status.isEmpty { Text(status).font(.footnote) }
-                    if conflict && dirty {
+                    if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
+                    if dirty && (conflict || saveError != nil) {
                         Button("Keep My Edits as a Local Project") { keepCopy() }
                     }
                     CodeEditorView(text: $text, fileName: file.file.lastPathComponent)
@@ -161,6 +163,7 @@ struct ProjectFileSheet: View {
                 project = file
                 text = String(decoding: file.original, as: UTF8.self)
                 status = "Updated from disk."
+                saveError = nil
             } else if conflict { status = "" }
             conflict = false
         } catch {
@@ -176,10 +179,15 @@ struct ProjectFileSheet: View {
             try file.save()
             project = file
             status = ""
+            saveError = nil
             conflict = false
-        } catch {
+        } catch ProjectError.conflict {
             conflict = true
-            status = String(describing: error)
+            status = ProjectError.conflict.description
+        } catch {
+            // A clean disk refresh must not hide a failed write. Keep the
+            // local copy action available and allow an explicit retry.
+            saveError = String(describing: error)
         }
     }
 
