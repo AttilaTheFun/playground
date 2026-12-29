@@ -106,11 +106,10 @@ final class Session {
     var presented: Scene
     var versions: [String] = []
     var currentVersion: String?
-    var savedRevision: UInt64 = 0
     var savedRadius = LiveVase.defaultSource
     var savedFinish = Session.defaultFinish
     var isDirty: Bool {
-        editor.revision != savedRevision || source != savedRadius || finishSource != savedFinish
+        editor.hasUnsavedChanges || source != savedRadius || finishSource != savedFinish
             || sceneBuffer != savedScript
     }
     var versionTitles: [String: String] = [:]

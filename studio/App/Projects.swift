@@ -21,7 +21,7 @@ extension Session {
         }
     }
     func markSaved() {
-        savedRevision = editor.revision
+        editor.markSaved()
         savedRadius = source
         savedFinish = finishSource
         savedScript = sceneBuffer

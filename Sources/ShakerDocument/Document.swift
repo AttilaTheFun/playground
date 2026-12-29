@@ -63,6 +63,19 @@ public struct Document: Equatable, Codable, Sendable {
         try animation?.pose(scene, at: time, looping: looping) ?? scene
     }
 
+    /// A single portable filename component, leaving room for an extension.
+    public var exportName: String {
+        let forbidden = CharacterSet(charactersIn: "/\\:?*<>|\"").union(.controlCharacters)
+        let pieces = scene.name.components(separatedBy: forbidden)
+        var name = ""
+        for character in pieces.joined(separator: " ").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") {
+            guard name.utf8.count + character.utf8.count <= 160 else { break }
+            name.append(character)
+        }
+        name = name.trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+        return name.isEmpty ? "Scene" : name
+    }
+
     public func encoded() throws -> Data {
         try preflight()
         let encoder = JSONEncoder()
@@ -175,6 +188,16 @@ public struct Editor: Sendable {
     private var group: String?
     private let limit: Int
 
+    // Undo and redo advance the preview revision even when they restore
+    // saved content. The save point is independent of history and selection.
+    private var saved: Document
+    public var hasUnsavedChanges: Bool { document != saved }
+
+    public mutating func markSaved() {
+        saved = document
+        endGesture()
+    }
+
     public private(set) var revision: UInt64 = 0
     public var canUndo: Bool { !past.isEmpty }
     public var canRedo: Bool { !future.isEmpty }
@@ -184,6 +207,7 @@ public struct Editor: Sendable {
 
     public init(_ document: Document, historyLimit: Int = 100) throws {
         try document.preflight()
+        saved = document
         state = Snapshot(document: document, selection: nil)
         limit = max(0, historyLimit)
     }
