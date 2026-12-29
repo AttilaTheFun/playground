@@ -14,13 +14,21 @@ func compile(_ source: String, cancelling stage: Int? = nil) throws -> Data {
     var startedPID: Int32?
     var buildDirectory: String?
     defer {
-        if let dir = buildDirectory { precondition(!FileManager.default.fileExists(atPath: dir)) }
+        if let dir = buildDirectory {
+            let parent = URL(fileURLWithPath: dir).deletingLastPathComponent()
+            precondition(!FileManager.default.fileExists(atPath: parent.path))
+        }
         if let pid = startedPID { precondition(kill(pid, 0) == -1 && errno == ESRCH, "Compiler process leaked") }
     }
     return try driver.compileScene(source, harness: harness, sdkRoot: sdk) { tool, args, env in
         invocations += 1
         var environment = env
         buildDirectory = env["HOME"]
+        guard let buildDirectory else { fatalError("Missing working directory") }
+        let parent = URL(fileURLWithPath: buildDirectory).deletingLastPathComponent()
+        precondition(parent.lastPathComponent.hasPrefix("scene-"))
+        let attributes = try? FileManager.default.attributesOfItem(atPath: parent.path)
+        precondition((attributes?[.posixPermissions] as? NSNumber)?.intValue == 0o700)
         #if os(Linux)
             environment["LD_LIBRARY_PATH"] = root.deletingLastPathComponent().appendingPathComponent("lib").path
         #endif

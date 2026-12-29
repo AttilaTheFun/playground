@@ -133,8 +133,8 @@ struct BundledToolchain {
     }
 
     /// Compiles `files` (whole-module) and links the reactor; its bytes.
-    func compile(files: [URL], sdk: CompilerSDK, run: Run) throws -> Data {
-        let work = URL(fileURLWithPath: NSTemporaryDirectory())
+    func compile(files: [URL], sdk: CompilerSDK, temporaryRoot: URL? = nil, run: Run) throws -> Data {
+        let work = (temporaryRoot ?? URL(fileURLWithPath: NSTemporaryDirectory()))
             .appendingPathComponent("shaker-build-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }

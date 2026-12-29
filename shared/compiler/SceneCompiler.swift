@@ -10,10 +10,12 @@ extension BundledToolchain {
         sdk.exports = ["shakerPrepare", "shakerBuild", "shakerLength"]
         sdk.maximumMemoryBytes = 256 * 1024 * 1024
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("scene-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        // Keep both source and compiler output private even on a shared /tmp.
+        try FileManager.default.createDirectory(
+            at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("Scene.swift")
         try (source + "\n" + harness).write(to: file, atomically: true, encoding: .utf8)
-        return try compile(files: [file], sdk: sdk, run: run)
+        return try compile(files: [file], sdk: sdk, temporaryRoot: dir, run: run)
     }
 }
