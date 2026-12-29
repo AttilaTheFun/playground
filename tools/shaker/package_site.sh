@@ -22,7 +22,7 @@
 #
 # What it does, from this repository's root (wherever it is run from):
 #   1. `bazel build -c opt` the whole site (//web/splash_web_application:site:
-#      the front page at the root, the Shaker under app/; -c opt
+#      the front page at the root, Shaker under app/; -c opt
 #      because iOS Safari overflows its stack on an -Onone page) and the SDK
 #      Shaker's projects compile against
 #      (//apple/shaker_ios_application:shaker_sdk).

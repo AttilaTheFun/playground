@@ -63,7 +63,7 @@ swift.toolchain(
 # Isomer's Swift SDKs (isomer 0.56), whose Foundation, CoreGraphics and
 # Combine are Isomer's: every `import Foundation` built for the web or
 # Android, Shaker's, a Swift package's or isomer's, is the SDK's,
-# with no dependency declared. The plain SDKs (no ICU), as the Shaker
+# with no dependency declared. The plain SDKs (no ICU), as Shaker
 # formats nothing with Foundation; an app that formats dates or numbers
 # takes the -i18n ones (swift-6.4.2-RELEASE_<platform>-i18n.artifactbundle.tar.gz,
 # their sha256 in isomer_hermetic_toolchains' release notes). The

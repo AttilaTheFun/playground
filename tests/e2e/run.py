@@ -432,7 +432,7 @@ def android():
             write(f"{ids['Counter']}/App.swift", edited)
             check(read(f"{ids['2048']}/App.swift") == older[-1], "android: an older 2048 is written over this build's")
             launch()
-            check(bounds("text", "2048") is not None, "android: the Shaker launches over the older projects")
+            check(bounds("text", "2048") is not None, "android: Shaker launches over the older projects")
             check(read(f"{ids['2048']}/App.swift") == fresh,
                   f"android: an untouched 2048 from an earlier build ({len(older)} older versions) takes this build's template")
             check(read(f"{ids['Counter']}/App.swift") == edited, "android: an edited Counter keeps its source")

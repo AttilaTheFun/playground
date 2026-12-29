@@ -44,12 +44,11 @@
 # project, which no test here asks of them. The publishing jobs and the
 # proof stage them first.
 #
-# The tests without a GUI (the steps' tests, below) are the sites' import
-# checks, with the web: a page whose site lacks a module it imports is
-# blank, and only the browser's console says why. templates_compile_test
-# needs a Mac's host toolchain (dev_compile_server.py reads Xcode's), and
-# the GUI tests (tests/e2e, the iPhone's XCUITest probe) need a simulator
-# and an emulator driven by hand: neither runs here.
+# The Linux pass discovers headless Bazel tests throughout the repository.
+# This covers site imports, Swift modules, migrations and template builds
+# with the matching Swift and WASI toolchains. The separate Apple pass
+# builds its apps only. The manual GUI checks under tests/e2e still need
+# their browsers, simulator or emulator.
 #
 # package (the publishing jobs'): the targets' files, found by cquery with
 # the build's own flags, copied out of the execution root into the checkout.
@@ -125,16 +124,12 @@ steps='
 root=$1 mode=$2 out=$3 platforms=$4; shift 4
 has() { [[ $platforms == *" $1 "* ]]; }
 cd "$root"
-# The tests without a GUI (above): the web-run site the iPhone and Android
-# apps serve, the whole web site, and the page running projects (Node).
+# Discover tests once in the non-Apple pass. --build_tests_only keeps
+# unrelated applications out of the //... expansion, including on main.
 tests=()
-has web && tests+=(//apple/shaker_ios_application:shaker_site_imports_test
-                   //web/splash_web_application:site_imports_test
-                   //tests/project_runs:project_runs_test
-                   //tests/template_arrivals:template_arrivals_test
-                   //tests/web_run_server:web_run_server_test)
-# Pure, builds on Linux regardless of platform: the desktop run keychain.
-tests+=(//tests/desktop_run_logins:desktop_run_logins_test //tests/project_migration:migration_test)
+if has linux || has web || has android; then
+    tests=(--build_tests_only //...)
+fi
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"

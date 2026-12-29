@@ -7,7 +7,7 @@ leave edited ones alone), the apps compare a project's App.swift with every
 version of every template: this script rebuilds them from git history —
 this repository's own (Shaker's since 0.35, at the root since 0.47:
 its commits from isomer were brought here with it), then isomer's, for the
-examples before the Shaker first moved out of them (0.15) and the
+examples before Shaker first moved out of them (0.15) and the
 paths it had in isomer — and writes their FNV-1a 64 fingerprints to
 shared/app/TemplateHistory.swift. Between 0.15 and 0.35 Shaker was
 a repository of its own, whose history is in neither: the versions it

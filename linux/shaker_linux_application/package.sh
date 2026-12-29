@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Packages the Linux Shaker as one directory a Linux desktop runs (its
+# Packages Shaker for Linux as one directory a Linux desktop runs (its
 # Swift runtime included): run in a Linux container after building, from
 # this repository's root (tools/ci/proof.sh's, when the proof names Linux).
 # It lands in the container's home, and the caller brings it out.

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Publishes a wasm build as a new version for a Shaker "hot reloader".
 #
-# A hot reloader in the Shaker polls a URL that returns JSON listing the
+# A hot reloader in Shaker polls a URL that returns JSON listing the
 # published versions of an app (newest first) and runs the newest one full
 # screen, reloading when a new version appears. This script maintains that
 # JSON and copies the wasm beside it — point it at a directory served as
@@ -22,7 +22,7 @@
 # The wasm must be a Isomer feature bundle (a `iso_hot` reactor —
 # what `bazel build //wasm/<feature>:<name>.wasm` in isomer's examples
 # module produces, or Shaker's own builds), compiled against the same
-# framework version the Shaker embeds; a mismatch fails to load and the
+# framework version Shaker embeds; a mismatch fails to load and the
 # reloader shows the load error.
 set -euo pipefail
 site="${1:?site dir}"; wasm="${2:?app.wasm}"
