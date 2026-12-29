@@ -25,6 +25,18 @@ struct SceneFile: FileDocument {
     }
 }
 
+private enum SceneImportError: Error, CustomStringConvertible {
+    case unreadable, oversized, scene, hdr
+    var description: String {
+        switch self {
+        case .unreadable: "Choose a readable file with a known size."
+        case .oversized: "Choose a file no larger than 64 MiB."
+        case .scene: "This file isn’t a valid Shaker project."
+        case .hdr: "Choose a 2∶1 Radiance HDR panorama."
+        }
+    }
+}
+
 struct PhoneFiles: ViewModifier {
     @Bindable var session: Session
 
@@ -36,14 +48,24 @@ struct PhoneFiles: ViewModifier {
                     let granted = url.startAccessingSecurityScopedResource()
                     defer { if granted { url.stopAccessingSecurityScopedResource() } }
                     let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-                    guard values.isRegularFile == true, let size = values.fileSize, size <= 64 * 1024 * 1024
-                    else { throw CocoaError(.fileReadTooLarge) }
-                    let data = try Data(contentsOf: url)
+                    guard values.isRegularFile == true, let size = values.fileSize else {
+                        throw SceneImportError.unreadable
+                    }
+                    let limit = 64 * 1024 * 1024
+                    guard size <= limit else { throw SceneImportError.oversized }
+                    let file = try FileHandle(forReadingFrom: url)
+                    defer { try? file.close() }
+                    var data = Data()
+                    while let chunk = try file.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+                        guard chunk.count <= limit - data.count else { throw SceneImportError.oversized }
+                        data.append(chunk)
+                    }
                     if session.importingHDR {
-                        let map = try EnvironmentMap(hdr: data)
+                        guard let map = try? EnvironmentMap(hdr: data) else { throw SceneImportError.hdr }
                         session.change(.environment(map))
                     } else {
-                        try session.replace(ShakerDocument.Document.read(data))
+                        guard let doc = try? ShakerDocument.Document.read(data) else { throw SceneImportError.scene }
+                        try session.replace(doc)
                         session.status = "Imported " + session.scene.name
                     }
                 }

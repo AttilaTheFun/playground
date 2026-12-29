@@ -8,7 +8,7 @@ import ShakerMaterials
 import ShakerScene
 import SwiftUI
 
-private struct Branch {
+struct Branch {
     let path: String
     let node: Node
     let depth: Int
@@ -23,7 +23,7 @@ private struct Branch {
 struct Hierarchy: View {
     let session: Session
     @State private var adding = false
-    private var rows: [Branch] {
+    var rows: [Branch] {
         var result: [Branch] = []
         func visit(_ list: [Node], _ prefix: String, _ depth: Int) {
             for node in list {
@@ -134,10 +134,18 @@ struct Inspector: View {
         let value = number(display, decimals: digits)
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
+                #if os(macOS) || os(iOS)
+                Text(f.label)
+                #else
                 Text(f.label).font(.system(size: 12))
+                #endif
                 Spacer()
                 Text(value + (f.unit.isEmpty ? "" : " " + f.unit))
+                    #if os(macOS) || os(iOS)
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                    #else
                     .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(Ink.accent)
+                    #endif
             }
             if f.maximum > f.minimum && (!input || session.inputsReady)
                 && f.id != "system.Destruction.Brittle.damage"
@@ -155,6 +163,10 @@ struct Inspector: View {
                     onEditingChanged: { if !$0 { session.endSliderGesture() } }
                 )
                 .tint(Ink.accent)
+                #if os(macOS) || os(iOS)
+                .accessibilityLabel(f.label)
+                .accessibilityValue(value + " " + f.unit)
+                #endif
             }
         }
     }
