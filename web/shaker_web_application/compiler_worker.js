@@ -273,6 +273,18 @@ async function keepBuild(version, source, wasm) {
 
 self.onmessage = async (event) => {
   const { id, source, probe } = event.data;
+  if (event.data.scene === true) {
+    try {
+      await loadToolchain();
+      if (toolchainState !== "wasm") throw Error("Local Swift compiler unavailable");
+      const { buildScene } = await import("./scene_builder.js");
+      const document = await buildScene(toolchain, source);
+      self.postMessage({ document });
+    } catch (error) {
+      self.postMessage({ diagnostics: String(error.message || error).slice(0, 4096) });
+    }
+    return;
+  }
   if (probe) {
     // The manifest says whether there is a toolchain; the toolchain itself
     // loads only for a build.

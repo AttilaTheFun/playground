@@ -91,6 +91,8 @@ isomer_web_app(
     extra_pages = [
         "@isomer//wasm/libraries/swift_ui:runtime/project_renderer.js",
         "compiler_worker.js",
+        "scene_builder.js",
+        "scene_host.js",
         "migrate.js",
         "//studio:StudioBridge.js",
         "//studio:RadiusHost.js",

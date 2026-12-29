@@ -15,6 +15,9 @@ import ShakerScene
         func sample(payload: String) async throws -> String
         func finish(source: String, weight: Double, weathering: Double) async throws -> String
         func available() -> Bool
+        func sceneCompiler() -> Bool
+        func buildScene(source: String) async throws -> String
+        func cancelScene() -> Bool
         func supportsMetal() -> Bool
         func unsaved(value: Bool) -> Bool
         func pickDocument(hdr: Bool) async throws -> String

@@ -47,7 +47,13 @@ final class Session {
     var filmGate = false
     var exporting = false
     var usesHardware: Bool { hasGPU && !software }
+    var sceneBuffer = ""
+    var savedScript = ""
+    var scriptDiagnostic = ""
+    var buildingScene = false
+    var hasScript: Bool { editor.document.sources["Scene.swift"] != nil }
     var hasProfile: Bool {
+        if hasScript { return false }
         guard case .vase = scene.node(at: live.path)?.geometry else { return false }
         return true
     }
@@ -75,6 +81,7 @@ final class Session {
     var savedFinish = Session.defaultFinish
     var isDirty: Bool {
         editor.revision != savedRevision || source != savedRadius || finishSource != savedFinish
+            || sceneBuffer != savedScript
     }
     var versionTitles: [String: String] = [:]
     var status = ""
@@ -404,6 +411,8 @@ final class Session {
             playing = false
             if elapsed > 0 && editor.document.animation == nil { seek(0) }
             let previous = editor.document.sources["Radius.swift"]
+            cancelBuild()
+            let previousScript = editor.document.sources["Scene.swift"]
             let oldFinish = editor.document.sources["Finish.swift"]
             if redo { editor.redo() } else { editor.undo() }
             if editor.document.animation == nil {
@@ -415,6 +424,11 @@ final class Session {
                 finishSource = editor.document.sources["Finish.swift"] ?? Self.defaultFinish
                 finishDiagnostic = nil
                 status = "Restored vase finish"
+            }
+            if previousScript != editor.document.sources["Scene.swift"] {
+                sceneBuffer = editor.document.sources["Scene.swift"] ?? ""
+                scriptDiagnostic = ""
+                status = "Restored Swift scene"
             }
             try syncCodeHistory(previous: previous)
             simulation = nil

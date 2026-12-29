@@ -1,6 +1,6 @@
 import {RadiusHost} from "./RadiusHost.js";
 
-export async function createStudioService(enabled) {
+export async function createStudioService(enabled, scenes = null) {
     let hasGPU = false;
     if (new URLSearchParams(location.search).get("viewport") !== "cpu") {
         try { hasGPU = !!(await navigator.gpu?.requestAdapter()); } catch { /* Use software preview. */ }
@@ -42,6 +42,12 @@ export async function createStudioService(enabled) {
     }
     const service = {
         available() { return enabled; },
+        sceneCompiler() { return scenes !== null; },
+        async buildScene(source) {
+            if (!scenes) return "!Scene compiler disabled";
+            return scenes.build(source);
+        },
+        cancelScene() { scenes?.cancel(); return true; },
         supportsMetal() { return hasGPU; },
         unsaved(value) {
             if (value) window.addEventListener("beforeunload", warnBeforeClosing);

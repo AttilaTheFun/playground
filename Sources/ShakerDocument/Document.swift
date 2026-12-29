@@ -81,6 +81,7 @@ public enum Edit: Equatable, Codable, Sendable {
     case replace(path: String, node: Node)
     case remove(path: String)
     case source(file: String, swift: String)
+    case rebuild(scene: Scene, swift: String)
     case camera(Camera)
     case environment(EnvironmentMap?)
     case animate(Clip?)
@@ -125,6 +126,10 @@ public enum Edit: Equatable, Codable, Sendable {
             } else {
                 document.scene.roots.removeAll { $0.id == node.id }
             }
+        case .rebuild(let scene, let source):
+            document.scene = scene
+            document.sources["Scene.swift"] = source
+            document.drafts?["Scene.swift"] = nil
         case .source(let file, let swift):
             document.sources[file] = swift
         case .environment(let map): document.scene.environment = map
@@ -183,6 +188,7 @@ public struct Editor: Sendable {
         if edits.contains(where: {
             if case .add = $0 { return true }
             if case .replace = $0 { return true }
+            if case .rebuild = $0 { return true }
             return false
         }) {
             try next.preflight()

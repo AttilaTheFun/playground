@@ -105,3 +105,43 @@ Serve the web site as described in [the web guide](shaker_web.md). The site targ
 Run `node tests/e2e/studio.cjs <combined-site-directory>` with Playwright Core and Chromium to check the transition with a camera key and undo. The test uses a fresh context, intercepts all requests and runs without a model account or GPU.
 
 A web host advertising the `local-preview` capability replaces the chat pane with a source preview and hides account settings. Hosts serving sample projects on a shared origin should also isolate the project's storage namespace, omit account migration and disable external requests.
+
+### Build a whole scene from Swift
+
+The integrated browser build can run a Swift function that returns a Scene. This is a separate opt-in from the small FTL Swift profile editor. Package the normal local Swift compiler as described in the web guide and use a site built with `--define=shaker_studio=1`. Stage the additional modules from the matching Bazel build alongside its compiler.
+
+```sh
+bazel build -c opt //studio:scene_sdk
+python3 tools/shaker/stage_scene_sdk.py "$(bazel info -c opt bazel-bin)/studio/scene_sdk" /path/to/site/app/toolchain
+```
+
+Open `app/?scenes=swift`, choose **3D Studio → Open → Swift scene** and edit the function below. Select **Build scene** to run it. The floor and lighting are ordinary editable nodes in the initial example.
+
+```swift
+import Furniture
+import ShakerScene
+
+func makeScene() -> Scene {
+    Scene("Reading room", camera: Camera(eye: [1.4, 1.2, 3.1], target: [0, 0.68, 0])) {
+        Chair(upholstery: .spruce).positioned([-0.4, 0, 0])
+        FloorLamp().positioned([0.42, 0, -0.24])
+        Node("floor", geometry: .box(size: [12, 0.1, 12])).oak().positioned([0, -0.05, 0])
+        Node("key", light: Light(.sun, intensity: 2.3)).rotated(0.7, around: [1, 0, 1])
+    }
+}
+```
+
+Try replacing `FloorLamp()` with `CoffeeTable().scaled(0.72)`. For a complete furnished scene, use the following file.
+
+```swift
+import ShakerExamples
+import ShakerScene
+
+func makeScene() -> Scene { LivingRoom.scene() }
+```
+
+The browser compiler runs locally on demand. Build replaces the scene, including visual edits, as one undo step. A compiler diagnostic, trap, invalid mesh, cancellation or stale result leaves the previous scene intact. A saved document carries its resolved nodes, the last successfully built source and any unbuilt draft separately. Opening it executes no source.
+
+Each explicit build gets a dedicated worker. The compiler has two minutes and the scene reactor has five seconds including instantiation. The reactor links the scene libraries, with no application services or open directories. Its linear memory is capped at 256 MiB. The returned document is limited to 8 MiB and the source to 131,072 UTF-16 code units. Compiler memory and browser overhead are additional. Use source you trust. This is a desktop browser development feature.
+
+Run `node tests/e2e/studio.cjs /path/to/site --scenes` with Playwright and Chromium available to test the integrated build, editing, undo, failure and cancellation.
