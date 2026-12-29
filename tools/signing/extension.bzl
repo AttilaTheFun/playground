@@ -1,7 +1,7 @@
 """The builder's own signing values, from the environment, not the repo.
 
 `@isomer_signing//:signing.bzl` defines TEAM_ID: the Apple team to sign the
-Playground's device builds with, from ISOMER_TEAM_ID, or a placeholder. Set
+Shaker's device builds with, from ISOMER_TEAM_ID, or a placeholder. Set
 it for your builds in a `.bazelrc.user` beside this module's MODULE.bazel
 (it is not checked in):
 
@@ -9,7 +9,7 @@ it for your builds in a `.bazelrc.user` beside this module's MODULE.bazel
 
 Simulator and Mac builds need nothing; an iPhone build needs your team's
 development profile (Xcode's, found by `local_provisioning_profile`; the
-Playground's a wildcard one, which tools/playground_toolchain/mint_profile
+Shaker's a wildcard one, which tools/shaker_toolchain/mint_profile
 makes).
 """
 

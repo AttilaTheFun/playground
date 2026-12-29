@@ -1,5 +1,5 @@
 // The toolchain's prebuilt macros as one executable plugin for the browser
-// compiler, which serves both modules the iOS and Android Playgrounds load as
+// compiler, which serves both modules the iOS and Android Shaker apps load as
 // libraries (ObservationMacros: @Observable; SwiftMacros: @TaskLocal,
 // @OptionSet, @DebugDescription, the Swiftify and distributed macros). Those
 // libraries have no `main` (the in-process plugin server finds their macros

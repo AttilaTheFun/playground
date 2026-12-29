@@ -20,13 +20,13 @@ runs:
   steps:
     - name: The disk cache, trimmed
       shell: bash
-      run: tools/ci/ci_bazel.sh trim "${ISOMER_BAZEL_CACHE:-$HOME/.cache/playground-bazel}" "${{ inputs.gigabytes }}"
+      run: tools/ci/ci_bazel.sh trim "${ISOMER_BAZEL_CACHE:-$HOME/.cache/shaker-bazel}" "${{ inputs.gigabytes }}"
     - uses: actions/cache/save@v4
       with:
-        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/playground-bazel' }}/disk
+        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/shaker-bazel' }}/disk
         key: bazel-disk-${{ inputs.group }}-${{ hashFiles('MODULE.bazel', '**/Package.resolved') }}-${{ github.sha }}
     - if: inputs.repository-hit != 'true'
       uses: actions/cache/save@v4
       with:
-        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/playground-bazel' }}/repository
+        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/shaker-bazel' }}/repository
         key: bazel-repository-${{ inputs.group }}-${{ hashFiles('MODULE.bazel', '**/Package.resolved') }}

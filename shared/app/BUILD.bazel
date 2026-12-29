@@ -1,8 +1,8 @@
-# The Playground's shell (App.swift): its projects, written once in SwiftUI
+# Shaker's shell (App.swift): its projects, written once in SwiftUI
 # and compiled by every platform's app:
 # against Apple's SwiftUI on iOS and macOS, Isomer's on the web, Android,
 # Linux and Windows. What is platform-bound is the host's
-# (PlaygroundHostService, Services.swift) or injected (PlaygroundSurfaces:
+# (ShakerHostService, Services.swift) or injected (ShakerSurfaces:
 # the run surface, the code editor). An app compiles :srcs with its own
 # @main and depends on :deps' libraries for its platform. The agent chat
 # page itself (transcript + composer) is AgentUI's AgentView, from the
@@ -29,7 +29,7 @@ filegroup(
 # no files to read at run time.
 genrule(
     name = "template_sources",
-    srcs = ["//web/playground_web_application:templates"],
+    srcs = ["//web/shaker_web_application:templates"],
     outs = ["TemplateSources.swift"],
     cmd = """
 {

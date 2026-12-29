@@ -7,7 +7,7 @@
 #
 # WASI_RUN is the command that runs a WASI module, taking `--dir=<path>`
 # preopens before it: by default Isomer's `wasi_run` (WasmKit;
-# `bazel build @isomer//tools/wasm/wasi_run` from playground/; interpreted, a
+# `bazel build @isomer//tools/wasm/wasi_run` from shaker/; interpreted, a
 # 100 MB compiler is slow), or any standalone WASI runtime's equivalent.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

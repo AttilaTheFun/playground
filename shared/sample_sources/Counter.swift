@@ -1,5 +1,5 @@
 // Counter — the smallest example: a button that counts taps. Shared by the
-// example apps (a catalog entry) and the Playground (a project template).
+// example apps (a catalog entry) and the Shaker (a project template).
 
 import SwiftUI
 

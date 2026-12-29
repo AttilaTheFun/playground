@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Playground's proof, from CI: its app on the tier-1 platforms
+# Shaker's proof, from CI: its app on the tier-1 platforms
 # (PLATFORMS below), each with its one renderer (SwiftUI on iOS and the Mac,
 # Compose on Android, the DOM renderer on the web), pictured
 # (tools/proof/proof.py), and the proof Reviews reads made of them in its
@@ -10,7 +10,7 @@
 # a project open, and 2048 and the Pokédex built on the device and running.
 # Nothing is compared across versions here: Reviews compares a release's
 # proof with the release before it. As isomer's tools/ci/proof.sh, for the
-# Playground.
+# Shaker.
 #
 # In stages, as CI runs it on GitHub's own machines (free for a public
 # repository), with nothing of Shireworks: built where each platform
@@ -23,7 +23,7 @@
 #       carries x86_64's, for the Ubuntu runner's emulator), ios and macos on
 #       a Mac with its Xcode (Apple's SDKs aren't served to Linux:
 #       tools/ci/container_build.sh); the compilers the apps carry staged
-#       first (tools/ci/stage_playground_compilers.sh: the simulator's for
+#       first (tools/ci/stage_shaker_compilers.sh: the simulator's for
 #       ios, Android's for android, the browser's for web)
 #   --stage shoot --platform ios|macos|android|web --apps <dir> --review <dir>
 #       (the iPhone and the Mac in a macOS, CI's in juicebox; Android and
@@ -35,7 +35,7 @@
 #
 # Run only by hand (the Build workflow's workflow_dispatch), to propose a
 # release or, after the fact, to bisect a regression. full and quick take
-# the same screens (the Playground's are few); a quick proof's review
+# the same screens (Shaker's are few); a quick proof's review
 # folders are marked so, and never stand for a release.
 #
 # The proof, in <dir>: proof.json (format 2) and its pictures,
@@ -47,7 +47,7 @@
 # tools/ci/ci_bazel.sh wrote for the job. Linux's and Windows' pictures
 # (tier 2) are proof.py's alone, run by hand (on Shireworks' machines).
 #
-#   PROOF_ANDROID_ABI   the ABI the build stage builds Android's Playground for:
+#   PROOF_ANDROID_ABI   the ABI the build stage builds Android's Shaker for:
 #                       the shooting runner's (default x86_64, GitHub's Ubuntu,
 #                       its x86_64 compiler staged too; arm64-v8a for Nimbus'
 #                       Android runner)
@@ -109,7 +109,7 @@ cd "$ROOT"
 commit="$(git rev-parse HEAD 2> /dev/null || echo "${GITHUB_SHA:-}")"
 [ -n "$commit" ] || { echo "::error::no commit: not a git checkout, and no GITHUB_SHA" >&2; exit 1; }
 repo="${GITHUB_REPOSITORY:-AttilaTheFun/shaker}"
-work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/playground-proof.XXXXXX")"
+work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/shaker-proof.XXXXXX")"
 android_abi="${PROOF_ANDROID_ABI:-x86_64}"
 case "$android_abi" in x86_64 | arm64-v8a) ;; *) echo "proof.sh: PROOF_ANDROID_ABI is x86_64 or arm64-v8a" >&2; exit 2 ;; esac
 started=$SECONDS
@@ -147,12 +147,12 @@ trap 'exit 143' TERM INT
 compare() {
     local platform
     for platform in $PLATFORMS; do
-        if [ -z "$(find "$@" -maxdepth 3 -path "*/review-$platform-playground/*.png" -print -quit 2> /dev/null)" ]; then
-            echo "::error::no picture of $platform's Playground"
+        if [ -z "$(find "$@" -maxdepth 3 -path "*/review-$platform-shaker/*.png" -print -quit 2> /dev/null)" ]; then
+            echo "::error::no picture of $platform's Shaker"
             status=1
         fi
     done
-    "$work/proof_write" "$proof" --app Playground --version "$version" --repository "$repo" --commit "$commit" \
+    "$work/proof_write" "$proof" --app Shaker --version "$version" --repository "$repo" --commit "$commit" \
         ${GITHUB_RUN_ID:+--run "$GITHUB_RUN_ID"} "$@" | tee "$work/summary.md"
     [ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat "$work/summary.md" >> "$GITHUB_STEP_SUMMARY"
     phase "done: $(find "$proof/screens" -name '*.png' 2> /dev/null | wc -l | tr -d ' ') pictures"
@@ -174,13 +174,13 @@ build() {
         esac
     done
     if [ ${#compilers[@]} -gt 0 ]; then
-        echo "::group::The Playground's compilers"
-        "$ROOT/tools/ci/stage_playground_compilers.sh" "${compilers[@]}"
+        echo "::group::Shaker's compilers"
+        "$ROOT/tools/ci/stage_shaker_compilers.sh" "${compilers[@]}"
         echo "::endgroup::"
         phase "compilers staged"
     fi
     local web_toolchain=()
-    [[ ",$platform," != *",web,"* ]] || web_toolchain=(--web-toolchain "$ROOT/web/playground_web_application/staged_toolchain")
+    [[ ",$platform," != *",web,"* ]] || web_toolchain=(--web-toolchain "$ROOT/web/shaker_web_application/staged_toolchain")
     echo "::group::The apps, built (tools/proof/proof.py --build-to)"
     if [ ${#here[@]} -gt 0 ]; then
         background "$python" -u "$ROOT/tools/proof/proof.py" "${here[@]}" --build-to "$apps" --review "$review" \
@@ -189,7 +189,7 @@ build() {
     if [[ ",$platform," == *",android,"* ]]; then
         background "$python" -u "$ROOT/tools/proof/proof.py" android --android-abi "$android_abi" \
             --build-to "$apps/hosted" --review "$review" --commit "$commit" ||
-            { echo "::error::the Android Playground ($android_abi) didn't build"; exit 1; }
+            { echo "::error::the Android Shaker ($android_abi) didn't build"; exit 1; }
     fi
     echo "::endgroup::"
     phase "built"
@@ -315,7 +315,7 @@ fi
 
 # What the proof is of: the version (the app's committed line's, or
 # PROOF_VERSION, a proposal's own).
-version="${PROOF_VERSION:-$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$ROOT/apple/playground_ios_application/Info.plist")}"
+version="${PROOF_VERSION:-$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$ROOT/apple/shaker_ios_application/Info.plist")}"
 
 if stages compare; then
     status=0

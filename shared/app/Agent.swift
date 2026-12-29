@@ -1,4 +1,4 @@
-// The web Playground's agent: the same tool loop as the iOS app, over
+// The web Shaker's agent: the same tool loop as the iOS app, over
 // OpenRouter chat completions (non-streaming; the host proxies the request
 // with the stored key). Tools act on the selected project through the
 // store and the host service (compile / run / logs).
@@ -92,7 +92,7 @@ final class WebAgentSession {
     private func persist() { store.saveChat(messages, in: projectID) }
 
     private func runLoop() async {
-        guard PlaygroundHost.service != nil else { error = "No host service"; return }
+        guard ShakerHost.service != nil else { error = "No host service"; return }
         guard OpenRouter.hasKey else { error = "Add your OpenRouter key first (gear icon)."; return }
         busy = true
         error = nil
@@ -204,7 +204,7 @@ final class WebAgentSession {
     }
 
     private func execute(_ call: ToolCall) async -> String {
-        let host = PlaygroundHost.service
+        let host = ShakerHost.service
         switch call.name {
         case "list_files":
             return "App.swift"
@@ -243,7 +243,7 @@ final class WebAgentSession {
 
     /// Compiles the project's source through the host; "ok" on success.
     func build() async -> String {
-        guard let host = PlaygroundHost.service else { return "error: no host" }
+        guard let host = ShakerHost.service else { return "error: no host" }
         do {
             let diagnostics = try await host.compile(source: store.source(projectID))
             if diagnostics.isEmpty {
@@ -262,7 +262,7 @@ final class WebAgentSession {
     }
 
     static let systemPrompt = """
-    You are the coding agent inside Isomer Playground on the web: a page that compiles Swift to WebAssembly in the browser and renders it with a SwiftUI reimplementation (Isomer). You write the app the user describes, build it, fix any compiler errors, and run it.
+    You are the coding agent inside Shaker on the web: a page that compiles Swift to WebAssembly in the browser and renders it with a SwiftUI reimplementation (Isomer). You write the app the user describes, build it, fix any compiler errors, and run it.
 
     Environment: the code compiles with Swift 6.3 to wasm32 and runs inside the page. Foundation is Isomer's (Apple's API, a subset): URL, Date, UUID, Data, JSONEncoder/JSONDecoder with Codable, URLSession (`try await URLSession.shared.data(from: url)`; over the browser's fetch, so a server must allow the page's origin), FileManager in the app's own directories (`URL.documentsDirectory`, `URL.applicationSupportDirectory`; kept in the browser), UserDefaults and @AppStorage. This compiler has no macros: no @Observable — keep state in @State (value types, structs and arrays of them) and pass it down with @Binding.
 

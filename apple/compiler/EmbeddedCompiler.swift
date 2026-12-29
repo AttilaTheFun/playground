@@ -1,13 +1,13 @@
 // The EMBEDDED compile backend: the Swift compiler and wasm-ld linked INTO
 // this app as static libraries (build_embedded_toolchain.sh stages them from
-// the ~/Developer/ios-toolchain cross-build; `--define iso_playground_embedded=1`
+// the ~/Developer/ios-toolchain cross-build; `--define iso_shaker_embedded=1`
 // links them). Compilation is two IN-PROCESS calls — `iso_swiftc_main`
 // (swift::mainEntry, invoked as `swift-frontend -frontend`, which spawns
 // nothing) and `iso_wasm_ld_main` (lld with argv[0] "wasm-ld") — against the
 // bundled WASI sysroot + static stdlib. No subprocess anywhere: this is the
 // backend a REAL DEVICE runs, and the simulator runs it identically.
 
-#if ISO_PLAYGROUND_EMBEDDED
+#if ISO_SHAKER_EMBEDDED
 
 import Foundation
 
@@ -67,7 +67,7 @@ enum EmbeddedCompiler {
             throw CompileError(diagnostics: "embedded toolchain data missing from the bundle")
         }
         let work = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("playground-embedded-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent("shaker-embedded-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let object = work.appendingPathComponent("UserApp.o")

@@ -62,7 +62,7 @@ check("A's late delete leaves B's item", await read(b.dependencies.keychain, "to
 check("A's is gone", await read(a.dependencies.keychain, "token"), "error: absent");
 a.onLog("late");
 check("A's late output isn't in B's log", page.logs().includes("late"), false);
-check("homes", [a.bundleIdentifier, b.bundleIdentifier], ["dev.isomer.playground.run.A", "dev.isomer.playground.run.B"]);
+check("homes", [a.bundleIdentifier, b.bundleIdentifier], ["dev.isomer.shaker.run.A", "dev.isomer.shaker.run.B"]);
 
 // B is asked for while A loads: A is ended as it comes up, then B loads.
 const count = runs.length;
@@ -89,8 +89,8 @@ page.stop();
 
 // The keychain every project shared until 0.59 goes, and nothing else.
 items.clear();
-const kept = { "isomer.playground.openrouter-key": "1", "isomer.playground.file:playground/a": "2", 'isomer.playground.project-keychain:["A","token"]': "3", "other.site": "4" };
-for (const [key, value] of Object.entries({ "isomer.playground.run-keychain:token": "x", ...kept, "isomer.playground.run-keychain:": "y", "isomer.playground.run-keychain:z": "z" })) storage.setItem(key, value);
+const kept = { "isomer.shaker.openrouter-key": "1", "isomer.shaker.file:shaker/a": "2", 'isomer.shaker.project-keychain:["A","token"]': "3", "other.site": "4" };
+for (const [key, value] of Object.entries({ "isomer.shaker.run-keychain:token": "x", ...kept, "isomer.shaker.run-keychain:": "y", "isomer.shaker.run-keychain:z": "z" })) storage.setItem(key, value);
 removeSharedKeychain(storage);
 check("the shared keychain is removed", Object.fromEntries(items), kept);
 removeSharedKeychain(storage);

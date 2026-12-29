@@ -59,7 +59,7 @@ isomer_web_app(
     swift_library = ":Studio",
 )
 
-# Development target only. Playground retains its own identity and documents.
+# Development target only. Shaker retains its own identity and documents.
 macos_application(
     name = "macos",
     bundle_name = "Shaker Studio",

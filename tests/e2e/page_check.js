@@ -3,7 +3,7 @@
 // no request that failed or answered 4xx/5xx (a module the site forgot to
 // ship leaves the page blank, with the only word of it in the console), no
 // uncaught exception, no console error. Prints what it saw; exits 1 on a
-// failure. Used by run.py for the Playground's "Run on the web" pages.
+// failure. Used by run.py for Shaker's "Run on the web" pages.
 const { spawn } = require("child_process");
 const fs = require("fs");
 const [url, text, seconds = "40"] = process.argv.slice(2);

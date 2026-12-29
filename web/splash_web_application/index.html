@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Playground</title>
-  <meta name="description" content="Write and run Swift apps with Isomer in your browser or download Playground for iPhone, iPad, Mac and Android.">
-  <link rel="icon" type="image/png" href="./assets/Playground-1024.png">
-  <link rel="apple-touch-icon" href="./assets/Playground-1024.png">
+  <title>Shaker</title>
+  <meta name="description" content="Write and run Swift apps with Isomer in your browser or download Shaker for iPhone, iPad, Mac and Android.">
+  <link rel="icon" type="image/png" href="./assets/Shaker-1024.png">
+  <link rel="apple-touch-icon" href="./assets/Shaker-1024.png">
   <style>
     :root { color-scheme: light dark; }
     html, body { margin: 0; height: 100%; background: light-dark(#e2dcde, #181922); }
@@ -31,19 +31,19 @@
     window.addEventListener("unhandledrejection", event => showError(event.reason));
 
     // The page's commands (Splash.swift → platformCommand("splash", …)): open
-    // the Playground, or the Playground on this page's own source.
+    // Shaker, or Shaker on this page's own source.
     window.isoPlatformCommand = (key, value) => {
       if (key !== "splash") return;
       const command = value.split("#")[0];
-      if (command === "playground") location.href = "./app/";
-      else if (command === "edit") location.href = "./app/?ISO_PLAYGROUND_TEMPLATE=This%20website";
+      if (command === "shaker") location.href = "./app/";
+      else if (command === "edit") location.href = "./app/?ISO_SHAKER_TEMPLATE=This%20website";
     };
 
     try {
       const { boot } = await import("./runtime/boot.js");
       await boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName: "dom", bundleVersion: "@VERSION@", dependencies: {}, bundleIdentifier: "dev.isomer.splash" });
     } catch (error) {
-      showError("Couldn’t start Playground. " + (error?.message ?? String(error)));
+      showError("Couldn’t start Shaker. " + (error?.message ?? String(error)));
     }
   </script>
 </body>

@@ -1,4 +1,4 @@
-// What the Playground asks of its host: compiling, running a build, the
+// What the Shaker asks of its host: compiling, running a build, the
 // files a web run serves, driving the build, and signing in where the system
 // can. The agent's network and key, the app's version, the launch template
 // and the web run's server are the app's own, the same on every platform
@@ -9,17 +9,17 @@
 // through hot_host.js, and chat proxies OpenRouter with the key the page
 // keeps in localStorage. Android's Kotlin implements it through the
 // generated binding; the native hosts (iOS, macOS, Linux, Windows) in Swift,
-// setting `PlaygroundHost.service` before the app starts.
+// setting `ShakerHost.service` before the app starts.
 
 import IsomerFFI
 
 @ExportedEnum
-public enum PlaygroundHostKey: String {
+public enum ShakerHostKey: String {
     case host
 }
 
-@ExportedInterface(namespace: "playground_web")
-public protocol PlaygroundHostService {
+@ExportedInterface(namespace: "shaker_web")
+public protocol ShakerHostService {
     /// What this host can do, comma-separated: "projects" (it compiles),
     /// "sign-in" (it links an OpenRouter account: `signIn`), "web-run" (it
     /// carries the web-run site, which the app serves: `webRunSite`).
@@ -53,10 +53,10 @@ public protocol PlaygroundHostService {
     /// app's store has it, written and read back, so the secret is kept in
     /// one place and a key cleared in Settings stays cleared.
     func forgetLegacyKey()
-    /// The projects as the Playground kept them before 0.31, in the host's
+    /// The projects as Shaker kept them before 0.31, in the host's
     /// storage (the page's localStorage, the Android app's old sandbox): a
-    /// JSON object of path → base64 contents under `playground/`, "{}" when
-    /// there are none. Read once, when the Playground's own store is empty.
+    /// JSON object of path → base64 contents under `shaker/`, "{}" when
+    /// there are none. Read once, when Shaker's own store is empty.
     func legacyFiles() -> String
     /// Driving the running build (the agent's ui_tree/tap/type_text/submit/swipe).
     func uiTree() -> String
@@ -69,21 +69,21 @@ public protocol PlaygroundHostService {
 /// A native host hands its service over before the runtime starts (the
 /// Android app's Kotlin, through the generated binding); the web page puts
 /// its own in the dependency dictionary directly.
-@ExportedFunction(namespace: "playground_web")
-public func installPlaygroundHost(host: any PlaygroundHostService) {
-    installDependencies([PlaygroundHostKey.host: host])
+@ExportedFunction(namespace: "shaker_web")
+public func installShakerHost(host: any ShakerHostService) {
+    installDependencies([ShakerHostKey.host: host])
 }
 
-public enum PlaygroundHost {
-    public nonisolated(unsafe) static var service: (any PlaygroundHostService)? = {
+public enum ShakerHost {
+    public nonisolated(unsafe) static var service: (any ShakerHostService)? = {
         // The instance a native host installs, or the factory the web page's
         // dependency builder hands over (swift_ffi's closures, isomer 0.69).
-        (dependencies[PlaygroundHostKey.host] as? () -> any PlaygroundHostService)?()
-            ?? dependencies[PlaygroundHostKey.host] as? any PlaygroundHostService
+        (dependencies[ShakerHostKey.host] as? () -> any ShakerHostService)?()
+            ?? dependencies[ShakerHostKey.host] as? any ShakerHostService
     }()
 }
 
-public extension PlaygroundHostService {
+public extension ShakerHostService {
     func supports(_ capability: String) -> Bool {
         capabilities().split(separator: ",").contains { $0 == capability }
     }

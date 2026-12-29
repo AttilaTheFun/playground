@@ -1,6 +1,6 @@
-# How the Apple Playground builds a project: ToolchainCompiler (the
+# How the Apple Shaker builds a project: ToolchainCompiler (the
 # pipeline and its backends), EmbeddedCompiler (the iPhone's compiler,
-# linked into the app; `--define iso_playground_embedded=1`) and Spawn (the
+# linked into the app; `--define iso_shaker_embedded=1`) and Spawn (the
 # Mac's carried compiler and the simulator's host toolchain, run as
 # processes), over shared/compiler (the arguments, the SDK, the carried
 # compiler). Compiled into both apps.

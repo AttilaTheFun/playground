@@ -2,8 +2,8 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@isomer//tools/wasm:defs.bzl", "combine_sites", "isomer_web_app", "site_imports_test", "web_server")
 load(":page_site.bzl", "page_site")
 
-# The site's front page (docs/playground_web.md): a short Playground page in
-# Isomer SwiftUI, with the Playground at app/ — where "Edit this page" opens
+# The site's front page (docs/shaker_web.md): a short Shaker page in
+# Isomer SwiftUI, with Shaker at app/ — where "Edit this page" opens
 # Splash.swift itself.
 swift_library(
     name = "splash_lib",
@@ -25,10 +25,10 @@ exports_files(["Splash.swift"])
 # download links without hardcoding a tag into the editable Swift template.
 genrule(
     name = "splash_index",
-    srcs = ["index.html", "//web/playground_web_application:index.html"],
+    srcs = ["index.html", "//web/shaker_web_application:index.html"],
     outs = ["splash.html"],
     cmd = """
-        version=$$(grep -o 'name="isomer-version" content="[^"]*' $(location //web/playground_web_application:index.html) | cut -d'"' -f4)
+        version=$$(grep -o 'name="isomer-version" content="[^"]*' $(location //web/shaker_web_application:index.html) | cut -d'"' -f4)
         test -n "$$version"
         sed "s/@VERSION@/$$version/g" $(location index.html) > "$@"
     """,
@@ -36,9 +36,9 @@ genrule(
 
 isomer_web_app(
     name = "splash_web_application",
-    # Its page imports the Playground's bridge, which the combined site has.
+    # Its page imports Shaker's bridge, which the combined site has.
     check_site_imports = False,
-    assets = ["//artwork/playground_icon:web_icon"],
+    assets = ["//artwork/shaker_icon:web_icon"],
     index = ":splash_index",
     # Its first screen is in the page as HTML, before the app has loaded.
     prerender = True,
@@ -47,7 +47,7 @@ isomer_web_app(
     swift_library = ":splash_lib",
 )
 
-# The Playground's address until 0.60, which sends its links on to app/ and
+# Shaker's address until 0.60, which sends its links on to app/ and
 # tells a page still open from before to reload.
 page_site(
     name = "moved",
@@ -55,13 +55,13 @@ page_site(
     page = "moved.html",
 )
 
-# The whole site: the splash at the root, the Playground under app/.
+# The whole site: the splash at the root, the Shaker under app/.
 combine_sites(
     name = "site",
     sites = {
-        ":moved": "playground",
+        ":moved": "playground",  # Redirect pre-0.60 bookmarks.
         ":splash_web_application_site": ".",
-        "//web/playground_web_application:playground_web_application_site": "app",
+        "//web/shaker_web_application:shaker_web_application_site": "app",
     },
 )
 

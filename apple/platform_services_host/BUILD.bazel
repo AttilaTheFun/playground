@@ -3,7 +3,7 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 package(default_visibility = ["//visibility:public"])
 
 # The Apple implementations of isomer's platform services (HTTP, storage,
-# clipboard, ...) that the Playground hands to WasmView, so a project the
+# clipboard, ...) that the Shaker hands to WasmView, so a project the
 # user runs can reach the network and the device. A copy of isomer's
 # examples' (examples/apple/platform_services_host in isomer's repository),
 # kept in step by hand.

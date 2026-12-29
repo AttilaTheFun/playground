@@ -1,6 +1,6 @@
-load(":toolchain.bzl", "playground_toolchain", "wasm_swift_sdk_files")
+load(":toolchain.bzl", "shaker_toolchain", "wasm_swift_sdk_files")
 
-# What every Playground that carries its compiler shares: the arguments of a
+# What every Shaker that carries its compiler shares: the arguments of a
 # project's build (CompilerArguments), the SDK a project compiles against
 # and the build with a compiler carried as files (BundledCompiler: the Mac,
 # Linux and Windows run swift-frontend and wasm-ld as processes; the iPhone
@@ -17,11 +17,11 @@ filegroup(
 # The compiler, assembled for the platform the app is built on; the Mac's a
 # staged one when the Mac app's staged_toolchain/ is there (CI's, built on
 # Linux: toolchain.bzl).
-playground_toolchain(
+shaker_toolchain(
     name = "toolchain",
     files = [":wasm_sdk_files"],
     staged = select({
-        "@platforms//os:macos": ["//apple/playground_macos_application:staged_toolchain"],
+        "@platforms//os:macos": ["//apple/shaker_macos_application:staged_toolchain"],
         "//conditions:default": [],
     }),
     tags = ["manual"],

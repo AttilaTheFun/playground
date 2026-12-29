@@ -3,7 +3,7 @@ load("//tools/signing:defs.bzl", "app_groups", "shared_keychain_group")
 
 package(default_visibility = ["//visibility:public"])
 
-# CI's device build of the Storybook's and the Playground's iPhone and iPad
+# CI's device build of the Storybook's and Shaker's iPhone and iPad
 # apps (--config=ci_device, .bazelrc), as Reviews' is: CI holds no profile of
 # the team's, so it signs ad hoc (--ios_signing_cert_name=-) with this
 # placeholder, which allows what the apps' entitlements ask for (their own

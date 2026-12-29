@@ -1,7 +1,7 @@
 // "Run on the web": a tiny HTTP server on this device's loopback interface,
 // the same on the iPhone, the Mac and Android. It serves the host's bundled
 // web-run site (index.html, the DOM renderer, the generic iso_hot host,
-// hot_host.js; `PlaygroundHostService.webRunSite`) and the current build as
+// hot_host.js; `ShakerHostService.webRunSite`) and the current build as
 // /app.wasm, each run at its own address, and nothing else. The shell shows
 // the page in its web-run sheet (WebRunSheet, the Isomer module's WebView),
 // whose engine instantiates the reactor with its own WebAssembly and mounts
@@ -13,7 +13,7 @@
 
 import Foundation
 
-extension PlaygroundHostService {
+extension ShakerHostService {
     /// Serves the last build with this host's web-run site and answers the
     /// page's URL, for the web-run sheet.
     func publishWebRun() throws -> URL {
@@ -26,7 +26,7 @@ extension PlaygroundHostService {
         guard let page = WebRunServer.shared.publish(wasm: wasm, site: URL(fileURLWithPath: site))
         else { throw WebRunError("the in-app web server did not start") }
         // The port only: the address carries the run's own secret.
-        playgroundLog("[web-run] serving on port \(page.port ?? 0)")
+        shakerLog("[web-run] serving on port \(page.port ?? 0)")
         return page
     }
 }

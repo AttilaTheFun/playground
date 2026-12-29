@@ -37,13 +37,13 @@ runs:
     - id: repository
       uses: actions/cache/restore@v4
       with:
-        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/playground-bazel' }}/repository
+        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/shaker-bazel' }}/repository
         key: bazel-repository-${{ inputs.group }}-${{ hashFiles('MODULE.bazel', '**/Package.resolved') }}
         restore-keys: bazel-repository-${{ inputs.group }}-
     - if: inputs.disk != 'false'
       uses: actions/cache/restore@v4
       with:
-        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/playground-bazel' }}/disk
+        path: ${{ env.ISOMER_BAZEL_CACHE || '~/.cache/shaker-bazel' }}/disk
         key: bazel-disk-${{ inputs.group }}-${{ hashFiles('MODULE.bazel', '**/Package.resolved') }}-${{ github.sha }}
         # Only a disk cache of the same MODULE.bazel and SwiftPM graphs: one
         # from before an isomer bump gave the bumped tree stale hits (the
@@ -56,4 +56,4 @@ runs:
       shell: bash
       env:
         BUILDBUDDY_API_KEY: ${{ inputs.buildbuddy-api-key }}
-      run: tools/ci/ci_bazel.sh setup "${ISOMER_BAZEL_CACHE:-$HOME/.cache/playground-bazel}"
+      run: tools/ci/ci_bazel.sh setup "${ISOMER_BAZEL_CACHE:-$HOME/.cache/shaker-bazel}"

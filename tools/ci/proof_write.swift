@@ -3,7 +3,7 @@
 // picture an item under an id stable from release to release, proof.json
 // beside them, nothing compared (Reviews compares a release's proof with
 // the one before it). Made from the review folders tools/proof/proof.py
-// writes (review-<platform>-playground/, each with its manifest.json and
+// writes (review-<platform>-shaker/, each with its manifest.json and
 // pictures). tools/ci/proof.sh builds this file with swiftc on the runner.
 //
 //   swiftc -O -o proof_write tools/ci/proof_write.swift
@@ -13,12 +13,12 @@
 // Each folder is searched for review-*/manifest.json. The ids, each
 // <platform>/<device>/<screen>, the screen its capture's file name
 // (projects.png is projects):
-//   review-ios-playground      ios/phone/<screen>
-//   review-macos-playground    macos/window/<screen>
-//   review-android-playground  android/phone/<screen>
-//   review-web-playground      web/desktop/<screen>
-//   review-linux-playground    linux/window/<screen>
-//   review-windows-playground  windows/window/<screen>
+//   review-ios-shaker      ios/phone/<screen>
+//   review-macos-shaker    macos/window/<screen>
+//   review-android-shaker  android/phone/<screen>
+//   review-web-shaker      web/desktop/<screen>
+//   review-linux-shaker    linux/window/<screen>
+//   review-windows-shaker  windows/window/<screen>
 // An id is lowercase letters, digits, - . and / alone: a capture named
 // otherwise fails the proof rather than change its id from one release to
 // the next. <out> gets proof.json and screens/<id>.png.
@@ -78,12 +78,12 @@ func sha256(_ url: URL) -> String {
 
 /// Where a review folder's pictures go: its platform and device.
 let devices: [String: String] = [
-    "ios-playground": "ios/phone",
-    "macos-playground": "macos/window",
-    "android-playground": "android/phone",
-    "web-playground": "web/desktop",
-    "linux-playground": "linux/window",
-    "windows-playground": "windows/window",
+    "ios-shaker": "ios/phone",
+    "macos-shaker": "macos/window",
+    "android-shaker": "android/phone",
+    "web-shaker": "web/desktop",
+    "linux-shaker": "linux/window",
+    "windows-shaker": "windows/window",
 ]
 
 func valid(_ id: String) -> Bool {

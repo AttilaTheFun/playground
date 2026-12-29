@@ -5,9 +5,9 @@
 # shoot --platform android): the runner's Android SDK's emulator, an x86_64
 # Android 15 (the AOSP image) shaped as Shireworks' android leases are
 # (1080×2400, 420 dpi), so its pictures and theirs compare, its status bar
-# held still by SystemUI's demo mode. Copied from isomer's. The Playground
+# held still by SystemUI's demo mode. Copied from isomer's. The Shaker
 # it runs is the x86_64 build, whose compiler is
-# tools/playground_toolchain's x86_64 build. It boots, and stays running for the rest
+# tools/shaker_toolchain's x86_64 build. It boots, and stays running for the rest
 # of the job; its serial is written to <serial file>. (Not printed: a
 # caller's `$(…)` would wait for the emulator and adb's server, which keep
 # the output open, to end.)
@@ -20,7 +20,7 @@ mkdir -p "$(dirname "$log")"
 
 # On a Nimbus Android runner (Waydroid as the machine itself): the phone
 # its image's android-start boots, shaped as above, its output to the log
-# (never a pipe: what it starts keeps running). The Playground it runs is
+# (never a pipe: what it starts keeps running). The Shaker it runs is
 # then the arm64 build (PROOF_ANDROID_ABI=arm64-v8a).
 if command -v android-start > /dev/null; then
     android-start 1080x2400 420 > "$log" 2>&1 || { tail -5 "$log" >&2; exit 1; }
@@ -45,14 +45,14 @@ image="system-images;android-35;default;x86_64"
 # defaults differ).
 export ANDROID_AVD_HOME="$HOME/.android/avd"
 mkdir -p "$ANDROID_AVD_HOME"
-echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n playground -k "$image" > /dev/null
-config="$ANDROID_AVD_HOME/playground.avd/config.ini"
+echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force -n shaker -k "$image" > /dev/null
+config="$ANDROID_AVD_HOME/shaker.avd/config.ini"
 sed -i -E '/^(hw\.lcd\.(width|height|density)|hw\.keyboard|hw\.mainKeys) *=/d' "$config"
 printf '%s\n' hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=420 hw.keyboard=yes hw.mainKeys=no >> "$config"
 
 adb="$sdk/platform-tools/adb"
 # Its own session, so it outlives this script (the job's end ends it).
-setsid nohup "$sdk/emulator/emulator" -avd playground -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
+setsid nohup "$sdk/emulator/emulator" -avd shaker -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect \
     > "$log" 2>&1 < /dev/null &
 "$adb" wait-for-device
 booted=""

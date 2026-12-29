@@ -4,8 +4,8 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testDetailArtwork() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
-        app.launchEnvironment["ISO_PLAYGROUND_OPEN_PROJECT"] = "Pokédex"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Pokédex"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -39,7 +39,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testChatFlow() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -95,10 +95,10 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testCoexistingRuns() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
-        app.launchEnvironment["ISO_PLAYGROUND_AUTORUN"] = "agent"
-        app.launchEnvironment["ISO_PLAYGROUND_AGENT_MOCK"] = "1"
-        app.launchEnvironment["ISO_PLAYGROUND_MOCK_KEEP_RUN"] = "1"  // both runtimes stay up together
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_AUTORUN"] = "agent"
+        app.launchEnvironment["ISO_SHAKER_AGENT_MOCK"] = "1"
+        app.launchEnvironment["ISO_SHAKER_MOCK_KEEP_RUN"] = "1"  // both runtimes stay up together
         app.launch()
         sleep(3)  // the autorun creates + selects its own project
         openProject(app, "Pokédex")
@@ -114,13 +114,13 @@ final class PokedexDetailProbe: XCTestCase {
         XCTAssertTrue(app.staticTexts["Grass"].firstMatch.waitForExistence(timeout: 15), "detail never pushed after the agent's run")
     }
 
-    /// Crash attribution: kill the Playground while the user's full-screen
+    /// Crash attribution: kill the Shaker while the user's full-screen
     /// run is up; the next launch must note the crash in that project's
     /// transcript (the agent's `crash_report` reads the same record).
     @MainActor
     func testCrashAttribution() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         openProject(app, "Pokédex")
         let play = app.buttons["Run"].firstMatch
@@ -148,7 +148,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testKeyboardAvoidance() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         openProject(app, "Counter")
         let play = app.buttons["Run"].firstMatch
@@ -180,7 +180,7 @@ final class PokedexDetailProbe: XCTestCase {
     func testHotReloader() throws {
         let site = "/private/tmp/iso_hot"
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         // Back to the project list (the chat of the selected project opens).
         if !app.buttons["new-hot-reloader"].firstMatch.waitForExistence(timeout: 5) {
@@ -218,14 +218,14 @@ final class PokedexDetailProbe: XCTestCase {
         XCTAssertTrue(app.staticTexts["Hot reload works."].firstMatch.waitForExistence(timeout: 30), "version 2 (hot demo) never showed after Reload")
     }
 
-    /// The published web Playground in iOS Safari: open it, tap Run on the
+    /// The published web Shaker in iOS Safari: open it, tap Run on the
     /// selected project (the in-browser compiler), and dump what happened
     /// (the page shows uncaught errors in an overlay).
     @MainActor
-    func testSafariWebPlayground() throws {
+    func testSafariWebShaker() throws {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
-        let url = ProcessInfo.processInfo.environment["ISO_WEB_PLAYGROUND_URL"] ?? "https://attilathefun.github.io/shaker/app/"
+        let url = ProcessInfo.processInfo.environment["ISO_WEB_SHAKER_URL"] ?? "https://attilathefun.github.io/shaker/app/"
         let bar = safari.textFields.firstMatch.exists ? safari.textFields.firstMatch : safari.otherElements["Address"].firstMatch
         if !bar.waitForExistence(timeout: 10) { safari.buttons["Address"].firstMatch.tap() }
         let field = safari.textFields.firstMatch
@@ -233,7 +233,7 @@ final class PokedexDetailProbe: XCTestCase {
         field.tap(); field.typeText(url + "\n")
         // Phone width: the split view shows the sidebar first; open a project.
         let counter = safari.staticTexts["2048"].firstMatch
-        XCTAssertTrue(counter.waitForExistence(timeout: 90), "Playground did not render (no 2048 row)")
+        XCTAssertTrue(counter.waitForExistence(timeout: 90), "Shaker did not render (no 2048 row)")
         sleep(2)
         counter.tap()
         let run = safari.staticTexts["Run"].firstMatch
@@ -251,17 +251,17 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testPlaySelected() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         // Keep the shell accessible to XCUITest regardless of its saved
         // choice. ISO_PROBE_RENDERER controls only the selected project.
-        app.launchEnvironment["ISO_PLAYGROUND_RENDERER"] = "component"
+        app.launchEnvironment["ISO_SHAKER_RENDERER"] = "component"
         if let renderer = ProcessInfo.processInfo.environment["ISO_PROBE_RENDERER"] {
             switch renderer.lowercased() {
             case "gpu", "metal":
-                app.launchEnvironment["ISO_PLAYGROUND_PROJECT_RENDERER"] = "metal"
+                app.launchEnvironment["ISO_SHAKER_PROJECT_RENDERER"] = "metal"
                 app.launchEnvironment["ISO_GPU_TREE_DEBUG"] = "1"
             case "swiftui", "component":
-                app.launchEnvironment["ISO_PLAYGROUND_PROJECT_RENDERER"] = "component"
+                app.launchEnvironment["ISO_SHAKER_PROJECT_RENDERER"] = "component"
             default:
                 XCTFail("Unknown ISO_PROBE_RENDERER value: \(renderer)")
                 return
@@ -282,8 +282,8 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testSwipe2048() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
-        app.launchEnvironment["ISO_PLAYGROUND_OPEN_PROJECT"] = "2048"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "2048"
         app.launch()
         XCTAssertTrue(app.staticTexts["SCORE"].firstMatch.waitForExistence(timeout: 180), "game never showed")
         sleep(2)
@@ -309,7 +309,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testModelSheet() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         // No OPEN_PROJECT (that runs the project full screen); the Pokédex chat opens.
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
@@ -353,7 +353,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testNewProjectTemplate() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -362,7 +362,7 @@ final class PokedexDetailProbe: XCTestCase {
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: outDir + "/\(name).png"))
         }
         XCTAssertTrue(app.buttons["Run"].firstMatch.waitForExistence(timeout: 30), "no chat page")
-        app.buttons["Playground"].firstMatch.tap()
+        app.buttons["Shaker"].firstMatch.tap()
         // The + moved into the Projects section as its first row.
         let plus = app.buttons["new-project"].firstMatch
         XCTAssertTrue(plus.waitForExistence(timeout: 10), "no New Project row in the sidebar")
@@ -384,8 +384,8 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testMemePicker() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
-        app.launchEnvironment["ISO_PLAYGROUND_OPEN_PROJECT"] = "Meme Creator"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Meme Creator"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -423,7 +423,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testImportPhoto() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_PLAYGROUND_OPENROUTER_KEY"] = "sk-or-headless"
+        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)

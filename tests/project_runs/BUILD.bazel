@@ -9,12 +9,12 @@ sh_test(
     srcs = ["project_runs_test.sh"],
     args = [
         "$(rootpath project_runs_test.mjs)",
-        "$(rootpath //web/playground_web_application:hot_runner.js)",
-        "$(rootpath //web/playground_web_application:run_services.js)",
+        "$(rootpath //web/shaker_web_application:hot_runner.js)",
+        "$(rootpath //web/shaker_web_application:run_services.js)",
     ],
     data = [
         "project_runs_test.mjs",
-        "//web/playground_web_application:hot_runner.js",
-        "//web/playground_web_application:run_services.js",
+        "//web/shaker_web_application:hot_runner.js",
+        "//web/shaker_web_application:run_services.js",
     ],
 )

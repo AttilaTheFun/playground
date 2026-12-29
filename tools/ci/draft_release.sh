@@ -26,12 +26,16 @@ notes="$(mktemp)"
 previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2> /dev/null || true)"
 {
     if [ "$kind" = release ]; then
-        echo "Playground $version, proposed for release by run $run on $sha. Its verify (the build and the tests in the container) and its proof (the run's \`proof\` artifact) passed."
+        echo "Shaker $version, proposed for release by run $run on $sha. Its verify (the build and the tests in the container) and its proof (the run's \`proof\` artifact) passed."
     else
-        echo "Playground $version, a pre-release made by run $run on $sha (no tests or proof)."
+        echo "Shaker $version, a pre-release made by run $run on $sha (no tests or proof)."
     fi
     echo
-    echo "The Playground $version for the iPhone, the Mac and Android, in Applications once this release is published. The web site (playground-site.tar.gz) goes to this repository's Pages when the release is published."
+    if [[ "$version" == 0.65.* ]]; then
+        echo "Shaker is a new app on iPhone and Android. It does not import projects from Playground on those devices."
+        echo
+    fi
+    echo "Shaker $version for the iPhone, the Mac and Android, in Applications once this release is published. The web site (shaker-site.tar.gz) goes to this repository's Pages when the release is published."
     if [ -n "$previous" ]; then
         echo
         echo "## Changes since $previous"
@@ -51,7 +55,7 @@ for id in $(api "https://api.github.com/repos/$repo/releases?per_page=100" |
     api -X DELETE "https://api.github.com/repos/$repo/releases/$id" > /dev/null
 done
 release="$(python3 -c 'import json, sys
-print(json.dumps({"tag_name": sys.argv[1], "target_commitish": sys.argv[2], "name": "Playground " + sys.argv[3],
+print(json.dumps({"tag_name": sys.argv[1], "target_commitish": sys.argv[2], "name": "Shaker " + sys.argv[3],
     "body": open(sys.argv[4]).read(), "draft": True, "prerelease": sys.argv[5] != "release"}))' \
     "$tag" "$sha" "$version" "$notes" "$kind")"
 id="$(api -X POST "https://api.github.com/repos/$repo/releases" -d "$release" |

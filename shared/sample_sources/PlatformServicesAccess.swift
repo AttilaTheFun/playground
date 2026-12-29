@@ -18,12 +18,12 @@ import FoundationNetworking
 /// other than 2xx) throws; the completion form gives nil and the models show
 /// their empty state.
 enum Networking {
-    /// A proof's launch (ISO_PLAYGROUND_CANNED_NETWORK=1, which the run
+    /// A proof's launch (ISO_SHAKER_CANNED_NETWORK=1, which the run
     /// gets with the app's other ISO_ variables): no network at all. The
     /// requests below answer from here, any other fails as offline, and
     /// images (imageURL) show their placeholders, so a picture holds still.
     static var canned: Bool {
-        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_CANNED_NETWORK"] == "1"
+        ProcessInfo.processInfo.environment["ISO_SHAKER_CANNED_NETWORK"] == "1"
     }
 
     /// The Pokédex's list, its first twelve: names and numbers, as the API

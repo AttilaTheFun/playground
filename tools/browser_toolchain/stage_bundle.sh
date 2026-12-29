@@ -1,15 +1,15 @@
 #!/bin/bash
-# Stages the in-browser toolchain bundle the web Playground's compile worker
+# Stages the in-browser toolchain bundle the web Shaker's compile worker
 # loads (`toolchain/manifest.json` + files), from:
 #   --frontend swift-frontend.wasm   --linker wasm-ld.wasm   (tools/browser_toolchain builds)
 #   --slice <wasm32-unknown-wasip1 slice of the swift SDK artifact bundle>
-#   --sdk   <playground_sdk dir> (bazel-bin/playground/apple/playground_ios_application/playground_sdk)
+#   --sdk   <shaker_sdk dir> (bazel-bin/apple/shaker_ios_application/shaker_sdk)
 #   --out   <site>/app/toolchain
 #   --plugin <plugin.wasm>#<module>[,<module>…]   (repeatable: macro plugins
 #           built by build_macro_plugins.sh, for the modules they serve)
 # Copies only what a `-frontend -c` + reactor link needs: the wasi
 # swiftmodules + shims + clang resource headers/builtins from swift_static,
-# the sysroot's headers + the archives the link pulls, and the Playground SDK
+# the sysroot's headers + the archives the link pulls, and the Shaker SDK
 # (SwiftUI/PlatformServices modules + archives). Prints the total size.
 set -euo pipefail
 FRONTEND=""; LINKER=""; SLICE=""; SDK=""; OUT=""; PLUGINS=()
@@ -48,7 +48,7 @@ STATIC="$SLICE/swift.xctoolchain/usr/lib/swift_static"
 # Resource dir: the wasi stdlib modules + archives, shims, clang headers/builtins.
 mkdir -p "$OUT/resource-dir/wasi/wasm32" "$OUT/resource-dir/shims" "$OUT/resource-dir/clang/lib/wasip1"
 # The SDK slice's Foundation is NOT shipped: user code's `import Foundation`
-# is Isomer's, in the Playground SDK (sdk/modules), which keeps the bundle
+# is Isomer's, in the Shaker SDK (sdk/modules), which keeps the bundle
 # small (corelibs Foundation + ICU alone are ~65 MB).
 for m in "$STATIC"/wasi/*.swiftmodule; do
   case "$(basename "$m")" in Foundation*|FoundationEssentials*|FoundationInternationalization*|FoundationXML*|FoundationNetworking*|XCTest*|Testing*|CoreFoundation*|_FoundationCShims*|_FoundationCollections*) continue;; esac
@@ -69,7 +69,7 @@ cp -R "$SLICE/WASI.sdk/include" "$OUT/sysroot/include"
 for lib in crt1-reactor.o libc.a libc++.a libc++abi.a libdl.a libm.a libwasi-emulated-mman.a libwasi-emulated-signal.a libwasi-emulated-process-clocks.a libwasi-emulated-getpid.a; do
   cp "$SLICE/WASI.sdk/lib/wasm32-wasip1/$lib" "$OUT/sysroot/lib/wasm32-wasip1/" 2>/dev/null || true
 done
-# The Playground SDK (SwiftUI, PlatformServices, hot bridge, skim Foundation).
+# The Shaker SDK (SwiftUI, PlatformServices, hot bridge, skim Foundation).
 cp -R "$SDK" "$OUT/sdk"
 chmod -R u+w "$OUT"
 # Macro plugins (wasm modules the compile worker runs beside the compiler),

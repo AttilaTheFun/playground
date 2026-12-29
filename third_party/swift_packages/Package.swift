@@ -7,7 +7,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "playground_swift_packages",
+    name: "shaker_swift_packages",
     platforms: [.macOS("15.0")],
     dependencies: [
         // Shaker command-line tool. Keep the version in sync with the root package.

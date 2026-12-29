@@ -1,4 +1,4 @@
-// Runs the web Playground's compile driver under Node against a staged
+// Runs the web Shaker's compile driver under Node against a staged
 // toolchain directory (tools/browser_toolchain/stage_bundle.sh output with
 // swift-frontend.wasm + wasm-ld.wasm present): compiles a Swift source to a
 // iso_hot reactor and validates it. The same code path the browser worker
@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { compileWithToolchain } from "../../web/playground_web_application/toolchain_driver.js";
+import { compileWithToolchain } from "../../web/shaker_web_application/toolchain_driver.js";
 
 const [dir, source, out = "/tmp/UserApp.wasm"] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));

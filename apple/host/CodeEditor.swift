@@ -1,14 +1,14 @@
-// The Playground's code editor on the iPhone and the Mac: one SwiftUI view
+// Shaker's code editor on the iPhone and the Mac: one SwiftUI view
 // over the platform's text view (a UITextView on the iPhone, an NSTextView
 // in an NSScrollView on the Mac), with the code-unfriendly behaviors turned
 // off (smart quotes and dashes, autocorrection, capitals, spelling), Swift
 // syntax highlighting (SwiftHighlighter: a small built-in lexer over
-// NSAttributedString, no third-party package; docs/playground.md for the
+// NSAttributedString, no third-party package; docs/shaker.md for the
 // RSPM alternatives), a syntax check as you type (the compiler's parse-only
 // pass) whose errors are underlined and the first shown under the text, and
 // the previous line's indentation kept on Return. The iPhone adds a
 // "coding keyboard" accessory row of the characters code needs.
-// PlaygroundApp installs it as PlaygroundSurfaces.codeEditor on both.
+// ShakerApp installs it as ShakerSurfaces.codeEditor on both.
 
 import SwiftUI
 #if canImport(UIKit)
@@ -325,11 +325,11 @@ extension CodeTextView: NSViewRepresentable {
         view.isIncrementalSearchingEnabled = true
         view.typingAttributes = [.font: SwiftHighlighter.font, .foregroundColor: PlatformColor.codeText]
         view.textStorage?.setAttributedString(SwiftHighlighter.highlight(text))
-        // The proof's shot of the editor (ISO_PLAYGROUND_EDIT_PROJECT): AppKit
+        // The proof's shot of the editor (ISO_SHAKER_EDIT_PROJECT): AppKit
         // makes the text view the sheet's first responder, so its caret would
         // blink in the picture, there one run and not the next. Drawn clear
         // for that launch alone.
-        if ProcessInfo.processInfo.environment["ISO_PLAYGROUND_EDIT_PROJECT"] != nil {
+        if ProcessInfo.processInfo.environment["ISO_SHAKER_EDIT_PROJECT"] != nil {
             view.insertionPointColor = .clear
         }
         context.coordinator.scheduleCheck(view)
@@ -387,7 +387,7 @@ extension PlatformColor {
 
 /// A small Swift lexer that colors keywords, types, strings (with
 /// interpolation left plain), comments, numbers and attributes/directives.
-/// Whole-buffer, single pass — playground files are small.
+/// Whole-buffer, single pass — shaker files are small.
 enum SwiftHighlighter {
     static let font = PlatformFont.monospacedSystemFont(ofSize: 14, weight: .regular)
 

@@ -1,4 +1,4 @@
-"""What the Playground's apps carry in their Info.plist from the builder's own
+"""What Shaker's apps carry in their Info.plist from the builder's own
 values (extension.bzl), so the repository names none: what they tell UpdateKit,
 and the builder's other keys (ShakeKit's, the shared GitHub sign-in's).
 

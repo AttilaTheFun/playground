@@ -40,5 +40,5 @@ func check(_ archive: String, entry: String) {
     }
 }
 
-check(CommandLine.arguments[2], entry: "Payload/Playground.app/Info.plist")
-check(CommandLine.arguments[3], entry: "Playground.app/Contents/Info.plist")
+check(CommandLine.arguments[2], entry: "Payload/Shaker.app/Info.plist")
+check(CommandLine.arguments[3], entry: "Shaker.app/Contents/Info.plist")

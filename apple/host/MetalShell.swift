@@ -1,6 +1,6 @@
 import IsomerNativeRuntime
 import IsomerWasmView
-import PlaygroundServices
+import ShakerServices
 import SwiftUI
 
 /// The linked feature has one process-wide render context. Keep its
@@ -17,8 +17,8 @@ final class MetalShell {
 
     private init() {
         ShellBridge.availabilityChanged = { canCreate, canRun in
-            PlaygroundActions.shared.canMakeProjects = canCreate
-            PlaygroundActions.shared.projectOpen = canRun
+            ShakerActions.shared.canMakeProjects = canCreate
+            ShakerActions.shared.projectOpen = canRun
         }
         ShellBridge.presentRun = { [weak self] in self?.running = true }
         ShellBridge.presentWeb = { [weak self] url, title in

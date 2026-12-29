@@ -1,6 +1,6 @@
-"""The compiler a Playground carries as files: swift-frontend and wasm-ld,
+"""The compiler a Shaker carries as files: swift-frontend and wasm-ld,
 with what they load, beside the wasm Swift SDK's WASI sysroot and static
-standard library, as one directory (playground_toolchain/) the app ships
+standard library, as one directory (shaker_toolchain/) the app ships
 with (the Mac's Resources; beside the Linux and Windows apps). The app runs
 them as processes (BundledCompiler.swift); the iPhone links the same
 compiler into the app (build_embedded_toolchain.sh), and every one passes
@@ -14,16 +14,16 @@ and the C toolchain's (lld). On a Mac the Mach-O files are thinned to arm64
 
 That is the compiler of the machine that builds: a Mac app built on Linux
 (CI's, in Shireworks' container) would carry Linux's swift-frontend. So the
-Mac app can take a staged one instead (`staged`): a playground_toolchain/
+Mac app can take a staged one instead (`staged`): a shaker_toolchain/
 tree a Mac assembled, unpacked into the Mac app's gitignored
-staged_toolchain/ (tools/ci/stage_playground_compilers.sh macos), copied
+staged_toolchain/ (tools/ci/stage_shaker_compilers.sh macos), copied
 as it is. Without it, the building machine's, as above.
 
-    playground_toolchain/usr/bin/{swift-frontend,wasm-ld}
-    playground_toolchain/usr/lib/swift/host/compiler/lib_CompilerSwift*   (what the frontend links)
-    playground_toolchain/usr/lib/swift/host/libSwift*                     (the macro plugin server and SwiftSyntax)
-    playground_toolchain/usr/lib/swift/host/plugins/*                     (ObservationMacros, SwiftMacros)
-    playground_toolchain/data/{WASI.sdk,swift_static}
+    shaker_toolchain/usr/bin/{swift-frontend,wasm-ld}
+    shaker_toolchain/usr/lib/swift/host/compiler/lib_CompilerSwift*   (what the frontend links)
+    shaker_toolchain/usr/lib/swift/host/libSwift*                     (the macro plugin server and SwiftSyntax)
+    shaker_toolchain/usr/lib/swift/host/plugins/*                     (ObservationMacros, SwiftMacros)
+    shaker_toolchain/data/{WASI.sdk,swift_static}
 """
 
 
@@ -70,7 +70,7 @@ def _is_library(name):
     return False
 
 def _destination(path):
-    """Where a toolchain file goes under playground_toolchain/, or None."""
+    """Where a toolchain file goes under shaker_toolchain/, or None."""
     for tool in ("swift-frontend", "wasm-ld"):
         if path.endswith("/usr/bin/" + tool):
             return "usr/bin/" + tool
@@ -100,13 +100,13 @@ def _destination(path):
 
 _STAGED = "/staged_toolchain/"
 
-def _playground_toolchain_impl(ctx):
+def _shaker_toolchain_impl(ctx):
     out = ctx.actions.declare_directory(ctx.attr.name)
     files = []
     lines = []
     seen = {}
     if ctx.files.staged:
-        # A staged compiler, already laid out as playground_toolchain/ (and
+        # A staged compiler, already laid out as shaker_toolchain/ (and
         # thinned): every file in its place, nothing of the building
         # machine's.
         for f in ctx.files.staged:
@@ -124,7 +124,7 @@ def _playground_toolchain_impl(ctx):
     ctx.actions.run_shell(
         inputs = files + [manifest],
         outputs = [out],
-        arguments = [manifest.path, out.path + "/playground_toolchain", "1" if ctx.attr.thin_arm64 else "0"],
+        arguments = [manifest.path, out.path + "/shaker_toolchain", "1" if ctx.attr.thin_arm64 else "0"],
         command = """
 set -euo pipefail
 manifest="$1"; root="$2"; thin="$3"
@@ -139,27 +139,27 @@ while IFS=$'\\t' read -r source destination; do
   fi
 done < "$manifest"
 for tool in swift-frontend wasm-ld; do
-  [ -f "$root/usr/bin/$tool" ] || { echo "playground_toolchain: no $tool among the inputs" >&2; exit 1; }
+  [ -f "$root/usr/bin/$tool" ] || { echo "shaker_toolchain: no $tool among the inputs" >&2; exit 1; }
   chmod +x "$root/usr/bin/$tool"
 done
-[ -d "$root/data/WASI.sdk" ] && [ -d "$root/data/swift_static" ] || { echo "playground_toolchain: no wasm SDK among the inputs" >&2; exit 1; }
+[ -d "$root/data/WASI.sdk" ] && [ -d "$root/data/swift_static" ] || { echo "shaker_toolchain: no wasm SDK among the inputs" >&2; exit 1; }
 """,
-        mnemonic = "PlaygroundToolchain",
-        progress_message = "Assembling the Playground's compiler",
+        mnemonic = "ShakerToolchain",
+        progress_message = "Assembling Shaker's compiler",
         # About 2 GB of toolchain in, not worth a remote cache's round trip.
         execution_requirements = {"no-remote": "1"},
     )
     return [DefaultInfo(files = depset([out]))]
 
-playground_toolchain = rule(
-    implementation = _playground_toolchain_impl,
+shaker_toolchain = rule(
+    implementation = _shaker_toolchain_impl,
     attrs = {
         "files": attr.label_list(allow_files = True, doc = "The toolchains' files (wasm_swift_sdk_files)."),
         "staged": attr.label_list(
             allow_files = True,
-            doc = "A staged playground_toolchain/ tree's files, under a staged_toolchain/ folder: when there are any, the compiler is these, not `files`.",
+            doc = "A staged shaker_toolchain/ tree's files, under a staged_toolchain/ folder: when there are any, the compiler is these, not `files`.",
         ),
         "thin_arm64": attr.bool(doc = "Thin universal Mach-O files to arm64 (lipo; a Mac's)."),
     },
-    doc = "The Playground's compiler as one directory the app ships with.",
+    doc = "Shaker's compiler as one directory the app ships with.",
 )

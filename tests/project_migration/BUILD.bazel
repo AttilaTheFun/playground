@@ -1,0 +1,9 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+swift_test(
+    name = "migration_test",
+    srcs = [
+        "MigrationTests.swift",
+        "//shared/app:ProjectMigration.swift",
+    ],
+)

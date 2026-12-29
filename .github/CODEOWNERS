@@ -12,8 +12,8 @@
 LICENSE @AttilaTheFun
 
 # Publishing, versions and signing.
-/tools/playground/package_site.sh @AttilaTheFun
-/tools/playground/stamp.py @AttilaTheFun
+/tools/shaker/package_site.sh @AttilaTheFun
+/tools/shaker/stamp.py @AttilaTheFun
 /tools/signing/ @AttilaTheFun
 /tools/ci_tools/ @AttilaTheFun
 /tools/ci/check_mac_icons.sh @AttilaTheFun
@@ -25,6 +25,6 @@ LICENSE @AttilaTheFun
 # `sign`, and what it runs (tools/ci_tools, above).
 # Bazel's settings in CI, BuildBuddy's key among them.
 /tools/ci/ci_bazel.sh @AttilaTheFun
-# The compilers the published Playground carries, by SHA-256.
-/tools/ci/stage_playground_compilers.sh @AttilaTheFun
+# The compilers the published Shaker carries, by SHA-256.
+/tools/ci/stage_shaker_compilers.sh @AttilaTheFun
 /tools/ci/publish_compilers.sh @AttilaTheFun

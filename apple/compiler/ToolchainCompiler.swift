@@ -1,5 +1,5 @@
-// The Playground's compile pipeline: user .swift files -> a `iso_hot` wasm
-// feature reactor, built AGAINST THE BUNDLED SDK (playground_sdk — the slim
+// Shaker's compile pipeline: user .swift files -> a `iso_hot` wasm
+// feature reactor, built AGAINST THE BUNDLED SDK (shaker_sdk — the slim
 // `SwiftUI` module + HotBridge and their transitive wasm32 archives, plus a
 // manifest). Two commands, mirroring exactly what bazel does for
 // //wasm/hot_demo_feature:
@@ -10,12 +10,12 @@
 //
 // The BACKEND is a seam: the iPhone links swift-frontend + lld into the app
 // (EmbeddedCompiler); the Mac carries them in its Resources
-// (playground_toolchain/, shared/compiler/toolchain.bzl) and runs them as
+// (shaker_toolchain/, shared/compiler/toolchain.bzl) and runs them as
 // processes (shared/compiler's BundledToolchain, as Linux and Windows do),
 // with the same arguments (CompilerArguments);
 // on the simulator without the embedded compiler, the host toolchain is
 // posix_spawned, its paths injected by the `:run` launcher via
-// SIMCTL_CHILD_ISO_PLAYGROUND_*.
+// SIMCTL_CHILD_ISO_SHAKER_*.
 
 import Foundation
 
@@ -31,14 +31,14 @@ enum ToolchainCompiler {
     /// Every compiler invocation goes through here: the embedded frontend
     /// is in-process global state (and its diagnostics capture dup2s the
     /// process's fds 1+2), so builds and syntax checks must not overlap.
-    static let queue = DispatchQueue(label: "playground.compiler", qos: .userInitiated)
+    static let queue = DispatchQueue(label: "shaker.compiler", qos: .userInitiated)
 
     /// Fast parse-only check of a single buffer (`swift-frontend -parse`):
     /// syntax errors with positions, for the editor's squiggles. Runs on
     /// `queue`; returns [] when no backend is available.
     static func syntaxCheck(source: String, fileName: String) -> [SyntaxDiagnostic] {
         let work = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("playground-check-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent("shaker-check-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let file = work.appendingPathComponent(fileName.isEmpty ? "Untitled.swift" : fileName)
@@ -47,7 +47,7 @@ enum ToolchainCompiler {
         if let bundled = bundledToolchain {
             return parseDiagnostics(queue.sync { bundled.parseCheck(file: file, run: spawn) })
         }
-        #if ISO_PLAYGROUND_EMBEDDED
+        #if ISO_SHAKER_EMBEDDED
             if EmbeddedCompiler.isAvailable {
                 raw = queue.sync { EmbeddedCompiler.parseCheck(file: file) }
                 return parseDiagnostics(raw)
@@ -90,9 +90,9 @@ enum ToolchainCompiler {
 
         static func fromEnvironment() -> Toolchain? {
             let env = ProcessInfo.processInfo.environment
-            guard let bin = env["ISO_PLAYGROUND_TOOLCHAIN_BIN"],
-                let wasiSDK = env["ISO_PLAYGROUND_WASI_SDK"],
-                let swiftStatic = env["ISO_PLAYGROUND_SWIFT_STATIC"]
+            guard let bin = env["ISO_SHAKER_TOOLCHAIN_BIN"],
+                let wasiSDK = env["ISO_SHAKER_WASI_SDK"],
+                let swiftStatic = env["ISO_SHAKER_SWIFT_STATIC"]
             else { return nil }
             return Toolchain(
                 swiftc: bin + "/swiftc",
@@ -103,9 +103,9 @@ enum ToolchainCompiler {
     }
 
     /// The Mac's compiler: swift-frontend and wasm-ld in the app's Resources
-    /// (playground_toolchain/), run as processes.
+    /// (shaker_toolchain/), run as processes.
     static var bundledToolchain: BundledToolchain? {
-        Bundle.main.resourceURL.flatMap { BundledToolchain.at($0.appendingPathComponent("playground_toolchain")) }
+        Bundle.main.resourceURL.flatMap { BundledToolchain.at($0.appendingPathComponent("shaker_toolchain")) }
     }
 
     /// A tool run as a process (Spawn: iOS hides Process), its stdout and
@@ -118,26 +118,26 @@ enum ToolchainCompiler {
     /// Whether ANY compile backend can work here right now.
     static var availability: String? {
         if bundledToolchain != nil { return nil }
-        #if ISO_PLAYGROUND_EMBEDDED
+        #if ISO_SHAKER_EMBEDDED
             if EmbeddedCompiler.isAvailable { return nil }
         #endif
         #if os(macOS)
-        return "This Mac's Playground was built without its compiler (playground_toolchain is missing from its Resources)."
+        return "This Mac's Shaker was built without its compiler (shaker_toolchain is missing from its Resources)."
         #else
         guard Spawn.isAvailable else {
             return "On-device compilation is not wired up yet — run in the "
-                + "simulator via `bazel run //apple/playground_ios_application:run`."
+                + "simulator via `bazel run //apple/shaker_ios_application:run`."
         }
         guard Toolchain.fromEnvironment() != nil else {
             return "Toolchain paths missing — launch via "
-                + "`bazel run //apple/playground_ios_application:run` so "
-                + "ISO_PLAYGROUND_* env vars are injected."
+                + "`bazel run //apple/shaker_ios_application:run` so "
+                + "ISO_SHAKER_* env vars are injected."
         }
         return nil
         #endif
     }
 
-    /// The bundled SDK (playground_sdk resource directory + its manifest).
+    /// The bundled SDK (shaker_sdk resource directory + its manifest).
     typealias SDK = CompilerSDK
 
     // The stdlib the reactor links (the union bazel's autolink extraction
@@ -161,7 +161,7 @@ enum ToolchainCompiler {
         if let bundled = bundledToolchain {
             return try bundled.compile(files: files, sdk: try SDK.bundled(), run: spawn)
         }
-        #if ISO_PLAYGROUND_EMBEDDED
+        #if ISO_SHAKER_EMBEDDED
             if EmbeddedCompiler.isAvailable {
                 return try EmbeddedCompiler.compile(files: files, sdk: try SDK.bundled())
             }
@@ -172,7 +172,7 @@ enum ToolchainCompiler {
         let sdk = try SDK.bundled()
 
         let work = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("playground-build-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent("shaker-build-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let object = work.appendingPathComponent("UserApp.o")
@@ -190,7 +190,7 @@ enum ToolchainCompiler {
             snapshots.append(copy)
         }
 
-        // 1. Whole-module compile of every playground file into one object.
+        // 1. Whole-module compile of every shaker file into one object.
         var compileArgs = [
             "-target", "wasm32-unknown-wasip1",
             "-Xcc", "--target=wasm32-unknown-wasip1",
@@ -279,11 +279,11 @@ enum ToolchainCompiler {
 extension CompilerSDK {
     /// The SDK in the app's bundle. rules_apple flattens tree-artifact
     /// resources into the bundle's resource root (modules/, lib/,
-    /// manifest.json land beside Info.plist); a named playground_sdk folder
+    /// manifest.json land beside Info.plist); a named shaker_sdk folder
     /// is accepted too.
     static func bundled() throws -> CompilerSDK {
-        guard let root = Bundle.main.url(forResource: "playground_sdk", withExtension: nil) ?? Bundle.main.resourceURL else {
-            throw CompileError(diagnostics: "playground_sdk resource missing from the app bundle")
+        guard let root = Bundle.main.url(forResource: "shaker_sdk", withExtension: nil) ?? Bundle.main.resourceURL else {
+            throw CompileError(diagnostics: "shaker_sdk resource missing from the app bundle")
         }
         return try load(root: root)
     }

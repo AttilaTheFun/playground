@@ -1,4 +1,4 @@
-// The Playground's second engine on the iPhone and the Mac: a build run
+// Shaker's second engine on the iPhone and the Mac: a build run
 // headless in a web view kept out of sight, by WebKit's JavaScript engine
 // (its JIT), and drawn by the app as a WasmKit run is. To WasmView it is
 // any engine (`WasmRuntime`): the run's driver (WasmFeatureRuntime) and its
@@ -49,9 +49,9 @@ final class WebViewEngine: WasmRuntime {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(MessageRelay(self), name: "isomerHead")
         // WebKit's process suspension while the view counts as inactive
-        // (`-playground.webViewInactivePolicy none`): benchmarked against
+        // (`-shaker.webViewInactivePolicy none`): benchmarked against
         // the default, which may throttle it.
-        if UserDefaults.standard.string(forKey: "playground.webViewInactivePolicy") == "none" {
+        if UserDefaults.standard.string(forKey: "shaker.webViewInactivePolicy") == "none" {
             configuration.preferences.inactiveSchedulingPolicy = .none
         }
         // In a window, but not seen and never touched: WebKit holds back the
@@ -68,7 +68,7 @@ final class WebViewEngine: WasmRuntime {
     /// The window the web view lives in, when it is one of its own.
     private var ownWindow: UIWindow?
 
-    /// Where the web view lives, by `-playground.webViewPlacement`, for the
+    /// Where the web view lives, by `-shaker.webViewPlacement`, for the
     /// benchmark of each (tests/e2e/run.py, E2E_WEBVIEW_BENCH): `keyWindow`
     /// (the default: 1x1, nearly transparent, in the app's key window),
     /// `above` and `behind` (a transparent window of its own that takes no
@@ -77,7 +77,7 @@ final class WebViewEngine: WasmRuntime {
     private func place(_ view: WKWebView) {
         view.isUserInteractionEnabled = false
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let placement = UserDefaults.standard.string(forKey: "playground.webViewPlacement") ?? "keyWindow"
+        let placement = UserDefaults.standard.string(forKey: "shaker.webViewPlacement") ?? "keyWindow"
         guard placement != "keyWindow", let scene else {
             view.alpha = 0.01
             scene?.keyWindow?.addSubview(view)
