@@ -35,11 +35,22 @@ final class PreviewProcess: @unchecked Sendable {
       try check(
         posix_spawn_file_actions_adddup2(&actions, output.fileHandleForWriting.fileDescriptor, 1))
       try check(posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0))
+      // A dispatch thread can block signals, and the CLI ignores broken
+      // pipes. Neither policy should prevent the worker from stopping.
+      var mask = sigset_t()
+      var defaults = sigset_t()
+      sigemptyset(&mask)
+      sigemptyset(&defaults)
+      for signal in [SIGPIPE, SIGTERM, SIGINT] { sigaddset(&defaults, signal) }
+      try check(posix_spawnattr_setsigmask(&attributes, &mask))
+      try check(posix_spawnattr_setsigdefault(&attributes, &defaults))
+      var flags = Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
       #if os(macOS)
-        try check(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)))
+        flags |= Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)
       #else
         try check(posix_spawn_file_actions_addclosefrom_np(&actions, 3))
       #endif
+      try check(posix_spawnattr_setflags(&attributes, flags))
       let argv = ([executable.path] + arguments).map { strdup($0) }
       defer { argv.forEach { free($0) } }
       guard !argv.contains(nil) else { throw POSIXError(.ENOMEM) }
