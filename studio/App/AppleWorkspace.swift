@@ -262,7 +262,7 @@ struct AppleWorkspace: View {
             Menu {
                 Button("Open Scene…", systemImage: "folder", action: open)
                 Button("Save Version", systemImage: "square.and.arrow.down") { session.save() }
-                Button("Import…", systemImage: "square.and.arrow.down.on.square") { presentAfterInspector { session.importScene() } }
+                Button("Import Project, GLB or STL…", systemImage: "square.and.arrow.down.on.square") { presentAfterInspector { session.importScene() } }
                 Button("Export…", systemImage: "square.and.arrow.up") { presentAfterInspector { panel = .export } }.disabled(session.exporting)
                 Divider()
                 Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }

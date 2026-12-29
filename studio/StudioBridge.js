@@ -109,17 +109,18 @@ export async function createStudioService(enabled, scenes = null) {
         async pickDocument(hdr) {
             const picker = document.createElement("input");
             picker.type = "file";
-            picker.accept = hdr ? ".hdr" : ".shaker,application/json";
+            picker.accept = hdr ? ".hdr" : ".shaker,.glb,.stl,application/json";
             return await new Promise(resolve => {
                 picker.oncancel = () => resolve("");
                 picker.onchange = async () => {
                     try {
                         const file = picker.files[0];
                         if (!file || file.size > 64*1024*1024) return resolve("!Invalid document");
-                        if (!hdr) return resolve(await file.text());
+                        const kind = file.name.split(".").pop().toLowerCase();
+                        if (!hdr && !["glb","stl"].includes(kind)) return resolve(await file.text());
                         const reader = new FileReader();
                         reader.onerror = reader.onabort = () => resolve("!Read error");
-                        reader.onload = () => resolve(reader.result.split(",")[1]);
+                        reader.onload = () => resolve((hdr ? "" : kind + ":") + reader.result.split(",")[1]);
                         reader.readAsDataURL(file);
                     } catch { resolve("!Read error"); }
                 };
