@@ -20,9 +20,16 @@ import argparse, http.server, json, mimetypes, os, shutil, subprocess, sys, temp
 
 def find_toolchain(output_base):
     ext = os.path.join(output_base, "external")
-    swiftc = os.path.join(ext, "rules_swift++swift+swift_toolchain_xcode", "usr", "bin", "swiftc")
-    clang = os.path.join(ext, "rules_swift++swift+swift_toolchain_xcode", "usr", "bin", "clang")
-    sdk_root = os.path.join(ext, "rules_swift++swift+swift_toolchain_wasm_sdk_xcode")
+    # Use the host compiler and SDK that built the site. A Linux output
+    # base can also contain repositories used for Apple cross compilation.
+    host = "xcode"
+    if sys.platform == "linux":
+        host = "ubuntu24.04-aarch64" if os.uname().machine == "aarch64" else "ubuntu24.04"
+    prefix = os.path.join(ext, "rules_swift++swift+swift_toolchain_")
+    tools = os.path.join(prefix + host, "usr", "bin")
+    swiftc = os.path.join(tools, "swiftc")
+    clang = os.path.join(tools, "clang")
+    sdk_root = prefix + "wasm_sdk_" + host
     bundle = next((d for d in os.listdir(sdk_root) if d.endswith(".artifactbundle")), None) if os.path.isdir(sdk_root) else None
     if not bundle:
         sys.exit("wasm SDK bundle not found under " + sdk_root)
