@@ -51,8 +51,12 @@ count. A new link shares the source, so recipients start at the initial
 value. Set `COUNTER` to the generated file path for the Chromium test.
 
 An explicit `import SwiftUI` line selects FTLS snapshot mode. This
-renderer supports the FTV3.0 subset with Int and Bool state, text,
-buttons, conditions, stacks, navigation titles, colors and basic layout.
+renderer supports the FTV3.0 and 3.1 subset with Int and Bool state,
+text, buttons, conditions, stacks, navigation titles, colors and basic
+layout. The shape subset includes rectangles, rounded rectangles, circles,
+capsules and ellipses with one constant fill. Use an explicit RGB color,
+white or black. A default scroll anchor has no visual effect until
+ScrollView support arrives.
 A host-owned DOM tree renders the checked records. This is a browser
 preview, with approximate SwiftUI styling. Full Isomer rendering, gestures,
 collections and the other project templates still need work. Unsupported
