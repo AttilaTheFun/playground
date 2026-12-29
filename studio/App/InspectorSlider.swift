@@ -5,14 +5,15 @@ import SwiftUI
 // Mark the first touch independently and keep the native slider gestures.
 @MainActor
 func inspectorSlider(
-    value: Binding<Double>, in range: ClosedRange<Double>, onEditingChanged: @escaping (Bool) -> Void
+    value: Binding<Double>, in range: ClosedRange<Double>, step: Double = 0,
+    onEditingChanged: @escaping (Bool) -> Void
 ) -> some View {
     #if os(iOS)
     Slider(value: value, in: range)
         .simultaneousGesture(LongPressGesture(minimumDuration: 0, maximumDistance: .infinity)
             .onEnded { _ in onEditingChanged(true) })
         .accessibilityAdjustableAction { direction in
-            let increment = (range.upperBound - range.lowerBound) / 20
+            let increment = max(step, (range.upperBound - range.lowerBound) / 20)
             let next: Double
             switch direction {
             case .increment: next = value.wrappedValue + increment
