@@ -253,14 +253,20 @@ struct PropertyForm: View {
                 }
                 return .set(path: path, field: prefix + channel, value: component)
             }
+            // ColorPicker streams values during a spectrum drag. Keep all
+            // channels and their keys in one transaction per picker opening.
+            let field = path + "/" + prefix + (session.recording ? String(session.elapsed) : "base")
+            let group = session.sliderGroup(field)
             if session.recording {
                 session.cameraLane = false
-                session.record(edits)
+                session.record(edits, group: group)
             } else {
-                session.change(edits)
+                session.change(edits, group: group)
             }
         })
         return ColorPicker(emission ? "Glow Color" : "Base Color", selection: binding, supportsOpacity: false)
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0, maximumDistance: .infinity)
+                .onEnded { _ in session.sliderEditing(true) })
     }
 
     @ViewBuilder private func material(_ node: Node, path: String) -> some View {

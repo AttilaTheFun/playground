@@ -11,6 +11,18 @@ func inspectorSlider(
     Slider(value: value, in: range)
         .simultaneousGesture(LongPressGesture(minimumDuration: 0, maximumDistance: .infinity)
             .onEnded { _ in onEditingChanged(true) })
+        .accessibilityAdjustableAction { direction in
+            let increment = (range.upperBound - range.lowerBound) / 20
+            let next: Double
+            switch direction {
+            case .increment: next = value.wrappedValue + increment
+            case .decrement: next = value.wrappedValue - increment
+            @unknown default: return
+            }
+            onEditingChanged(true)
+            value.wrappedValue = min(range.upperBound, max(range.lowerBound, next))
+            onEditingChanged(false)
+        }
     #else
     Slider(value: value, in: range, onEditingChanged: onEditingChanged)
     #endif
