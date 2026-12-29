@@ -40,6 +40,32 @@ module.exports = async function screens(open) {
         console.log("Counter template passed compatible edit, diagnostic recovery and share");
     }
 
+    const shapes = String.raw`import SwiftUI
+struct Pattern: View {
+    @State private var active = false
+    var body: some View {
+        VStack {
+            Rectangle().fill(Color.black).frame(height: 1)
+            RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.15, green: 0.3, blue: 0.8))
+            Circle().fill(Color(red: 0.9, green: 0.2, blue: 0.1)).frame(width: 32, height: 32)
+            Capsule().fill(Color.black.opacity(0.25))
+            Ellipse().fill(Color(red: 0.15, green: 0.3, blue: 0.8))
+            if active { Text("Active").background(Color.white) }
+            Button("Toggle") { active = !active }
+        }.background(Color.white)
+    }
+}`;
+    const pattern = await open(link(shapes));
+    const bounds = await pattern.locator(".swift-shape").evaluateAll(nodes=>
+        nodes.map(el=>[el.clientWidth,el.clientHeight,el.style.backgroundColor]));
+    assert.equal(bounds.length,5);
+    assert(bounds[0][0]>0 && bounds[0][1]===1);
+    assert.deepEqual(bounds[2].slice(0,2),[32,32]);
+    assert.equal(bounds[3][2],"rgba(0, 0, 0, 0.25)");
+    await pattern.tap("#screen button");
+    await pattern.getByText("Active").waitFor();
+    await pattern.close();
+
     const state = "@State private var count = 0\n    @State private var ready = false";
     const probe = String.raw`import SwiftUI
 import Isomer
@@ -59,6 +85,7 @@ struct Meter: View {
     }
 }`;
     const page = await open(link(probe));
+    await require("./SnapshotCases.cjs")(page);
     const tap = () => page.tap("#screen button");
     const edit = async text => {
         await page.tap("#remix");
