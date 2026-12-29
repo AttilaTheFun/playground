@@ -16,7 +16,7 @@ struct Shaker: AsyncParsableCommand {
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            Create.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
+            Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
             EditScene.self, Shoot.self, Simulate.self, Render.self,
             SequenceCommand.self, Export.self, Website.self, Environment.self,
         ])
@@ -381,5 +381,32 @@ private struct Website: ParsableCommand {
         guard player != "-" else { throw ValidationError("Supply a path to player.zip.") }
         let presentation = try Presentation(source.open(), framing: framing, tap: action, sound: sound)
         try destination.write(presentation.website(player: read(player)))
+    }
+}
+
+private struct ImportModel: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "import-model", abstract: "Create a project from a static GLB (metres) or STL (millimetres).")
+    @Argument var input: String
+    @OptionGroup var destination: Destination
+
+    func run() throws {
+        let url = URL(fileURLWithPath: input)
+        let data = try read(input)
+        let model: Node
+        switch url.pathExtension.lowercased() {
+        case "glb": model = try ModelFile.glb(data)
+        case "stl": model = try ModelFile.stl(data)
+        default: throw ValidationError("Choose a .glb or .stl file.")
+        }
+        var scene = Scene(url.deletingPathExtension().lastPathComponent) {
+            model
+            Node("key", light: Light(.sun, intensity: 3)).positioned([2,4,2])
+        }
+        let frame = try Frame(scene)
+        if let fitted = frame.focus(model.id, from: scene.camera, aspect: 1) { scene.camera = fitted }
+        let dataOut = try Document(scene).encoded()
+        guard dataOut.count <= 64 * 1024 * 1024 else { throw ModelReadError.budget }
+        try destination.write(dataOut)
     }
 }
