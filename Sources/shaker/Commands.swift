@@ -9,6 +9,7 @@ import ShakerGeometry
 import ShakerOffline
 import ShakerRendering
 import ShakerScene
+import ShakerWorkspace
 
 @main
 struct Shaker: AsyncParsableCommand {
@@ -16,7 +17,7 @@ struct Shaker: AsyncParsableCommand {
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
+            Project.self, Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
             EditScene.self, Shoot.self, Simulate.self, Render.self,
             SequenceCommand.self, Export.self, Website.self, Environment.self,
         ])
@@ -40,9 +41,32 @@ private func read(_ path: String) throws -> Data {
     return data
 }
 
+private struct Project: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Identify the selected project and enclosing Git checkout.")
+    @Argument(help: "Project file or directory.") var path: String = "."
+    func run() throws {
+        let project = try ProjectFile(opening: URL(fileURLWithPath: path))
+        struct Info: Encodable {
+            var file: String
+            var directory: String
+            var kind: String
+            var repository: String?
+        }
+        try report(Info(file: project.file.path, directory: project.root.path,
+                        kind: project.isSwift ? "swift" : "shaker", repository: project.repository?.path))
+    }
+}
+
 private struct Source: ParsableArguments {
     @Argument(help: "Document path, or - for standard input.") var input: String
-    func open() throws -> Document { try Document.read(read(input)) }
+    func open() throws -> Document {
+        var directory: ObjCBool = false
+        if input == "-" || !FileManager.default.fileExists(atPath: input, isDirectory: &directory) || !directory.boolValue {
+            return try Document.read(read(input))
+        }
+        let project = try ProjectFile(opening: URL(fileURLWithPath: input), sceneOnly: true)
+        return try Document.read(project.original)
+    }
 }
 
 private struct Destination: ParsableArguments {
@@ -137,10 +161,16 @@ private struct EditScene: ParsableCommand {
         commandName: "edit", abstract: "Apply an ordered JSON edit batch as a single transaction.")
     @OptionGroup var source: Source
     @Option(help: "File with an array of Edit values, or - to read from standard input.") var edits: String
-    @OptionGroup var destination: Destination
+    @Option(name: .shortAndLong, help: "Save the result to a new file.") var output: String?
+    @Flag(help: "Replace an existing output file.") var overwrite = false
+    @Flag(help: "Save back to the selected project if unchanged on disk.") var inPlace = false
     func run() throws {
         guard source.input != "-" || edits != "-" else { throw ValidationError("Only one input may use stdin.") }
-        var editor = try Editor(source.open())
+        guard inPlace != (output != nil), !inPlace || (!overwrite && source.input != "-") else {
+            throw ValidationError("Use -o FILE or --in-place with a local project. Only -o accepts --overwrite.")
+        }
+        let project = try inPlace ? ProjectFile(opening: URL(fileURLWithPath: source.input), sceneOnly: true) : nil
+        var editor = try Editor(project.map { try Document.read($0.original) } ?? source.open())
         let batch = try JSONDecoder().decode([Edit].self, from: read(edits))
         guard !batch.isEmpty else { throw ValidationError("The batch is empty.") }
         for edit in batch {
@@ -151,7 +181,17 @@ private struct EditScene: ParsableCommand {
             }
         }
         try editor.apply(batch)
-        try destination.write(editor.document.encoded())
+        let data = try editor.document.encoded()
+        if var selected = project {
+            selected.draft = data
+            try selected.save()
+            try report(["output": selected.file.path])
+        } else if let output {
+            var destination = Destination()
+            destination.output = output
+            destination.overwrite = overwrite
+            try destination.write(data)
+        }
     }
 }
 

@@ -159,11 +159,26 @@ swift_test(
     deps = [":ShakerGeometry", ":ShakerScene", ":ShakerAnimation", ":ShakerExamples", ":ShakerGLTF"],
 )
 
+swift_library(
+    name = "ShakerWorkspace",
+    srcs = glob(["Sources/ShakerWorkspace/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerWorkspace",
+    visibility = ["//visibility:public"],
+)
+
+swift_test(
+    name = "ShakerWorkspaceTests",
+    srcs = glob(["tests/ShakerWorkspaceTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerWorkspace"],
+)
+
 swift_binary(
     name = "shaker",
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
 )
 
 swift_library(

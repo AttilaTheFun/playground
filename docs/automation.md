@@ -65,3 +65,30 @@ For a document with an animation, pass the following edit array to `shaker edit`
 ```
 
 A Swift client can use `Edit.keyCamera(time:camera:)` to insert a camera pose or remove it with nil. See [recording a shot](studio.md#record-a-shot) for the matching controls.
+
+## Files, directories and Git
+
+Run `shaker project .` to identify the selected entry and the nearest enclosing
+Git checkout. The CLI recognizes regular repositories and gitfile markers
+for linked worktrees and submodules. The marker is a discovery hint. Shaker
+does not run Git, read credentials or use the enclosing repository as an edit
+root. Use your normal Git tools to switch branches, review diffs and push.
+
+A directory can contain Main.swift or Scene.shaker, or a single visible
+Swift or Shaker file with a different name. Select a file explicitly if the
+choice is ambiguous. Scene commands also accept a directory that resolves
+to a scene. They ignore Swift files when selecting a scene, so Main.swift and
+Scene.shaker can live together. They never execute Swift.
+
+```sh
+shaker project Games/Vase
+shaker validate Games/Vase
+shaker edit Games/Vase --edits mass.json --in-place
+git diff -- Games/Vase
+```
+
+The last command in Shaker reads the original scene before accepting the
+edit batch. It checks for an external change before writing the replacement
+atomically. This catches stale edits but does not lock out another writer
+between the check and rename. Use separate Git worktrees for concurrent
+editing. Use `-o copy.shaker` instead to preserve a separate copy.
