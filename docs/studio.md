@@ -157,7 +157,7 @@ func makeScene(_ inputs: SceneInputs) -> Scene {
 }
 ```
 
-Use a stable unique ID per control. The generated scene carries each field’s ID, label, limits, step, unit and current value. Inspect these with `shaker inspect Stoneware.shaker`. A slider change runs the compiled function in a fresh worker with the new values. The browser keeps up to two compiled modules in memory for undo. A syntax error leaves the last working inputs usable. Opening a saved project requires an explicit build before sliders can run its source again.
+Use a stable unique ID per control. The generated scene carries each field’s ID, label, limits, step, unit and current value. Inspect these with `shaker inspect Stoneware.shaker`. Editing the function preserves compatible input values by ID. A change to the default or unit, or a value outside the new range or step, restores the Swift default. A slider change runs the compiled function in a fresh worker with the new values. The browser keeps up to two compiled modules in memory for undo. A syntax error leaves the last working inputs usable. Opening a saved project requires an explicit build before sliders can run its source again.
 
 The browser compiler runs locally on demand. **Build scene** and input changes match objects by stable paths such as `shelf/pot`. Visual edits survive when the corresponding Swift value stays the same. For example, changing the spacing in X keeps an object’s hand-edited Z position. Swift wins a conflict on the same axis. Rotation, material and light are each compared as a unit. Vases and system components are compared field by field.
 

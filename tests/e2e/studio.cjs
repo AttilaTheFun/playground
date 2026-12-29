@@ -101,7 +101,15 @@ async function check() {
       await item("5 meshes").waitFor();
       await item("↶").click();
       await item("8 meshes").waitFor();
-      await build(vessels.replace("Vase(height:", "Missing(height:"));
+      const titled = vessels.replace("Stoneware", "Studio pots");
+      await build(titled);
+      await item("Studio pots").waitFor();
+      await item("8 meshes").waitFor();
+      await item("Reset to Swift").click();
+      await item("4 meshes").waitFor();
+      await item("↶").click();
+      await item("8 meshes").waitFor();
+      await build(titled.replace("Vase(height:", "Missing(height:"));
       await page.getByText(/cannot find 'Missing'/).first().waitFor();
       await slider(0.5);
       await item("5 meshes").waitFor();

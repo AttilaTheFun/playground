@@ -52,7 +52,11 @@ enum ScriptExample {
 }
 
 #if os(WASI)
-    private func compileSceneSource(_ text: String, values: [String: Float], reuse: Bool) async throws -> String {
+    private struct BuildInputs: Encodable {
+        var values: [String: Float] = [:]
+        var previous: [Field] = []
+    }
+    private func compileSceneSource(_ text: String, values: BuildInputs, reuse: Bool) async throws -> String {
         guard let profiles else { return "!Scene compiler unavailable" }
         let json = String(decoding: try JSONEncoder().encode(values), as: UTF8.self)
         return try await profiles.buildScene(source: text, values: json, reuse: reuse)
@@ -133,9 +137,15 @@ extension Session {
             let buffer = sceneBuffer
             let saved = editor.document.sources["Scene.swift"] ?? ""
             let source = reuse ? saved : buffer
-            var values: [String: Float] = [:]
-            if source == saved && !reset {
-                for field in scene.inputs ?? [] { values[field.id] = suggestedInputs[field.id] ?? field.value }
+            var values = BuildInputs()
+            if !reset {
+                if source == saved {
+                    for field in scene.inputs ?? [] {
+                        values.values[field.id] = suggestedInputs[field.id] ?? field.value
+                    }
+                } else {
+                    values.previous = scene.inputs ?? []
+                }
             }
             let revision = editor.revision
             buildingScene = true

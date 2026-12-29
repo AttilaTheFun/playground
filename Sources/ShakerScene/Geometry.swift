@@ -9,6 +9,8 @@ public struct Field: Hashable, Codable, Sendable {
     public var maximum: Float
     public var step: Float
     public var value: Float
+    /// The last authored default for an input, separate from a slider override.
+    public internal(set) var initialValue: Float?
 
     public func accepts(_ input: Float) -> Bool {
         input.isFinite && input >= minimum && input <= maximum

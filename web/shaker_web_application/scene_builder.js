@@ -6,10 +6,14 @@ const bridge = `
 import Foundation
 import ShakerDocument
 import ShakerScene
+private struct ShakerBuildInputs: Decodable {
+    var values: [String: Float]?
+    var previous: [Field]?
+}
 private var shakerInputs: UnsafeMutablePointer<UInt8>?
 private var shakerInputCount = 0
 @_cdecl("shakerPrepare") public func shakerPrepare(_ count: Int) -> UnsafeMutablePointer<UInt8>? {
-    guard count > 0 && count <= 65536 else { return nil }
+    guard count > 0 && count <= 524288 else { return nil }
     shakerInputCount = count
     shakerInputs = UnsafeMutablePointer<UInt8>.allocate(capacity: count)
     return shakerInputs
@@ -19,8 +23,8 @@ private var shakerByteCount = 0
 @_cdecl("shakerBuild") public func shakerBuild() -> UnsafeMutablePointer<UInt8>? {
     do {
         guard let inputs = shakerInputs else { return nil }
-        let values = try JSONDecoder().decode([String: Float].self, from: Data(bytes: inputs, count: shakerInputCount))
-        let scene = try SceneInputs.evaluate(makeScene, values: values)
+        let parameters = try JSONDecoder().decode(ShakerBuildInputs.self, from: Data(bytes: inputs, count: shakerInputCount))
+        let scene = try SceneInputs.evaluate(makeScene, values: parameters.values ?? [:], restoring: parameters.previous ?? [])
         let data = try Document(scene).encoded()
         guard data.count <= 8 * 1024 * 1024 else { return nil }
         let p = UnsafeMutablePointer<UInt8>.allocate(capacity: data.count)

@@ -36,3 +36,28 @@ private func study(_ inputs: SceneInputs) -> Scene {
         }
     }
 }
+
+@Test func restoreOnlyCompatibleOverridesAfterSourceEdit() throws {
+    let prior = try SceneInputs.evaluate(study, values: ["height": 0.7, "count": 4])
+    let stored = try #require(prior.inputs)
+    let updated = try SceneInputs.evaluate(
+        { inputs in
+            @Editable("height", "Renamed", 0.1...0.8, in: inputs) var height: Float = 0.4
+            @Editable("count", "Count", 1...8, unit: "", step: 1, in: inputs) var count: Float = 3
+            return Scene("Editor") { Vase(height: height + count * 0.01) }
+        }, restoring: stored)
+    #expect(updated.inputs?.map(\.value) == [0.7, 3])
+    #expect(updated.inputs?.map(\.initialValue) == [0.4, 3])
+    let restricted = try SceneInputs.evaluate(
+        { inputs in
+            @Editable("height", "Height", 0.1...0.5, in: inputs) var height: Float = 0.4
+            @Editable("count", "Count", 1...8, unit: "kg", step: 1, in: inputs) var count: Float = 2
+            return Scene("Restricted") { Vase(height: height + count * 0.01) }
+        }, restoring: stored)
+    #expect(restricted.inputs?.map(\.value) == [0.4, 2])
+    let removed = try SceneInputs.evaluate({ Scene("Bare") {} }, restoring: stored)
+    #expect(removed.inputs == nil)
+    let explicit = try SceneInputs.evaluate(study, values: ["height": 0.6], restoring: stored)
+    #expect(explicit.inputs?.map(\.value) == [0.6, 4])
+    #expect(throws: SceneError.self) { try SceneInputs.evaluate(study, restoring: stored + stored) }
+}
