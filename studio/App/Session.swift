@@ -138,6 +138,7 @@ final class Session {
     var finishApproved: Bool {
         hasCompiler && (editor.document.sources["Finish.swift"] ?? Self.defaultFinish) != blockedFinish
     }
+    @ObservationIgnored var colorEdits = ColorEdits()
     @ObservationIgnored var inputGesture = SliderGesture()
     func sliderGroup(_ key: String) -> String {
         #if os(WASI)
