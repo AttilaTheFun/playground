@@ -1,13 +1,64 @@
+load("@isomer//tools/site_docs:defs.bzl", "site_docs", "site_pages")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@isomer//tools/wasm:defs.bzl", "combine_sites", "isomer_web_app", "site_imports_test", "web_server")
 load(":page_site.bzl", "page_site")
 
-# The site's front page (docs/shaker_web.md): a short Shaker page in
-# Isomer SwiftUI, with Shaker at app/ — where "Edit this page" opens
-# Splash.swift itself.
+_MODULES = {
+    "ShakerScene": "Scene components, nodes, cameras and lights.",
+    "ShakerGeometry": "Procedural meshes, splines and transforms.",
+    "ShakerMaterials": "Surfaces and layered finishes.",
+    "ShakerAnimation": "Clips, tracks and keyframes.",
+    "ShakerDocument": "Documents, changes and validation.",
+    "ShakerGLTF": "Portable glTF and binary GLB export.",
+    "ShakerRendering": "Camera projection, shading and previews.",
+    "Furniture": "Reusable chairs, tables, lamps and sofas.",
+    "Physics": "Rigid bodies and collisions.",
+    "Destruction": "Breakable components and fragments.",
+}
+
+# The original single-file landing page remains an editable project in the app.
+site_pages(
+    name = "catalog",
+    pages = {
+        "": ("Shaker · Swift apps and 3D scenes", "Write SwiftUI apps, model a room and animate a watch in Swift. Try Shaker on the web or download the native apps."),
+        "quick-start": ("Quick Start", "Build and run a SwiftUI project, then explore a 3D scene in Shaker."),
+        "documentation": ("Documentation", "Learn how to edit Swift, work with 3D scenes and automate Shaker. Browse the Swift API reference."),
+        "examples": ("Examples", "Explore original scenes, animations and working SwiftUI templates with their Swift source."),
+    },
+    guides = {
+        "projects": ("Swift projects", "Create, edit, run and keep local SwiftUI projects."),
+        "studio": ("3D Studio", "Select objects, adjust materials and save versions of a scene."),
+        "animation": ("Animation and export", "Animate a camera and export a portable scene."),
+        "automation": ("Headless workflows", "Build, inspect, simulate and render with the Shaker command-line tool."),
+        "downloads": ("Native apps", "Install Shaker on Mac, iPhone, iPad and Android. Bring projects over from Playground."),
+    },
+    examples = {
+        "meridian": ("Meridian", "A mechanical watch built from procedural gears and animated with a 12-second clip."),
+        "living-room": ("Sunday afternoon", "Assemble a furnished living room from reusable Swift components."),
+        "countertop": ("Countertop", "Change the mass and breaking energy of a ceramic vase."),
+        "counter": ("Counter", "Try a working SwiftUI counter and open its source in Shaker."),
+        "typography": ("Living Typography", "Animate letters in a SwiftUI project."),
+        "2048": ("2048", "Study state and gestures in a SwiftUI puzzle."),
+        "website": ("This website", "Open the original single-file Shaker landing page as an editable SwiftUI project."),
+    },
+    modules = {name: (name, about) for name, about in _MODULES.items()},
+)
+
+site_docs(
+    name = "reference",
+    modules = {name: [] for name in _MODULES},
+    deps = ["//:" + name for name in _MODULES],
+)
+
 swift_library(
     name = "splash_lib",
-    srcs = ["Splash.swift"],
+    srcs = [
+        "Website.swift",
+        "Articles.swift",
+        ":catalog_swift",
+        "//shared/sample_sources:Counter.swift",
+        "@isomer//shared/site_ui:srcs",
+    ],
     alwayslink = True,
     copts = ["-parse-as-library"],
     module_name = "SplashSite",
@@ -21,8 +72,7 @@ swift_library(
 
 exports_files(["Splash.swift"])
 
-# The release stamp already sets the web app's version. Reuse it for
-# download links without hardcoding a tag into the editable Swift template.
+# Version the API reference requests with the same release as the editor.
 genrule(
     name = "splash_index",
     srcs = ["index.html", "//web/shaker_web_application:index.html"],
@@ -36,9 +86,9 @@ genrule(
 
 isomer_web_app(
     name = "splash_web_application",
-    # Its page imports Shaker's bridge, which the combined site has.
     check_site_imports = False,
-    assets = ["//artwork/shaker_icon:web_icon"],
+    assets = glob(["images/*.webp"]) + [":reference", "//artwork/shaker_icon:web_icon"],
+    pages = ":catalog",
     index = ":splash_index",
     # Its first screen is in the page as HTML, before the app has loaded.
     prerender = True,

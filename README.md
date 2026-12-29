@@ -1,6 +1,8 @@
 # Shaker
 
-[Shaker](https://attilathefun.github.io/shaker/app/) is a Swift editor that runs on six platforms.
+[Shaker](https://attilathefun.github.io/shaker/) is a Swift editor and 3D studio.
+
+[Open the web app](https://attilathefun.github.io/shaker/app/) · [Quick Start](https://attilathefun.github.io/shaker/quick-start/) · [Documentation](https://attilathefun.github.io/shaker/documentation/) · [Examples](https://attilathefun.github.io/shaker/examples/) · [Native apps](https://github.com/AttilaTheFun/shaker/releases/latest)
 
 On Mac or in a desktop browser, choose [3D Studio](docs/studio.md) in the project sidebar to edit a scene.
 [Headless tools](docs/automation.md) can inspect, edit, simulate, render and export these scenes.
