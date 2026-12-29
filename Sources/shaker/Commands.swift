@@ -12,6 +12,16 @@ import ShakerScene
 import ShakerWorkspace
 
 @main
+enum ShakerMain {
+    static func main() async {
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        if let first = arguments.first, first == "-d" || first == "--daemon" {
+            arguments.insert("mcp", at: 0)
+        }
+        await Shaker.main(arguments)
+    }
+}
+
 struct Shaker: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "shaker",
