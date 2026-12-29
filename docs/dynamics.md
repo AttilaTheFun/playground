@@ -68,6 +68,24 @@ A uniformly scaled sphere sweeps against the other body's triangles, including t
 
 Other moving pairs use swept oriented bounds. Each body receives an impact event with its own outward reaction normal, the other object's ID and the same contact energy. Count only one of the two events when totaling energy.
 
+## Aim and replay
+
+Choose **Open → Vase** in Studio. Select the vase and choose **Health** in the inspector. Choose **Shoot → Light**, then click the vase near its middle. Pause to inspect the fissures. Select **Heavy** and click the vase again. Choose **Start → Play** to replay both impacts. Undo removes the last shot. Each ball appears in the hierarchy with editable mass and velocity.
+
+**Physical** and **Breakable** switch the systems on and off independently. A vase needs both to break on impact. Reapplying a modifier after removing it uses its defaults. Building `Finish.swift` reapplies the systems authored in Swift. The study's automatic push and following camera stop when a launch is present. Keyframed clips have their own playback mode.
+
+From the command line, aim at a world point in metres. The launch time is an integer tick at 120 Hz.
+
+```sh
+shaker create countertop -o base.shaker
+shaker shoot base.shaker --target 0.32,1.1,0.12 --tick 40 -o hit.shaker
+shaker simulate hit.shaker --steps 80 -o after.shaker
+```
+
+The default 40 g ball leaves the camera side at tick 40 and strikes the vessel around tick 60. Use `--mass 0.006` for a lighter hit. `--speed` sets the nominal speed in metres per second. The solver adds lift for gravity. Replay the authored file to seek to another tick. The simulated file contains a pose, with future balls absent.
+
+In Swift, use `Launch.aimed(from:at:speed:gravity:)` to calculate velocity for a stationary target and `.launched(velocity:atTick:)` to record the throw. A delayed body enters the world at the chosen tick and takes its first step immediately afterward. The simulation skips the body before then. Tools that inspect the raw document see the full list of authored objects.
+
 ## Three strikes
 
 In Studio, choose **Open → Impacts**. Scrub to 0.25 s, 0.45 s and 0.67 s. Each brass ball adds damage to the vase. The timeline shows remaining health and the third strike breaks it. Return to the start and raise Health from 52 to 100 to survive the volley.

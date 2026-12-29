@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import Physics
 import ShakerAnimation
+import ShakerAutomation
 import ShakerDocument
 import ShakerExamples
 import ShakerGeometry
@@ -12,7 +13,7 @@ import ShakerRendering
 import ShakerScene
 
 enum Tool: String, CaseIterable {
-    case orbit, pan, move, rotate, scale
+    case orbit, pan, move, rotate, scale, shoot
     var transform: TransformTool? { TransformTool(rawValue: rawValue) }
     var label: String {
         switch self {
@@ -21,6 +22,7 @@ enum Tool: String, CaseIterable {
         case .move: "Move"
         case .rotate: "Rotate"
         case .scale: "Scale"
+        case .shoot: "Shoot"
         }
     }
 }
@@ -36,6 +38,8 @@ final class Session {
     @ObservationIgnored private var initialAngle: Float = 0
     var hasCameraTrack: Bool { editor.document.animation?.camera != nil }
     var tool: Tool = .orbit
+    var heavyShot = true
+    var canShoot: Bool { hasPhysics && editor.document.animation == nil }
     var showingCode = false
     var software = false
     var filmGate = false
@@ -52,10 +56,12 @@ final class Session {
             && !scene.roots.contains { $0.component(Launch.type) != nil }
     }
     var physicsLabel: String {
-        guard let vase = scene.node(at: live.path), Durability(node: vase) != nil else { return "Physics" }
-        guard let current = presented.node(at: live.path), let state = Durability(node: current) else {
-            return "Broken"
-        }
+        let target = editor.selected?.component(Brittle.type) == nil ? live.path : (path ?? live.path)
+        guard let vase = scene.node(at: target), vase.component(Brittle.type) != nil,
+            vase.component(RigidBody.type) != nil
+        else { return "Physics" }
+        guard let current = presented.node(at: target) else { return "Broken" }
+        guard let state = Durability(node: current) else { return "Physics" }
         return "Health " + number(state.remaining, decimals: 1) + " / " + number(state.health, decimals: 1)
     }
     var hasTimeline: Bool { hasPhysics || editor.document.animation != nil }
@@ -162,7 +168,9 @@ final class Session {
         if let clip = editor.document.animation {
             shown = try clip.pose(shown, at: elapsed)
             if followingCamera && clip.camera != nil { camera = shown.camera }
-        } else if tick > 0, hasPhysics {
+        } else if tick == 0 {
+            shown.roots.removeAll { ($0.component(Launch.type)?["tick"] ?? 0) > 0 }
+        } else if hasPhysics {
             if simulation == nil || (simulation?.tick ?? 0) > tick {
                 var world = try PhysicsWorld(shown, systems: [FractureSystem()])
                 if fallingStudy { try world.applyImpulse([1.25, 0, 0], to: "vase") }
@@ -171,6 +179,7 @@ final class Session {
             while let t = simulation?.tick, t < tick { try simulation?.step() }
             if let world = simulation { shown = world.scene }
         }
+        if tool == .shoot && !canShoot { tool = .orbit }
         frame = try Frame(shown, cache: &cache)
         presented = shown
         index = nil
@@ -196,12 +205,44 @@ final class Session {
             let direction = camera.ray(at: point / viewport, aspect: viewport.x / viewport.y)
             if index == nil { index = try RayIndex(frame) }
             if let hit = index?.firstHit(direction) {
+                if tool == .shoot && canShoot {
+                    try shoot(at: hit.position)
+                    return
+                }
                 let path = frame.objects[hit.index].path
                 if scene.node(at: path) != nil { select(path) }
+            } else if tool == .shoot {
+                status = "Aim at a visible surface"
             } else {
                 select(nil)
             }
         }
+    }
+
+    func use(_ next: Tool) {
+        if next == .shoot {
+            if (fallingStudy && elapsed > 0) || elapsed >= duration { seek(0) }
+            playing = false
+            status = "Click a surface to fire. Drag to orbit. Undo removes a shot."
+        }
+        tool = next
+    }
+
+    private func shoot(at point: Vector3) throws {
+        let tick = Int((elapsed * 120).rounded())
+        guard tick < Int(duration * 120), !(fallingStudy && tick > 0) else {
+            status = "Choose Start before firing another shot"
+            return
+        }
+        let ball = try Shot.ball(in: scene, from: camera, at: point, tick: tick, mass: heavyShot ? 0.04 : 0.006)
+        var trial = editor
+        try trial.apply([.add(parent: nil, node: ball)])
+        _ = try PhysicsWorld(trial.document.scene)
+        editor = trial
+        simulation = nil
+        try refresh()
+        status = ball.name + "  ·  tick " + String(tick)
+        if !playing { toggle() }
     }
 
     func focus(aspect: Float) {

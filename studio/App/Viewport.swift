@@ -66,9 +66,17 @@ private struct CanvasView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
                     ForEach(Tool.allCases, id: \.rawValue) { tool in
-                        Action(tool.label, active: session.tool == tool) { session.tool = tool }
+                        if tool != .shoot || session.canShoot {
+                            Action(tool.label, active: session.tool == tool) { session.use(tool) }
+                        }
                     }
                 }.padding(5).background(Ink.panel.opacity(0.95)).cornerRadius(10)
+                if session.tool == .shoot {
+                    HStack(spacing: 3) {
+                        Action("Light · 6 g", active: !session.heavyShot) { session.heavyShot = false }
+                        Action("Heavy · 40 g", active: session.heavyShot) { session.heavyShot = true }
+                    }.padding(5).background(Ink.panel.opacity(0.95)).cornerRadius(10).padding(.top, 4)
+                }
                 Spacer()
                 HStack {
                     if dimensions.width > 380 {
