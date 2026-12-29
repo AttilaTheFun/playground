@@ -47,6 +47,13 @@ struct Article: View {
         paragraph(
             "Use Shaker in your browser without installing a toolchain. The Swift compiler runs on your device. The first build downloads the compiler and can take longer."
         )
+        heading("Remix a game")
+        paragraph(
+            "Open Slalom in your browser. Start a run and drag to steer. Tap Remix, change the gate width from 92 to 240 and tap Run. Your score carries over."
+        )
+        Destination("Play and remix Slalom →", site.url("play/"), filled: true)
+        paragraph("A share link includes your entire Swift file. Review the source for private information before sending it.")
+        Destination("How sharing works →", site.url("examples/slalom/"))
         heading("1. Run a SwiftUI project")
         paragraph(
             "Open Counter and choose Run. Tap the button to change the number. If you already have a project named Counter, Shaker opens your copy."
@@ -162,6 +169,33 @@ struct Article: View {
 
     @ViewBuilder var example: some View {
         switch id {
+        case "slalom":
+            heading("Slalom", true)
+            paragraph(
+                "Ski between the flags using a finger or the arrow keys. The browser compiles the Swift on your device. You can play, inspect the code and make a copy without signing in."
+            )
+            Destination("Play and remix Slalom →", site.url("play/"), filled: true)
+            heading("Make the gates wider")
+            paragraph(
+                "Start a run, clear the first gate and tap Remix. Near the top of Main.swift, change the gate width from 92 to 240."
+            )
+            code(
+                """
+                func gateWidth() -> Float {
+                    return 240
+                }
+                """)
+            paragraph(
+                "Tap Run to continue with your score. If an edit fails to compile, tap Play to return to the last working version."
+            )
+            heading("Share your version")
+            paragraph(
+                "Choose Share and review the source before copying the link. It contains the entire Swift file. Anyone with the link can read it, play from the start and remix their own copy. Later edits leave earlier links unchanged."
+            )
+            paragraph(
+                "Keep private information out of shared code. Some messaging apps shorten long links. Use Save to keep a copy of Main.swift."
+            )
+            source("Examples/Slalom/Main.swift")
         case "meridian":
             heading("Meridian", true)
             Picture(site: site, file: "meridian", label: "Open gold watch with a visible gear train", width: width)
