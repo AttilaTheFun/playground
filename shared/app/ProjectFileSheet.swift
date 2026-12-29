@@ -184,10 +184,17 @@ struct ProjectFileSheet: View {
         } catch ProjectError.conflict {
             conflict = true
             status = ProjectError.conflict.description
+        } catch ProjectError.busy {
+            saveError = ProjectError.busy.description
         } catch {
             // A clean disk refresh must not hide a failed write. Keep the
             // local copy action available and allow an explicit retry.
+            #if os(iOS) || os(macOS)
+            let reason = (error as? ProjectError)?.description ?? error.localizedDescription
+            saveError = reason + " If you selected just the file, keep a local copy of your edits, then open the containing folder instead."
+            #else
             saveError = String(describing: error)
+            #endif
         }
     }
 

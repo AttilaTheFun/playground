@@ -120,7 +120,14 @@ While the editor is open, a clean buffer picks up external changes.
 If the file changes during an edit, **Keep My Edits as a Local Project**
 saves your text in Shaker's library. Reopen the checkout to see the
 other version. Save uses the same check and advisory lock as the CLI.
-Avoid running a Git checkout while saving a file in that worktree.
+The lock protects only saves by programs that honor it. Avoid running a
+Git checkout while saving a file in that worktree.
+
+On iPhone, iPad or Mac, a file provider may let you read an individual
+file but refuse to replace it. If Save fails, choose **Keep My Edits as
+a Local Project** before closing. Open the containing folder instead,
+compare the current file with your local copy and reapply your changes.
+Shaker keeps the atomic save and never retries by truncating the original.
 
 ## Connect an agent in a local checkout
 
