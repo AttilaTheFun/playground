@@ -1,0 +1,65 @@
+import ArgumentParser
+import Foundation
+import ShakerMCP
+
+struct MCP: AsyncParsableCommand {
+  static let configuration = CommandConfiguration(
+    commandName: "mcp", abstract: "Serve a selected project over MCP stdio.")
+  @Argument(help: "Project file or directory.") var path: String = "."
+
+  @Flag(name: .shortAndLong, help: "Serve MCP at /mcp on IPv4 loopback. Requires SHAKER_MCP_TOKEN.")
+  var daemon = false
+  @Option(name: .shortAndLong, help: "Loopback port (default 8420).")
+  var port: UInt16?
+
+  mutating func run() async throws {
+    guard let executable = Bundle.main.executableURL else {
+      throw ValidationError("Cannot locate the Shaker executable.")
+    }
+    #if os(Linux) || os(macOS)
+      signal(SIGPIPE, SIG_IGN)
+    #endif
+    let session = try AgentSession(url: URL(fileURLWithPath: path), executable: executable)
+    if daemon {
+      #if os(Linux) || os(macOS)
+        try await LoopbackMCP(port: port ?? 8420, session: session).serve()
+        return
+      #else
+        throw ValidationError("Use stdio on this platform.")
+      #endif
+    }
+    guard port == nil else { throw ValidationError("Use -d with -p.") }
+    let input = FileHandle.standardInput
+    let output = FileHandle.standardOutput
+    var line = Data()
+    while true {
+      let chunk = input.availableData
+      if chunk.isEmpty { return }
+      for byte in chunk {
+        if byte == 10 {
+          if let reply = try await session.receive(line) {
+            try output.write(contentsOf: reply + Data([10]))
+          }
+          line.removeAll(keepingCapacity: true)
+        } else {
+          guard line.count < AgentSession.maxRequest else {
+            throw ValidationError("Request exceeds 1 MiB.")
+          }
+          line.append(byte)
+        }
+      }
+    }
+  }
+}
+
+/// Re-enter this executable with just the document snapshot on stdin.
+struct MCPPreview: AsyncParsableCommand {
+  static let configuration = CommandConfiguration(commandName: "mcp-preview", shouldDisplay: false)
+  @Flag var export = false
+  @Option var focus: String?
+  func run() async throws {
+    let result = try await SceneWorker.preview(
+      FileHandle.standardInput.readToEnd() ?? Data(), focus: focus, export: export)
+    try FileHandle.standardOutput.write(contentsOf: result)
+  }
+}

@@ -1,0 +1,207 @@
+import Foundation
+import ShakerAutomation
+import ShakerDocument
+import ShakerWorkspace
+
+struct ToolError: Error, CustomStringConvertible {
+  let description: String
+  init(_ message: String) { description = message }
+}
+
+/// One session owns one entry. Tool arguments never supply filesystem paths.
+/// The opaque revision identifies exactly the bytes the caller last read.
+public actor AgentSession {
+  public static let maxRequest = 1024 * 1024
+  public static let versions = ["2025-11-25", "2025-06-18", "2024-11-05"]
+  private typealias Object = [String: Any]
+  private var project: ProjectFile
+  private var revision = UUID().uuidString
+  private var initialized = false
+
+  private let worker: SceneWorker
+
+  public init(url: URL, executable: URL, timeout: TimeInterval = 15) throws {
+    project = try ProjectFile(opening: url)
+    worker = SceneWorker(executable: executable, timeout: timeout)
+  }
+
+  private var tools: [Object] {
+    func tool(
+      _ name: String, _ summary: String, _ properties: Object = [:], _ required: [String] = []
+    ) -> Object {
+      [
+        "name": name, "description": summary,
+        "inputSchema": [
+          "type": "object", "properties": properties, "additionalProperties": false,
+          "required": required,
+        ] as Object,
+      ]
+    }
+    let string = ["type": "string"]
+    let read = tool(
+      "inspect", "Get current revision and Swift source or scene state.",
+      project.isSwift ? [:] : ["path": string])
+    if project.isSwift {
+      return [
+        read,
+        tool(
+          "replace_source", "Save UTF-8 Swift source without running it.",
+          ["revision": string, "source": string], ["revision", "source"]),
+      ]
+    }
+    return [
+      read,
+      tool(
+        "edit", "Apply a Shaker edit batch to the scene and save it atomically.",
+        [
+          "revision": string,
+          "edits": [
+            "type": "array", "items": ["type": "object"], "minItems": 1,
+            "maxItems": 64,
+          ] as Object,
+        ], ["revision", "edits"]),
+      tool("render", "Preview a PNG. Optional focus is a node path.", ["focus": string]),
+      tool("export_glb", "Return the selected scene as a base64 GLB resource."),
+    ]
+  }
+
+  public func receive(_ bytes: Data) async throws -> Data? {
+    func response(_ id: Any, _ key: String, _ result: Object) throws -> Data {
+      try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, key: result])
+    }
+    func fault(_ code: Int, _ message: String, id: Any = NSNull()) throws -> Data {
+      try response(id, "error", ["code": code, "message": message])
+    }
+    guard bytes.count <= Self.maxRequest,
+      let value = try? JSONSerialization.jsonObject(with: bytes, options: [.fragmentsAllowed])
+    else {
+      return try fault(-32700, "Parse error")
+    }
+    guard let request = value as? Object, request["jsonrpc"] as? String == "2.0",
+      let method = request["method"] as? String
+    else { return try fault(-32600, "Invalid Request") }
+    guard let id = request["id"] else { return nil }
+    guard id is String || id is Int else { return try fault(-32600, "Invalid id") }
+    let params = request["params"] as? Object ?? [:]
+    let result: Object
+    switch method {
+    case "initialize":
+      guard let requested = params["protocolVersion"] as? String else {
+        return try fault(-32602, "Expected protocolVersion", id: id)
+      }
+      initialized = true
+      result = [
+        "protocolVersion": Self.versions.contains(requested) ? requested : Self.versions[0],
+        "capabilities": ["tools": ["listChanged": false]],
+        "serverInfo": ["name": "shaker", "version": "1"],
+      ]
+    case "ping": result = [:]
+    case "tools/list" where !initialized, "tools/call" where !initialized:
+      return try fault(-32002, "Call initialize first", id: id)
+    case "tools/list": result = ["tools": tools]
+    case "tools/call":
+      guard let name = params["name"] as? String,
+        let tool = tools.first(where: { $0["name"] as? String == name }),
+        let schema = tool["inputSchema"] as? Object,
+        let fields = schema["properties"] as? Object,
+        let required = schema["required"] as? [String],
+        let args = (params["arguments"] ?? Object()) as? Object,
+        Set(args.keys).isSubset(of: fields.keys), Set(required).isSubset(of: args.keys),
+        args.allSatisfy({ $0.key == "edits" ? $0.value is [Object] : $0.value is String })
+      else { return try fault(-32602, "Unknown tool or invalid arguments", id: id) }
+      do {
+        result = ["content": [try await call(name, args)]]
+      } catch {
+        result = [
+          "isError": true, "content": [["type": "text", "text": String(describing: error)]],
+        ]
+      }
+    default: return try fault(-32601, "Method not found", id: id)
+    }
+    return try response(id, "result", result)
+  }
+
+  private static func recognizes(_ input: Any, as encoded: Any) -> Bool {
+    if let fields = input as? Object {
+      guard let known = encoded as? Object else { return false }
+      return fields.allSatisfy { name, value in
+        guard let target = known[name] else { return value is NSNull }
+        return recognizes(value, as: target)
+      }
+    }
+    if let array = input as? [Any] {
+      guard let known = encoded as? [Any], array.count == known.count else { return false }
+      return zip(array, known).allSatisfy { recognizes($0, as: $1) }
+    }
+    return true
+  }
+
+  private func call(_ name: String, _ args: Object) async throws -> Object {
+    if try project.refresh() { revision = UUID().uuidString }
+    func text(_ object: Object) throws -> Object {
+      let data = try JSONSerialization.data(withJSONObject: object)
+      guard data.count <= 4 * Self.maxRequest else { throw ToolError("Result exceeds 4 MiB.") }
+      return ["type": "text", "text": String(decoding: data, as: UTF8.self)]
+    }
+    if name == "inspect" {
+      var info: Object = ["file": project.file.lastPathComponent, "revision": revision]
+      if project.isSwift {
+        info["source"] = String(decoding: project.original, as: UTF8.self)
+      } else {
+        let scene = try Document.read(project.original).scene
+        let inspection = try Inspection(scene, path: args["path"] as? String)
+        info["scene"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(inspection))
+      }
+      return try text(info)
+    }
+    if name == "render" {
+      let png = try worker.run(project.original, focus: args["focus"] as? String, export: false)
+      return ["type": "image", "mimeType": "image/png", "data": png.base64EncodedString()]
+    }
+    if name == "export_glb" {
+      let glb = try worker.run(project.original, focus: nil, export: true)
+      return [
+        "type": "resource",
+        "resource": [
+          "uri": "shaker://project/scene.glb",
+          "mimeType": "model/gltf-binary", "blob": glb.base64EncodedString(),
+        ],
+      ]
+    }
+    guard args["revision"] as? String == revision else { throw ProjectError.conflict }
+    var candidate = project
+    if let source = args["source"] as? String {
+      candidate.draft = Data(source.utf8)
+    } else {
+      guard let edits = args["edits"] as? [Object], (1...64).contains(edits.count) else {
+        throw ToolError("Provide 1 to 64 edits.")
+      }
+      let batch = try JSONDecoder().decode(
+        [Edit].self, from: JSONSerialization.data(withJSONObject: edits))
+      // Codable normally drops unknown keys, including a URL in place of
+      // the optional inline environment map. Reject ignored fields at any depth.
+      let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(batch))
+      guard Self.recognizes(edits, as: encoded) else {
+        throw ToolError("Unknown scene edit field.")
+      }
+      // Only scene operations. In particular, .source accepts a document-relative
+      // file name, and .rebuild and .reconcile also change embedded Swift.
+      for edit in batch {
+        switch edit {
+        case .source, .rebuild, .reconcile:
+          throw ToolError("Scene edits cannot change source files.")
+        case .set, .appearance, .finish, .transform, .rename, .hide, .add, .replace, .remove,
+          .camera, .environment, .animate, .key, .keyCamera:
+          break
+        }
+      }
+      var editor = try Editor(Document.read(candidate.original))
+      try editor.apply(batch)
+      candidate.draft = try editor.document.encoded()
+    }
+    try candidate.save()
+    project = candidate
+    revision = UUID().uuidString
+    return try text(["revision": revision, "file": project.file.lastPathComponent])
+  }
+}

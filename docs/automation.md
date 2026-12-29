@@ -92,3 +92,47 @@ edit batch. It checks for an external change before writing the replacement
 atomically. This catches stale edits but does not lock out another writer
 between the check and rename. Use separate Git worktrees for concurrent
 editing. Use `-o copy.shaker` instead to preserve a separate copy.
+
+## Connect an agent in a local checkout
+
+For a client that launches MCP servers, set its command to the absolute
+path to the shaker executable and its arguments to `["mcp", "/path/to/project"]`.
+Shaker accepts newline-delimited JSON-RPC on stdin and writes only protocol
+replies to stdout. Start a new process for a different project. A folder
+with both Main.swift and Scene.shaker needs an explicit file here.
+
+For a long-running local process on Linux or macOS, provide a freshly
+generated random bearer token through the environment of the server and
+client. Keep it out of source files, shell history, logs and URLs. Use
+32–256 printable ASCII characters without spaces for `SHAKER_MCP_TOKEN`.
+
+```sh
+shaker -d -p 8420 /path/to/Scene.shaker
+```
+
+Leave this process running in the sandbox. Connect to
+`http://127.0.0.1:8420/mcp` using Streamable HTTP with the token as a
+Bearer authorization header. The server processes one request at a time,
+requires a JSON POST with Content-Length, rejects browser origins and
+does not offer SSE. Do not expose it to a network. Stop with Ctrl-C.
+Use a trusted local checkout with normal filesystem permissions. The
+server cannot protect against another process racing filesystem changes.
+
+Call `inspect` first. Its text result contains JSON with an opaque revision
+and either the Swift source or a scene inspection. Pass the revision to
+`replace_source` along with the full new Swift source, or to `edit` alongside
+the scene edits array. Reinspect after changes. Resolve conflicting edits
+before resubmitting. A scene also offers `render` for a PNG and `export_glb`
+for a binary model resource. These tools operate only on the selected
+entry. They do not execute Swift or perform Git operations. Launch the CLI
+directly for creation and run Git separately to review and commit changes.
+
+If the daemon restarts, call `initialize` again and inspect the new revision
+before editing. A session accepts one JSON-RPC object per request. Both
+transports support 2025-11-25, 2025-06-18 and 2024-11-05.
+
+Scene edits cannot change embedded Swift files. Node paths identify objects
+inside the scene. Texture and environment data are inline. Each preview or
+GLB export runs in a child process on a snapshot of the document. If it
+takes longer than 15 seconds, Shaker stops the child and returns a tool
+error. For larger jobs run the one-shot commands directly.

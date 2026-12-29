@@ -12,12 +12,22 @@ import ShakerScene
 import ShakerWorkspace
 
 @main
+enum ShakerMain {
+    static func main() async {
+        var arguments = Array(CommandLine.arguments.dropFirst())
+        if let first = arguments.first, first == "-d" || first == "--daemon" {
+            arguments.insert("mcp", at: 0)
+        }
+        await Shaker.main(arguments)
+    }
+}
+
 struct Shaker: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            Project.self, Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
+            MCP.self, MCPPreview.self, Project.self, Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
             EditScene.self, Shoot.self, Simulate.self, Render.self,
             SequenceCommand.self, Export.self, Website.self, Environment.self,
         ])
