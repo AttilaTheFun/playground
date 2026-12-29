@@ -36,7 +36,10 @@ swift_library(
         "@isomer//wasm/libraries/swift_ui",
         "@isomer//wasm/libraries/swift_ui:isomer",
         "@isomer//wasm/libraries/swift_ui:project_renderer",
-    ],
+    ] + select({
+        "//studio:integrated": ["//studio:Workspace"],
+        "//conditions:default": [],
+    }),
 )
 
 # The bundled sample apps (the same sources the iOS Shaker seeds), served
@@ -89,6 +92,8 @@ isomer_web_app(
         "@isomer//wasm/libraries/swift_ui:runtime/project_renderer.js",
         "compiler_worker.js",
         "migrate.js",
+        "//studio:StudioBridge.js",
+        "//studio:RadiusHost.js",
         "hot_runner.js",
         "run_services.js",
         "toolchain_driver.js",
@@ -103,7 +108,7 @@ isomer_web_app(
 site_imports_test(
     name = "shaker_web_application_site_imports_test",
     entries = ["index.html", "webview.html"],
-    optional = ["ftls/shaker.js"],
+    optional = ["ftls/shaker.js", "compiler/compiler.js"],
     site = ":shaker_web_application_site",
 )
 

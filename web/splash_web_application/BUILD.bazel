@@ -71,7 +71,7 @@ site_imports_test(
         "app/index.html",
         "index.html",
     ],
-    optional = ["app/ftls/shaker.js"],
+    optional = ["app/ftls/shaker.js", "app/compiler/compiler.js"],
     site = ":site",
 )
 

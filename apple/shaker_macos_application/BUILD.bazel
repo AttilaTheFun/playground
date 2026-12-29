@@ -57,7 +57,10 @@ swift_library(
         "@swiftpkg_shireworks_kit//:ShireworksKit",
         "//apple/metal_shell:feature",
         "@isomer//apple/libraries/native_runtime",
-    ],
+    ] + select({
+        "//studio:integrated": ["//studio:Workspace"],
+        "//conditions:default": [],
+    }),
 )
 
 # The compiler staged for the Mac (gitignored; tools/ci/stage_shaker_compilers.sh
