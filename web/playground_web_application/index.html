@@ -129,9 +129,13 @@
       if (key === "projectRenderer") projectRenderer = value;
     };
     const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
+    // An opt-in build stages the Worker and its prelinked SwiftUI host together.
+    const useFTLS = new URLSearchParams(location.search).get("compiler") === "ftls";
+    let liveCompiler;
+    let lastEdit = 0;
     const runner = createRunner({
       dependencies: (project) => ({ ...runDependencies, keychain: Dependencies.keychainService(() => projectKeychain(localStorage, project)) }),
-      onStop: () => { shakeWaiters.length = 0; },
+      onStop: () => { shakeWaiters.length = 0; liveCompiler?.stop(); },
       projectHost: () => (projectOverride ? projectOverride === "webGPU" : projectRenderer === "metal")
         ? async (container, sendEvent) => {
             const { mountProject } = await import("./project_renderer.js");
@@ -171,7 +175,7 @@
     const release = () => { if (worker && pending.size === 0) { worker.terminate(); worker = null; } };
     let lastBuild = null;
     let toolchainStatus = "probing…";
-    ask({ probe: true }).then((r) => { toolchainStatus = r.status; release(); });
+    if (!useFTLS) ask({ probe: true }).then((r) => { toolchainStatus = r.status; release(); });
     const keyName = sandbox + "openrouter-key";
     const host = {
       // The page compiles.
@@ -180,6 +184,21 @@
       },
       async signIn() { throw new Error("paste a key in Settings"); },
       async compile(source) {
+        if (useFTLS) {
+          const edit = ++lastEdit;
+          try {
+            const { LiveCompiler } = await import("./ftls/shaker.js").catch(() => {
+              throw Error("This site has no working FTLS bundle. Stage the local FTLS build first.");
+            });
+            liveCompiler ??= new LiveCompiler();
+            const candidate = await liveCompiler.compile(source);
+            if (edit !== lastEdit) return "Superseded by a newer edit";
+            lastBuild = candidate;
+            return "";
+          } catch (error) {
+            return "FTLS supports one SwiftUI screen with one @State Int. " + error.message + "\nRemove ?compiler=ftls to use the standard compiler.";
+          }
+        }
         const result = await ask({ source });
         release();
         if (result.ok) { lastBuild = result.wasm; return ""; }
@@ -193,6 +212,7 @@
         // secret (GuestAccess in isomer has the same rule).
         const environment = Object.fromEntries([...new URLSearchParams(location.search)]
           .filter(([name]) => name.startsWith("ISO_") && !/token|key|secret|password/i.test(name)));
+        if (useFTLS) return liveCompiler.run(runner, lastBuild, project, environment);
         return runner.run(lastBuild, project, environment);
       },
       stop() { runner.stop(); },
@@ -222,6 +242,7 @@
         return JSON.stringify(files);
       },
       toolchainStatus() {
+        if (useFTLS) return "FTLS (experimental SwiftUI subset)";
         return toolchainStatus === "wasm" ? "In-browser Swift toolchain (swift-frontend.wasm)"
           : toolchainStatus === "dev" ? "Dev compile server (host toolchain)"
           : "No compiler: " + toolchainStatus;

@@ -6,6 +6,85 @@ can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
 edit its code or chat with its agent, then choose Run to compile `App.swift`
 and open the result full screen on the same page.
 
+## Optional FTLS compiler for local development
+
+The standard site uses its usual compiler. A separate local build adds
+[FTLS](https://github.com/AttilaTheFun/ftls) and a prelinked SwiftUI
+reactor. Open that build with `?compiler=ftls` and run Counter. The
+browser loads the adapter and compiler from `./ftls/` on the first
+compile and the host on the first run. The default path requests no
+FTLS files, even when you run a project. If the adapter is missing or
+the source is unsupported, the page shows a diagnostic. Remove
+`compiler=ftls` and reload to use the standard compiler. The page never
+retries a failed edit with it.
+
+The Worker compiles the original project text in memory, including
+the @main wrapper, the screen and the button action. This path supports
+a single screen with one private `@State` Int, Text, stacks, buttons
+and a limited set of modifiers. It uses a versioned interface over
+Isomer's public SwiftUI APIs. Other templates will generally need the
+standard compiler. The adapter follows the pinned SDK's behavior for
+string titles. There is no translation support in this version.
+
+The page's `__playgroundHost.compile(source)` and `run(project)` hooks
+can replace an active guest. Matching project, screen, navigation and
+state identity preserve the running SwiftUI host. Renaming the screen
+or state property starts a new host. Stop ends the session. A failed
+compile leaves the running guest untouched. The newest requested edit
+wins if builds overlap. This is a local experiment with trusted input.
+
+### Build and test
+
+Run from the Shaker checkout with an ARM64 Linux Swift toolchain and its
+matching WASI SDK (tested with Swift 6.4.2). Set `WASI_ROOT` to the folder
+containing `swift-sdk.json`, `WASI.sdk` and `swift.xctoolchain`. Set
+`FTLS` to a checkout containing the commit pinned in
+`tools/playground/ftls/Stage.swift`. Put the matching Swift tools and
+wasm-ld on PATH. Node needs playwright-core and Chromium. Set `NODE_PATH`
+and `CHROMIUM` if they are outside the default search paths.
+
+```sh
+bazel build -c opt //web/playground_web_application:playground_web_application_site \
+    //apple/playground_ios_application:playground_sdk
+work="$(mktemp -d)"
+swiftc -parse-as-library shared/compiler/*.swift tools/playground/ftls/Stage.swift -o "$work/stage"
+"$work/stage" "$WASI_ROOT" bazel-bin/apple/playground_ios_application/playground_sdk \
+    "$FTLS" bazel-bin/web/playground_web_application/playground_web_application_site "$work/site"
+node tools/playground/ftls/check.cjs "$work/site"
+```
+
+Stage reads FTLS commit `87b01e804ed6beb7c6b4918ef9e36b419295f5ba`
+from the local checkout with `git archive`. It creates six files under
+`$work/site/ftls`, served from the same origin as the page.
+
+| Files | Source |
+| --- | --- |
+| `ftls.wasm`, `compiler.js`, `worker.js`, `live-view.js` | The pinned FTLS `Tools/BrowserWorker/Check.swift` builds and tests the optimized compiler and stages the Worker scripts. |
+| `host.wasm` | Stage compiles and links Shaker's `tools/playground/ftls/Host.swift` once with the Playground SDK and the same frontend and linker arguments as a project. |
+| `shaker.js` | Stage copies the adapter from Shaker's `tools/playground/ftls/`. |
+
+Serve `$work/site` locally for manual use. Nothing is published and
+no compiler service is needed.
+
+The Chromium check exercises Counter in the actual web shell, rapid
+taps, compatible and incompatible edits, a bad edit and recovery,
+an absent bundle and stock selection. It checks that stock requests
+no FTLS assets and FTLS requests no prebuilt template, stock Worker,
+toolchain or compile service.
+
+To check stock compilation as well, copy the matching packaged
+`toolchain/` into the staged app beside `index.html`. Leave out prebuilt
+templates. Run `node tools/playground/ftls/check.cjs "$work/site" --stock-counter`
+with gzip on PATH. A separate Chromium context runs the same Counter
+through the stock browser compiler, linker and host. The check requires
+the compiler and linker requests and a working button in both runs.
+It sums the unique compiler assets requested, counting existing gzip
+files at their packaged sizes and using `gzip -6 -n` on other files.
+FTLS includes its prelinked host. Shared application assets, repeated
+requests, headers and transport overhead are excluded. This estimates
+the compressed first-build payload. The page initially probes the
+stock manifest and fetches the full compiler only on demand.
+
 ## Living Typography
 
 Open **Living Typography** in the sidebar. If you already have projects,
