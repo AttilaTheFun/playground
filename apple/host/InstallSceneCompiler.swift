@@ -15,20 +15,30 @@
         else { return }
 
         StudioSceneCompiler.compile = { source in
-            try await Task.detached(priority: .userInitiated) {
-                do {
-                    guard let driver = ToolchainCompiler.bundledToolchain else {
-                        throw SceneBuildError(description: "Missing bundled scene compiler")
+            let job = SceneProcess()
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { completion in
+                    ToolchainCompiler.queue.async {
+                        do {
+                            guard let driver = ToolchainCompiler.bundledToolchain else {
+                                throw SceneBuildError(description: "Missing bundled scene compiler")
+                            }
+                            let harness = try String(contentsOf: harnessURL, encoding: .utf8)
+                            let bytes = try driver.compileScene(source, harness: harness, sdkRoot: sdkRoot) {
+                                job.run($0, $1, $2)
+                            }
+                            completion.resume(returning: bytes)
+                        } catch let error as CompileError {
+                            completion.resume(
+                                throwing: SceneBuildError(description: String(error.diagnostics.prefix(4096))))
+                        } catch {
+                            completion.resume(throwing: error)
+                        }
                     }
-                    let harness = try String(contentsOf: harnessURL, encoding: .utf8)
-                    return try ToolchainCompiler.queue.sync {
-                        try driver.compileScene(
-                            source, harness: harness, sdkRoot: sdkRoot, run: ToolchainCompiler.spawn)
-                    }
-                } catch let error as CompileError {
-                    throw SceneBuildError(description: String(error.diagnostics.prefix(4096)))
                 }
-            }.value
+            } onCancel: {
+                job.cancel()
+            }
         }
     }
 #endif

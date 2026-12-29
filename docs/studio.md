@@ -173,9 +173,9 @@ Run `node tests/e2e/studio.cjs /path/to/site --scenes` with Playwright and Chrom
 
 The combined macOS build above bundles the scene SDK automatically. Open **3D Studio → Open → Swift scene**, choose **Inputs**, then **Build scene**. Move **Height** to update the geometry without compiling again. Try a syntax error, then undo the last inspector adjustment. The standalone Studio app can open the saved scene without a compiler.
 
-A Mac build uses the bundled Swift frontend and linker on the app’s compiler queue. Cancelling a compile discards its result. The compiler process can still finish in the background. Each window has its own temporary WebKit page that runs scene Wasm in disposable workers with the same five-second evaluation limit as the browser. The last two successful modules remain available for input edits until the scene closes.
+A Mac build uses the bundled Swift frontend and linker on the app’s compiler queue. Cancel, closing the scene, returning to Projects or a two-minute deadline stops the active compiler or linker. The driver gives the tools a private working directory, home and temporary directory, with the scene source, bundled harness and SDK as inputs. The tools run with the host’s permissions. This is not a compiler sandbox. Only compile trusted source. Each window has its own temporary WebKit page that runs scene Wasm in disposable workers with the same five-second evaluation limit as the browser. The last two successful modules remain available for input edits until the scene closes.
 
-For a portable check of the compiler and worker, run the following from the repository root with Swift, Playwright Core and Chromium installed. Use a matching desktop toolchain directory from the app’s resources or Linux package. This checks compilation, diagnostics, input edits, cancellation and recovery. Check WebKit and Metal separately in the actual Mac app.
+For a portable check of the compiler and worker, run the following from the repository root with Swift, Playwright Core and Chromium installed. Use a matching desktop toolchain directory from the app’s resources or Linux package. This checks compilation, diagnostics, input edits, cancellation of both tools, deadline handling, cleanup and recovery. Check WebKit and Metal separately in the actual Mac app.
 
 ```sh
 bazel build -c opt //studio:scene_sdk

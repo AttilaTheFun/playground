@@ -228,10 +228,14 @@ public struct StudioRoot: View {
                             _ = profiles?.unsaved(value: dirty)
                         }
                     #elseif os(macOS)
-                        .onDisappear { session.attempt { try session.saveIfNeeded() } }
+                        .onDisappear {
+                            session.cancelBuild()
+                            session.attempt { try session.saveIfNeeded() }
+                        }
                         .onReceive(
                             NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)
                         ) { _ in
+                            session.cancelBuild()
                             session.attempt { try session.saveIfNeeded() }
                         }
                     #endif

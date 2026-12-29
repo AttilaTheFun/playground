@@ -2,7 +2,7 @@
 // Requires a packaged toolchain, //studio:scene_sdk and Playwright Core.
 const { chromium } = require("playwright-core");
 const { execFileSync } = require("node:child_process");
-const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { mkdtempSync, readFileSync, readdirSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join, resolve } = require("node:path");
 const assert = require("node:assert/strict");
@@ -16,9 +16,12 @@ async function check(toolchain, sdk) {
   try {
     execFileSync("swiftc", [
       "shared/compiler/BundledCompiler.swift", "shared/compiler/CompilerArguments.swift",
-      "shared/compiler/SceneCompiler.swift", "tests/e2e/scene/main.swift", "-o", binary,
+      "shared/compiler/SceneCompiler.swift", "shared/compiler/SceneProcess.swift", "tests/e2e/scene/main.swift", "-o", binary,
     ], { stdio: "inherit", timeout: 120000 });
-    execFileSync(binary, [resolve(toolchain), resolve(sdk), wasm], { stdio: "inherit", timeout: 120000 });
+    execFileSync(binary, [resolve(toolchain), resolve(sdk), wasm], {
+      stdio: "inherit", timeout: 120000, env: { ...process.env, TMPDIR: root },
+    });
+    assert.deepEqual(readdirSync(root).filter(file => /^(scene-|shaker-build-)/.test(file)), []);
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
     const page = await browser.newPage();
     await page.route("**/*", route => route.abort());
