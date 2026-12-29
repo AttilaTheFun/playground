@@ -90,3 +90,18 @@ In a desktop window, open the vase and scroll down the inspector. **Create clip*
 4. Save the take. Export Project keeps every track and the embedded Swift source. Animated GLB supports transforms and fixed-FOV camera motion. Use a PNG sequence for animated materials, lights and procedural shape changes.
 
 Auto key records gizmo movement, material and light sliders, and vase geometry when a live profile is not overriding it. System parameters and live Swift controls still change the base scene. Rotations use a single local axis per object, expressed as an unwrapped angle. Choose the same axis on later keys. Position and scale use independent channels. The timeline snaps to nearby keys and otherwise scrubs at 30 frames per second. Key controls appear when the center panel is at least 475 points wide.
+
+## Switch between Swift projects and Studio
+
+The desktop layout of the Swift editor can host Studio in the same process. Build the development variant with one of the following commands.
+
+```sh
+bazel build -c opt --define=shaker_studio=1 //web/splash_web_application:site
+bazel build -c opt --define=shaker_studio=1 //apple/shaker_macos_application
+```
+
+Serve the web site as described in [the web guide](shaker_web.md). The site target alone has no in-browser toolchain. The packaged Swift compiler and the optional Studio worker compiler are separate. In either desktop layout, choose **3D Studio** in the sidebar. **‹ Projects** saves changed scenes before returning to the Swift editor. A failed save keeps the scene open. Reopening Studio in the same window keeps the playhead, Swift buffers and undo history. A browser refresh ends that session. Open saved versions from Studio's Open menu.
+
+Run `node tests/e2e/studio.cjs <combined-site-directory>` with Playwright Core and Chromium to check the transition with a camera key and undo. The test uses a fresh context, intercepts all requests and runs without a model account or GPU.
+
+A web host advertising the `local-preview` capability replaces the chat pane with a source preview and hides account settings. Hosts serving sample projects on a shared origin should also isolate the project's storage namespace, omit account migration and disable external requests.

@@ -47,8 +47,8 @@
 # The Linux pass discovers headless Bazel tests throughout the repository.
 # This covers site imports, Swift modules, migrations and template builds
 # with the matching Swift and WASI toolchains. The separate Apple pass
-# builds its apps only. The manual GUI checks under tests/e2e still need
-# their browsers, simulator or emulator.
+# builds its apps only. A web PR also runs the project search regression
+# in the installed Chrome. Compiling user code needs the packaged site.
 #
 # package (the publishing jobs'): the targets' files, found by cquery with
 # the build's own flags, copied out of the execution root into the checkout.
@@ -169,6 +169,11 @@ if [ ${#tests[@]} -gt 0 ]; then
     else
         bazel test --keep_going $(log_of tests) --test_output=errors "${tests[@]}"
     fi
+    tested=$?
+fi
+if [ "$mode" = pr ] && has web && [ $built -eq 0 ] && [ $tested -eq 0 ]; then
+    bin="$(bazel info --ios_multi_cpus=sim_arm64 bazel-bin)" || exit
+    python3 tests/e2e/project_search.py "$bin/web/splash_web_application/site"
     tested=$?
 fi
 df -h / /mnt 2> /dev/null || df -h /

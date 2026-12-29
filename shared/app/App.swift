@@ -8,6 +8,9 @@
 // network, the code editor) is the host's: ShakerHostService
 // (Services.swift), and the views a host injects (ShakerSurfaces).
 
+#if canImport(ShakerStudio)
+import ShakerStudio
+#endif
 import AgentUI
 import Foundation
 import NavigationUI
@@ -53,6 +56,10 @@ public struct ShakerRoot: View {
     @State private var sessions: [String: WebAgentSession] = [:]
     /// The project open.
     @State private var selection: String?
+    #if canImport(ShakerStudio)
+    @State private var studioProject = StudioProject()
+    @State private var showsStudio = false
+    #endif
     @State private var showNewProject = false
     @State private var showSettings = false
     // Keep the pending choice across sheet dismissals. Only an edit sends
@@ -98,7 +105,15 @@ public struct ShakerRoot: View {
         if store.migrationFailed {
             Text("Shaker could not copy your existing projects. The originals are safe. Check free space and file permissions, then restart Shaker.").padding()
         } else {
+            #if canImport(ShakerStudio)
+            if showsStudio {
+                StudioRoot(project: studioProject) { showsStudio = false }
+            } else {
+                workspace
+            }
+            #else
             workspace
+            #endif
         }
     }
 
@@ -239,6 +254,15 @@ public struct ShakerRoot: View {
     /// The projects, those the search names.
     private var projectList: some View {
         List(selection: $selection) {
+            #if canImport(ShakerStudio)
+            if !compact {
+                Section("Scenes") {
+                    Button { showsStudio = true } label: {
+                        Label("3D Studio", systemImage: "cube")
+                    }.accessibilityIdentifier("open-studio")
+                }
+            }
+            #endif
             if hasProjects {
                 Section("Projects") {
                     ForEach(searchedProjects) { project in
@@ -395,7 +419,7 @@ struct ProjectView: View {
     /// The page the host serves the build at, while the web-run sheet is up.
     @State private var webRun: URL?
 
-    var body: some View {
+    private var agent: some View {
         AgentView(
             messages: session.messages.map(TranscriptMessage.init),
             activity: session.activity,
@@ -407,6 +431,41 @@ struct ProjectView: View {
             busy: session.busy,
             send: send,
             stop: { session.cancel() })
+    }
+
+    private var projectContent: some View {
+        #if canImport(ShakerStudio)
+        Group {
+            if ShakerHost.service?.supports("local-preview") == true {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Text("App.swift").font(.headline)
+                        Spacer()
+                        Button("Edit source") { showEditor = true }
+                        Button("Run project") { run() }.buttonStyle(.borderedProminent)
+                    }
+                    ScrollView {
+                        Text(session.store.source(session.projectID))
+                            .font(.system(size: 14, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(16)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.gray.opacity(0.08)).cornerRadius(10)
+                    Text("Local preview • Use sample data only. Network access and agent chat are disabled.")
+                        .font(.footnote).foregroundColor(.secondary)
+                }.padding(20)
+            } else {
+                agent
+            }
+        }
+        #else
+        agent
+        #endif
+    }
+
+    var body: some View {
+        projectContent
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { showEditor = true } label: { Image(systemName: "pencil") }
@@ -579,6 +638,13 @@ extension TranscriptMessage {
 /// (⌘,), which has no Done.
 public struct ShakerSettings: View {
     let hasProjects: Bool
+    private var showsAgentSettings: Bool {
+        #if canImport(ShakerStudio)
+        hasProjects && ShakerHost.service?.supports("local-preview") != true
+        #else
+        hasProjects
+        #endif
+    }
     /// In the Mac's Settings window, not a sheet.
     let inWindow: Bool
     @Environment(\.dismiss) private var dismiss
@@ -684,7 +750,7 @@ public struct ShakerSettings: View {
                         Text("Links your OpenRouter account: the agent's usage is billed to it. Or paste a key below.")
                     }
                 }
-                if hasProjects {
+                if showsAgentSettings {
                     Section {
                         TextField("OpenRouter API key (sk-or-…)", text: $key)
                             .plainTextEntry()

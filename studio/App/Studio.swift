@@ -87,6 +87,7 @@ struct Header: View {
 struct Workspace: View {
     let width: CGFloat
     let session: Session
+    let close: (() -> Void)?
     @State private var showNavigator = true
     @State private var showInspector = true
     @State private var showVersions = false
@@ -100,6 +101,18 @@ struct Workspace: View {
         let keyControls = centerWidth >= 475 && session.editor.document.animation != nil
         VStack(spacing: 0) {
             HStack(spacing: 8) {
+                if let close {
+                    Action("‹ Projects") {
+                        session.attempt {
+                            try session.saveIfNeeded()
+                            session.playing = false
+                            #if os(WASI)
+                                _ = profiles?.unsaved(value: false)
+                            #endif
+                            close()
+                        }
+                    }
+                }
                 Text("◈").font(.system(size: 24, weight: .bold)).foregroundColor(Ink.accent)
                 Text("Shaker").font(.system(size: 17, weight: .bold))
                 if regular {
@@ -170,13 +183,27 @@ struct Workspace: View {
     }
 }
 
-struct StudioRoot: View {
+/// Own the editing session across transitions to the Swift project list.
+/// The first visit creates the preview lazily. No Metal resources live here.
+@MainActor
+public final class StudioProject {
+    fileprivate var session: Session?
+    public init() {}
+}
+
+public struct StudioRoot: View {
+    private let project: StudioProject?
+    private let close: (() -> Void)?
+    public init(project: StudioProject? = nil, close: (() -> Void)? = nil) {
+        self.project = project
+        self.close = close
+    }
     @State private var session: Session?
     @State private var error = ""
-    var body: some View {
+    public var body: some View {
         Group {
             if let session {
-                GeometryReader { geo in Workspace(width: geo.size.width, session: session) }
+                GeometryReader { geo in Workspace(width: geo.size.width, session: session, close: close) }
                     #if os(WASI)
                         .onChange(of: session.isDirty) { dirty in
                             _ = profiles?.unsaved(value: dirty)
@@ -196,19 +223,11 @@ struct StudioRoot: View {
             }
         }.task {
             guard session == nil else { return }
-            do { session = try Session() } catch { self.error = String(describing: error) }
+            do {
+                let next = try project?.session ?? Session()
+                project?.session = next
+                session = next
+            } catch { self.error = String(describing: error) }
         }.preferredColorScheme(.dark)
-    }
-}
-
-@main
-struct Studio: App {
-    var body: some Scene {
-        #if os(macOS)
-            WindowGroup("Shaker Studio") { StudioRoot().frame(minWidth: 760, minHeight: 540) }
-                .defaultSize(width: 1340, height: 810)
-        #else
-            WindowGroup("Shaker Studio") { StudioRoot() }
-        #endif
     }
 }

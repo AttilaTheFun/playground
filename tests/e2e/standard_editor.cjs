@@ -44,14 +44,7 @@ async function check() {
     };
     await page.goto(base + "app/?scenes=swift&compiler=swift");
     await checkEditor();
-    await label("Search projects").fill("pLaNnEr");
-    await item("Date Planner").waitFor();
-    await item("Living Typography").waitFor({ state: "hidden" });
-    await label("Search projects").fill("POKÉ");
-    await item("Pokédex").waitFor();
-    await item("Date Planner").waitFor({ state: "hidden" });
-    await label("Search projects").fill("");
-    await item("Living Typography").waitFor();
+    await page.evaluate(require("./project_search.js"));
     if (process.argv.includes("--search-only")) {
       assert.deepEqual(errors, []);
       console.log("Mixed-case and accented project search passed");

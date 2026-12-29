@@ -20,7 +20,8 @@ swift_library(
 )
 
 swift_library(
-    name = "Studio",
+    name = "Workspace",
+    visibility = ["//visibility:public"],
     srcs = glob(["App/*.swift"]),
     module_name = "ShakerStudio",
     copts = ["-parse-as-library"],
@@ -51,11 +52,32 @@ swift_library(
     }),
 )
 
+config_setting(
+    name = "integrated",
+    define_values = {"shaker_studio": "1"},
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["RadiusHost.js", "StudioBridge.js"])
+
+swift_library(
+    name = "Studio",
+    srcs = ["Launcher.swift"],
+    module_name = "ShakerStudioLauncher",
+    copts = ["-parse-as-library"],
+    features = ["swift.enable_v6"],
+    tags = ["manual"],
+    deps = [":Workspace"] + select({
+        "@platforms//os:wasi": ["@isomer//:swift_ui"],
+        "//conditions:default": [],
+    }),
+)
+
 isomer_web_app(
     name = "web",
     check_site_imports = False,
     index = "index.html",
-    extra_pages = ["RadiusHost.js"],
+    extra_pages = ["RadiusHost.js", "StudioBridge.js"],
     query = "",
     swift_library = ":Studio",
 )
