@@ -58,7 +58,10 @@ public struct Track: Equatable, Codable, Sendable {
             guard axis.finite, axis.lengthSquared.isFinite, axis.lengthSquared > 1e-12 else {
                 throw SceneError.invalidField(path)
             }
-            node.transform.rotation = node.transform.rotation * Quaternion(axis: axis, radians: value)
+            // Avoid rounding the authored quaternion again at neutral keys.
+            if value != 0 {
+                node.transform.rotation = node.transform.rotation * Quaternion(axis: axis, radians: value)
+            }
         case .property(let key):
             try node.setProperty(key, to: value)
         }
@@ -69,15 +72,18 @@ public struct Clip: Equatable, Codable, Sendable {
     public var name: String
     public var duration: Float
     public var tracks: [Track]
+    public var camera: CameraTrack?
 
-    public init(_ name: String, duration: Float, tracks: [Track]) {
+    public init(_ name: String, duration: Float, tracks: [Track], camera: CameraTrack? = nil) {
         self.name = name
         self.duration = duration
         self.tracks = tracks
+        self.camera = camera
     }
 
     public func validate(for scene: Scene) throws {
         guard duration.isFinite, duration > 0 else { throw SceneError.invalidField("duration") }
+        try camera?.validate(duration: duration)
         var animated: [String: Set<String>] = [:]
         for track in tracks {
             guard let node = scene.node(at: track.path) else { throw SceneError.missingNode(track.path) }
@@ -115,6 +121,7 @@ public struct Clip: Equatable, Codable, Sendable {
             if t < 0 { t += duration }
         }
         var scene = base
+        if let camera { scene.camera = try camera.sample(at: t) }
         for track in tracks {
             let value = try track.sample(at: t)
             try scene.edit(track.path) { node in try track.apply(value, to: &node) }

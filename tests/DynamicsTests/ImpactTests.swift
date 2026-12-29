@@ -132,3 +132,28 @@ private func counterScene(_ body: Node) -> Scene {
     for _ in 0..<120 { try world.step() }
     #expect(world.scene.node(at: "vase") == nil)
 }
+
+@Test func editableVaseMassControlsMotion() throws {
+    struct CeramicVase: Model {
+        @Editable("weight", "Weight", 0.01...10, unit: "kg") var weight: Float = 0.65
+
+        var node: Node {
+            Vase()
+                .physical(mass: self.weight)
+                .destructible()
+        }
+    }
+    var vessel = CeramicVase()
+    let light = vessel.node
+    vessel.weight = 10
+    let heavy = vessel.node
+    #expect(light.component(RigidBody.type)?["mass"] == 0.65)
+    #expect(heavy.component(RigidBody.type)?["mass"] == 10)
+    #expect(heavy.component(Brittle.type) == light.component(Brittle.type))
+    for (model, breaks) in [(light, true), (heavy, false)] {
+        var world = try PhysicsWorld(counterScene(model), systems: [FractureSystem()])
+        try world.applyImpulse([1.25, 0, 0], to: "vase")
+        for _ in 0..<120 { try world.step() }
+        #expect((world.scene.node(at: "vase") == nil) == breaks)
+    }
+}

@@ -38,6 +38,7 @@ swift_library(
         "//:ShakerExamples",
         "//:ShakerLive",
         "//:ShakerModifiers",
+        "//:ShakerGLTF",
         "//:Physics",
         "//:Destruction",
         "@isomer//:isomer",

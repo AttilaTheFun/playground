@@ -4,7 +4,7 @@ Shaker is home to [Playground](https://attilathefun.github.io/shaker/app/), a Sw
 
 The [Shaker Studio development preview](docs/studio.md) adds a 3D scene editor for Mac and the browser.
 [Headless tools](docs/automation.md) can inspect, edit, simulate, render and export these scenes.
-Try [import Furniture](docs/furniture.md) to build a living room in Swift.
+Try [import Furniture](docs/furniture.md) to build a living room in Swift, or explore the gears in [Meridian](docs/meridian.md), an animated pocket watch.
 
 Write SwiftUI on your device, build it there, and run it there: one SwiftUI
 app on iOS, macOS, Android, the web, Linux and Windows, built on

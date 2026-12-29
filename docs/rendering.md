@@ -36,3 +36,7 @@ Viewport coordinates run from zero at the top left to one at the bottom right. T
 The CPU renderer samples point and directional lights, a GGX specular term, procedural finishes, the sky and soft shadows. At zero bounces it estimates ambient light and reflections from the sky. Extra bounces trace diffuse or rough mirror rays through the scene. This is an experimental approximation. Rough reflections use a broadened mirror direction, transparent layers transmit straight through when a bounce remains, and shadow rays treat geometry as opaque.
 
 The same seed and scene give identical pixels across worker counts on the same build. Higher samples reduce grain. The PNG writer outputs 8-bit sRGB with uncompressed DEFLATE blocks.
+
+### Depth of field
+
+The offline camera defaults to a pinhole. Set `camera.apertureRadius` in metres to sample a circular lens, for example 0.001 for a 2 mm opening. The focal plane passes through the target unless `camera.focusDistance` specifies a positive distance along the optical axis. Use several samples per pixel. The Metal viewport and glTF camera use the pinhole projection.

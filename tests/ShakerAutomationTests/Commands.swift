@@ -1,7 +1,9 @@
+import ShakerAnimation
 import ShakerAutomation
 import ShakerDocument
 import ShakerGeometry
 import ShakerOffline
+import ShakerRendering
 import ShakerScene
 import Testing
 
@@ -60,4 +62,48 @@ import Testing
     #expect(editor.selected?.children.isEmpty == false)
     editor.undo()
     #expect(editor.document == old)
+}
+
+@Test func chunkedMovie() async throws {
+    let start = Camera(eye: [0, 0, 1], target: .zero)
+    let end = Camera(eye: [1, 0, 0], target: .zero)
+    let move = CameraTrack([CameraKey(0, start), CameraKey(2, end)])
+    let clip = Clip("Overture", duration: 2, tracks: [], camera: move)
+    let doc = Document(Scene("Sketch") { Vase() }, animation: clip)
+    let preview = RenderOptions(width: 36, height: 24, samples: 1, bounces: 0)
+    let job = try FrameSequence(doc, fps: 24, first: 23, count: 3, options: preview)
+    #expect(job.frames == 23..<26)
+    #expect(try FrameSequence(doc, fps: 24).frames == 0..<48)
+    var cache = MeshCache()
+    let frame = try job.frame(24, cache: &cache)
+    #expect(frame.camera == (try move.sample(at: 1)))
+    #expect(throws: SceneError.self) { try job.frame(26, cache: &cache) }
+    #expect(throws: SceneError.self) { try FrameSequence(doc, fps: 24, first: 48) }
+    #expect(throws: SceneError.self) { try FrameSequence(doc, fps: 24, count: Int.max) }
+    #expect(throws: SceneError.self) { try FrameSequence(doc, fps: .nan) }
+    #expect(throws: SceneError.self) { try FrameSequence(Template.blank.document()) }
+    let expected = try await Renderer(frame, options: preview).render()
+    try await job.render { index, image in
+        if index == 24 { #expect(image == expected) }
+        #expect(image.rgb.count == 36 * 24 * 3)
+    }
+}
+
+@Test func progressiveStrikes() throws {
+    let doc = Template.impacts.document()
+    let first = try Simulation(doc.scene, steps: 30)
+    let second = try Simulation(doc.scene, steps: 54)
+    let a = try #require(first.scene.node(at: "vase"))
+    let b = try #require(second.scene.node(at: "vase"))
+    let damage = try #require(a.component("Destruction.Brittle")?["damage"])
+    #expect(damage > 20 && damage < 24)
+    #expect((b.component("Destruction.Brittle")?["damage"] ?? 0) > 44)
+    #expect(!a.children.isEmpty && b.children.count > a.children.count)
+    let third = try Simulation(doc.scene, steps: 80)
+    #expect(third.scene.node(at: "vase") == nil)
+    var editor = try Editor(doc)
+    try editor.apply([.set(path: "vase", field: "system.Destruction.Brittle.health", value: 100)])
+    let stronger = try Simulation(editor.document.scene, steps: 80)
+    #expect(stronger.scene.node(at: "vase") != nil)
+    #expect(doc.scene.node(at: "vase")?.children.isEmpty == true)
 }

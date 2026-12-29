@@ -28,13 +28,38 @@ public struct FractureSystem: ImpactSystem {
 
     public func replacements(for node: Node, impact: Impact) throws -> [Spawn]? {
         guard let brittle = node.component(Brittle.type) else { return nil }
-        guard let threshold = brittle["energy"], let value = brittle["pieces"],
-            let requested = Int(exactly: value), (3...32).contains(requested), threshold > 0,
-            brittle == Brittle(energy: threshold, pieces: requested).component
+        guard let value = brittle["pieces"], let requested = Int(exactly: value), (3...32).contains(requested)
         else {
             throw SceneError.invalidComponent(Brittle.type)
         }
-        guard impact.energy >= threshold, case .vase(let vase) = node.geometry else { return nil }
+        guard case .vase(let vase) = node.geometry else { return nil }
+        let threshold: Float
+        if let health = brittle["health"] {
+            guard let damage = brittle["damage"], health > 0, damage >= 0, damage < health,
+                brittle == Durability(health: health, pieces: requested, damage: damage).component
+            else {
+                throw SceneError.invalidComponent(Brittle.type)
+            }
+            threshold = (health - damage) / Durability.pointsPerJoule
+            if impact.energy < threshold {
+                let loss = damage + impact.energy * Durability.pointsPerJoule
+                if loss < health {
+                    var updated = node
+                    updated.install(Durability(health: health, pieces: requested, damage: loss).component)
+                    try Self.crack(
+                        &updated, vase: vase, at: impact.point, before: damage / health, after: loss / health)
+                    return [Spawn(updated, velocity: impact.velocity, angularVelocity: impact.angularVelocity)]
+                }
+            }
+        } else {
+            guard let energy = brittle["energy"], energy > 0,
+                brittle == Brittle(energy: energy, pieces: requested).component
+            else {
+                throw SceneError.invalidComponent(Brittle.type)
+            }
+            threshold = energy
+            guard impact.energy >= threshold else { return nil }
+        }
         let shards = try Self.fragments(vase, pieces: requested)
         var parts: [(Geometry, Vector3, Float)] = []
         var volume: Float = 0
@@ -50,7 +75,7 @@ public struct FractureSystem: ImpactSystem {
         var output: [Spawn] = []
         // Limit scatter to a fraction of the incoming impact energy. The
         // shape-dependent spin and impulse are a visual fracture approximation.
-        let speed = min(4, (0.24 * (impact.energy - threshold) / impact.mass).squareRoot())
+        let speed = min(4, (0.24 * max(0, impact.energy - threshold) / impact.mass).squareRoot())
         for (i, (shard, center, v)) in parts.enumerated() {
             let mass = impact.mass * (v / volume)
             guard mass >= 0.00001 else { return nil }

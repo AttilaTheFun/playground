@@ -1,5 +1,6 @@
 import Foundation
 import ShakerDocument
+import ShakerExamples
 import ShakerLive
 import ShakerRendering
 import ShakerScene
@@ -18,18 +19,36 @@ extension Session {
             }
         }
     }
-    func save() {
-        attempt {
-            var doc = editor.document
-            if let active = live.active, case .vase = scene.node(at: live.path)?.geometry {
-                doc.scene = try active.preview(in: scene)
-            }
-            if elapsed == 0 { doc.scene.camera = camera }
-            let name = try library.save(doc)
-            versions = try library.versions()
-            currentVersion = name
-            status = "Saved " + doc.scene.name
+    func markSaved() {
+        savedRevision = editor.revision
+        savedRadius = source
+        savedFinish = finishSource
+    }
+    func saveIfNeeded() throws {
+        if isDirty { try saveVersion() }
+    }
+    func snapshot() throws -> ShakerDocument.Document {
+        var doc = editor.document
+        if let active = live.active, case .vase = scene.node(at: live.path)?.geometry {
+            doc.scene = try active.preview(in: scene)
         }
+        if elapsed == 0 && !hasCameraTrack { doc.scene.camera = camera }
+        var drafts = doc.drafts ?? [:]
+        drafts["Radius.swift"] = source == (doc.sources["Radius.swift"] ?? LiveVase.defaultSource) ? nil : source
+        drafts["Finish.swift"] =
+            finishSource == (doc.sources["Finish.swift"] ?? Self.defaultFinish) ? nil : finishSource
+        doc.drafts = drafts.isEmpty ? nil : drafts
+        return doc
+    }
+    private func saveVersion() throws {
+        let doc = try snapshot()
+        let name = try library.save(doc)
+        currentVersion = name
+        markSaved()
+        status = "Saved " + doc.scene.name
+    }
+    func save() {
+        attempt { try saveVersion() }
     }
     func open(_ name: String) {
         attempt {
@@ -51,17 +70,29 @@ extension Session {
             let request = try restored.request(next, source: code, rings: samples.count - 1)
             try restored.publish(request, samples: samples, in: next)
         }
+        // Resolve before replacing the current project, including world transforms.
+        _ = try Frame(doc.scene)
+        try saveIfNeeded()
         compileTask?.cancel()
+        currentVersion = nil
+        showingCode = false
+        editingFinish = false
+        tool = .orbit
+        filmGate = doc.scene.node(at: "seating/lounge/sofa") != nil || doc.scene.node(at: "watch/dial") != nil
         playing = false
         elapsed = 0
         live = restored
         editor = next
-        source = code
-        finishSource = doc.sources["Finish.swift"] ?? Self.defaultFinish
+        source = doc.drafts?["Radius.swift"] ?? code
+        finishSource = doc.drafts?["Finish.swift"] ?? doc.sources["Finish.swift"] ?? Self.defaultFinish
         finishDiagnostic = nil
+        blockedFinish = doc.sources["Finish.swift"] ?? Self.defaultFinish
+        blockedProfile = code == LiveVase.defaultSource ? nil : code
         camera = doc.scene.camera
+        followingCamera = doc.animation?.camera != nil
         clearSimulation()
         expanded = []
+        markSaved()
         try refresh()
     }
 }
@@ -84,15 +115,58 @@ struct Versions: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Header("Saved versions")
+                Header("Open a scene")
                 Spacer()
                 Action("Close") { shown = false }
             }
+            Text(
+                session.isDirty
+                    ? "Your edits will be saved as a local version before opening."
+                    : "Choose a scene or import a Shaker project."
+            ).font(.system(size: 12)).foregroundColor(Ink.muted)
+            HStack(spacing: 6) {
+                Action("Vase") {
+                    session.attempt {
+                        try session.replace(Session.study())
+                        session.status = "The falling vase"
+                        shown = false
+                    }
+                }
+                Action("Living room") {
+                    session.attempt {
+                        try session.replace(ShakerDocument.Document(LivingRoom.scene()))
+                        session.status = "Sunday afternoon"
+                        shown = false
+                    }
+                }
+                Action("Watch") {
+                    session.attempt {
+                        try session.replace(
+                            ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.film()))
+                        session.expanded = ["watch"]
+                        session.status = "Meridian  ·  Five beats per second"
+                        shown = false
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                Action("Impacts") {
+                    session.attempt {
+                        try session.replace(ShakerDocument.Document(Impacts.scene()))
+                        session.status = "Three strikes  ·  Scrub to inspect damage"
+                        shown = false
+                    }
+                }
+                Action("Import…") {
+                    shown = false
+                    session.importScene()
+                }
+            }
+            Ink.separator.frame(height: 1)
+            Header("Saved versions")
             if session.versions.isEmpty {
                 Text("Use Save to keep a copy on this device.").font(.system(size: 13))
             } else {
-                Text("Opening a version replaces your current edits.").font(.system(size: 12)).foregroundColor(
-                    Ink.muted)
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(session.versions, id: \.self) { name in

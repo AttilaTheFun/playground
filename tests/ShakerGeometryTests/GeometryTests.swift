@@ -110,3 +110,17 @@ private func expectSolid(_ mesh: Mesh, sourceLocation: SourceLocation = #_source
         #expect(a.uv.y == 0 && b.uv.y == 1)
     }
 }
+
+@Test func involuteWheels() throws {
+    for teeth in [12, 17, 24, 36, 42, 80, 512] {
+        let wheel = SpurGear(teeth: teeth, module: 0.00032, boreRadius: 0.001, thickness: 0.0004)
+        let mesh = try wheel.mesh()
+        expectSolid(mesh)
+        let radii = mesh.vertices.map { Vector3($0.position.x, $0.position.y, 0).length }
+        #expect(abs(try #require(radii.min()) - wheel.boreRadius) < 1e-7)
+        #expect(abs(try #require(radii.max()) - wheel.outsideRadius) < 1e-7)
+    }
+    #expect(throws: MeshError.invalidDimensions) {
+        try SpurGear(teeth: 24, module: 1, boreRadius: 11, thickness: 1).mesh()
+    }
+}

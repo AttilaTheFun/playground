@@ -30,10 +30,16 @@ The original vessel hits the floor and breaks. The heavier one stays on the coun
 
 ## Agent contract
 
-* Use `create blank` for an empty scene or `create vase` for a lit object study. Files are UTF-8 JSON. See [documents](documents.md). An input path or edit batch of `-` reads standard input. An existing output requires `--overwrite`.
+* Use `create blank` for an empty scene or `create vase` for a lit object study. Try `create livingRoom` for a [furnished interior](furniture.md) and `create watch` for the [animated pocket watch](meridian.md). Files are UTF-8 JSON. See [documents](documents.md). An input path or edit batch of `-` reads standard input. An existing output requires `--overwrite`.
 * `inspect` lists stable selection paths, local transforms, property identifiers, values, ranges, units, steps and system types. The optional geometry report includes local bounds, welded edge counts, area and signed volume. World bounds refer to the visible pose. `validate --closed` also checks hidden meshes. The edge checks cannot rule out self-intersections.
 * `edit` takes an ordered array of ShakerDocument.Edit values. An invalid operation fails the batch before writing. Inspect a scene first to discover its editable properties. Editing a saved procedural profile requires its live compiler.
 * `render` writes PNGs. Multiple angles append a zero-based suffix such as `-000.png`. Focus a subtree and use `--isolate` to hide other geometry while retaining the lights. Use `--bounces 1` with higher sample counts for indirect light. See [rendering](rendering.md).
 * `export` includes supported animation or bakes a single pose with `--time` in seconds. See [glTF](gltf.md).
 
 A Swift client can use the same code via ShakerAutomation's Template, Inspection, Preview and Simulation, together with ShakerDocument.Editor and ShakerGLTF.GLTF.
+
+## Render a clip
+
+`sequence` renders numbered PNGs at times `frame / fps`, starting at zero and ending before the duration. The frame rate accepts values from 1 through 240. Pass an output name such as `shot.png` for the file prefix. The output directory must exist. Use the same render options for each part of a job. The command checks the entire requested range for existing outputs before rendering, unless you pass `--overwrite`. Each frame is saved separately. If interrupted, check the last PNG and resume with `--first` and, optionally, `--frames`. The JSON report gives the endpoints, count and frame rate. See [Meridian](meridian.md) for a worked example.
+
+A Swift agent can call `FrameSequence.render` with a throwing image consumer or query individual frames with a shared `MeshCache`. Scenes with a camera track interpolate their target, distance and orientation. The track may also animate the field of view, aperture and focus. glTF supports translation and rotation with a fixed field of view. Use `--no-camera` for animated exports with a changing field of view or export a single pose with `--time`.

@@ -36,9 +36,17 @@ public struct ModifierProgram: Codable, Equatable, Sendable {
                 }
                 return node.system(value)
             case ("Destruction", "destructible"):
-                try check("energy", "pieces")
+                try check("energy", "health", "pieces")
                 guard let count = Int(exactly: arguments["pieces"] ?? 7) else {
                     throw SceneError.invalidField("pieces")
+                }
+                if let health = arguments["health"] {
+                    let value = Durability(health: health, pieces: count)
+                    guard arguments["energy"] == nil, value.component.fields.allSatisfy({ $0.accepts($0.value) })
+                    else {
+                        throw SceneError.invalidComponent(id)
+                    }
+                    return node.system(value)
                 }
                 let value = Brittle(energy: arguments["energy"] ?? 0.8, pieces: count)
                 guard value.component.fields.allSatisfy({ $0.accepts($0.value) }) else {
@@ -76,7 +84,7 @@ public struct ModifierProgram: Codable, Equatable, Sendable {
     }
 
     public func apply(to node: Node) throws -> Node {
-        guard version == 1, operations.count <= 64 else { throw SceneError.invalidDocument }
+        guard (1...2).contains(version), operations.count <= 64 else { throw SceneError.invalidDocument }
         let result = try operations.reduce(node) { try $1.applied(to: $0) }
         try Scene("Candidate") { result }.validate()
         return result
@@ -84,7 +92,10 @@ public struct ModifierProgram: Codable, Equatable, Sendable {
 
     /// Rebuild a leaf from its original surface so re-evaluation never stacks
     /// finishes. A removed call also removes the corresponding managed system.
-    public func install(path: String, base: Material, source: String, revision: UInt64, in editor: inout Editor)
+    public func install(
+        path: String, base: Material, source: String, revision: UInt64, inputs: FinishInputs? = nil,
+        group: String? = nil, in editor: inout Editor
+    )
         throws -> Bool
     {
         guard editor.revision == revision else { return false }
@@ -92,12 +103,19 @@ public struct ModifierProgram: Codable, Equatable, Sendable {
             throw SceneError.invalidNode(path)
         }
         node.material = base
-        node.components.removeAll { $0.type == RigidBody.type || $0.type == Brittle.type }
+        node.components.removeAll {
+            $0.type == RigidBody.type || $0.type == Brittle.type || $0.type == FinishInputs.type
+        }
+        if version == 2 {
+            guard let inputs, inputs.valid else { throw SceneError.invalidField("inputs") }
+            node.install(inputs.component)
+        }
         let next = try apply(to: node)
-        try editor.apply([
-            .appearance(path: path, material: next.material, components: next.components),
-            .source(file: "Finish.swift", swift: source),
-        ])
+        try editor.apply(
+            [
+                .appearance(path: path, material: next.material, components: next.components),
+                .source(file: "Finish.swift", swift: source),
+            ], group: group)
         return true
     }
 }
