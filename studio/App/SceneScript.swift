@@ -169,6 +169,9 @@ extension Session {
                     }
                     let result = try ShakerDocument.Document.read(Data(response.utf8))
                     try self.publishScript(result.scene, source: source, group: group, reset: reset)
+                    #if os(WASI)
+                        _ = profiles?.acceptScene()
+                    #endif
                     self.status = (reuse ? "Updated inputs  ·  " : "Built Scene.swift  ·  ") + result.scene.name
                 } catch {
                     guard !Task.isCancelled, let self else { return }

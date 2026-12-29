@@ -20,6 +20,7 @@ import ShakerScene
         func sceneReady(source: String) -> Bool
         func forgetScenes() -> Bool
         func buildScene(source: String, values: String, reuse: Bool) async throws -> String
+        func acceptScene() -> Bool
         func cancelScene() -> Bool
         func supportsMetal() -> Bool
         func unsaved(value: Bool) -> Bool

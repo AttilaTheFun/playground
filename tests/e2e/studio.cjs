@@ -113,6 +113,17 @@ async function check() {
       await page.getByText(/cannot find 'Missing'/).first().waitFor();
       await slider(0.5);
       await item("5 meshes").waitFor();
+      // These programs compile and run, but collide with a manually added
+      // node. Rejected candidates must not evict the last usable module.
+      await item("+ Add").click();
+      await item("Box").click();
+      await item("6 meshes").waitFor();
+      for (const name of ["First", "Second"]) {
+        await build(titled.replace('Node("floor"', 'Node("model-1", name: "' + name + '")\n        Node("floor"'));
+        await page.getByText(/duplicateID.*model-1/).first().waitFor({ timeout: 5000 });
+      }
+      await slider(0.96);
+      await item("9 meshes").waitFor({ timeout: 5000 });
       await returnToProjects();
       console.log("Swift built a Furniture scene, retained the last good pose and cancelled an edit");
     }

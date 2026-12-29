@@ -1,9 +1,22 @@
 // Each explicit build gets a private compiler worker. Termination bounds
 // Swift execution even if the submitted function never returns.
 export function createSceneHost() {
-    let pending;
+    let pending, candidate;
     const compiled = new Map();
-    function cancel() { pending?.("!Build cancelled"); }
+    function cancel() {
+        pending?.("!Build cancelled");
+        candidate = null;
+    }
+    // A successful worker response can still conflict with a visual edit.
+    // Only the editor knows whether this generation was actually published.
+    function accept() {
+        if (!candidate) return false;
+        compiled.delete(candidate.source);
+        compiled.set(candidate.source, candidate.code);
+        if (compiled.size > 2) compiled.delete(compiled.keys().next().value);
+        candidate = null;
+        return true;
+    }
     function clear() { cancel(); compiled.clear(); }
     window.addEventListener("pagehide", clear);
     function build(source, values = "{}", reuse = false) {
@@ -27,15 +40,13 @@ export function createSceneHost() {
                 worker.onerror = event => finish("!" + (event.message || "Scene worker stopped"));
                 worker.onmessageerror = () => finish("!Could not read the scene worker response");
                 worker.onmessage = ({data}) => {
+                    if (pending !== finish) return;
                     if (data.evaluating) {
                         clearTimeout(timer);
                         timer = setTimeout(timeout, 5000);
                     } else {
                         if (data.document && data.code) {
-                            // Keep the last two generations for undo. Store the
-                            // immutable code only, never a mutable Wasm instance.
-                            compiled.set(source, data.code);
-                            if (compiled.size > 2) compiled.delete(compiled.keys().next().value);
+                            candidate = { source, code: data.code };
                         }
                         finish(data.document || "!" + (data.diagnostics || "Scene build failed"));
                     }
@@ -46,5 +57,5 @@ export function createSceneHost() {
             }
         });
     }
-    return { build, cancel, clear, has: source => compiled.has(source) };
+    return { build, accept, cancel, clear, has: source => compiled.has(source) };
 }

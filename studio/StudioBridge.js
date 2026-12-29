@@ -55,6 +55,7 @@ export async function createStudioService(enabled, scenes = null) {
             if (!scenes) return "!Scene compiler disabled";
             return scenes.build(source, values, reuse);
         },
+        acceptScene() { return scenes?.accept() ?? false; },
         cancelScene() { scenes?.cancel(); return true; },
         supportsMetal() { return hasGPU; },
         unsaved(value) {
