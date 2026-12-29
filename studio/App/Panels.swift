@@ -160,7 +160,7 @@ struct Inspector: View {
                             if f.step > 0 { v = f.minimum + ((v - f.minimum) / f.step).rounded() * f.step }
                             if input { session.adjust(f, value: v) } else { session.set(f.id, to: v) }
                         }), in: input ? Double(f.minimum)...Double(f.maximum) : range(f),
-                    onEditingChanged: { if !$0 { session.endSliderGesture() } }
+                    onEditingChanged: { session.sliderEditing($0) }
                 )
                 .tint(Ink.accent)
                 #if os(macOS) || os(iOS)
@@ -325,7 +325,7 @@ struct Inspector: View {
                             var next = map
                             next.yaw = Float(value)
                             session.change(.environment(next), group: session.sliderGroup("environment.yaw"))
-                        }), in: -Double.pi...Double.pi, onEditingChanged: { if !$0 { session.endSliderGesture() } }
+                        }), in: -Double.pi...Double.pi, onEditingChanged: { session.sliderEditing($0) }
                 )
                 Text("Intensity  " + number(map.intensity)).font(.system(size: 12))
                 Slider(
@@ -336,7 +336,7 @@ struct Inspector: View {
                             next.intensity = Float(value)
                             session.change(.environment(next), group: session.sliderGroup("environment.intensity"))
                         }), in: 0...max(4, Double(map.intensity)),
-                    onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                    onEditingChanged: { session.sliderEditing($0) })
                 Action("Clear lighting") { session.change(.environment(nil)) }
             }
         }.padding(.vertical, 12)

@@ -306,3 +306,39 @@ private func study() -> Document {
     editor.redo()
     #expect(editor.document == accepted)
 }
+
+@Test func finalSliderValueAfterLiftBelongsToTheSameUndoStep() throws {
+    let original = study()
+    let map = try EnvironmentMap.softboxes()
+    let path = "display/vase"
+    for field in ["position.x", "environment.intensity", "geometry.height"] {
+        var editor = try Editor(original)
+        var gesture = SliderGesture()
+        func edit(_ value: Float) -> Edit {
+            if field == "environment.intensity" {
+                var next = map
+                next.intensity = value
+                return .environment(next)
+            }
+            return .set(path: path, field: field, value: value)
+        }
+        func drag(_ value: Float) throws {
+            gesture.editingChanged(true)
+            try editor.apply([edit(value - 0.001)], group: gesture.group(field))
+            gesture.editingChanged(false)
+            try editor.apply([edit(value)], group: gesture.group(field))
+        }
+        try drag(0.643)
+        let first = editor.document
+        try drag(0.511)
+        let second = editor.document
+        #expect(second != first)
+        editor.undo()
+        #expect(editor.document == first)
+        editor.undo()
+        #expect(editor.document == original)
+        #expect(!editor.canUndo)
+        editor.redo()
+        #expect(editor.document == first)
+    }
+}

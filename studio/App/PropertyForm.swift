@@ -215,14 +215,14 @@ struct PropertyForm: View {
                     var next = map
                     next.yaw = Float(value)
                     session.change(.environment(next), group: session.sliderGroup("environment.yaw"))
-                }), in: -Double.pi...Double.pi, onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                }), in: -Double.pi...Double.pi, onEditingChanged: { session.sliderEditing($0) })
                     .accessibilityLabel("Rotation")
                 Text("Intensity · " + number(map.intensity))
                 Slider(value: Binding(get: { Double(map.intensity) }, set: { value in
                     var next = map
                     next.intensity = Float(value)
                     session.change(.environment(next), group: session.sliderGroup("environment.intensity"))
-                }), in: 0...max(4, Double(map.intensity)), onEditingChanged: { if !$0 { session.endSliderGesture() } })
+                }), in: 0...max(4, Double(map.intensity)), onEditingChanged: { session.sliderEditing($0) })
                     .accessibilityLabel("Intensity")
                 Button("Clear Lighting") { session.change(.environment(nil)) }
             }

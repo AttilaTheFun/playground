@@ -253,9 +253,8 @@ struct AppleWorkspace: View {
             Button("Redo", systemImage: "arrow.uturn.forward") { session.undo(true) }
                 .disabled(!session.editor.canRedo)
             #else
-            if session.editor.canUndo {
-                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
-            }
+            Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                .disabled(!session.editor.canUndo)
             #endif
             add
             Menu {

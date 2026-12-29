@@ -61,7 +61,7 @@ public struct ShakerRoot: View {
     #if os(iOS) || os(macOS)
     // Project IDs are single path components. This navigation tag never enters the project store.
     private static let sceneTag = "/studio"
-    @AppStorage("dev.isomer.shaker.lastStudio") private var lastStudio = true
+    @AppStorage("dev.isomer.shaker.lastStudio") private var lastStudio: Bool?
     #else
     @State private var showsStudio = false
     #endif
@@ -190,7 +190,7 @@ public struct ShakerRoot: View {
     private func openFirstPageIfWide() {
         guard !compact, selection == nil else { return }
         #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
-        if lastStudio && AppInfo.requestedTemplate.isEmpty {
+        if (lastStudio ?? !store.hasIndex) && AppInfo.requestedTemplate.isEmpty {
             settingFirstSelection = true
             selection = Self.sceneTag
             return
