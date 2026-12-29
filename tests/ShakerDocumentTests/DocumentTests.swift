@@ -349,10 +349,12 @@ private func study() -> Document {
         var original = study()
         if recording { original.animation = Clip("Color", duration: 3, tracks: []) }
         var editor = try Editor(original)
-        var gesture = SliderGesture()
+        var colors = ColorEdits()
+        var time = ContinuousClock.now
         func pick(_ values: [Float]) throws {
-            gesture.editingChanged(true)
+            time += .seconds(1)
             for value in values {
+                time += .milliseconds(70)
                 let edits = ["red", "green", "blue"].map { channel -> Edit in
                     let field = "material." + channel
                     if recording {
@@ -360,7 +362,7 @@ private func study() -> Document {
                     }
                     return .set(path: path, field: field, value: value)
                 }
-                try editor.apply(edits, group: gesture.group(path + "/material"))
+                try editor.apply(edits, group: colors.group(path + "/material", at: time))
             }
         }
         try pick([0.2, 0.3, 0.4])
