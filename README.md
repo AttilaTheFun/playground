@@ -1,6 +1,6 @@
 # Shaker
 
-Shaker is home to [Playground](https://attilathefun.github.io/shaker/app/), a Swift editor that runs on six platforms.
+[Shaker](https://attilathefun.github.io/shaker/app/) is a Swift editor that runs on six platforms.
 
 The [Shaker Studio development preview](docs/studio.md) adds a 3D scene editor for Mac and the browser.
 [Headless tools](docs/automation.md) can inspect, edit, simulate, render and export these scenes.
@@ -12,18 +12,18 @@ app on iOS, macOS, Android, the web, Linux and Windows, built on
 WebAssembly with a Swift compiler the app carries, and shows the result on
 Isomer's SwiftUI. An agent page (AgentUI) can write and fix the project for
 you. New projects start from the canned examples: Counter,
-[Living Typography](docs/playground_web.md#living-typography), 2048,
+[Living Typography](docs/shaker_web.md#living-typography), 2048,
 Hacker News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and
 "This website".
 
 | | Target | Renderer | Projects (compiler) | A run |
 | --- | --- | --- | --- | --- |
-| iOS | `//apple/playground_ios_application` | SwiftUI; Metal for runs | swift-frontend and lld linked into the app | WasmView (WasmKit or a web view), or a web page in the app |
-| macOS | `//apple/playground_macos_application` | SwiftUI | swift-frontend and wasm-ld in the app, run as processes | WasmView (WasmKit or a web view), or a web page in the app |
-| Android | `//android/playground_android_application` | Compose, OpenGL | swift-frontend and wasm-ld in the APK | its own window (WasmKit), or a web page in the app |
-| Web | `//web/playground_web_application` | React, WebGPU | the compiler as WebAssembly, in a Worker | in the page |
-| Linux | `//linux/playground_linux_application` | OpenGL | swift-frontend and wasm-ld beside the app, run as processes | its own window (WasmKit) |
-| Windows | `//windows/playground_windows_application` | Direct3D | swift-frontend and wasm-ld beside the app (the build machine's Swift's), run as processes | its own window (WasmKit) |
+| iOS | `//apple/shaker_ios_application` | SwiftUI; Metal for runs | swift-frontend and lld linked into the app | WasmView (WasmKit or a web view), or a web page in the app |
+| macOS | `//apple/shaker_macos_application` | SwiftUI | swift-frontend and wasm-ld in the app, run as processes | WasmView (WasmKit or a web view), or a web page in the app |
+| Android | `//android/shaker_android_application` | Compose, OpenGL | swift-frontend and wasm-ld in the APK | its own window (WasmKit), or a web page in the app |
+| Web | `//web/shaker_web_application` | React, WebGPU | the compiler as WebAssembly, in a Worker | in the page |
+| Linux | `//linux/shaker_linux_application` | OpenGL | swift-frontend and wasm-ld beside the app, run as processes | its own window (WasmKit) |
+| Windows | `//windows/shaker_windows_application` | Direct3D | swift-frontend and wasm-ld beside the app (the build machine's Swift's), run as processes | its own window (WasmKit) |
 
 The six apps share one shell (`shared/app`) and the canned examples
 (`shared/sample_sources`). Isomer's SwiftUI API is shown and proven by the
@@ -39,7 +39,7 @@ front page beside it (`//web/splash_web_application`, the whole site is its
 
 ## Build
 
-This repository is a Bazel module of its own, `playground`, an application
+This repository is a Bazel module of its own, `shaker`, an application
 on Isomer: isomer by version from the project's registry
 (AttilaTheFun/bazel_registry, listed before the BCR in `.bazelrc`), and
 isomer's Swift, AgentUI and UpdateKit through
@@ -47,14 +47,14 @@ isomer's Swift, AgentUI and UpdateKit through
 
 ```sh
 # iOS simulator, compiling with the host toolchain
-bazel run //apple/playground_ios_application:run
+bazel run //apple/shaker_ios_application:run
 # iOS, onto a phone (installs, does not launch; the compiler must be staged
 # first, see below; the Apple team comes from .bazelrc.user, see below)
-DEVICE=<udid> apple/playground_ios_application/install_device.sh
+DEVICE=<udid> apple/shaker_ios_application/install_device.sh
 # the web site
 bazel build -c opt //web/splash_web_application:site
 # Android
-bazel build -c opt //android/playground_android_application
+bazel build -c opt //android/shaker_android_application
 bazel test //...
 ```
 
@@ -63,19 +63,19 @@ An iPhone build is signed with your own Apple team: put
 (untracked; `tools/signing`). Simulator, web and Android builds need nothing.
 
 The compilers are not in git; they are far too large. They are built once by
-`tools/playground_toolchain` (iOS, Android) and `tools/browser_toolchain`
+`tools/shaker_toolchain` (iOS, Android) and `tools/browser_toolchain`
 (web), then staged into gitignored directories by
-`apple/playground_ios_application/build_embedded_toolchain.sh` and
-`android/playground_android_application/stage_toolchain.sh`. Without them the
+`apple/shaker_ios_application/build_embedded_toolchain.sh` and
+`android/shaker_android_application/stage_toolchain.sh`. Without them the
 iOS and Android apps build but cannot compile; the READMEs in those tools
 directories are the instructions. CI stages the compilers it ships from
-this repository's `compilers` release (`tools/ci/stage_playground_compilers.sh`).
+this repository's `compilers` release (`tools/ci/stage_shaker_compilers.sh`).
 
 ## Where things are
 
-- `docs/playground.md`: the iOS app. `docs/playground_web.md`: the web app,
+- `docs/shaker.md`: the iOS app. `docs/shaker_web.md`: the web app,
   the site and publishing.
-- `tools/playground`: the web dev compile server, headless Chrome drivers, the
+- `tools/shaker`: the web dev compile server, headless Chrome drivers, the
   site's packaging script and the hot-reload publish script.
 - `MODULE.bazel` declares what isomer asks of its consumer (the Swift
   toolchains and SDKs, the Android and Apple toolchains), as isomer's
@@ -85,17 +85,23 @@ this repository's `compilers` release (`tools/ci/stage_playground_compilers.sh`)
   pre-release and a release); `tools/proof/proof.py` pictures the apps for the proof.
 - `AGENTS.md`: how the module is laid out, built and tested, and its rules.
 
-The web site is https://attilathefun.github.io/shaker/ (the Playground
-at `app/`): `tools/playground/package_site.sh` packages it as
-`playground-site.tar.gz`, which CI attaches to a draft release, and the
+The web site is https://attilathefun.github.io/shaker/ (the Shaker
+at `app/`): `tools/shaker/package_site.sh` packages it as
+`shaker-site.tar.gz`, which CI attaches to a draft release, and the
 Build workflow's release job deploys it to GitHub Pages when the release is
-published, or by hand (`docs/playground_web.md`,
+published, or by hand (`docs/shaker_web.md`,
 "Publishing").
 
-The Playground was `examples/{apple,web,android}/playground_*` in isomer
+Shaker began as Playground, `examples/{apple,web,android}/playground_*` in isomer
 until Isomer 0.15, then a repository of its own until it came back to
 isomer, as `playground/`, at 0.35 (`examples/playground/` from 0.39), and
 this repository since 0.47, its history from isomer brought with it.
+
+## Moving from Playground
+
+On iPhone and Android, Shaker installs as a new app with the sample projects. It leaves your existing Playground projects in the older app.
+
+On desktop, Shaker can copy projects from the old Application Support folder before opening its first library. On the web, use the same browser profile and origin to copy your projects. The two apps keep separate copies after the move. You may need to sign in again.
 
 ## License
 

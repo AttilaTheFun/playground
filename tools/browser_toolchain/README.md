@@ -1,6 +1,6 @@
 # The browser toolchain campaign (swift-frontend + wasm-ld as WebAssembly)
 
-Sibling of `tools/playground_toolchain` (the on-device compiler): the same
+Sibling of `tools/shaker_toolchain` (the on-device compiler): the same
 LLVM/clang/lld + swift-frontend sources, cross-compiled with HOST =
 `wasm32-unknown-wasip1` so the compiler itself runs in a browser (or under
 any standalone WASI runtime). Nothing here replaces the native pipelines; the wasm SDK it
@@ -228,7 +228,7 @@ Sizes (the `-O3` link already drops the name section):
 | `swift-frontend.wasm` | 99,146,468 | 97,621,371 (39 s) | 32,378,432 | 24,816,277 |
 | `wasm-ld.wasm` (`lld`) | 34,706,405 | 34,009,679 (19 s) | 11,882,326 | 9,468,818 |
 
-Browser-driver notes (`web/playground_web_application/toolchain_driver.js`):
+Browser-driver notes (`web/shaker_web_application/toolchain_driver.js`):
 `-static-stdlib` is a driver flag the frontend rejects ("unknown argument");
 the frontend spelling is `-use-static-resource-dir`. Every other flag in the
 driver's frontend and link lines was accepted as-is (`-Xcc
@@ -295,7 +295,7 @@ POSIX says for a non-link).
 
 Measured (headless Chrome, the page's worker): the Pokédex template, whose
 models are `@Observable`, compiles in 3.5 s and runs (its list over
-URLSession: the Playground SDK links `hot_bridge_network`); under Node
+URLSession: the Shaker SDK links `hot_bridge_network`); under Node
 (`test_driver.mjs`) the templates compile in 3.5–4.4 s.
 
 ### Build log — second 32-bit alignment bug: compound names (Counter compiles)
@@ -322,7 +322,7 @@ claim, so their tag bits derive from the real alignment.
 After the rebuild all three repros produce objects against the staged
 bundle (`/toolchain` + `/work` preopens, the web driver's flags):
 interpolation links and prints `Tapped 3 times`; `init()` conformance
-passes; the Playground's `Counter.swift` (`import SwiftUI` /
+passes; Shaker's `Counter.swift` (`import SwiftUI` /
 `Isomer`, `-I /toolchain/sdk/modules`) compiles to a 29.9 KB
 object and links with the driver's reactor line into a valid 17.8 MB
 `iso_hot` reactor. `node tools/browser_toolchain/test_driver.mjs <stage>

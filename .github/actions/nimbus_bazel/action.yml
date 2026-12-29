@@ -1,6 +1,6 @@
-# Bazel's settings for a job on a Nimbus runner (`[self-hosted, playground-ci]`:
+# Bazel's settings for a job on a Nimbus runner (`[self-hosted, ci]`:
 # a single-use Linux container of Nimbus' ci-github controller), as the
-# Playground's .bazelrc.user (which .bazelrc try-imports), so every Bazel
+# Shaker's .bazelrc.user (which .bazelrc try-imports), so every Bazel
 # the job runs reads them, its scripts' alike (isomer's action of the same
 # name):
 # - Nimbus' bazelrc (`nimbus job bazel-config`, the runner's own

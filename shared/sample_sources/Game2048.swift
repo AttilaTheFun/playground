@@ -4,7 +4,7 @@
 // slides in from the edge you swiped away from. Exercises GeometryReader
 // layout, drag gestures, `withAnimation` with animated offsets/scales,
 // navigation chrome and `.ignoresSafeArea()`. Shared by the example apps
-// (a catalog entry) and the Playground (a project template).
+// (a catalog entry) and the Shaker (a project template).
 
 import SwiftUI
 

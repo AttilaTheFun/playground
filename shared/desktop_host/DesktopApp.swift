@@ -1,19 +1,19 @@
-// The Playground on Linux and Windows: the shared shell (shared/app) against
+// Shaker on Linux and Windows: the shared shell (shared/app) against
 // Isomer's SwiftUI, with the desktop host installed before it starts.
 
 import SwiftUI
 
 @main
-struct PlaygroundDesktopApp: App {
+struct ShakerDesktopApp: App {
     init() {
-        PlaygroundHost.service = DesktopHost()
+        ShakerHost.service = DesktopHost()
         DesktopRunLogins.clearSharedStoreOnce()
         // Isomer's desktop hosts have no bundle info yet: the About row's version.
         AppInfo.packagedVersion = DesktopFiles.version
-        PlaygroundSurfaces.run = { onStopped in AnyView(DesktopRunSurface(onStopped: onStopped)) }
+        ShakerSurfaces.run = { onStopped in AnyView(DesktopRunSurface(onStopped: onStopped)) }
     }
 
     var body: some Scene {
-        WindowGroup("Playground") { PlaygroundRoot() }
+        WindowGroup("Shaker") { ShakerRoot() }
     }
 }

@@ -1,12 +1,12 @@
-// The Playground: one shell on every platform, written in SwiftUI and
+// Shaker: one shell on every platform, written in SwiftUI and
 // compiled against Apple's SwiftUI (iOS, macOS) and Isomer's (the web,
 // Android, Linux, Windows). Its sidebar is the projects: describe an app,
 // an agent writes the SwiftUI, and the app compiles it to a wasm reactor
 // on the device and runs it. New projects start from the canned examples
 // (the templates: Counter, 2048, the Pokédex…), which live only here.
 // What is platform-bound (the compiler, running a reactor, the chat's
-// network, the code editor) is the host's: PlaygroundHostService
-// (Services.swift), and the views a host injects (PlaygroundSurfaces).
+// network, the code editor) is the host's: ShakerHostService
+// (Services.swift), and the views a host injects (ShakerSurfaces).
 
 import AgentUI
 import Foundation
@@ -18,7 +18,7 @@ import Isomer
 /// surface (a WasmView on Apple platforms; the run's own window on Linux
 /// and Windows) and the code editor. Unset, the shared ones are used (the
 /// web page's and Android's run surface, a TextEditor).
-public enum PlaygroundSurfaces {
+public enum ShakerSurfaces {
     // A shell hosted in a separate UI module asks its host to present
     // native surfaces. No SwiftUI types cross that boundary.
     @MainActor static var presentRun: (() -> Void)?
@@ -32,12 +32,12 @@ public enum PlaygroundSurfaces {
     @MainActor public static var whileRunning: ((_ content: AnyView, _ running: Bool) -> AnyView)?
 }
 
-/// `PlaygroundSurfaces.whileRunning`, where the host gives one.
+/// `ShakerSurfaces.whileRunning`, where the host gives one.
 private struct HostWhileRunning: ViewModifier {
     let running: Bool
 
     func body(content: Content) -> some View {
-        if let hook = PlaygroundSurfaces.whileRunning {
+        if let hook = ShakerSurfaces.whileRunning {
             hook(AnyView(content), running)
         } else {
             content
@@ -46,9 +46,9 @@ private struct HostWhileRunning: ViewModifier {
 }
 
 /// The app: the shell, given what the host can do.
-public struct PlaygroundRoot: View {
+public struct ShakerRoot: View {
     /// Projects only where the host compiles.
-    private let hasProjects = PlaygroundHost.service?.supportsProjects() ?? false
+    private let hasProjects = ShakerHost.service?.supportsProjects() ?? false
     @State private var store: WebProjectStore
     @State private var sessions: [String: WebAgentSession] = [:]
     /// The project open.
@@ -58,7 +58,7 @@ public struct PlaygroundRoot: View {
     // Keep the pending choice across sheet dismissals. Only an edit sends
     // a command, so opening Settings under a launch override is harmless.
     @State private var nextRenderer: String? = nil
-    @AppStorage("dev.isomer.playground.graphics.projectRenderer") private var projectRenderer = "component"
+    @AppStorage("dev.isomer.shaker.graphics.projectRenderer") private var projectRenderer = "component"
     /// What the sidebar's search narrows the projects to.
     @State private var search = ""
     /// The project a swipe or the context menu asked to delete, until the
@@ -69,16 +69,16 @@ public struct PlaygroundRoot: View {
     /// something is opened.
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     @Environment(\.horizontalSizeClass) private var sizeClass
-    /// A run the launch asked for (ISO_PLAYGROUND_RUN_PROJECT), and whether
+    /// A run the launch asked for (ISO_SHAKER_RUN_PROJECT), and whether
     /// it was started.
     @State private var launchRunStarted = false
     /// The launch's own selection, which opens no page on a phone.
     @State private var settingFirstSelection = false
     /// The menu commands' requests (New Project), and what they may ask.
-    private let actions = PlaygroundActions.shared
+    private let actions = ShakerActions.shared
 
-    /// What a launch hook opens (ISO_PLAYGROUND_OPEN_PROJECT,
-    /// ISO_PLAYGROUND_EDIT_PROJECT, ISO_PLAYGROUND_RUN_PROJECT) is open from
+    /// What a launch hook opens (ISO_SHAKER_OPEN_PROJECT,
+    /// ISO_SHAKER_EDIT_PROJECT, ISO_SHAKER_RUN_PROJECT) is open from
     /// the first frame, on its page.
     public init() {
         let store = WebProjectStore()
@@ -95,6 +95,14 @@ public struct PlaygroundRoot: View {
     // projects) and the project selected. A phone shows one at a time, the
     // sidebar first.
     public var body: some View {
+        if store.migrationFailed {
+            Text("Shaker could not copy your existing projects. The originals are safe. Check free space and file permissions, then restart Shaker.").padding()
+        } else {
+            workspace
+        }
+    }
+
+    private var workspace: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
             sidebar
         } detail: {
@@ -112,12 +120,12 @@ public struct PlaygroundRoot: View {
         .platformCommand("nextRenderer", nextRenderer ?? "")
         .platformCommand("projectRenderer", projectRenderer, on: .wasm)
         .sheet(isPresented: $showSettings) {
-            PlaygroundSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer)
+            ShakerSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer)
         }
         .onAppear {
             actions.canMakeProjects = hasProjects
             actions.projectOpen = selection != nil
-            PlaygroundSurfaces.commandAvailability?(hasProjects, selection != nil)
+            ShakerSurfaces.commandAvailability?(hasProjects, selection != nil)
             openFirstPageIfWide()
             startLaunchRun()
         }
@@ -130,7 +138,7 @@ public struct PlaygroundRoot: View {
         }
         .onChange(of: selection) { value in
             actions.projectOpen = value != nil
-            PlaygroundSurfaces.commandAvailability?(hasProjects, value != nil)
+            ShakerSurfaces.commandAvailability?(hasProjects, value != nil)
             if let value { store.select(value) }
             if settingFirstSelection {
                 settingFirstSelection = false
@@ -149,13 +157,13 @@ public struct PlaygroundRoot: View {
         selection = last
     }
 
-    /// Headless hooks: ISO_PLAYGROUND_OPEN_PROJECT=<id or name> opens a
-    /// project; ISO_PLAYGROUND_EDIT_PROJECT=<id or name> opens it with its
-    /// code in the editor; ISO_PLAYGROUND_RUN_PROJECT=<id or name> opens it
+    /// Headless hooks: ISO_SHAKER_OPEN_PROJECT=<id or name> opens a
+    /// project; ISO_SHAKER_EDIT_PROJECT=<id or name> opens it with its
+    /// code in the editor; ISO_SHAKER_RUN_PROJECT=<id or name> opens it
     /// and builds and runs it (the proof's shot of a canned example running).
     static func launchProject(store: WebProjectStore) -> String? {
         let environment = ProcessInfo.processInfo.environment
-        for hook in ["ISO_PLAYGROUND_RUN_PROJECT", "ISO_PLAYGROUND_EDIT_PROJECT", "ISO_PLAYGROUND_OPEN_PROJECT"] {
+        for hook in ["ISO_SHAKER_RUN_PROJECT", "ISO_SHAKER_EDIT_PROJECT", "ISO_SHAKER_OPEN_PROJECT"] {
             if let key = environment[hook], !key.isEmpty,
                let project = store.projects.first(where: { $0.id == key || $0.name == key }) {
                 return project.id
@@ -164,32 +172,32 @@ public struct PlaygroundRoot: View {
         return nil
     }
 
-    /// ISO_PLAYGROUND_AUTORUN=all compiles every project at launch.
+    /// ISO_SHAKER_AUTORUN=all compiles every project at launch.
     private func startLaunchRun() {
         guard !launchRunStarted else { return }
         launchRunStarted = true
-        if ProcessInfo.processInfo.environment["ISO_PLAYGROUND_AUTORUN"] == "all" {
+        if ProcessInfo.processInfo.environment["ISO_SHAKER_AUTORUN"] == "all" {
             compileEveryProject()
         }
     }
 
-    /// ISO_PLAYGROUND_AUTORUN=all: every project compiled with the host's
-    /// compiler, each logged ("[playground] compiled <name>" or "compile
-    /// failed <name>: <diagnostics>"), then "[playground] compiled all": what
+    /// ISO_SHAKER_AUTORUN=all: every project compiled with the host's
+    /// compiler, each logged ("[shaker] compiled <name>" or "compile
+    /// failed <name>: <diagnostics>"), then "[shaker] compiled all": what
     /// the e2e reads ("every project compiles").
     private func compileEveryProject() {
         let projects = store.projects.map { ($0.name, store.source($0.id)) }
         Task { @MainActor in
             for (name, source) in projects {
                 do {
-                    let diagnostics = try await PlaygroundHost.service?.compile(source: source) ?? "no host"
-                    playgroundLog(diagnostics.isEmpty ? "[playground] compiled \(name): \(source.utf8.count) bytes of source"
-                                  : "[playground] compile failed \(name): \(diagnostics.prefix(300))")
+                    let diagnostics = try await ShakerHost.service?.compile(source: source) ?? "no host"
+                    shakerLog(diagnostics.isEmpty ? "[shaker] compiled \(name): \(source.utf8.count) bytes of source"
+                                  : "[shaker] compile failed \(name): \(diagnostics.prefix(300))")
                 } catch {
-                    playgroundLog("[playground] compile failed \(name): \(error)")
+                    shakerLog("[shaker] compile failed \(name): \(error)")
                 }
             }
-            playgroundLog("[playground] compiled all")
+            shakerLog("[shaker] compiled all")
         }
     }
 
@@ -206,7 +214,7 @@ public struct PlaygroundRoot: View {
                                 compose: compact ? compose : nil) {
             projectList
         }
-        .navigationTitle("Playground")
+        .navigationTitle("Shaker")
         .toolbar {
             if PlatformTraits.settingsInToolbar {
                 ToolbarItem(placement: .navigation) {
@@ -303,8 +311,8 @@ public struct PlaygroundRoot: View {
         if let id = selection, let session = session(for: id) {
             Barred {
                 ProjectView(session: session,
-                            runAtLaunch: Self.launchHook("ISO_PLAYGROUND_RUN_PROJECT", names: id, store: store),
-                            editAtLaunch: Self.launchHook("ISO_PLAYGROUND_EDIT_PROJECT", names: id, store: store))
+                            runAtLaunch: Self.launchHook("ISO_SHAKER_RUN_PROJECT", names: id, store: store),
+                            editAtLaunch: Self.launchHook("ISO_SHAKER_EDIT_PROJECT", names: id, store: store))
                     .id(id)
                     .navigationTitle(store.projects.first(where: { $0.id == id })?.name ?? "Project")
                     .inlineTitle()
@@ -325,7 +333,7 @@ public struct PlaygroundRoot: View {
                 ContentUnavailableView {
                     Label("No Compiler Here", systemImage: "hammer")
                 } description: {
-                    Text("The Playground can't build a project on this platform yet.")
+                    Text("Shaker can't build a project on this platform yet.")
                 }
             }
         }
@@ -365,10 +373,10 @@ struct Placeholder: View {
 /// full-screen run).
 struct ProjectView: View {
     var session: WebAgentSession
-    /// Build and run as soon as the page appears (ISO_PLAYGROUND_RUN_PROJECT).
+    /// Build and run as soon as the page appears (ISO_SHAKER_RUN_PROJECT).
     var runAtLaunch = false
     /// Its code in the editor as soon as the page appears
-    /// (ISO_PLAYGROUND_EDIT_PROJECT: the proof's shot of the editor).
+    /// (ISO_SHAKER_EDIT_PROJECT: the proof's shot of the editor).
     var editAtLaunch = false
     @State private var draft = ""
     @State private var ranAtLaunch = false
@@ -398,7 +406,7 @@ struct ProjectView: View {
                     .accessibilityLabel("Edit")
                     .accessibilityIdentifier("edit")
                     .help("Edit App.swift")
-                if PlaygroundHost.service?.supports("web-run") == true {
+                if ShakerHost.service?.supports("web-run") == true {
                     Button { run(onWeb: true) } label: { Image(systemName: "globe") }
                         .accessibilityLabel("Run on the web")
                         .accessibilityIdentifier("run-web")
@@ -439,7 +447,7 @@ struct ProjectView: View {
         }
         .runCover(isPresented: $running)
         // Project › Run (⌘R): this project, the one open.
-        .onChange(of: PlaygroundActions.shared.runRequests) { _ in
+        .onChange(of: ShakerActions.shared.runRequests) { _ in
             guard !compiling, !running else { return }
             run()
         }
@@ -475,16 +483,16 @@ struct ProjectView: View {
             }
             do {
                 if onWeb {
-                    guard let host = PlaygroundHost.service else { return }
+                    guard let host = ShakerHost.service else { return }
                     let url = try host.publishWebRun()
-                    if let present = PlaygroundSurfaces.presentWeb {
+                    if let present = ShakerSurfaces.presentWeb {
                         present(url, session.store.projects.first(where: { $0.id == session.projectID })?.name ?? "Project")
                     } else {
                         webRun = url
                     }
                 } else {
-                    _ = try await PlaygroundHost.service?.run(project: session.projectID)
-                    if let present = PlaygroundSurfaces.presentRun {
+                    _ = try await ShakerHost.service?.run(project: session.projectID)
+                    if let present = ShakerSurfaces.presentRun {
                         present()
                     } else {
                         running = true
@@ -505,7 +513,7 @@ struct CodeEditorView: View {
     let fileName: String
 
     var body: some View {
-        if let editor = PlaygroundSurfaces.codeEditor {
+        if let editor = ShakerSurfaces.codeEditor {
             editor($text, fileName)
         } else {
             BuiltInCodeEditor(text: $text, fileName: fileName)
@@ -519,7 +527,7 @@ extension View {
     /// when the run stops or the reader leaves.
     func runCover(isPresented: Binding<Bool>) -> some View {
         let leave = {
-            PlaygroundHost.service?.stop()
+            ShakerHost.service?.stop()
             isPresented.wrappedValue = false
         }
         return modifier(HostWhileRunning(running: isPresented.wrappedValue)).fullScreenCoverOrSheet(isPresented: isPresented) {
@@ -537,7 +545,7 @@ struct RunSurfaceView: View {
     let onStopped: () -> Void
 
     var body: some View {
-        if let surface = PlaygroundSurfaces.run {
+        if let surface = ShakerSurfaces.run {
             surface(onStopped)
         } else {
             BuiltInRunSurface(onStopped: onStopped)
@@ -562,7 +570,7 @@ extension TranscriptMessage {
 
 /// Settings: a sheet from the sidebar's gear, or the Mac's Settings window
 /// (⌘,), which has no Done.
-public struct PlaygroundSettings: View {
+public struct ShakerSettings: View {
     let hasProjects: Bool
     /// In the Mac's Settings window, not a sheet.
     let inWindow: Bool
@@ -571,12 +579,12 @@ public struct PlaygroundSettings: View {
     /// What the Mac's Settings scene shows: Settings as the host can have
     /// them (sign-in and compiler where it compiles).
     public init() {
-        self.init(hasProjects: PlaygroundHost.service?.supportsProjects() ?? false, inWindow: true)
+        self.init(hasProjects: ShakerHost.service?.supportsProjects() ?? false, inWindow: true)
     }
 
     @Binding private var nextRenderer: String?
-    @AppStorage("dev.isomer.playground.graphics.nextRenderer") private var savedShellRenderer = "component"
-    @AppStorage("dev.isomer.playground.graphics.projectRenderer") private var projectRenderer = "component"
+    @AppStorage("dev.isomer.shaker.graphics.nextRenderer") private var savedShellRenderer = "component"
+    @AppStorage("dev.isomer.shaker.graphics.projectRenderer") private var projectRenderer = "component"
 
     init(hasProjects: Bool, inWindow: Bool = false, nextRenderer: Binding<String?> = .constant(nil)) {
         _nextRenderer = nextRenderer
@@ -587,7 +595,7 @@ public struct PlaygroundSettings: View {
     // A linked shell and the Settings window share the same preferences
     // domain. Browser and Android choices go through the host command.
     private var rendererChoice: (component: String, active: String, next: Binding<String>)? {
-        if let host = PlaygroundHost.service, host.supports("shell-renderer") {
+        if let host = ShakerHost.service, host.supports("shell-renderer") {
             let active = host.supports("shell-metal") ? "MetalRenderer" : "SwiftUI"
             return ("SwiftUI", active, $savedShellRenderer)
         }
@@ -607,10 +615,10 @@ public struct PlaygroundSettings: View {
     @State private var signInError: String?
     /// What runs a build in the app (a host with the "engines" capability:
     /// the iPhone's AppleRun.Engine reads it).
-    @AppStorage("playground.engine") private var engine = "wasmKit"
+    @AppStorage("shaker.engine") private var engine = "wasmKit"
     /// Whether a run shows its engine's timings over it (a host with the
     /// "timings" capability). Off by default.
-    @AppStorage("playground.showTimings") private var showTimings = false
+    @AppStorage("shaker.showTimings") private var showTimings = false
 
     public var body: some View {
         NavigationStack {
@@ -623,17 +631,17 @@ public struct PlaygroundSettings: View {
                             Text("MetalRenderer").tag("metal")
                         }
                         .pickerStyle(.segmented)
-                        .accessibilityIdentifier("playground-renderer")
+                        .accessibilityIdentifier("shaker-renderer")
                     } header: {
-                        Text("Playground renderer")
+                        Text("Shaker renderer")
                     } footer: {
-                        Text("Reload the page or quit and reopen Playground to apply your choice.")
+                        Text("Reload the page or quit and reopen Shaker to apply your choice.")
                     }
                 }
-                if PlaygroundHost.service?.supports("project-renderer") == true {
+                if ShakerHost.service?.supports("project-renderer") == true {
                     Section {
                         Picker("Project renderer", selection: $projectRenderer) {
-                            Text(PlaygroundHost.service?.supports("web-project") == true ? "DOM" : "SwiftUI")
+                            Text(ShakerHost.service?.supports("web-project") == true ? "DOM" : "SwiftUI")
                                 .tag("component")
                             Text("MetalRenderer").tag("metal")
                         }
@@ -642,19 +650,19 @@ public struct PlaygroundSettings: View {
                     } header: {
                         Text("Project renderer")
                     } footer: {
-                        if PlaygroundHost.service?.supports("web-project-dom-only") == true {
+                        if ShakerHost.service?.supports("web-project-dom-only") == true {
                             Text("WebGPU is unavailable in this browser. Projects will run with DOM.")
                         } else {
-                            Text("Applies the next time you run a project. This choice is independent of the Playground renderer.")
+                            Text("Applies the next time you run a project. This choice is independent of the Shaker renderer.")
                         }
                     }
                 }
-                if hasProjects, PlaygroundHost.service?.supports("sign-in") == true {
+                if hasProjects, ShakerHost.service?.supports("sign-in") == true {
                     Section {
                         Button(hasKey ? "Sign in to OpenRouter again" : "Sign in with OpenRouter") {
                             Task { @MainActor in
                                 do {
-                                    if let key = try await PlaygroundHost.service?.signIn(), !key.isEmpty {
+                                    if let key = try await ShakerHost.service?.signIn(), !key.isEmpty {
                                         OpenRouter.setKey(key)
                                     }
                                     hasKey = OpenRouter.hasKey
@@ -698,31 +706,31 @@ public struct PlaygroundSettings: View {
                         Text("Any OpenRouter model id that supports tools, e.g. anthropic/claude-sonnet-5, openai/gpt-5.2, z-ai/glm-5.")
                     }
                 }
-                if hasProjects, PlaygroundHost.service?.supports("engines") == true
-                    || PlaygroundHost.service?.supports("timings") == true {
+                if hasProjects, ShakerHost.service?.supports("engines") == true
+                    || ShakerHost.service?.supports("timings") == true {
                     Section {
-                        if PlaygroundHost.service?.supports("engines") == true {
+                        if ShakerHost.service?.supports("engines") == true {
                             Picker("Engine", selection: $engine) {
                                 Text("WasmKit (interpreter)").tag("wasmKit")
                                 Text("Web view (JIT)").tag("webView")
                             }
                             .accessibilityIdentifier("run-engine")
                         }
-                        if PlaygroundHost.service?.supports("timings") == true {
+                        if ShakerHost.service?.supports("timings") == true {
                             Toggle("Show timings", isOn: $showTimings)
                                 .accessibilityIdentifier("show-timings")
                         }
                     } header: {
                         Text("Run")
                     } footer: {
-                        Text(PlaygroundHost.service?.supports("engines") == true
+                        Text(ShakerHost.service?.supports("engines") == true
                             ? "What runs a build in the app; the app draws it either way. The web view runs it with WebKit's JIT, out of sight. Run on the web draws it as a web page instead. The next run takes the change. Show timings puts the engine's first frame and event-to-frame times under a run."
                             : "Show timings puts the engine's first frame and event-to-frame times under a run.")
                     }
                 }
                 if hasProjects {
                     Section("Compiler") {
-                        Text(PlaygroundHost.service?.toolchainStatus() ?? "no host").font(.footnote)
+                        Text(ShakerHost.service?.toolchainStatus() ?? "no host").font(.footnote)
                     }
                 }
                 Section("About") {

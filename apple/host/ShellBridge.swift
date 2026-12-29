@@ -1,4 +1,4 @@
-// Linked once in PlaygroundServices. Pass only values and actions across
+// Linked once in ShakerServices. Pass only values and actions across
 // the boundary between the two SwiftUI and Observation implementations.
 import Foundation
 

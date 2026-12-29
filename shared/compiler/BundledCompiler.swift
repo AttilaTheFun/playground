@@ -1,4 +1,4 @@
-// What every Playground that carries its compiler shares: the SDK a project
+// What every Shaker that carries its compiler shares: the SDK a project
 // compiles against (CompilerSDK), the compiler's errors, and the build with
 // a toolchain the app carries as files (BundledToolchain: swift-frontend and
 // wasm-ld run as processes, on the Mac, Linux and Windows). The iPhone links
@@ -21,7 +21,7 @@ struct CompileError: Error {
     var diagnostics: String
 }
 
-/// The Playground SDK (the playground_sdk bundle: the slim SwiftUI module,
+/// The Shaker SDK (the shaker_sdk bundle: the slim SwiftUI module,
 /// the hot bridge and their wasm32 archives, and a manifest).
 struct CompilerSDK {
     var root: URL
@@ -44,12 +44,12 @@ struct CompilerSDK {
     static func load(root: URL) throws -> CompilerSDK {
         let manifestURL = root.appendingPathComponent("manifest.json")
         guard FileManager.default.fileExists(atPath: manifestURL.path) else {
-            throw CompileError(diagnostics: "the Playground SDK is missing (no manifest.json in \(root.path))")
+            throw CompileError(diagnostics: "the Shaker SDK is missing (no manifest.json in \(root.path))")
         }
         guard let data = try? Data(contentsOf: manifestURL),
             let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let archiveList = manifest["archives"] as? [String]
-        else { throw CompileError(diagnostics: "the Playground SDK's manifest is unreadable") }
+        else { throw CompileError(diagnostics: "the Shaker SDK's manifest is unreadable") }
         let clang = (manifest["clang_modules"] as? [[String: Any]]) ?? []
         return CompilerSDK(
             root: root,
@@ -75,7 +75,7 @@ enum CompilerDiagnostics {
     }
 }
 
-/// A compiler the app carries as files (the playground_toolchain directory,
+/// A compiler the app carries as files (the shaker_toolchain directory,
 /// shared/compiler/toolchain.bzl): swift-frontend and wasm-ld, the macro
 /// plugin server and plugins beside them, the wasm SDK's sysroot and static
 /// stdlib under data/.
@@ -134,7 +134,7 @@ struct BundledToolchain {
     /// Compiles `files` (whole-module) and links the reactor; its bytes.
     func compile(files: [URL], sdk: CompilerSDK, run: Run) throws -> Data {
         let work = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("playground-build-\(UUID().uuidString.prefix(8))")
+            .appendingPathComponent("shaker-build-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let object = work.appendingPathComponent("UserApp.o")

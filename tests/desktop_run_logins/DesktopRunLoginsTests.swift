@@ -6,7 +6,7 @@ import IsomerNativePlatformServices
 #endif
 
 /// `DesktopRunLogins` keeps each project's run logins under its own keychain
-/// namespace and removes the old shared "playground_run" store once. The
+/// namespace and removes the old shared "shaker_run" store once. The
 /// removal is checked against Isomer's own keychain service — not a folder
 /// the test makes — so a change to where Isomer stores logins can't let the
 /// test pass while deleting nothing. (Isomer's desktop keychain is file-based
@@ -18,12 +18,12 @@ final class DesktopRunLoginsTests: XCTestCase {
     func testEachProjectHasItsOwnNamespace() {
         let a = DesktopRunLogins.runKeychainNamespace(forProject: "11111111-A")
         let b = DesktopRunLogins.runKeychainNamespace(forProject: "22222222-B")
-        XCTAssertEqual(a, "playground_run.11111111-A")
-        XCTAssertEqual(b, "playground_run.22222222-B")
+        XCTAssertEqual(a, "shaker_run.11111111-A")
+        XCTAssertEqual(b, "shaker_run.22222222-B")
         XCTAssertNotEqual(a, b, "two projects (even with the same name) run under different namespaces")
-        // An empty id never resurrects the shared "playground_run" store.
-        XCTAssertEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "playground_run.unknown")
-        XCTAssertNotEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "playground_run")
+        // An empty id never resurrects the shared "shaker_run" store.
+        XCTAssertEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "shaker_run.unknown")
+        XCTAssertNotEqual(DesktopRunLogins.runKeychainNamespace(forProject: ""), "shaker_run")
     }
 
     #if !canImport(Security)
@@ -33,19 +33,19 @@ final class DesktopRunLoginsTests: XCTestCase {
         let fileManager = FileManager.default
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
-        let marker = support.appendingPathComponent(".playground-cleared-shared-run-logins")
+        let marker = support.appendingPathComponent(".shaker-cleared-shared-run-logins")
         let other = support.appendingPathComponent("run-logins-test-other.json")
-        let project = "playground_run.run-logins-test-\(UUID().uuidString)"
-        let shared = NativeKeychainService(namespace: "playground_run")
+        let project = "shaker_run.run-logins-test-\(UUID().uuidString)"
+        let shared = NativeKeychainService(namespace: "shaker_run")
         let own = NativeKeychainService(namespace: project)
 
         // Clean slate for the parts this test owns.
         try? fileManager.removeItem(at: marker)
-        try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: "playground_run"))
+        try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: "shaker_run"))
         try? await own.delete(key: "token")
         defer {
             try? fileManager.removeItem(at: marker)
-            try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: "playground_run"))
+            try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: "shaker_run"))
             try? fileManager.removeItem(at: DesktopRunLogins.keychainDirectory(in: support, namespace: project))
             try? fileManager.removeItem(at: other)
         }

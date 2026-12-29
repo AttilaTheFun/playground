@@ -1,8 +1,8 @@
-// Projects for the web and Android Playgrounds: files in the app's
-// Application Support under playground/ (FileManager's; the web keeps them
+// Projects for the web and Android Shaker apps: files in the app's
+// Application Support under shaker/ (FileManager's; the web keeps them
 // in IndexedDB), one directory per project. Templates are the same sample
-// apps the iOS Playground seeds, compiled in (TemplateSources, generated
-// from them). What the Playground kept before 0.31 in its host's storage is
+// apps the iOS Shaker seeds, compiled in (TemplateSources, generated
+// from them). What Shaker kept before 0.31 in its host's storage is
 // moved over once, the first time the new store is empty.
 
 import Foundation
@@ -61,11 +61,11 @@ struct WebTemplate: Identifiable, Equatable {
     }
 }
 
-/// The Playground's files: Application Support/playground/<path>.
-enum PlaygroundFiles {
+/// Shaker's files: Application Support/shaker/<path>.
+enum ShakerFiles {
     static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("playground", isDirectory: true)
+            .appendingPathComponent("shaker", isDirectory: true)
     }
 
     static func url(_ path: String) -> URL { root.appendingPathComponent(path, isDirectory: false) }
@@ -89,16 +89,16 @@ enum PlaygroundFiles {
         try? FileManager.default.removeItem(at: url(path))
     }
 
-    /// The projects as the host kept them before 0.31 (`playground/...` in
+    /// The projects as the host kept them before 0.31 (`shaker/...` in
     /// its old file service), written here once: when there is no index yet.
     static func moveLegacyFiles() {
         guard !FileManager.default.fileExists(atPath: url(indexPath).path),
-              let host = PlaygroundHost.service,
+              let host = ShakerHost.service,
               let json = parseJSON(host.legacyFiles()), case .object(let files) = json else { return }
         for (path, value) in files {
-            guard path.hasPrefix("playground/"), let base64 = value.string,
+            guard path.hasPrefix("shaker/"), let base64 = value.string,
                   let data = Data(base64Encoded: base64) else { continue }
-            write(String(path.dropFirst("playground/".count)), data)
+            write(String(path.dropFirst("shaker/".count)), data)
         }
     }
 
@@ -116,8 +116,18 @@ final class WebProjectStore {
     /// fresh install, seeded with every template.
     private var hasIndex = false
 
+    private(set) var migrationFailed = false
+
     init() {
-        PlaygroundFiles.moveLegacyFiles()
+        #if os(macOS) || os(Linux) || os(Windows)
+        do {
+            try ProjectMigration.copyIfNeeded(in: ShakerFiles.root.deletingLastPathComponent())
+        } catch {
+            migrationFailed = true
+            return
+        }
+        #endif
+        ShakerFiles.moveLegacyFiles()
         OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
@@ -151,7 +161,7 @@ final class WebProjectStore {
     }
 
     private func load() {
-        guard let text = PlaygroundFiles.read(PlaygroundFiles.indexPath), let json = parseJSON(text) else { return }
+        guard let text = ShakerFiles.read(ShakerFiles.indexPath), let json = parseJSON(text) else { return }
         hasIndex = true
         projects = (json["projects"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string, let name = entry["name"].string else { return nil }
@@ -162,7 +172,7 @@ final class WebProjectStore {
     }
 
     /// A project whose App.swift is still a version of a template the
-    /// Playground shipped (TemplateHistory: never edited) takes the template
+    /// Shaker shipped (TemplateHistory: never edited) takes the template
     /// as it is now; one with any edit keeps its source.
     private func refreshShippedTemplates() {
         for project in projects {
@@ -179,7 +189,7 @@ final class WebProjectStore {
             "selection": selection.map { .string($0) } ?? .null,
             "seenTemplates": seenTemplates.map { .array($0.map { .string($0) }) } ?? .null,
         ])
-        PlaygroundFiles.write(PlaygroundFiles.indexPath, json.encoded())
+        ShakerFiles.write(ShakerFiles.indexPath, json.encoded())
     }
 
     @discardableResult
@@ -194,7 +204,7 @@ final class WebProjectStore {
 
     func delete(_ id: String) {
         projects.removeAll { $0.id == id }
-        PlaygroundFiles.delete(id)
+        ShakerFiles.delete(id)
         if selection == id { selection = projects.first?.id }
         save()
     }
@@ -205,20 +215,20 @@ final class WebProjectStore {
     }
 
     func source(_ id: String) -> String {
-        PlaygroundFiles.read("\(id)/App.swift") ?? ""
+        ShakerFiles.read("\(id)/App.swift") ?? ""
     }
 
     func write(_ id: String, source: String) {
-        PlaygroundFiles.write("\(id)/App.swift", source)
+        ShakerFiles.write("\(id)/App.swift", source)
     }
 
     func loadChat(_ id: String) -> [ChatMessage] {
-        guard let text = PlaygroundFiles.read("\(id)/chat.json"), let json = parseJSON(text) else { return [] }
+        guard let text = ShakerFiles.read("\(id)/chat.json"), let json = parseJSON(text) else { return [] }
         return (json.array ?? []).compactMap(ChatMessage.init(json:))
     }
 
     func saveChat(_ messages: [ChatMessage], in id: String) {
-        PlaygroundFiles.write("\(id)/chat.json", JSONValue.array(messages.map(\.json)).encoded())
+        ShakerFiles.write("\(id)/chat.json", JSONValue.array(messages.map(\.json)).encoded())
     }
 }
 
@@ -241,12 +251,12 @@ enum WebSettings {
     static let defaultModel = "anthropic/claude-sonnet-5"
     static var model: String {
         get {
-            guard let text = PlaygroundFiles.read("settings.json"), let json = parseJSON(text),
+            guard let text = ShakerFiles.read("settings.json"), let json = parseJSON(text),
                   let model = json["model"].string, !model.isEmpty else { return defaultModel }
             return model
         }
         set {
-            PlaygroundFiles.write("settings.json", JSONValue.object(["model": .string(newValue)]).encoded())
+            ShakerFiles.write("settings.json", JSONValue.object(["model": .string(newValue)]).encoded())
         }
     }
 }

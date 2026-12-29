@@ -1,8 +1,8 @@
 // The running reactor on Apple platforms: one at a time, in a WasmView
 // (the SwiftUI tree renderer, or Metal when Settings chose the GPU), the
-// surface the shared run cover shows (PlaygroundSurfaces.run). Its guest has
+// surface the shared run cover shows (ShakerSurfaces.run). Its guest has
 // a home of its own (Application Support/runs/<name>) and the platform
-// services the Playground's runs have always had. The agent's ui_tree, tap,
+// services Shaker's runs have always had. The agent's ui_tree, tap,
 // type_text, submit and swipe drive it through the tree it ships, the
 // channel a finger uses.
 
@@ -39,12 +39,12 @@ final class AppleRun {
     /// What runs a build: WasmKit's interpreter, or WebKit's JavaScript
     /// engine in a web view kept out of sight (WebViewEngine).
     /// Either way the app draws it. Settings' "Run" picker keeps it in
-    /// UserDefaults (playground.engine).
+    /// UserDefaults (shaker.engine).
     enum Engine: String {
         case wasmKit, webView
 
         static var chosen: Engine {
-            Engine(rawValue: UserDefaults.standard.string(forKey: "playground.engine") ?? "") ?? .wasmKit
+            Engine(rawValue: UserDefaults.standard.string(forKey: "shaker.engine") ?? "") ?? .wasmKit
         }
 
         var title: String { self == .webView ? "Web view (JIT)" : "WasmKit" }
@@ -56,11 +56,11 @@ final class AppleRun {
     func start(_ run: Current) {
         stop()
         // Snapshot the choice once per run, before guest navigation is configured.
-        let choice = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_PROJECT_RENDERER"]
-            ?? UserDefaults.standard.string(forKey: "dev.isomer.playground.graphics.projectRenderer")
-        renderer = choice == "metal" && PlaygroundHost.service?.supports("project-renderer") == true
+        let choice = ProcessInfo.processInfo.environment["ISO_SHAKER_PROJECT_RENDERER"]
+            ?? UserDefaults.standard.string(forKey: "dev.isomer.shaker.graphics.projectRenderer")
+        renderer = choice == "metal" && ShakerHost.service?.supports("project-renderer") == true
             ? .gpu : .swiftUI
-        NSLog("[playground] project renderer: %@", renderer == .gpu ? "MetalRenderer" : "SwiftUI")
+        NSLog("[shaker] project renderer: %@", renderer == .gpu ? "MetalRenderer" : "SwiftUI")
         for (key, value) in run.environment {
             setenv(key, value, 1)
             setVariables.append(key)
@@ -69,7 +69,7 @@ final class AppleRun {
             .appendingPathComponent("runs", isDirectory: true)
             .appendingPathComponent(run.projectID, isDirectory: true)
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        let bundleIdentifier = "dev.isomer.playground.run." + run.projectID
+        let bundleIdentifier = "dev.isomer.shaker.run." + run.projectID
         let engine = Engine.chosen
         timings = nil
         // The engine, timed (TimedEngine) whichever it is. WasmKit's gets the
@@ -81,14 +81,14 @@ final class AppleRun {
                 : Self.wasmKit(home: home.path, bundleIdentifier: bundleIdentifier)
             return TimedEngine(inner, engine: engine.title) { timings in
                 self?.timings = timings
-                NSLog("[playground] timings: %@", timings.summary)
+                NSLog("[shaker] timings: %@", timings.summary)
             }
         })
         model.guestHomeDirectory = home.path
         model.guestBundleIdentifier = bundleIdentifier
         log = []
         model.onLog = { [weak self] line in
-            NSLog("[playground] guest: %@", line)
+            NSLog("[shaker] guest: %@", line)
             Task { @MainActor in self?.append(line) }
         }
         self.model = model
@@ -248,7 +248,7 @@ struct AppleRunSurface: View {
     private var run = AppleRun.shared
     /// Settings' "Show timings": off unless asked for, so a run's pictures
     /// don't carry numbers that change from run to run.
-    @AppStorage("playground.showTimings") private var showTimings = false
+    @AppStorage("shaker.showTimings") private var showTimings = false
 
     init(onStopped: @escaping () -> Void) { self.onStopped = onStopped }
 
@@ -260,12 +260,12 @@ struct AppleRunSurface: View {
                     provider: DataBundleProvider(wasm: current.wasm, label: current.label),
                     ffiModulePrefix: platformServicesFFIPrefix,
                     dependencies: applePlatformDependencies(
-                        namespace: "playground." + current.projectID,
+                        namespace: "shaker." + current.projectID,
                         flags: ["promo_banner": true],
-                        analytics: { NSLog("[playground] analytics %@", $0) }),
+                        analytics: { NSLog("[shaker] analytics %@", $0) }),
                     renderer: run.renderer
                 ) { status in
-                    NSLog("[playground] run status: %@", status)
+                    NSLog("[shaker] run status: %@", status)
                     AppleRun.shared.append("[status] " + status)
                 }
                 .id(current.id)

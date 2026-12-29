@@ -1,4 +1,4 @@
-# The Playground's CI, as isomer's: three jobs (the owner, 2026-12-12: "for
+# Shaker's CI, as isomer's: three jobs (the owner, 2026-12-12: "for
 # each repo, one pre-merge job, one post merge job, and one ad-hoc job to
 # prepare a release. all of these can also read and write to the cache";
 # fewer, bigger jobs), each on one Nimbus runner that does every platform:
@@ -21,7 +21,7 @@
 #   packages: the published Apple apps built as a release builds them, their
 #   icon put in, signed by nobody (an artifact); icons: the icon drawn again
 #   by Xcode in a leased macOS VM (an artifact to commit:
-#   artwork/playground_icon/README.md);
+#   artwork/shaker_icon/README.md);
 #   prerelease: the builds signed and drafted; release: verify, the proof,
 #   then the builds signed and drafted. One build a platform, signed once:
 #   Alpha is what Applications calls a draft's or a pre-release's, Production
@@ -31,11 +31,11 @@
 #   (tools/released_pins.sh; main says it too, as a warning, since main may
 #   pin a revision between releases). And when a release is published (or
 #   by hand, `run: pages` with its tag), the same job deploys its site, the
-#   draft's playground-site.tar.gz, to GitHub Pages
+#   draft's shaker-site.tar.gz, to GitHub Pages
 #   (https://attilathefun.github.io/shaker/).
 #
 # The compilers the apps carry come from this repository's `compilers`
-# release (tools/ci/stage_playground_compilers.sh), staged before the
+# release (tools/ci/stage_shaker_compilers.sh), staged before the
 # builds that carry them.
 #
 # Signing: Nimbus' secret service (`nimbus job secrets-fetch`, its CI
@@ -58,7 +58,7 @@ on:
         options: [verify, proof, packages, icons, prerelease, release, pages]
         default: verify
       tag:
-        description: "pages: the release whose playground-site.tar.gz to deploy (empty: the latest release)"
+        description: "pages: the release whose shaker-site.tar.gz to deploy (empty: the latest release)"
         required: false
         default: ""
       kind:
@@ -73,12 +73,12 @@ permissions:
   contents: read
 env:
   PUBLISHED_APPLE: >-
-    --config=ci_device --compilation_mode=opt --define=iso_playground_embedded=1
-    //apple/playground_ios_application:playground_ios_application
-    //apple/playground_macos_application:playground_macos_application
+    --config=ci_device --compilation_mode=opt --define=iso_shaker_embedded=1
+    //apple/shaker_ios_application:shaker_ios_application
+    //apple/shaker_macos_application:shaker_macos_application
   PUBLISHED_LINUX: >-
     --compilation_mode=opt
-    //android/playground_android_application:playground_android_application_apk
+    //android/shaker_android_application:shaker_android_application_apk
   ANDROID_KEY: playground
   ANDROID_PIN: "156375982DC2B1E6692E6FBEEE77204A9767B1EA2337ED42AF33DA2008F0C364"
 
@@ -107,7 +107,7 @@ jobs:
         env:
           ISOMER_PLATFORMS: apple
         run: |
-          tools/ci/stage_playground_compilers.sh macos
+          tools/ci/stage_shaker_compilers.sh macos
           tools/ci/container_build.sh pr
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -123,7 +123,7 @@ jobs:
     runs-on: [self-hosted, ci]
     timeout-minutes: 345
     concurrency:
-      group: playground-main
+      group: shaker-main
       cancel-in-progress: false
     permissions:
       contents: read
@@ -151,14 +151,14 @@ jobs:
         env:
           ISOMER_PLATFORMS: apple
         run: |
-          tools/ci/stage_playground_compilers.sh macos
+          tools/ci/stage_shaker_compilers.sh macos
           tools/ci/container_build.sh all
       - name: The published Apple apps, built into the cache
         if: ${{ !cancelled() }}
         env:
           ISOMER_PLATFORMS: apple
         run: |
-          tools/ci/stage_playground_compilers.sh ios-device
+          tools/ci/stage_shaker_compilers.sh ios-device
           tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_APPLE
       # A mended main: the issue a broken one opened, closed by this job's
       # token (the one that opened it), with the passing run named.
@@ -231,7 +231,7 @@ jobs:
       # The published Apple apps, and the iPhone's for the simulator.
       APPLE: ${{ (inputs.run == 'packages' || inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
       SIMULATOR: ${{ (inputs.run == 'packages' || inputs.run == 'release') && 'true' || 'false' }}
-      ICON: artwork/playground_icon/Playground.icon
+      ICON: artwork/shaker_icon/Shaker.icon
       PROOF_KIND: ${{ inputs.kind || 'full' }}
       PARTS: ${{ github.workspace }}/.ci/proof-parts
       APPS: ${{ github.workspace }}/.ci/proof-apps
@@ -274,7 +274,7 @@ jobs:
       # The Mac's compiler, for every Apple build on Linux below.
       - name: The Mac's compiler, staged
         if: env.PAGES != 'true' && inputs.run != 'icons'
-        run: tools/ci/stage_playground_compilers.sh macos
+        run: tools/ci/stage_shaker_compilers.sh macos
 
       # verify: every build and the tests without a GUI.
       - name: The web, Linux and Android built and tested
@@ -338,13 +338,13 @@ jobs:
       # their icon exactly as Xcode draws it on a Mac, which juicebox's
       # emulated GPU does to a level or two: the images kept in the repository,
       # put in by build_tools' `icons`, which refuses any other difference
-      # (artwork/playground_icon/README.md).
+      # (artwork/shaker_icon/README.md).
       # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
       - name: The published Apple apps, built (juicebox)
         if: ${{ !cancelled() && env.APPLE == 'true' }}
         run: |
-          tools/ci/stage_playground_compilers.sh ios-device
-          if [ "$SIMULATOR" = true ]; then tools/ci/stage_playground_compilers.sh ios-simulator; fi
+          tools/ci/stage_shaker_compilers.sh ios-device
+          if [ "$SIMULATOR" = true ]; then tools/ci/stage_shaker_compilers.sh ios-simulator; fi
           bazel build //tools/ci_tools:icons //tools/ci_tools:actool
           base="$(bazel info output_base)" root="$(bazel info execution_root)"
           for tool in icons actool; do
@@ -366,7 +366,7 @@ jobs:
           "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" .ci/apple-packages/*
           if [ "$SIMULATOR" = true ]; then
             package .ci/simulator --compilation_mode=opt --ios_multi_cpus=sim_arm64 \
-              --define=iso_playground_embedded=1 //apple/playground_ios_application:playground_ios_sim_application
+              --define=iso_shaker_embedded=1 //apple/shaker_ios_application:shaker_ios_sim_application
             "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" \
               --codesign "juicebox-ci run --root -- codesign" .ci/simulator/*
           fi
@@ -408,11 +408,11 @@ jobs:
         env:
           ISOMER_PLATFORMS: android web
         run: |
-          tools/ci/stage_playground_compilers.sh android web
+          tools/ci/stage_shaker_compilers.sh android web
           tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
           mv .ci/apple-packages/* .ci/packages/
-          tools/playground/package_site.sh --toolchain-from web/playground_web_application/staged_toolchain \
-            --out "$GITHUB_WORKSPACE/.ci/playground-site.tar.gz"
+          tools/shaker/package_site.sh --toolchain-from web/shaker_web_application/staged_toolchain \
+            --out "$GITHUB_WORKSPACE/.ci/shaker-site.tar.gz"
 
       # The proof (Reviews' format 2) from every part that came back (a
       # missing platform's pictures fail it), and its comparison with the
@@ -465,7 +465,7 @@ jobs:
           # The keystore has no password (an empty password file: Nimbus keeps
           # no empty secret).
           (umask 077; : > "$keys/android-$ANDROID_KEY-password")
-          for n in 2 3 4 5 6 7 8 9; do
+          for n in 2 3 4 5 6 7 8 9 14; do
             folder="$(mktemp -d -p /dev/shm profiles-XXXXXX)"
             if "$nimbus" job secrets-fetch "apple-profiles-$n" --to="$folder" > /dev/null 2> "$RUNNER_TEMP/profiles.log"; then
               mv "$folder/apple-profiles-$n" "$keys/apple-profiles-$n"
@@ -504,7 +504,7 @@ jobs:
               keychain: ([($keys.GitHubSharedKeychainGroup // "")] | map(select(. != "")))}' > "$groups"
           "$BUILD_TOOLS_SIGN" apple --keys "$NIMBUS_KEYS" --rcodesign "$BUILD_TOOLS_RCODESIGN" \
             --add-infoplist "$infoplist" --add-groups "$groups" \
-            --app Playground --ipa-kind ad-hoc,development --dmg "$BUILD_TOOLS_DMG" \
+            --app Shaker --ipa-kind ad-hoc,development --dmg "$BUILD_TOOLS_DMG" \
             --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/assets" \
             .ci/packages/*.ipa .ci/packages/*.zip
           rm -f "$infoplist" "$groups"
@@ -515,7 +515,7 @@ jobs:
         run: |
           "$BUILD_TOOLS_SIGN" android --keys "$NIMBUS_KEYS" --app "$ANDROID_KEY" --pin "$ANDROID_PIN" \
             --java "$BUILD_TOOLS_JAVA" --apksigner "$BUILD_TOOLS_APKSIGNER" --aapt2 "$BUILD_TOOLS_AAPT2" \
-            --name Playground \
+            --name Shaker \
             --out "$RUNNER_TEMP/assets" --builds "$RUNNER_TEMP/assets/builds.json" --commit "$GITHUB_SHA" \
             .ci/packages/*.apk
       - name: The signing keys, removed
@@ -535,10 +535,10 @@ jobs:
         run: |
           assets="$RUNNER_TEMP/assets"
           # The site, which the release job deploys once the release is published.
-          mv .ci/playground-site.tar.gz "$assets/"
+          mv .ci/shaker-site.tar.gz "$assets/"
           # The iPhone app for the simulator (an ipa is a zip: unzip it and
-          # `xcrun simctl install booted Payload/Playground.app`).
-          if [ "$PRODUCTION" = true ]; then mv .ci/simulator/*_sim_application.ipa "$assets/Playground-$VERSION-iOS-Simulator.zip"; fi
+          # `xcrun simctl install booted Payload/Shaker.app`).
+          if [ "$PRODUCTION" = true ]; then mv .ci/simulator/*_sim_application.ipa "$assets/Shaker-$VERSION-iOS-Simulator.zip"; fi
           # What each build's app replaces, in its builds.json line.
           swift tools/ci/builds_replaces.swift "$assets/builds.json" tools/ci/replaces.json
           tools/ci/draft_release.sh "$VERSION" "$RUN"
@@ -553,16 +553,21 @@ jobs:
           retention-days: 7
 
       # A published release's site to GitHub Pages: not built here, but the
-      # playground-site.tar.gz its draft carries (tools/playground/package_site.sh),
+      # shaker-site.tar.gz its draft carries (tools/shaker/package_site.sh),
       # from the release's public download URL. Pages' source is "GitHub Actions".
       - name: The release's site
         if: env.PAGES == 'true'
         run: |
           if [ -n "$PAGES_TAG" ]; then path="download/$PAGES_TAG"; else path="latest/download"; fi
           rm -rf "$RUNNER_TEMP/site" && mkdir "$RUNNER_TEMP/site"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/playground-site.tar.gz" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/$path/playground-site.tar.gz"
-          tar -xzf "$RUNNER_TEMP/playground-site.tar.gz" -C "$RUNNER_TEMP/site"
+          # A release from before the app's rename carries playground-site.tar.gz.
+          for name in shaker playground; do
+            if curl -fsSL --retry 3 -o "$RUNNER_TEMP/shaker-site.tar.gz" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/$path/$name-site.tar.gz"; then break; fi
+            rm -f "$RUNNER_TEMP/shaker-site.tar.gz"
+          done
+          [ -s "$RUNNER_TEMP/shaker-site.tar.gz" ] || { echo "::error::The release has no site"; exit 1; }
+          tar -xzf "$RUNNER_TEMP/shaker-site.tar.gz" -C "$RUNNER_TEMP/site"
           test -f "$RUNNER_TEMP/site/index.html" && test -f "$RUNNER_TEMP/site/app/index.html" && test -f "$RUNNER_TEMP/site/app/toolchain/manifest.json"
           # What upload-pages-artifact makes: the site as one plain tar in
           # an artifact named github-pages, which deploy-pages takes.

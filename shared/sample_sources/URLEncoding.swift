@@ -1,4 +1,4 @@
-// URL helpers shared by the example screens (and their Playground templates).
+// URL helpers shared by the example screens (and their Shaker templates).
 
 /// Percent-encodes a query for a URL without Foundation (so it compiles on the
 /// wasm / Android reimplementation, which doesn't link Foundation).

@@ -58,7 +58,7 @@ alias(
 
 # build_tools' `icons`: the published Apple apps' icon exactly as Xcode draws
 # it on a Mac, put into the apps juicebox built, before they're signed, by
-# rules_applecross's actool (artwork/playground_icon/README.md).
+# rules_applecross's actool (artwork/shaker_icon/README.md).
 alias(
     name = "icons",
     actual = "@swiftpkg_build_tools//:icons",

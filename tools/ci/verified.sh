@@ -10,7 +10,7 @@
 # is signed (AttilaTheFun/reviews' docs/CI_POLICY.md). A job missing from a
 # run fails it, so a job renamed here or in the workflow can't drop out of
 # the check unseen. As isomer's tools/ci/verified.sh, less the jobs of
-# tests the Playground doesn't have (isomer's container-verify, apple and
+# tests the Shaker doesn't have (isomer's container-verify, apple and
 # android).
 #
 #   tools/ci/verified.sh <commit>

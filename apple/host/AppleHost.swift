@@ -1,5 +1,5 @@
-// The Playground's host on Apple platforms (iOS and macOS), set as
-// `PlaygroundHost.service` before the app starts: the shared shell's
+// Shaker's host on Apple platforms (iOS and macOS), set as
+// `ShakerHost.service` before the app starts: the shared shell's
 // compiler and runs. It compiles (ToolchainCompiler: the swift-frontend and
 // lld the app carries, or the host toolchain on the simulator), runs a
 // build in a WasmView (AppleRun), hands the shared app's web run its bundled
@@ -12,6 +12,9 @@ import Foundation
 import Isomer
 import Metal
 import Security
+#if os(macOS)
+import LocalAuthentication
+#endif
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -20,11 +23,11 @@ import SwiftUI
 import UIKit
 #endif
 
-final class AppleHost: PlaygroundHostService, @unchecked Sendable {
+final class AppleHost: ShakerHostService, @unchecked Sendable {
     /// The last successful build (a project's), for run and the web run.
     private var lastBuild: Data?
     private static let lastBuildFile = FileManager.default.temporaryDirectory
-        .appendingPathComponent("playground-last-build.wasm")
+        .appendingPathComponent("shaker-last-build.wasm")
 
     // WasmView exports this build flag exactly where it links GPUTreeView.
     // A host may still have no Metal device, for example in a VM.
@@ -40,8 +43,8 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     // The picker always reads the saved value, even during an override.
     static let shellRenderer: String? = {
         guard MTLCreateSystemDefaultDevice() != nil else { return nil }
-        let override = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_RENDERER"]
-        let saved = UserDefaults.standard.string(forKey: "dev.isomer.playground.graphics.nextRenderer")
+        let override = ProcessInfo.processInfo.environment["ISO_SHAKER_RENDERER"]
+        let saved = UserDefaults.standard.string(forKey: "dev.isomer.shaker.graphics.nextRenderer")
         switch override {
         case "metal", "component": return override
         default: return saved == "metal" ? "metal" : "component"
@@ -63,7 +66,7 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     // MARK: Compiling
 
     func compile(source: String) async throws -> String {
-        let work = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("playground-source-\(UUID().uuidString.prefix(8))")
+        let work = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("shaker-source-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let file = work.appendingPathComponent("App.swift")
@@ -73,7 +76,7 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
         case .success(let wasm):
             lastBuild = wasm
             try? wasm.write(to: Self.lastBuildFile)
-            NSLog("[playground] compiled %d bytes", wasm.count)
+            NSLog("[shaker] compiled %d bytes", wasm.count)
             return ""
         case .failure(let error):
             return (error as? CompileError)?.diagnostics ?? "\(error)"
@@ -104,9 +107,9 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
 
     /// The web-run site the app bundles. rules_apple flattens tree-artifact
     /// resources into the bundle root (index.html, hot_host.js, runtime/
-    /// beside Info.plist); a named playground_site folder is taken too.
+    /// beside Info.plist); a named shaker_site folder is taken too.
     static var webRunSite: URL? {
-        Bundle.main.url(forResource: "playground_site", withExtension: nil) ?? Bundle.main.resourceURL
+        Bundle.main.url(forResource: "shaker_site", withExtension: nil) ?? Bundle.main.resourceURL
     }
 
     func webRunSite() -> String { Self.webRunSite?.path ?? "" }
@@ -126,20 +129,50 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
     // MARK: Signing in
 
     /// OpenRouter's PKCE sign-in in the system's web sheet; the app keeps the
-    /// key it returns (OpenRouter.swift, in the same Keychain item as before).
+    /// key it returns (OpenRouter.swift).
     func signIn() async throws -> String {
         try await OpenRouterSignIn.run()
     }
 
     // MARK: Settings and the rest
 
-    /// The app's key is in the Keychain item the host always used: nothing to move.
-    func legacyKey() -> String { "" }
-    func forgetLegacyKey() {}
+    /// Only migrate a Mac key that this build already has permission to read.
+    /// A different signing group requires a fresh sign-in.
+    func legacyKey() -> String {
+        #if os(macOS)
+        guard !UserDefaults.standard.bool(forKey: "shaker.importedOpenRouter") else { return "" }
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.LoganShire.Playground",
+            kSecAttrAccount as String: "openRouter",
+            kSecAttrSynchronizable as String: false,
+            kSecUseDataProtectionKeychain as String: true,
+            kSecUseAuthenticationContext as String: context,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnData as String: true,
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return "" }
+        return String(data: data, encoding: .utf8) ?? ""
+        #else
+        return ""
+        #endif
+    }
 
-    /// The projects as the Playground kept them before 0.38
+    func forgetLegacyKey() {
+        #if os(macOS)
+        // Record success only after the new key has been read back. Leave
+        // the other application's Keychain item alone.
+        UserDefaults.standard.set(true, forKey: "shaker.importedOpenRouter")
+        #endif
+    }
+
+    /// The projects as Shaker kept them before 0.38
     /// (Documents/Projects/<id>/project.json and files/App.swift), in the
-    /// shared store's layout (playground/projects.json, playground/<id>/App.swift).
+    /// shared store's layout (shaker/projects.json, shaker/<id>/App.swift).
     func legacyFiles() -> String {
         let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Projects", isDirectory: true)
@@ -151,12 +184,12 @@ final class AppleHost: PlaygroundHostService, @unchecked Sendable {
             guard let meta = try? Data(contentsOf: directory.appendingPathComponent("project.json")),
                   let json = parseJSON(String(decoding: meta, as: UTF8.self)), let name = json["name"].string,
                   let source = try? Data(contentsOf: directory.appendingPathComponent("files/App.swift")) else { continue }
-            files["playground/\(id)/App.swift"] = .string(source.base64EncodedString())
+            files["shaker/\(id)/App.swift"] = .string(source.base64EncodedString())
             index.append((json["createdAt"].double ?? 0, .object(["id": .string(id), "name": .string(name)])))
         }
         guard !index.isEmpty else { return "{}" }
         let projects = JSONValue.object(["projects": .array(index.sorted { $0.created < $1.created }.map(\.entry)), "selection": .null])
-        files["playground/projects.json"] = .string(Data(projects.encoded().utf8).base64EncodedString())
+        files["shaker/projects.json"] = .string(Data(projects.encoded().utf8).base64EncodedString())
         return JSONValue.object(files).encoded()
     }
 }
@@ -171,9 +204,9 @@ struct HostError: Error, CustomStringConvertible {
 /// window on the Mac), its code exchanged for a user-scoped key.
 @MainActor
 enum OpenRouterSignIn {
-    /// The app's one link scheme, `playground` (Applications' Open uses it
+    /// The app's one link scheme, `shaker` (Applications' Open uses it
     /// too; the sign-in's callback needs no scheme of its own).
-    static let callbackScheme = "playground"
+    static let callbackScheme = "shaker"
 
     private final class Anchor: NSObject, ASWebAuthenticationPresentationContextProviding {
         var session: ASWebAuthenticationSession?

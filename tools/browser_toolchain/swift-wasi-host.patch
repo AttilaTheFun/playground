@@ -34,7 +34,7 @@ index 47dbfb787c1..f5c241448b3 100644
  import SIL
  import OptimizerBridging
  
-+// Idempotent for EMBEDDED use (the Playground app calls swift::mainEntry
++// Idempotent for EMBEDDED use (the Shaker app calls swift::mainEntry
 +// repeatedly in one process; re-registering bridged classes aborts).
 +nonisolated(unsafe) private var swiftModulesInitialized = false
 +

@@ -39,7 +39,7 @@ isomer_feature_library(
     ],
     entry_point = True,
     module_aliases = {module: "Feature" + module for module in _PRODUCTS},
-    module_name = "PlaygroundMetalShell",
+    module_name = "ShakerMetalShell",
     tags = ["manual"],
     deps = [
         ":AgentUI",

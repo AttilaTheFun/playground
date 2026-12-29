@@ -1,16 +1,16 @@
 # What stays platform-specific
 
-The Playground is one shell (`shared/app`) compiled against Apple's SwiftUI
+Shaker is one shell (`shared/app`) compiled against Apple's SwiftUI
 on the iPhone and the Mac and against Isomer's elsewhere. What a platform
-does differently belongs to its host (`PlaygroundHostService`, the views in
-`PlaygroundSurfaces`), so the shell itself has as few `#if`s as possible:
+does differently belongs to its host (`ShakerHostService`, the views in
+`ShakerSurfaces`), so the shell itself has as few `#if`s as possible:
 the Mac gets what the iPhone has (the engines, Run on the web, the
 highlighted editor, OpenRouter sign-in) because both run the same Apple host
 (`apple/host`), and the shell picks the host's views with no `#if`.
 
-This file lists every conditional left in the Playground's own Swift (the
+This file lists every conditional left in Shaker's own Swift (the
 templates in `shared/sample_sources` aside: they are isomer's examples'),
-and why it stays. It describes the tree with playground#57 and the pull
+and why it stays. It describes the tree with shaker#57 and the pull
 requests that unified the Mac with the iPhone merged (the Mac's engines and
 Run on the web, its highlighted editor, its sign-in, its polish pass). When
 you add one, add it here; when one can go, take it out of both.
@@ -29,8 +29,8 @@ or between Apple's SwiftUI and Isomer's:
 | `App.swift`, `runCover` and `fullScreenCoverOrSheet` | the run as a sheet near the window's size on the Mac, with a Stop button (Esc); a full-screen cover elsewhere | the Mac has no full-screen cover, and a Mac can't be shaken (the cover's way out on a phone) |
 | `App.swift`, `windowSheetFrame` | a sheet's least size on the Mac | the Mac sizes a sheet to its content, and a run or a web page has no size of its own; elsewhere a sheet fills its column or the screen |
 | `App.swift`, `Barred` | a `NavigationStack` around a page off Apple | Apple's SwiftUI gives the detail column its bar (a nested stack strips it on a collapsed phone and squeezes the Mac's sidebar); Isomer's gives a column a bar only inside a stack |
-| `App.swift`, `playgroundLog` | `NSLog` on Apple platforms, `print` elsewhere | the tests read the unified log on Apple platforms, where `print` is not kept. Isomer's Swift SDKs have `NSLog` from isomer-6.4.2.3, and the Playground registers isomer-6.4.2.9 (MODULE.bazel), so this can become `NSLog` everywhere: a change of its own, as the tests off Apple read what `print` writes |
-| `PlatformAdaptations.swift`, `BuiltInCodeEditor` and `CodeEditor` | the web's `CodeEditor` host view (`codeeditor`, highlighted), a monospaced `TextEditor` everywhere else when no host editor is installed | the Apple hosts install their own editor (`PlaygroundSurfaces.codeEditor`); the web's is the page's highlighted one. Android's is a `TextEditor` since isomer 0.69, whose Android text fields and editors draw the app's font |
+| `App.swift`, `shakerLog` | `NSLog` on Apple platforms, `print` elsewhere | the tests read the unified log on Apple platforms, where `print` is not kept. Isomer's Swift SDKs have `NSLog` from isomer-6.4.2.3, and the Shaker registers isomer-6.4.2.9 (MODULE.bazel), so this can become `NSLog` everywhere: a change of its own, as the tests off Apple read what `print` writes |
+| `PlatformAdaptations.swift`, `BuiltInCodeEditor` and `CodeEditor` | the web's `CodeEditor` host view (`codeeditor`, highlighted), a monospaced `TextEditor` everywhere else when no host editor is installed | the Apple hosts install their own editor (`ShakerSurfaces.codeEditor`); the web's is the page's highlighted one. Android's is a `TextEditor` since isomer 0.69, whose Android text fields and editors draw the app's font |
 | `PlatformAdaptations.swift`, `BuiltInRunSurface` and `RunSurface` | the web's and Android's host view (`surface`) compiled only off Apple | a `PlatformViewRepresentable`, Isomer's; on Apple the host installs the run surface |
 
 ## The Apple host (apple/host)
@@ -45,13 +45,13 @@ AppKit, kept to the few lines that touch them:
 | `AppleHost.swift`, OpenRouter's sign-in | the presentation anchor: the key `UIWindow` or `NSWindow` | `ASPresentationAnchor` is one or the other |
 | `AppleHost.swift`, imports | UIKit on the iPhone, AppKit on the Mac | the anchor's and the web view's types |
 | `ShakeRelay.swift` | each shake posted to all three listeners (Isomer's `.onShake`, the run's device motion, Shireworks' kit's shake to report) on the iPhone; nothing on the Mac | each of the three overrides UIWindow's `motionEnded`, and only one override is in place, so the others' notifications are posted from it. A Mac has nothing to shake. It can go once isomer and the kit share one override |
-| `PlaygroundApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
+| `ShakerApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
 
 ## The compiler (apple/compiler, shared/compiler)
 
 | Where | What | Why it stays |
 | --- | --- | --- |
-| `ToolchainCompiler.swift`, `EmbeddedCompiler.swift` | `ISO_PLAYGROUND_EMBEDDED` (the iPhone's in-process compiler, a build setting), `targetEnvironment(simulator)` | the iPhone links swift-frontend and lld in, staged per SDK; the Mac runs the compiler it carries as processes |
+| `ToolchainCompiler.swift`, `EmbeddedCompiler.swift` | `ISO_SHAKER_EMBEDDED` (the iPhone's in-process compiler, a build setting), `targetEnvironment(simulator)` | the iPhone links swift-frontend and lld in, staged per SDK; the Mac runs the compiler it carries as processes |
 | `ToolchainCompiler.swift`, `availability` | the Mac's message when its compiler is missing | the iPhone's other backends (the simulator's host toolchain) have their own messages |
 | `BundledCompiler.swift` | `.exe` and `.dll` on Windows, `.dylib` on Apple platforms, `.so` elsewhere | the compiler's file names on each system |
 
@@ -60,4 +60,4 @@ AppKit, kept to the few lines that touch them:
 | Where | What | Why it stays |
 | --- | --- | --- |
 | `DesktopHost.swift` | `FoundationNetworking` | corelibs Foundation keeps URLSession there on Linux and Windows |
-| `DesktopHost.swift`, `PlaygroundWasmLoader.swift` | the loader's `.exe` and the Windows or Linux WasmKit app | Windows paths, and each system's own host |
+| `DesktopHost.swift`, `ShakerWasmLoader.swift` | the loader's `.exe` and the Windows or Linux WasmKit app | Windows paths, and each system's own host |

@@ -1,29 +1,29 @@
-"""The Playground: write SwiftUI on the device, build it there, run it there,
+"""Shaker: write SwiftUI on the device, build it there, run it there,
 on Isomer (the iPhone, the Mac, the web, Android). An application on isomer
 and AgentUI, as Visor is (docs/: what it is and how it's built; AGENTS.md its
-guide). It was isomer's examples/playground until 0.47.
+guide). It was isomer's examples/shaker until 0.47.
 
 isomer comes from the project's registry by version (.bazelrc lists it before
 the BCR), and its Swift through third_party/swift_packages' Package.swift, by
 version too, as AgentUI and Shireworks' kit are.
 
-    bazel build //apple/playground_ios_application //web/playground_web_application
+    bazel build //apple/shaker_ios_application //web/shaker_web_application
 """
 
 module(
-    name = "playground",
+    name = "shaker",
     version = "0.65.0",
 )
 
 bazel_dep(name = "isomer", version = "0.82.1")
 
 # Isomer's AndroidX, a module of its own since isomer 0.54 (isomer's
-# docs/android_maven.md): the Playground's Android apps take Isomer's set
+# docs/android_maven.md): Shaker's Android apps take Isomer's set
 # (`@isomer//android/maven:androidx` at its default), so they need it.
 bazel_dep(name = "isomer_android_maven", version = "0.82.1")
 
 # Android's rules and Isomer's Android macros, a module of their own since
-# isomer 0.59 (isomer's docs/platform_modules.md): the Playground's Android
+# isomer 0.59 (isomer's docs/platform_modules.md): Shaker's Android
 # apps load them from it (`@isomer_android//:defs.bzl`).
 bazel_dep(name = "isomer_android", version = "0.82.1")
 
@@ -62,13 +62,13 @@ swift.toolchain(
 )
 # Isomer's Swift SDKs (isomer 0.56), whose Foundation, CoreGraphics and
 # Combine are Isomer's: every `import Foundation` built for the web or
-# Android, the Playground's, a Swift package's or isomer's, is the SDK's,
-# with no dependency declared. The plain SDKs (no ICU), as the Playground
+# Android, Shaker's, a Swift package's or isomer's, is the SDK's,
+# with no dependency declared. The plain SDKs (no ICU), as the Shaker
 # formats nothing with Foundation; an app that formats dates or numbers
 # takes the -i18n ones (swift-6.4.2-RELEASE_<platform>-i18n.artifactbundle.tar.gz,
 # their sha256 in isomer_hermetic_toolchains' release notes). The
-# Playground SDK a project compiles against carries the wasm one's
-# Foundation (apple/playground_ios_application:playground_sdk: isomer's
+# Shaker SDK a project compiles against carries the wasm one's
+# Foundation (apple/shaker_ios_application:shaker_sdk: isomer's
 # wasm_sdk_bundle takes it from the registered SDK since isomer 0.57).
 # isomer-6.4.2.11 since isomer 0.73 (its wasm bundles carry Swift's
 # swiftToCxx headers). isomer-6.4.2.9 from isomer 0.71, which moved every bundle to it (its
@@ -263,7 +263,7 @@ swift_deps.from_package(
     swift = "//third_party/swift_packages:Package.swift",
 )
 
-# AgentUI (the Playground's agent page) imports SwiftUI. On Apple that is the
+# AgentUI (Shaker's agent page) imports SwiftUI. On Apple that is the
 # system's; on the web and Android isomer's `SwiftUI` module, reached through
 # one label that resolves per platform (and to nothing on Apple). No package
 # here needs a Foundation dependency declared (since isomer 0.56): on wasm and
@@ -354,9 +354,9 @@ use_repo(
     "kotlin_compiler",
 )
 
-# No Maven of the Playground's own: Isomer's AndroidX and rules_android's
+# No Maven of Shaker's own: Isomer's AndroidX and rules_android's
 # tools come from isomer, pinned by its lock files (isomer's
-# docs/android_maven.md); the Playground's Kotlin depends on Isomer's set,
+# docs/android_maven.md); Shaker's Kotlin depends on Isomer's set,
 # @isomer//android/maven:androidx.
 
 # Hermetic Go >= 1.24 for gazelle's repo tooling (rules_android's `ak` Go

@@ -1,6 +1,6 @@
 # Shaker Studio
 
-Studio is a development app for editing 3D scenes. Playground keeps its own targets, saved projects, settings and release packages.
+Studio is a development app for editing 3D scenes. Shaker keeps its own targets, saved projects, settings and release packages.
 
 ## Run locally
 

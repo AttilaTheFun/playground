@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The Playground's release proof: its app on the tier-1 platforms (and on
+"""Shaker's release proof: its app on the tier-1 platforms (and on
 Linux and Windows when named), each with its one renderer (SwiftUI on iOS
 and the Mac, Compose on Android, React on the web, OpenGL on Linux, DirectX
 on Windows): its projects, a project open, and 2048 and the Pokédex built on
 the device by the compiler it carries and running
-(ISO_PLAYGROUND_RUN_PROJECT=<name>). Isomer's own proof (the Storybook) is
+(ISO_SHAKER_RUN_PROJECT=<name>). Isomer's own proof (the Storybook) is
 isomer's tools/proof/proof.py, whose machinery this is.
 
   tools/proof/proof.py [ios] [macos] [android] [web] [linux] [windows] --review <dir>
@@ -19,7 +19,7 @@ building; --here pictures on this machine, nothing leased (an iPhone
 simulator made here, this Mac's screen, the emulator adb sees, this
 machine's Chrome).
 
---quick takes the same screens (the Playground's are few) and marks the
+--quick takes the same screens (Shaker's are few) and marks the
 runs `"scope": "quick"`, naming no release, so they never stand for one: a
 release is always proven by a full run.
 
@@ -33,7 +33,7 @@ Mac's rounded corners cut away, Linux's below GNOME's top bar and right of
 its dock).
 
 Each platform's pictures are a folder of the review store's snapshots,
-<dir>/review-<platform>-playground/manifest.json (AttilaTheFun/reviews'
+<dir>/review-<platform>-shaker/manifest.json (AttilaTheFun/reviews'
 MANIFEST.md). CI runs it (tools/ci/proof.sh), which writes those folders'
 pictures into the `proof` artifact in Reviews' format 2
 (tools/ci/proof_write.swift); only CI's proof counts. The launch
@@ -50,14 +50,14 @@ server whose simulators are its Mac's), an Android emulator, a slot of Shirework
  primary macOS VM (PROOF_MAC=vm: a macOS VM of its own), Linux and
 Windows VMs; the web in this machine's headless Chrome), released however
 the run ends. Stamp the build's version first, as CI does
-(tools/playground/stamp.py), and check the files out after.
+(tools/shaker/stamp.py), and check the files out after.
 """
 import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
 
-# The repository's root: the Playground's Bazel module.
+# The repository's root: Shaker's Bazel module.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-APP = {"name": "Playground", "bundle": "com.LoganShire.Playground"}
-# The Playground's screens: its opening screen, a project open, its code in
+APP = {"name": "Shaker", "bundle": "com.LoganShire.Shaker"}
+# Shaker's screens: its opening screen, a project open, its code in
 # the editor (SwiftUI's TextEditor on Android, the Apple apps' and the web
 # page's highlighted editors elsewhere), and two projects built on the
 # device and running (2048; the Pokédex, whose
@@ -66,13 +66,13 @@ APP = {"name": "Playground", "bundle": "com.LoganShire.Playground"}
 # it as it is, lowercase letters, digits, - and . alone, or Reviews finds
 # no picture of it in the previous release), its title, its environment
 # and how long it waits.
-PLAYGROUND_SHOTS = [
+SHAKER_SHOTS = [
     ("projects", "Projects", {}, "open"),
-    ("project", "A project (2048)", {"ISO_PLAYGROUND_OPEN_PROJECT": "2048"}, "open"),
-    ("editor", "A project's code in its editor (2048)", {"ISO_PLAYGROUND_EDIT_PROJECT": "2048"}, "open"),
-    ("game2048", "2048, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "2048"}, "run"),
-    ("pokedex", "The Pokédex, built here and running", {"ISO_PLAYGROUND_RUN_PROJECT": "Pokédex",
-                                                       "ISO_PLAYGROUND_CANNED_NETWORK": "1"}, "run"),
+    ("project", "A project (2048)", {"ISO_SHAKER_OPEN_PROJECT": "2048"}, "open"),
+    ("editor", "A project's code in its editor (2048)", {"ISO_SHAKER_EDIT_PROJECT": "2048"}, "open"),
+    ("game2048", "2048, built here and running", {"ISO_SHAKER_RUN_PROJECT": "2048"}, "run"),
+    ("pokedex", "The Pokédex, built here and running", {"ISO_SHAKER_RUN_PROJECT": "Pokédex",
+                                                       "ISO_SHAKER_CANNED_NETWORK": "1"}, "run"),
 ]
 
 # What the app is launched with, whatever the machine: UTC, so anything it
@@ -299,21 +299,21 @@ class Review:
         log(f"{name}: {len(items)} screens" + (f", MISSING {missing}" if missing else ""))
 
 
-def shoot_playground(review, platform, device, orientation, launcher, waits):
-    """The Playground's screens on one platform, into
-    review-<platform>-playground. `launcher(environment, wait, path)`
+def shoot_shaker(review, platform, device, orientation, launcher, waits):
+    """Shaker's screens on one platform, into
+    review-<platform>-shaker. `launcher(environment, wait, path)`
     launches the app afresh with `environment`, waits, and shoots `path`.
     `waits`: seconds after a launch: open (the app's opening screen or a
     project), run (a project built and running)."""
-    name = f"{platform}-playground"
+    name = f"{platform}-shaker"
     out = review.dir(name)
     shots = []
-    for slug, title, environment, kind in PLAYGROUND_SHOTS:
+    for slug, title, environment, kind in SHAKER_SHOTS:
         capture = f"{slug}.png"
         try:
             launcher(environment, waits[kind], os.path.join(out, capture))
         except Exception as error:
-            log(f"playground {slug}: {error}")
+            log(f"shaker {slug}: {error}")
         shots.append((title, capture))
     review.cell(name, device, orientation, shots)
 
@@ -327,8 +327,8 @@ def shoot_playground(review, platform, device, orientation, launcher, waits):
 
 def build_ios():
     # The compiler linked into the app (its staged embedded_toolchain).
-    return bazel_output("//apple/playground_ios_application:playground_ios_sim_application",
-                        "-c", "opt", "--ios_multi_cpus=sim_arm64", "--define", "iso_playground_embedded=1", suffix=".ipa")
+    return bazel_output("//apple/shaker_ios_application:shaker_ios_sim_application",
+                        "-c", "opt", "--ios_multi_cpus=sim_arm64", "--define", "iso_shaker_embedded=1", suffix=".ipa")
 
 
 def shireworks_api():
@@ -471,7 +471,7 @@ def ios(review, ipa):
             time.sleep(wait)
             steady_shot(simulator.screenshot, path)
 
-        shoot_playground(review, "ios", "iPhone (simulator)", "portrait", launcher, {"open": 5, "run": 25})
+        shoot_shaker(review, "ios", "iPhone (simulator)", "portrait", launcher, {"open": 5, "run": 25})
         simulator.terminate(APP["bundle"])
     finally:
         if env.get("here"):
@@ -486,7 +486,7 @@ def ios(review, ipa):
 # built here, copied in)
 
 def build_macos():
-    return bazel_output("//apple/playground_macos_application", "-c", "opt", suffix=".zip")
+    return bazel_output("//apple/shaker_macos_application", "-c", "opt", suffix=".zip")
 
 
 # What the Mac app is launched with, on a slot and a VM alike. Light, as
@@ -631,7 +631,7 @@ def macos_here(review, archive):
 
     version = sh(["sw_vers", "-productVersion"]).stdout.strip()
     try:
-        shoot_playground(review, "macos", f"Mac (macOS {version})", "landscape", launcher, {"open": 6, "run": 30})
+        shoot_shaker(review, "macos", f"Mac (macOS {version})", "landscape", launcher, {"open": 6, "run": 30})
     finally:
         stop()
 
@@ -645,7 +645,7 @@ def macos_slot(review, archive):
     The primary is shared and lives on, where a VM lease was fresh: what
     the app keeps goes to a home of the proof's own (CFFIXED_USER_HOME, which
     Foundation's home directory, Application Support and the defaults
-    follow), not the console user's, so the Playground's projects and
+    follow), not the console user's, so Shaker's projects and
     defaults start as on a fresh VM; and the scroll bars are set in the
     app's argument domain rather than the session's defaults."""
     env = lease("mac")
@@ -668,13 +668,13 @@ def macos_slot(review, archive):
                     process.kill()
                     process.wait()
 
-    work = f"/tmp/playground-proof-{slot}"
+    work = f"/tmp/shaker-proof-{slot}"
     home = f"{work}/home"
     name = APP["name"]
     try:
         apps = run("/bin/sh", "-c", 'printf %s "$HOME"').stdout.strip()
-        sh([SHIREWORKS, "put", slot, archive, "playground.zip"])
-        run("/bin/sh", "-c", 'rm -rf "$1.app" && /usr/bin/ditto -x -k playground.zip . && rm playground.zip', "unzip", name)
+        sh([SHIREWORKS, "put", slot, archive, "shaker.zip"])
+        run("/bin/sh", "-c", 'rm -rf "$1.app" && /usr/bin/ditto -x -k shaker.zip . && rm shaker.zip', "unzip", name)
         # The slot's user makes it; the console user's app writes in it.
         run("/bin/sh", "-c", 'rm -rf "$1" && mkdir -p "$1/home" && chmod 777 "$1" "$1/home"', "work", work)
         logs = tempfile.mkdtemp(prefix="proof-macos-")
@@ -696,7 +696,7 @@ def macos_slot(review, archive):
             command = [SHIREWORKS, "run", slot, "--gui", *(f"--env={k}={v}" for k, v in variables.items()), "--",
                        "/bin/sh", "-c", SLOT_LAUNCH, "launch", f"{apps}/{name}.app",
                        *MAC_ARGUMENTS, "-AppleShowScrollBars", "WhenScrolling", "-ApplePersistenceIgnoreState", "YES"]
-            output = open(os.path.join(logs, "playground.log"), "ab")
+            output = open(os.path.join(logs, "shaker.log"), "ab")
             process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             running.append(process)
             # Its window once the GUI turn is the slot's (another slot's run
@@ -713,7 +713,7 @@ def macos_slot(review, archive):
             time.sleep(wait)
             shoot(path)
 
-        shoot_playground(review, "macos", "Mac (macOS 27 VM)", "landscape", launcher, {"open": 6, "run": 30})
+        shoot_shaker(review, "macos", "Mac (macOS 27 VM)", "landscape", launcher, {"open": 6, "run": 30})
     finally:
         stop()
         # The proof's folder outlives the slot (it's the primary's /tmp, not
@@ -728,8 +728,8 @@ def macos_vm(review, archive):
     env = lease("macos")
     name = APP["name"]
     try:
-        scp(env, archive, "/tmp/playground.zip")
-        ssh(env, f"cd /tmp && rm -rf {name}.app && ditto -x -k playground.zip .")
+        scp(env, archive, "/tmp/shaker.zip")
+        ssh(env, f"cd /tmp && rm -rf {name}.app && ditto -x -k shaker.zip .")
         # The app's window, where the screenshot is cropped to (window_rect.swift).
         helper = os.path.join(tempfile.mkdtemp(prefix="proof-macos-"), "window_rect")
         sh(["swiftc", "-O", "-target", "arm64-apple-macos14", os.path.join(ROOT, "tools", "proof", "window_rect.swift"), "-o", helper])
@@ -761,7 +761,7 @@ def macos_vm(review, archive):
             time.sleep(wait)
             shoot(path)
 
-        shoot_playground(review, "macos", "Mac (macOS 27 VM)", "landscape", launcher, {"open": 6, "run": 30})
+        shoot_shaker(review, "macos", "Mac (macOS 27 VM)", "landscape", launcher, {"open": 6, "run": 30})
         ssh(env, f"pkill -x {name}", check=False)
     finally:
         release(env)
@@ -774,7 +774,7 @@ def build_android(abi=None):
     emulator, once the compiler it carries has an x86_64 build: it is
     arm64's alone today)."""
     flags = ["-c", "opt"] + ([f"--android_platforms=@rules_android//:{abi}"] if abi else [])
-    return bazel_output("//android/playground_android_application:playground_android_application_apk", *flags, suffix="_apk.apk")
+    return bazel_output("//android/shaker_android_application:shaker_android_application_apk", *flags, suffix="_apk.apk")
 
 
 def android(review, apk):
@@ -829,7 +829,7 @@ def android(review, apk):
             image.crop((0, status_bar, image.width, image.height)).save(path)
         # The first launch after an install shows the splash a while longer.
         launcher({}, 8, os.path.join(tempfile.mkdtemp(), "warm.png"))
-        shoot_playground(review, "android", "Android phone (emulator)", "portrait", launcher, {"open": 6, "run": 30})
+        shoot_shaker(review, "android", "Android phone (emulator)", "portrait", launcher, {"open": 6, "run": 30})
         sh(adb + ["shell", "am", "force-stop", bundle], check=False)
     finally:
         release(env)
@@ -838,11 +838,11 @@ def android(review, apk):
 # --- The web (this machine's headless Chrome, the optimized site served here)
 
 def build_web(toolchain):
-    """The Playground's whole site (the splash page and the Playground under
+    """Shaker's whole site (the splash page and the Shaker under
     app/), with the in-browser compiler staged from `toolchain`
     (package_site.sh)."""
     work = tempfile.mkdtemp(prefix="proof-web-")
-    sh([os.path.join(ROOT, "tools", "playground", "package_site.sh"), "--toolchain-from", toolchain,
+    sh([os.path.join(ROOT, "tools", "shaker", "package_site.sh"), "--toolchain-from", toolchain,
         "--out", os.path.join(work, "site.tar.gz")])
     os.makedirs(os.path.join(work, "site"))
     sh(["tar", "-xzf", os.path.join(work, "site.tar.gz"), "-C", os.path.join(work, "site")])
@@ -855,7 +855,7 @@ def web(review, site):
                               cwd=site, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cdp = os.path.join(ROOT, "tools", "testing", "cdp.py")
     # Chrome's profile is the run's own: a page's stored state outlasted the
-    # run that made it in a shared one (the Playground opened on the project
+    # run that made it in a shared one (the Shaker opened on the project
     # the last run's 2048 shot had chosen).
     profile = tempfile.mkdtemp(prefix="proof-chrome-")
     # Light, whatever this machine's appearance is (Chrome follows it).
@@ -881,7 +881,7 @@ def web(review, site):
         # before the shots.
         launcher({}, 15, os.path.join(tempfile.mkdtemp(), "warm.png"))
         # A run fetches and starts the in-browser compiler first.
-        shoot_playground(review, "web", "Chrome (desktop width)", "landscape", launcher, {"open": 8, "run": 75})
+        shoot_shaker(review, "web", "Chrome (desktop width)", "landscape", launcher, {"open": 8, "run": 75})
     finally:
         server.terminate()
         shutil.rmtree(profile, ignore_errors=True)
@@ -890,24 +890,24 @@ def web(review, site):
 # --- Linux (packaged in a Linux container by tools/ci/proof.sh, run on a leased VM)
 
 def build_linux(packaged):
-    """The app packaged already: `<packaged>/playground-linux.tgz` (CI's,
+    """The app packaged already: `<packaged>/shaker-linux.tgz` (CI's,
     from a container: tools/ci/proof.sh, when PROOF_PLATFORMS names linux)."""
     if not packaged:
         raise SystemExit("proof: Linux needs --linux-packages (the app packaged in a Linux container, as tools/ci/proof.sh does)")
-    return os.path.join(packaged, "playground-linux.tgz")
+    return os.path.join(packaged, "shaker-linux.tgz")
 
 
 def linux(review, package):
     env = lease("linux", "--config=dev")
     try:
-        scp(env, package, "/tmp/playground-linux.tgz")
-        ssh(env, "cd /tmp && tar -xzf playground-linux.tgz")
+        scp(env, package, "/tmp/shaker-linux.tgz")
+        ssh(env, "cd /tmp && tar -xzf shaker-linux.tgz")
         ssh(env, "sudo apt-get install -y -q libsdl2-2.0-0 libsdl2-ttf-2.0-0 libwebkit2gtk-4.1-0 libgtk-3-0t64 libcurl4t64 >/dev/null")
         # The window maximized (ISO_WINDOW_MAXIMIZED, the Linux host's): at
         # its own 1100x720 it sat small in the VM's 1920x1080 desktop, which
         # the crop below kept around it.
         session = "XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 ISO_WINDOW_MAXIMIZED=1"
-        kill = "for p in $(pgrep -x playground) $(pgrep -x playground_wasm); do kill $p; done"
+        kill = "for p in $(pgrep -x shaker) $(pgrep -x shaker_wasm); do kill $p; done"
 
         def shoot(path):
             machine_shot(env, path)
@@ -920,11 +920,11 @@ def linux(review, package):
         def launcher(environment, wait, path):
             ssh(env, f"{kill}; sleep 1", check=False)
             assignments = " ".join(f"{k}={shlex.quote(v)}" for k, v in environment.items())
-            ssh(env, f"cd /tmp && ({session} {assignments} nohup /tmp/playground-linux/run.sh >/tmp/playground.log 2>&1 &)")
+            ssh(env, f"cd /tmp && ({session} {assignments} nohup /tmp/shaker-linux/run.sh >/tmp/shaker.log 2>&1 &)")
             time.sleep(wait)
             shoot(path)
 
-        shoot_playground(review, "linux", "Ubuntu 26.04 (VM, llvmpipe)", "landscape", launcher, {"open": 8, "run": 50})
+        shoot_shaker(review, "linux", "Ubuntu 26.04 (VM, llvmpipe)", "landscape", launcher, {"open": 8, "run": 50})
         ssh(env, kill, check=False)
     finally:
         release(env)
@@ -933,45 +933,45 @@ def linux(review, package):
 # --- Windows (built and run on a leased VM with the Swift build layer)
 
 def build_windows():
-    """What the Windows VM takes from here: the Playground SDK and the wasm
+    """What the Windows VM takes from here: the Shaker SDK and the wasm
     SDK's sysroot and static stdlib (platform-independent files; the VM's
     own Swift toolchain gives the frontend and wasm-ld), and this checkout."""
     work = tempfile.mkdtemp(prefix="proof-windows-")
-    sdk = bazel_output("//apple/playground_ios_application:playground_sdk", "-c", "opt")
+    sdk = bazel_output("//apple/shaker_ios_application:shaker_sdk", "-c", "opt")
     toolchain = bazel_output("//shared/compiler:toolchain", "-c", "opt")
     environment = dict(os.environ, COPYFILE_DISABLE="1")
-    sh(["tar", "--no-xattrs", "-czhf", os.path.join(work, "playground_sdk.tgz"), "-C", os.path.dirname(sdk), os.path.basename(sdk)], env=environment)
-    sh(["tar", "--no-xattrs", "-czhf", os.path.join(work, "wasm_data.tgz"), "-C", os.path.join(toolchain, "playground_toolchain"), "data"], env=environment)
-    source = os.path.join(work, "playground-src.tgz")
+    sh(["tar", "--no-xattrs", "-czhf", os.path.join(work, "shaker_sdk.tgz"), "-C", os.path.dirname(sdk), os.path.basename(sdk)], env=environment)
+    sh(["tar", "--no-xattrs", "-czhf", os.path.join(work, "wasm_data.tgz"), "-C", os.path.join(toolchain, "shaker_toolchain"), "data"], env=environment)
+    source = os.path.join(work, "shaker-src.tgz")
     sh(f"git ls-files -co --exclude-standard -z | tar --no-xattrs -czf {shlex.quote(source)} --null -T -", env=environment)
-    return {"sdk": os.path.join(work, "playground_sdk.tgz"), "data": os.path.join(work, "wasm_data.tgz"), "source": source}
+    return {"sdk": os.path.join(work, "shaker_sdk.tgz"), "data": os.path.join(work, "wasm_data.tgz"), "source": source}
 
 
-# PowerShell, with $bin the module's bazel-bin: the app in C:\proof\playground
+# PowerShell, with $bin the module's bazel-bin: the app in C:\proof\shaker
 # as it would ship: its executables with the DLLs their runfiles name beside
 # them, version.txt, and the compiler beside the app: the VM's Swift
 # toolchain's frontend, wasm-ld, macro plugin server and plugins with the
 # DLLs they load (Windows' toolchain keeps them all in usr\bin), the wasm
-# SDK's data and the Playground SDK from the build machine.
+# SDK's data and the Shaker SDK from the build machine.
 def windows_package(version):
-    executables = ["playground.exe", "playground_wasm_loader.exe"]
+    executables = ["shaker.exe", "shaker_wasm_loader.exe"]
     return "; ".join([
-        "$out = \"$bin\\windows\\playground_windows_application\"; $app = 'C:\\proof\\playground'",
+        "$out = \"$bin\\windows\\shaker_windows_application\"; $app = 'C:\\proof\\shaker'",
         "Remove-Item -Recurse -Force $app -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $app | Out-Null",
         "Copy-Item " + ", ".join(f"\"$out\\{e}\"" for e in executables) + " $app",
         "foreach ($m in " + ", ".join(f"'{e}'" for e in executables) + ") { Get-Content \"$out\\$m.runfiles_manifest\" | "
         "ForEach-Object { $real = $_.Substring($_.IndexOf(' ') + 1); if ($real.EndsWith('.dll')) { Copy-Item $real $app -Force } } }",
         f"Set-Content \"$app\\version.txt\" '{version}'",
         "$tc = (Get-ChildItem \"$env:LOCALAPPDATA\\Programs\\Swift\\Toolchains\" | Select-Object -First 1).FullName + '\\usr\\bin'",
-        "New-Item -ItemType Directory -Force \"$app\\playground_toolchain\\usr\\bin\" | Out-Null",
-        "Copy-Item \"$tc\\swift-frontend.exe\", \"$tc\\wasm-ld.exe\", \"$tc\\*.dll\" \"$app\\playground_toolchain\\usr\\bin\"",
-        "tar -xzf C:\\Users\\runner\\wasm_data.tgz -C \"$app\\playground_toolchain\"",
-        "tar -xzf C:\\Users\\runner\\playground_sdk.tgz -C $app",
+        "New-Item -ItemType Directory -Force \"$app\\shaker_toolchain\\usr\\bin\" | Out-Null",
+        "Copy-Item \"$tc\\swift-frontend.exe\", \"$tc\\wasm-ld.exe\", \"$tc\\*.dll\" \"$app\\shaker_toolchain\\usr\\bin\"",
+        "tar -xzf C:\\Users\\runner\\wasm_data.tgz -C \"$app\\shaker_toolchain\"",
+        "tar -xzf C:\\Users\\runner\\shaker_sdk.tgz -C $app",
         # Its projects start from the templates (a VM that ran an earlier
         # build keeps that build's in Application Support). Guarded: on a
         # fresh VM there is none, and a failed Remove-Item, silent or not, as
         # the last command fails the whole step.
-        "if (Test-Path \"$env:LOCALAPPDATA\\playground\") { Remove-Item -Recurse -Force \"$env:LOCALAPPDATA\\playground\" }",
+        "if (Test-Path \"$env:LOCALAPPDATA\\shaker\") { Remove-Item -Recurse -Force \"$env:LOCALAPPDATA\\shaker\" }",
     ])
 
 
@@ -985,12 +985,12 @@ def windows(review, builds):
         # it from isomer's tools/ci/shireworks/windows-swift.ps1; older ones don't).
         ps("if (-not (Test-Path 'C:\\Program Files\\Python312-arm64\\python.exe')) { winget install --id Python.Python.3.12 --silent --scope machine "
            "--accept-package-agreements --accept-source-agreements | Out-Null }; "
-           "Remove-Item -Recurse -Force C:\\playground-src -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force C:\\playground-src | Out-Null; "
-           "tar -xzf C:\\Users\\runner\\playground-src.tgz -C C:\\playground-src")
+           "Remove-Item -Recurse -Force C:\\shaker-src -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force C:\\shaker-src | Out-Null; "
+           "tar -xzf C:\\Users\\runner\\shaker-src.tgz -C C:\\shaker-src")
         # The checkout mirrored into the workspace Bazel built before (its
         # output base keyed by the path, so builds stay warm): files this
         # commit deleted go too, Bazel's convenience junctions are left alone.
-        ps("robocopy C:\\playground-src C:\\playground /MIR /XJ /XD bazel-* /NFL /NDL /NJH /NJS /NP | Out-Null; "
+        ps("robocopy C:\\shaker-src C:\\shaker /MIR /XJ /XD bazel-* /NFL /NDL /NJH /NJS /NP | Out-Null; "
            "if ($LASTEXITCODE -ge 8) { exit 1 } else { exit 0 }")
         # Bazel in MSVC's environment (SwiftPM finds link.exe there) with Git's
         # bash for genrules, and Git's find, cp and od ahead of Windows' find
@@ -1005,7 +1005,7 @@ def windows(review, builds):
             'call "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvarsall.bat" arm64 >nul',
             'set "BAZEL_SH=C:\\Program Files\\Git\\bin\\bash.exe"',
             'set "PATH=%PATH:C:\\WINDOWS\\system32;=C:\\Program Files\\Git\\usr\\bin;C:\\WINDOWS\\system32;%"',
-            "cd /d C:\\playground",
+            "cd /d C:\\shaker",
             # The command, then its arguments.
             "set command=%1",
             "shift",
@@ -1014,12 +1014,12 @@ def windows(review, builds):
             f"bazel --output_user_root=C:/b %command% {repo_env} %1 %2 %3 %4 %5 %6 %7 %8 %9",
         ]) + "\r\n")
         scp(env, build, "C:/Users/runner/build.cmd")
-        ps("cmd /c C:\\Users\\runner\\build.cmd build -c opt //windows/playground_windows_application:playground "
-           "//windows/playground_windows_application:playground_wasm_loader")
+        ps("cmd /c C:\\Users\\runner\\build.cmd build -c opt //windows/shaker_windows_application:shaker "
+           "//windows/shaker_windows_application:shaker_wasm_loader")
         ps("$bin = (cmd /c C:\\Users\\runner\\build.cmd info -c opt bazel-bin 2>$null | Select-Object -Last 1); "
            + windows_package(review.version))
 
-        stop = "Stop-Process -Name playground,playground_wasm_loader -ErrorAction SilentlyContinue"
+        stop = "Stop-Process -Name shaker,shaker_wasm_loader -ErrorAction SilentlyContinue"
         scripts = tempfile.mkdtemp(prefix="proof-windows-run-")
 
         def powershell_string(value):
@@ -1053,8 +1053,8 @@ def windows(review, builds):
 
         def window_box():
             ps("if (Test-Path C:\\proof\\rect.txt) { Remove-Item C:\\proof\\rect.txt }; "
-               "schtasks /create /f /tn PlaygroundProofRect /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\proof\\rect.ps1' "
-               "/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn PlaygroundProofRect | Out-Null", check=False)
+               "schtasks /create /f /tn ShakerProofRect /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\proof\\rect.ps1' "
+               "/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn ShakerProofRect | Out-Null", check=False)
             for _ in range(10):
                 time.sleep(1)
                 found = ssh(env, "if (Test-Path C:\\proof\\rect.txt) { Get-Content C:\\proof\\rect.txt }", check=False).stdout.split()
@@ -1068,13 +1068,13 @@ def windows(review, builds):
             # environment and starts the app.
             script = os.path.join(scripts, "run.ps1")
             open(script, "w").write("\r\n".join(
-                ["Set-Location C:\\proof\\playground"]
+                ["Set-Location C:\\proof\\shaker"]
                 + [f"$env:{k} = {powershell_string(v)}" for k, v in environment.items()]
-                + ["Start-Process .\\playground.exe"]) + "\r\n")
+                + ["Start-Process .\\shaker.exe"]) + "\r\n")
             scp(env, script, "C:/proof/run.ps1")
             ps(f"{stop}; "
-               "schtasks /create /f /tn PlaygroundProof /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\proof\\run.ps1' "
-               "/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn PlaygroundProof | Out-Null")
+               "schtasks /create /f /tn ShakerProof /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\proof\\run.ps1' "
+               "/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn ShakerProof | Out-Null")
             time.sleep(wait)
             shoot(path)
 
@@ -1089,7 +1089,7 @@ def windows(review, builds):
 
         # The first launch after packaging is scanned by Windows first: longer.
         launcher({}, 30, os.path.join(tempfile.mkdtemp(), "warm.png"))
-        shoot_playground(review, "windows", "Windows 11 (VM, ARM64)", "landscape", launcher, {"open": 12, "run": 60})
+        shoot_shaker(review, "windows", "Windows 11 (VM, ARM64)", "landscape", launcher, {"open": 12, "run": 60})
         ps(stop, check=False)
     finally:
         release(env)
@@ -1102,24 +1102,24 @@ PLATFORMS = {
 
 
 def keep(built, folder):
-    """--build-to: a platform's build copied into `folder`: playground.<ipa|zip|apk>,
-    or playground/ (a web site), for a run elsewhere to take --from.
+    """--build-to: a platform's build copied into `folder`: shaker.<ipa|zip|apk>,
+    or shaker/ (a web site), for a run elsewhere to take --from.
     (Windows' build is its VM's, and Linux's a package already: neither is
     kept so.)"""
     os.makedirs(folder, exist_ok=True)
     if os.path.isdir(built):
-        shutil.copytree(built, os.path.join(folder, "playground"), dirs_exist_ok=True)
+        shutil.copytree(built, os.path.join(folder, "shaker"), dirs_exist_ok=True)
     else:
-        shutil.copyfile(built, os.path.join(folder, "playground" + os.path.splitext(built)[1]))
-    log(f"kept the Playground in {folder}")
+        shutil.copyfile(built, os.path.join(folder, "shaker" + os.path.splitext(built)[1]))
+    log(f"kept Shaker in {folder}")
 
 
 def kept(folder):
     """--from: what --build-to kept in `folder`."""
     for entry in sorted(os.listdir(folder)):
-        if os.path.splitext(entry)[0] == "playground":
+        if os.path.splitext(entry)[0] == "shaker":
             return os.path.join(folder, entry)
-    raise SystemExit(f"proof: no Playground in {folder}")
+    raise SystemExit(f"proof: no Shaker in {folder}")
 
 
 def main():
@@ -1132,9 +1132,9 @@ def main():
     parser.add_argument("--quick", action="store_true",
                         help="mark the runs a quick proof's, which never stands for a release (the screens are the same)")
     parser.add_argument("--web-toolchain", default=None,
-                        help="a staged in-browser compiler (an earlier site's app/toolchain) for the web Playground")
+                        help="a staged in-browser compiler (an earlier site's app/toolchain) for the web Shaker")
     parser.add_argument("--linux-packages", default=None,
-                        help="the Linux app packaged already (<dir>/playground-linux.tgz): CI's, from a container")
+                        help="the Linux app packaged already (<dir>/shaker-linux.tgz): CI's, from a container")
     parser.add_argument("--held", action="append", default=[], metavar="PLATFORM=FILE",
                         help="a lease you hold, its `shireworks.sh lease` output in FILE: used, not released")
     parser.add_argument("--here", action="store_true",
@@ -1148,7 +1148,7 @@ def main():
     HERE = args.here
     held.update(item.split("=", 1) for item in args.held)
     version = args.version or re.search(r'version_name = "([^"]+)"', open(os.path.join(
-        ROOT, "android/playground_android_application/BUILD.bazel")).read()).group(1)
+        ROOT, "android/shaker_android_application/BUILD.bazel")).read()).group(1)
     review = Review(args.review, args.commit, version, quick=args.quick)
     log(f"{version} at {args.commit[:10]}: platforms {', '.join(args.platforms)}")
 

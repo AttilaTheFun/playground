@@ -1,4 +1,4 @@
-// Where the Playground's platforms differ, all in one place: the rest of the
+// Where Shaker's platforms differ, all in one place: the rest of the
 // shared app has no `#if`. Two kinds of difference are here:
 //
 // - Apple's own SwiftUI differs between the iPhone and the Mac (no full-screen
@@ -6,7 +6,7 @@
 //   window, and it can't be shaken);
 // - Isomer's SwiftUI has host views Apple's doesn't (`PlatformViewRepresentable`:
 //   the web page's code editor and run surface), which the Apple apps' hosts
-//   provide themselves (PlaygroundSurfaces), and a detail column that gets its
+//   provide themselves (ShakerSurfaces), and a detail column that gets its
 //   bar only inside a stack.
 
 import Foundation
@@ -124,7 +124,7 @@ struct Barred<Content: View>: View {
 
 /// A line for the tests' log readers: the unified log on Apple platforms
 /// (where `print` is not kept), standard output elsewhere.
-func playgroundLog(_ line: String) {
+func shakerLog(_ line: String) {
     #if os(iOS) || os(macOS)
     NSLog("%@", line)
     #else
@@ -132,7 +132,7 @@ func playgroundLog(_ line: String) {
     #endif
 }
 
-/// The code editor when the host has none of its own (PlaygroundSurfaces):
+/// The code editor when the host has none of its own (ShakerSurfaces):
 /// the page's highlighted one (a host view: `codeeditor` in the renderer),
 /// a monospaced TextEditor everywhere else (Android's draws the app's font
 /// since isomer 0.69).

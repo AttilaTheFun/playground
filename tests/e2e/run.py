@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end tests of the Playground apps: what a reader does, on an emulator
+"""End-to-end tests of the Shaker apps: what a reader does, on an emulator
 and a simulator, against the builds that get installed.
 
   tests/e2e/run.py [android] [ios]        (both when none is named)
@@ -33,7 +33,7 @@ ios      Builds the simulator app (the embedded compiler when it is staged),
          app compiles it in-process, and the page opens in the app's web-run
          sheet (a WKWebView, as on the phone) and must show the project; then the
          template check, on projects from before the store kept hashes; then
-         compiles every project with the app's compiler (ISO_PLAYGROUND_AUTORUN
+         compiles every project with the app's compiler (ISO_SHAKER_AUTORUN
          =all; the host toolchain, as the simulator has no embedded one).
          Then runs the Counter under both of the iPhone's engines
          (WasmKit, and WebKit's JIT in a web view out of sight: Settings'
@@ -51,30 +51,30 @@ anything failed.
   tests/e2e/run.py [android] [ios] --review <dir> [--commit <sha>]
 
 also writes the run as proof for the review store (reviews/MANIFEST.md, app
-"Playground", the version the apps show): first each app's screens in
+"Shaker", the version the apps show): first each app's screens in
 portrait and in landscape (`<platform>-<orientation>`, snapshots), then each
 road of the run recorded, with its last screen (`<platform>-e2e-portrait`, a
 UI test; a web road's screen is the page as headless Chrome showed it).
 """
 import argparse, json, os, re, shlex, shutil, signal, subprocess, sys, time
 
-# The Playground: this repository, its Bazel module (Bazel's output paths
+# Shaker: this repository, its Bazel module (Bazel's output paths
 # are under it).
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WORKSPACE = ROOT
-# An isomer checkout: its examples' XCUITest driver, and the Playground's
-# history before 0.35 (tools/playground/template_history.py). ISOMER, else
+# An isomer checkout: its examples' XCUITest driver, and Shaker's
+# history before 0.35 (tools/shaker/template_history.py). ISOMER, else
 # isomer beside this checkout.
 ISOMER = os.environ.get("ISOMER", os.path.join(os.path.dirname(ROOT), "isomer"))
-ANDROID_PACKAGE = "com.LoganShire.Playground"
-IOS_BUNDLE = "com.LoganShire.Playground"
+ANDROID_PACKAGE = "com.LoganShire.Shaker"
+IOS_BUNDLE = "com.LoganShire.Shaker"
 SIMULATOR_TYPE = "iPhone"
 BOARD = "Swipe the board to merge tiles."
 # The web/Android templates (WebTemplate.all) and what each one's page shows
 # first; the iOS app seeds the same but "This website".
 TEMPLATES = {"Counter": "Tapped 0 times", "Living Typography": "Pause", "2048": BOARD, "Hacker News": "Hacker News", "Meme Creator": "Meme Creator",
              "Pokédex": "Pokédex", "Date Planner": "Date Planner", "Map Explorer": "Map", "Floating Menu": "Floating Menu",
-             "This website": "Open Playground"}
+             "This website": "Open Shaker"}
 
 failures = []
 proof = None
@@ -147,7 +147,7 @@ class Proof:
     def __init__(self, folder, commit):
         self.folder, self.commit = folder, commit
         self.version = (re.search(r'version_name = "([^"]+)"',
-                                  open(os.path.join(ROOT, "android/playground_android_application/BUILD.bazel")).read()) or [None, "?"])[1]
+                                  open(os.path.join(ROOT, "android/shaker_android_application/BUILD.bazel")).read()) or [None, "?"])[1]
         self.current = None
 
     def platform(self, name, device, shoot, record):
@@ -159,7 +159,7 @@ class Proof:
 
     def manifest(self, folder, kind, target, orientation, items):
         out = os.path.join(self.folder, folder)
-        json.dump({"schema": 1, "app": "Playground", "version": self.version, "release": self.version,
+        json.dump({"schema": 1, "app": "Shaker", "version": self.version, "release": self.version,
                    "commit": self.commit, "kind": kind, "target": target, "device": self.device,
                    "orientation": orientation, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                    "items": items}, open(os.path.join(out, "manifest.json"), "w"), indent=1)
@@ -192,7 +192,7 @@ class Proof:
 
     def page_shot(self):
         """Where a road's web page is shot: its screen, instead of the device's."""
-        if not self.current: return "/tmp/playground-e2e-page.png"
+        if not self.current: return "/tmp/shaker-e2e-page.png"
         self.current["shot"] = True
         return os.path.join(self.current["folder"], f"{self.current['slug']}.png")
 
@@ -220,7 +220,7 @@ def android():
     # directory's.
     host = "darwin" if sys.platform == "darwin" else "linux"
     adb = sh(f"find -L \"$(bazel info output_base)/external\" -maxdepth 4 -path '*androidsdk_{host}*platform-tools*' -name adb -type f | head -1").stdout.strip()
-    apk = bazel_output("//android/playground_android_application:playground_android_application_apk", "-c", "opt", suffix="_apk.apk")
+    apk = bazel_output("//android/shaker_android_application:shaker_android_application_apk", "-c", "opt", suffix="_apk.apk")
     # A test phone when ANDROID_SERIAL names one (with ADB_SERVER_SOCKET when
     # its adb server is not this Mac's), else this Mac's emulator.
     serial = os.environ.get("ANDROID_SERIAL")
@@ -263,8 +263,8 @@ def android():
         def bounds(attribute, value, tries=20):
             """The centre of the node whose text / content-desc is `value`."""
             for _ in range(tries):
-                sh(a + ["shell", "uiautomator", "dump", "/sdcard/playground-e2e.xml"], check_status=False)
-                dump = sh(a + ["shell", "cat", "/sdcard/playground-e2e.xml"], check_status=False).stdout
+                sh(a + ["shell", "uiautomator", "dump", "/sdcard/shaker-e2e.xml"], check_status=False)
+                dump = sh(a + ["shell", "cat", "/sdcard/shaker-e2e.xml"], check_status=False).stdout
                 found = re.search(rf'{attribute}="{re.escape(value)}"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', dump)
                 if found:
                     x1, y1, x2, y2 = map(int, found.groups())
@@ -280,11 +280,11 @@ def android():
         def evidence(label):
             """What the device showed when a check failed: its screen and the
             log lines of the app, its engine and the runtime."""
-            shot = f"/tmp/playground-e2e-{label}.png"
+            shot = f"/tmp/shaker-e2e-{label}.png"
             with open(shot, "wb") as f:
                 subprocess.run(a + ["exec-out", "screencap", "-p"], stdout=f, check=False)
             lines = [l for l in sh(a + ["logcat", "-d"], check_status=False).stdout.splitlines()
-                     if re.search(r"wasm|Fatal|AndroidRuntime|playground|Isomer|ANR|lowmemorykiller", l, re.I)]
+                     if re.search(r"wasm|Fatal|AndroidRuntime|shaker|Isomer|ANR|lowmemorykiller", l, re.I)]
             log(f"      evidence: {shot}")
             for line in lines[-25:]:
                 log(f"      | {line[:220]}")
@@ -303,15 +303,15 @@ def android():
             def record(path):
                 # Android's own recorder stops itself after 180 s; a longer
                 # road keeps its first three minutes.
-                process = subprocess.Popen(a + ["shell", "screenrecord", "--time-limit", "180", "/sdcard/playground-e2e.mp4"],
+                process = subprocess.Popen(a + ["shell", "screenrecord", "--time-limit", "180", "/sdcard/shaker-e2e.mp4"],
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 def stop():
                     sh(a + ["shell", "pkill", "-INT", "screenrecord"], check_status=False)
                     try: process.wait(timeout=15)
                     except subprocess.TimeoutExpired: process.kill()
                     time.sleep(1)
-                    sh(a + ["pull", "/sdcard/playground-e2e.mp4", path], check_status=False)
-                    sh(a + ["shell", "rm", "-f", "/sdcard/playground-e2e.mp4"], check_status=False)
+                    sh(a + ["pull", "/sdcard/shaker-e2e.mp4", path], check_status=False)
+                    sh(a + ["shell", "rm", "-f", "/sdcard/shaker-e2e.mp4"], check_status=False)
                     playable(path)
                 return stop
             def rotate(orientation):
@@ -321,7 +321,7 @@ def android():
             def show(steps):
                 sh(a + ["shell", "am", "force-stop", ANDROID_PACKAGE])
                 launch()
-                bounds("text", "Playground")
+                bounds("text", "Shaker")
                 for kind, value in steps:
                     if kind == "sleep": time.sleep(value)
                     elif not tap(kind, value): log(f"      proof: no {value} to tap")
@@ -406,7 +406,7 @@ def android():
         if not emulator:
             log("      the template check writes as root: emulator only, skipped on " + serial)
             return
-        sys.path.insert(0, os.path.join(ROOT, "tools", "playground"))
+        sys.path.insert(0, os.path.join(ROOT, "tools", "shaker"))
         import template_history
         shipped = template_history.history(ISOMER)
         # `adb root` restarts adbd, and a recording with it: the last road
@@ -415,12 +415,12 @@ def android():
         sh(a + ["shell", "am", "force-stop", ANDROID_PACKAGE])
         sh(a + ["root"]); sh(a + ["wait-for-device"])
         road("templates out of the box")
-        home = f"/data/data/{ANDROID_PACKAGE}/files/Library/Application Support/playground"
+        home = f"/data/data/{ANDROID_PACKAGE}/files/Library/Application Support/shaker"
         read = lambda path: sh(a + ["exec-out", f"cat '{home}/{path}'"], check_status=False).stdout
         def write(path, text):
-            with open("/tmp/playground-e2e-source.swift", "w") as file: file.write(text)
-            sh(a + ["push", "/tmp/playground-e2e-source.swift", "/data/local/tmp/playground-e2e-source.swift"])
-            sh(a + ["shell", f"cat /data/local/tmp/playground-e2e-source.swift > '{home}/{path}'"])
+            with open("/tmp/shaker-e2e-source.swift", "w") as file: file.write(text)
+            sh(a + ["push", "/tmp/shaker-e2e-source.swift", "/data/local/tmp/shaker-e2e-source.swift"])
+            sh(a + ["shell", f"cat /data/local/tmp/shaker-e2e-source.swift > '{home}/{path}'"])
         ids = {p["name"]: p["id"] for p in json.loads(read("projects.json") or "{}").get("projects", [])}
         if check("2048" in ids and "Counter" in ids, "android: the 2048 and Counter projects are on disk", str(ids)):
             fresh = read(f"{ids['2048']}/App.swift")
@@ -432,7 +432,7 @@ def android():
             write(f"{ids['Counter']}/App.swift", edited)
             check(read(f"{ids['2048']}/App.swift") == older[-1], "android: an older 2048 is written over this build's")
             launch()
-            check(bounds("text", "2048") is not None, "android: the Playground launches over the older projects")
+            check(bounds("text", "2048") is not None, "android: the Shaker launches over the older projects")
             check(read(f"{ids['2048']}/App.swift") == fresh,
                   f"android: an untouched 2048 from an earlier build ({len(older)} older versions) takes this build's template")
             check(read(f"{ids['Counter']}/App.swift") == edited, "android: an edited Counter keeps its source")
@@ -451,11 +451,11 @@ def ios():
         check(False, f"ios: Isomer's XCUITest driver ({probe}/tests/safari_probe; set ISOMER)")
         return
     flags = ["--ios_multi_cpus=sim_arm64", "-c", "opt"]
-    if os.path.isdir(os.path.join(ROOT, "apple/playground_ios_application/embedded_toolchain/iphonesimulator/lib")):
-        flags.append("--define=iso_playground_embedded=1")
+    if os.path.isdir(os.path.join(ROOT, "apple/shaker_ios_application/embedded_toolchain/iphonesimulator/lib")):
+        flags.append("--define=iso_shaker_embedded=1")
     # The simulator-only app: no provisioning profile, so it builds where no
     # team is set (a leased VM, CI) as on a Mac with one.
-    ipa = bazel_output("//apple/playground_ios_application:playground_ios_sim_application", *flags, suffix=".ipa")
+    ipa = bazel_output("//apple/shaker_ios_application:shaker_ios_sim_application", *flags, suffix=".ipa")
     # A simulator of Shireworks' (the server is this Mac: simctl reaches it),
     # or, with E2E_IOS=local, one made here (a leased macOS VM running this
     # test: the MacBook itself builds nothing), deleted at the end.
@@ -464,7 +464,7 @@ def ios():
         # E2E_IOS_DEVICE: another phone's size (an iPhone 15 Pro's 393 points
         # wide against the 17's 402).
         device = os.environ.get("E2E_IOS_DEVICE", "iPhone 17")
-        udid = sh(["xcrun", "simctl", "create", "playground-e2e", device, runtime]).stdout.strip()
+        udid = sh(["xcrun", "simctl", "create", "shaker-e2e", device, runtime]).stdout.strip()
         log(f"ios: a simulator of its own, {device}")
         sh(["xcrun", "simctl", "boot", udid])
         made_here.append(udid)
@@ -479,8 +479,8 @@ def ios():
     folder = "/private/tmp/safari_probe"
     driver = None
     try:
-        sh(f"rm -rf /tmp/playground-e2e-app && mkdir /tmp/playground-e2e-app && unzip -oq '{ipa}' -d /tmp/playground-e2e-app")
-        app = sh("find /tmp/playground-e2e-app/Payload -maxdepth 1 -name '*.app' | head -1").stdout.strip()
+        sh(f"rm -rf /tmp/shaker-e2e-app && mkdir /tmp/shaker-e2e-app && unzip -oq '{ipa}' -d /tmp/shaker-e2e-app")
+        app = sh("find /tmp/shaker-e2e-app/Payload -maxdepth 1 -name '*.app' | head -1").stdout.strip()
         sh(["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], check_status=False)
         sh(["xcrun", "simctl", "install", udid, app])
         # Past the sign-in screen (the key is never used: nothing here asks
@@ -490,10 +490,10 @@ def ios():
         toolchain = f"{output_base}/external/rules_swift++swift+swift_toolchain_xcode/usr/bin"
         slice_dir = sh(f"find '{output_base}/external/rules_swift++swift+swift_toolchain_wasm_sdk_xcode' -maxdepth 3 -name wasm32-unknown-wasip1 -type d | head -1").stdout.strip()
         environment = dict(os.environ,
-                           SIMCTL_CHILD_ISO_PLAYGROUND_OPENROUTER_KEY="sk-or-e2e-not-a-key",
-                           SIMCTL_CHILD_ISO_PLAYGROUND_TOOLCHAIN_BIN=toolchain,
-                           SIMCTL_CHILD_ISO_PLAYGROUND_WASI_SDK=f"{slice_dir}/WASI.sdk",
-                           SIMCTL_CHILD_ISO_PLAYGROUND_SWIFT_STATIC=f"{slice_dir}/swift.xctoolchain/usr/lib/swift_static")
+                           SIMCTL_CHILD_ISO_SHAKER_OPENROUTER_KEY="sk-or-e2e-not-a-key",
+                           SIMCTL_CHILD_ISO_SHAKER_TOOLCHAIN_BIN=toolchain,
+                           SIMCTL_CHILD_ISO_SHAKER_WASI_SDK=f"{slice_dir}/WASI.sdk",
+                           SIMCTL_CHILD_ISO_SHAKER_SWIFT_STATIC=f"{slice_dir}/swift.xctoolchain/usr/lib/swift_static")
         sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE], env=environment)
 
         sh(f"mkdir -p {folder} && rm -f {folder}/cmd.txt {folder}/out.txt")
@@ -522,9 +522,9 @@ def ios():
         if proof:
             turned = {"landscape": False}
             def shoot(path):
-                drive("shot playground-proof")
-                if not os.path.exists(f"{folder}/playground-proof.png"): return
-                shutil.move(f"{folder}/playground-proof.png", path)
+                drive("shot shaker-proof")
+                if not os.path.exists(f"{folder}/shaker-proof.png"): return
+                shutil.move(f"{folder}/shaker-proof.png", path)
                 # XCUITest's screenshot of a landscape screen is the display
                 # as it lies in portrait: turned upright here.
                 if turned["landscape"]:
@@ -597,9 +597,9 @@ def ios():
             for engine, placement, policy in cells:
                 sh(["xcrun", "simctl", "terminate", udid, IOS_BUNDLE], check_status=False)
                 # The timings line is off by default (Settings' Show timings).
-                arguments = ["-playground.engine", engine, "-playground.showTimings", "YES"]
+                arguments = ["-shaker.engine", engine, "-shaker.showTimings", "YES"]
                 if engine == "webView":
-                    arguments += ["-playground.webViewPlacement", placement, "-playground.webViewInactivePolicy", policy]
+                    arguments += ["-shaker.webViewPlacement", placement, "-shaker.webViewInactivePolicy", policy]
                 sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE] + arguments, env=environment)
                 drive(f"bundle {IOS_BUNDLE}", "sleep 2", "tapany Counter", "sleep 1", "tapany Run", "sleep 25")
                 for _ in range(5):
@@ -615,8 +615,8 @@ def ios():
         texts = {}
         for engine in ("wasmKit", "webView"):
             sh(["xcrun", "simctl", "terminate", udid, IOS_BUNDLE], check_status=False)
-            sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE, "-playground.engine", engine,
-                "-playground.showTimings", "YES"], env=environment)
+            sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE, "-shaker.engine", engine,
+                "-shaker.showTimings", "YES"], env=environment)
             drive(f"bundle {IOS_BUNDLE}", "sleep 2", "tapany Counter", "sleep 1", "tapany Run", "sleep 25")
             first = drive("apptree")
             drive("tapany Tap me", "sleep 2")
@@ -639,7 +639,7 @@ def ios():
         trees = {}
         for engine in ("wasmKit", "webView"):
             sh(["xcrun", "simctl", "terminate", udid, IOS_BUNDLE], check_status=False)
-            sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE, "-playground.engine", engine], env=environment)
+            sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE, "-shaker.engine", engine], env=environment)
             drive(f"bundle {IOS_BUNDLE}", "sleep 2", "tapany 2048", "sleep 1", "tapany Run", "sleep 25")
             trees[engine] = drive("apptree")
             drive(f"shot 2048-{engine}")
@@ -660,14 +660,14 @@ def ios():
         sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE], env=environment)
 
         road("templates out of the box")
-        sys.path.insert(0, os.path.join(ROOT, "tools", "playground"))
+        sys.path.insert(0, os.path.join(ROOT, "tools", "shaker"))
         import template_history
         shipped = template_history.history(ISOMER)
         sh(["xcrun", "simctl", "terminate", udid, IOS_BUNDLE], check_status=False)
-        # The shared store: Application Support/playground/projects.json and
+        # The shared store: Application Support/shaker/projects.json and
         # <id>/App.swift, as on Android and the web.
         home = os.path.join(sh(["xcrun", "simctl", "get_app_container", udid, IOS_BUNDLE, "data"]).stdout.strip(),
-                            "Library", "Application Support", "playground")
+                            "Library", "Application Support", "shaker")
         index = os.path.join(home, "projects.json")
         ids = {p["name"]: p["id"] for p in json.load(open(index)).get("projects", [])} if os.path.exists(index) else {}
         if check("2048" in ids and "Counter" in ids, "ios: the 2048 and Counter projects are on disk", str(list(ids))):
@@ -688,16 +688,16 @@ def ios():
         road("every project compiles")
         sh(["xcrun", "simctl", "terminate", udid, IOS_BUNDLE], check_status=False)
         started_at = time.strftime("%Y-%m-%d %H:%M:%S")
-        sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE], env=dict(environment, SIMCTL_CHILD_ISO_PLAYGROUND_AUTORUN="all"))
+        sh(["xcrun", "simctl", "launch", udid, IOS_BUNDLE], env=dict(environment, SIMCTL_CHILD_ISO_SHAKER_AUTORUN="all"))
         lines = ""
         for _ in range(120):
             time.sleep(3)
             lines = sh(["xcrun", "simctl", "spawn", udid, "log", "show", "--start", started_at, "--style", "compact",
-                        "--predicate", 'eventMessage CONTAINS "[playground] compile"'], check_status=False).stdout
-            if "[playground] compiled all" in lines: break
-        compiled = re.findall(r"\[playground\] compiled (.+?): \d+ bytes", lines)
-        failed = re.findall(r"\[playground\] compile failed (.+?): (.*)", lines)
-        check("[playground] compiled all" in lines and not failed and len(compiled) >= 6,
+                        "--predicate", 'eventMessage CONTAINS "[shaker] compile"'], check_status=False).stdout
+            if "[shaker] compiled all" in lines: break
+        compiled = re.findall(r"\[shaker\] compiled (.+?): \d+ bytes", lines)
+        failed = re.findall(r"\[shaker\] compile failed (.+?): (.*)", lines)
+        check("[shaker] compiled all" in lines and not failed and len(compiled) >= 6,
               f"ios: every project compiles with the app's compiler ({', '.join(compiled)})", str(failed)[:600])
     finally:
         if proof: proof.finish()

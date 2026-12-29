@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the Android Playground OPTIMIZED, checks what it packaged, installs
+# Builds the Android Shaker OPTIMIZED, checks what it packaged, installs
 # it on a connected device, and compiles it ahead of time there. It does not
 # launch the app.
 #
@@ -15,8 +15,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."   # the repository, its Bazel workspace (the output paths are under it)
 SERIAL="${1:-${ANDROID_SERIAL:-}}"
-TARGET=//android/playground_android_application:playground_android_application_apk
-PACKAGE=com.LoganShire.Playground
+TARGET=//android/shaker_android_application:shaker_android_application_apk
+PACKAGE=com.LoganShire.Shaker
 bazel build -c opt "$TARGET"
 APK="$(bazel cquery -c opt --output=files "$TARGET" 2>/dev/null | grep -v unsigned | grep '\.apk$' | head -1)"
 # The "Run on the web" site inside it holds every module its page imports

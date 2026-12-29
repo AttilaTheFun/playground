@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { linkWithToolchain } from "../../web/playground_web_application/toolchain_driver.js";
+import { linkWithToolchain } from "../../web/shaker_web_application/toolchain_driver.js";
 
 const [dir, object, out = "/tmp/UserApp.linked.wasm"] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));

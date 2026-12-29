@@ -1,0 +1,279 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="isomer-version" content="0.65.0">
+  <title>Shaker</title>
+  <link rel="icon" type="image/png" href="./assets/Shaker-1024.png">
+  <link rel="apple-touch-icon" href="./assets/Shaker-1024.png">
+  <style>
+    :root { color-scheme: light dark; }
+    html, body { margin: 0; height: 100%; background: light-dark(#fff, rgb(18, 18, 20)); overscroll-behavior: none; }
+    #canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+    #error { font: 14px monospace; color: #b00; padding: 16px; white-space: pre-wrap; }
+    /* The user's build, run full screen over Shaker. */
+    #shaker-run { position: fixed; inset: 0; display: none; flex-direction: column; z-index: 1000;
+      background: light-dark(#fff, rgb(18, 18, 20)); }
+    .shaker-run-bar { display: none; flex: none; align-items: center; justify-content: space-between;
+      padding: 8px 12px; font: 13px -apple-system, system-ui, sans-serif; color: light-dark(#444, #bbb);
+      background: light-dark(#f2f2f4, #1c1c1e); border-bottom: 1px solid light-dark(#ddd, #333); }
+    #shaker-run > .shaker-run-bar { display: flex; }
+    @media (any-pointer: coarse) {
+      .shaker-run-bar { display: flex; }
+      .shaker-run-bar .run-stop { min-width: 44px; min-height: 44px; }
+    }
+    .shaker-run-bar .run-stop { font: 13px -apple-system, system-ui, sans-serif; padding: 4px 12px; border-radius: 8px;
+      border: none; background: #e0382f; color: #fff; cursor: pointer; }
+    .run-host { flex: 1; position: relative; overflow: hidden; align-self: stretch; min-height: 0; }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <script type="module">
+    // Surface uncaught errors on the page (no devtools on a phone).
+    const showError = (message) => {
+      let box = document.getElementById("iso-error");
+      if (!box) { box = document.createElement("pre"); box.id = "iso-error"; box.style.cssText = "position:fixed;left:8px;right:8px;bottom:8px;max-height:40%;overflow:auto;margin:0;padding:10px;font:12px monospace;color:#fff;background:#b00;border-radius:8px;z-index:2000;white-space:pre-wrap"; document.body.appendChild(box); }
+      box.textContent += message + "\n";
+    };
+    window.addEventListener("error", (e) => showError((e.message || String(e.error)) + (e.error && e.error.stack ? "\n" + String(e.error.stack).split("\n").slice(0, 6).join("\n") : "")));
+    window.addEventListener("unhandledrejection", (e) => showError("unhandled: " + (e.reason && e.reason.stack ? String(e.reason.stack).split("\n").slice(0, 6).join("\n") : String(e.reason))));
+    import { migrateProjects } from "./migrate.js";
+    try {
+      await migrateProjects();
+    } catch {
+      showError("Shaker couldn't copy your projects. The originals are safe. Allow site storage, check free space and reload.");
+      throw new Error("Project migration did not finish");
+    }
+    import { boot } from "./runtime/boot.js";
+    import { Dependencies } from "./app_bridge.js";
+    import { createRunner } from "./hot_runner.js";
+    import { projectKeychain, removeSharedKeychain } from "./run_services.js";
+
+    // --- Platform services (docs/wasm_di.md): browser implementations ----
+    const sandbox = "isomer.shaker.";
+    const imagePicker = {
+      pickImage(maxDimension) {
+        return new Promise((resolve) => {
+          const input = document.createElement("input");
+          input.type = "file"; input.accept = "image/*"; input.style.display = "none";
+          document.body.appendChild(input);
+          const finish = (value) => { input.remove(); resolve(value); };
+          input.onchange = () => {
+            const file = input.files && input.files[0];
+            if (!file) return finish("");
+            const image = new Image();
+            const objectURL = URL.createObjectURL(file);
+            image.onload = () => {
+              const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
+              const canvas = document.createElement("canvas");
+              canvas.width = Math.round(image.width * scale); canvas.height = Math.round(image.height * scale);
+              canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob((blob) => { URL.revokeObjectURL(objectURL); finish(blob ? URL.createObjectURL(blob) : ""); }, "image/jpeg", 0.85);
+            };
+            image.onerror = () => finish("");
+            image.src = objectURL;
+          };
+          input.oncancel = () => finish("");
+          input.click();
+        });
+      },
+    };
+    // Device motion, a run's: `nextShake` resolves on the next shake. The
+    // accelerometer is read, and iOS's permission asked for (which must come
+    // from a tap, so at the next touch), once a run waits for a shake:
+    // someone only looking at the page is asked nothing.
+    const shakeWaiters = [];
+    const fireShake = () => { const pending = shakeWaiters.splice(0); pending.forEach((resolve) => resolve()); };
+    let lastAccel = null, lastShake = 0, motionStarted = false;
+    const onMotion = (event) => {
+      const a = event.accelerationIncludingGravity;
+      if (!a || a.x == null) return;
+      if (lastAccel) {
+        const delta = Math.abs(a.x - lastAccel.x) + Math.abs(a.y - lastAccel.y) + Math.abs(a.z - lastAccel.z);
+        const now = Date.now();
+        if (delta > 25 && now - lastShake > 1000) { lastShake = now; fireShake(); }
+      }
+      lastAccel = { x: a.x, y: a.y, z: a.z };
+    };
+    const startMotion = () => {
+      if (motionStarted) return;
+      motionStarted = true;
+      window.addEventListener("devicemotion", onMotion);
+      if (typeof DeviceMotionEvent === "undefined" || typeof DeviceMotionEvent.requestPermission !== "function") return;
+      // Nothing waits any more when the run ended before the touch.
+      const ask = () => {
+        if (!shakeWaiters.length) return;
+        window.removeEventListener("touchend", ask);
+        DeviceMotionEvent.requestPermission().catch(() => {});
+      };
+      window.addEventListener("touchend", ask);
+    };
+    const deviceMotion = {
+      nextShake() { startMotion(); return new Promise((resolve) => shakeWaiters.push(resolve)); },
+    };
+    window.__shakerShake = fireShake;
+
+
+    // The services the USER's build sees while it runs. Its network and files
+    // are Foundation's (the runtime's fetch and IndexedDB), its home its
+    // project's (hot_runner.js names the bundle identifier).
+    // Its keychain is its project's too (run_services.js).
+    removeSharedKeychain(localStorage);
+    const runDependencies = {
+      analytics: Dependencies.analyticsService(() => ({ track(event) { console.log("[analytics]", event); } })),
+      configuration: Dependencies.configurationService(() => ({ flag(key) { return key === "promo_banner"; } })),
+      imagePicker: Dependencies.imagePickerService(() => imagePicker),
+      deviceMotion: Dependencies.deviceMotionService(() => deviceMotion),
+    };
+
+    // --- The Shaker host service: compile (worker), run (overlay), chat ----
+    // The saved project choice is independent of the shell. A URL can
+    // override it for this page without changing the saved preference.
+    let projectRenderer = "component";
+    window.isoPlatformCommand = (key, value) => {
+      if (key === "projectRenderer") projectRenderer = value;
+    };
+    const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
+    // An opt-in build stages the Worker and its prelinked SwiftUI host together.
+    const useFTLS = new URLSearchParams(location.search).get("compiler") === "ftls";
+    let liveCompiler;
+    let lastEdit = 0;
+    const runner = createRunner({
+      dependencies: (project) => ({ ...runDependencies, keychain: Dependencies.keychainService(() => projectKeychain(localStorage, project)) }),
+      onStop: () => { shakeWaiters.length = 0; liveCompiler?.stop(); },
+      projectHost: () => (projectOverride ? projectOverride === "webGPU" : projectRenderer === "metal")
+        ? async (container, sendEvent) => {
+            const { mountProject } = await import("./project_renderer.js");
+            return mountProject(await shell, container, sendEvent);
+          } : null,
+    });
+    // Esc ends a run, as the Mac's Stop does, beside the bar's own Stop: the
+    // page's runs aren't left by a shake (PlatformAdaptations.swift).
+    window.addEventListener("keydown", (event) => { if (event.key === "Escape") runner.stop(); });
+    // The app's run cover hosts the build: its `surface` host view mounts here.
+    window.isoSurfaceMount = (name, element, send) => { if (name === "run") runner.mount(element, send); };
+    // The compiler runs in a worker made when it's asked for and ended once
+    // nothing waits on it: its toolchain (the bundle and the compiled
+    // frontend and linker, about 800 MB, more while it builds) is gone
+    // before the project runs (shaker#117: Safari on a 4 GB iPhone
+    // ended the page as it built). The next build makes it again, from
+    // the browser's caches.
+    let worker = null;
+    const pending = new Map();
+    let nextID = 1;
+    const startWorker = () => {
+      worker = new Worker("./compiler_worker.js", { type: "module" });
+      worker.onmessage = (event) => {
+        const { id } = event.data;
+        const entry = pending.get(id);
+        if (!entry) return;
+        pending.delete(id);
+        entry(event.data);
+      };
+    };
+    const ask = (message) => new Promise((resolve) => {
+      if (!worker) startWorker();
+      const id = nextID++;
+      pending.set(id, resolve);
+      worker.postMessage({ id, ...message });
+    });
+    const release = () => { if (worker && pending.size === 0) { worker.terminate(); worker = null; } };
+    let lastBuild = null;
+    let toolchainStatus = "probing…";
+    if (!useFTLS) ask({ probe: true }).then((r) => { toolchainStatus = r.status; release(); });
+    const keyName = sandbox + "openrouter-key";
+    const host = {
+      // The page compiles.
+      capabilities() {
+        return "projects,web-project,project-renderer" + (navigator.gpu ? "" : ",web-project-dom-only");
+      },
+      async signIn() { throw new Error("paste a key in Settings"); },
+      async compile(source) {
+        if (useFTLS) {
+          const edit = ++lastEdit;
+          try {
+            const { LiveCompiler } = await import("./ftls/shaker.js").catch(() => {
+              throw Error("This site has no working FTLS bundle. Stage the local FTLS build first.");
+            });
+            liveCompiler ??= new LiveCompiler();
+            const candidate = await liveCompiler.compile(source);
+            if (edit !== lastEdit) return "Superseded by a newer edit";
+            lastBuild = candidate;
+            return "";
+          } catch (error) {
+            return "FTLS supports one SwiftUI screen with one @State Int. " + error.message + "\nRemove ?compiler=ftls to use the standard compiler.";
+          }
+        }
+        const result = await ask({ source });
+        release();
+        if (result.ok) { lastBuild = result.wasm; return ""; }
+        return result.diagnostics || "compile failed";
+      },
+      async run(project) {
+        if (!lastBuild) throw new Error("no successful build yet");
+        // The page's ISO_ variables (its ?ISO_… query: a proof's launch,
+        // ISO_SHAKER_CANNED_NETWORK among them) go on to the run, as
+        // the other hosts hand a run the app's own, less any named for a
+        // secret (GuestAccess in isomer has the same rule).
+        const environment = Object.fromEntries([...new URLSearchParams(location.search)]
+          .filter(([name]) => name.startsWith("ISO_") && !/token|key|secret|password/i.test(name)));
+        if (useFTLS) return liveCompiler.run(runner, lastBuild, project, environment);
+        return runner.run(lastBuild, project, environment);
+      },
+      stop() { runner.stop(); },
+      logs() { return runner.logs(); },
+      // The page is the browser already.
+      webRunSite() { return ""; },
+      lastBuildPath() { return ""; },
+      uiTree() { return runner.uiTree(); },
+      async tap(target) { return runner.drive("tap", target); },
+      async typeText(target, text) { return runner.drive("type", target, text); },
+      async submit(target) { return runner.drive("submit", target); },
+      async swipe(target, dx, dy) { return runner.drive("swipe", target, [dx, dy]); },
+      // The OpenRouter key as the page kept it before the app kept its own
+      // (SecureStore): read once, when the app's store has none.
+      legacyKey() { return localStorage.getItem(keyName) || ""; },
+      forgetLegacyKey() { localStorage.removeItem(keyName); },
+      // The projects as the page kept them before 0.31 (its file service, in
+      // localStorage): path -> base64, read once by the app's store. Left in
+      // place, in case a 0.30 page is opened again.
+      legacyFiles() {
+        const files = {};
+        const prefix = sandbox + "file:";
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(prefix + "shaker/")) files[key.slice(prefix.length)] = localStorage.getItem(key);
+        }
+        return JSON.stringify(files);
+      },
+      toolchainStatus() {
+        if (useFTLS) return "FTLS (experimental SwiftUI subset)";
+        return toolchainStatus === "wasm" ? "In-browser Swift toolchain (swift-frontend.wasm)"
+          : toolchainStatus === "dev" ? "Dev compile server (host toolchain)"
+          : "No compiler: " + toolchainStatus;
+      },
+    };
+
+    // Dev hook: headless verification drives the host directly.
+    window.__shakerHost = host;
+    const dependencies = {
+      analytics: runDependencies.analytics,
+      configuration: runDependencies.configuration,
+      imagePicker: Dependencies.imagePickerService(() => imagePicker),
+      host: Dependencies.shakerHostService(() => host),
+    };
+    // Older runtimes use rendererName. Hosts with renderer settings read
+    // the same query as a one-launch override and own the saved selection.
+    const rendererName = new URLSearchParams(location.search).get("renderer") || "dom";
+    const rendererPreferenceKey = "dev.isomer.shaker.graphics.nextRenderer";
+    // Shaker's own files (its projects) are kept under its bundle
+    // identifier; each run's under its project's.
+    const shell = boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", rendererName, rendererPreferenceKey, dependencies, bundleIdentifier: "dev.isomer.shaker",
+      // Bundle.main's name and version, as an Apple app's Info.plist has them (the About row).
+      bundleName: "Shaker", bundleVersion: document.querySelector('meta[name="isomer-version"]')?.content || undefined });
+    shell.catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
+  </script>
+</body>
+</html>

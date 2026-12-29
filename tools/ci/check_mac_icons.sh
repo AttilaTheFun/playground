@@ -9,7 +9,7 @@
 # aren't Xcode's). This checks either with Xcode's assetutil on a Mac, and
 # in CI's Linux jobs by the appearance names the catalog stores (no Mac
 # needed).
-# The Playground's Mac app has an Icon Composer icon. Copied from isomer's tools/ci/check_mac_icons.sh.
+# Shaker's Mac app has an Icon Composer icon. Copied from isomer's tools/ci/check_mac_icons.sh.
 #
 #   tools/ci/check_mac_icons.sh <dir>
 set -euo pipefail

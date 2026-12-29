@@ -8,10 +8,10 @@ enum DesktopRunLogins {
     /// The keychain namespace a project's run uses: its own, so one project's
     /// run logins stay apart from another's. A run always has a project id; an
     /// empty one (which shouldn't happen) gets a reserved name, never the old
-    /// shared "playground_run", so `clearSharedStore`'s deletion can't be
+    /// shared "shaker_run", so `clearSharedStore`'s deletion can't be
     /// undone by a later run writing there again.
     static func runKeychainNamespace(forProject project: String) -> String {
-        project.isEmpty ? "playground_run.unknown" : "playground_run." + project
+        project.isEmpty ? "shaker_run.unknown" : "shaker_run." + project
     }
 
     /// The keychain directory a namespace's items live in (isomer's
@@ -21,7 +21,7 @@ enum DesktopRunLogins {
         baseDirectory.appendingPathComponent("keychain-" + namespace, isDirectory: true)
     }
 
-    /// The old shared "playground_run" store, keyed by no project and so
+    /// The old shared "shaker_run" store, keyed by no project and so
     /// unmovable to one, removed once under `baseDirectory`. Crash-safe and
     /// idempotent: the marker is written only after the store is gone, and a
     /// second call (or one after a crash) removes nothing more and leaves
@@ -30,9 +30,9 @@ enum DesktopRunLogins {
     @discardableResult
     static func clearSharedStore(in baseDirectory: URL) -> Bool {
         let fileManager = FileManager.default
-        let marker = baseDirectory.appendingPathComponent(".playground-cleared-shared-run-logins")
+        let marker = baseDirectory.appendingPathComponent(".shaker-cleared-shared-run-logins")
         if fileManager.fileExists(atPath: marker.path) { return true }
-        let shared = keychainDirectory(in: baseDirectory, namespace: "playground_run")
+        let shared = keychainDirectory(in: baseDirectory, namespace: "shaker_run")
         try? fileManager.removeItem(at: shared)
         guard !fileManager.fileExists(atPath: shared.path) else { return false }
         fileManager.createFile(atPath: marker.path, contents: nil)

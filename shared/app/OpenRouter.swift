@@ -3,7 +3,7 @@
 // platforms, sealed by the Android Keystore on Android, the origin's storage
 // on the web), and the chat request over URLSession (Isomer's networking
 // off Apple's platforms). Nothing here is a host's: a host only signs in,
-// where it can (`PlaygroundHostService.signIn`).
+// where it can (`ShakerHostService.signIn`).
 
 import Foundation
 // Linux's corelibs keep URLSession here; on Android and the web it is
@@ -14,17 +14,15 @@ import FoundationNetworking
 import Isomer
 
 enum OpenRouter {
-    /// The Keychain item the Playground has always kept its key in on Apple's
-    /// platforms (service and account), so a signed-in Playground stays signed
-    /// in; elsewhere, the store's own item by the same names.
-    private static let store = SecureStore(service: "com.LoganShire.Playground")
+    /// The service and account Shaker uses on each platform.
+    private static let store = SecureStore(service: "com.LoganShire.Shaker")
     private static let account = "openRouter"
 
-    /// The key: the stored one, or ISO_PLAYGROUND_OPENROUTER_KEY for a
+    /// The key: the stored one, or ISO_SHAKER_OPENROUTER_KEY for a
     /// headless run.
     static var key: String? {
         if let stored = try? store.string(for: account), !stored.isEmpty { return stored }
-        let environment = ProcessInfo.processInfo.environment["ISO_PLAYGROUND_OPENROUTER_KEY"] ?? ""
+        let environment = ProcessInfo.processInfo.environment["ISO_SHAKER_OPENROUTER_KEY"] ?? ""
         return environment.isEmpty ? nil : environment
     }
 
@@ -46,7 +44,7 @@ enum OpenRouter {
     /// written and read back the same first; otherwise it stays where it was,
     /// to be moved at the next launch.
     static func moveLegacyKey() {
-        guard let host = PlaygroundHost.service else { return }
+        guard let host = ShakerHost.service else { return }
         let legacy = host.legacyKey()
         guard !legacy.isEmpty else { return }
         // The store already holds its own key (not merely the environment's):
@@ -58,12 +56,12 @@ enum OpenRouter {
         do {
             try store.set(legacy, for: account)
             guard try store.string(for: account) == legacy else {
-                playgroundLog("[playground] the OpenRouter key read back differently; the host keeps its copy")
+                shakerLog("[shaker] the OpenRouter key read back differently; the host keeps its copy")
                 return
             }
             host.forgetLegacyKey()
         } catch {
-            playgroundLog("[playground] the OpenRouter key stays where the host kept it: \(error)")
+            shakerLog("[shaker] the OpenRouter key stays where the host kept it: \(error)")
         }
     }
 
@@ -76,7 +74,7 @@ enum OpenRouter {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("https://github.com/AttilaTheFun/isomer", forHTTPHeaderField: "HTTP-Referer")
-        request.setValue("Isomer Playground", forHTTPHeaderField: "X-Title")
+        request.setValue("Shaker", forHTTPHeaderField: "X-Title")
         request.httpBody = Data(body.utf8)
         let (data, _) = try await URLSession.shared.data(for: request)
         return String(decoding: data, as: UTF8.self)
@@ -106,11 +104,11 @@ enum AppInfo {
         return bundled.isEmpty ? packagedVersion ?? "" : bundled
     }
 
-    /// `ISO_PLAYGROUND_TEMPLATE=<name>` in the launch environment (on the web,
-    /// the page's `?ISO_PLAYGROUND_TEMPLATE=` query: the splash's "Edit this
+    /// `ISO_SHAKER_TEMPLATE=<name>` in the launch environment (on the web,
+    /// the page's `?ISO_SHAKER_TEMPLATE=` query: the splash's "Edit this
     /// page"): the project to open, made from that template when it is not
     /// there.
     static var requestedTemplate: String {
-        ProcessInfo.processInfo.environment["ISO_PLAYGROUND_TEMPLATE"] ?? ""
+        ProcessInfo.processInfo.environment["ISO_SHAKER_TEMPLATE"] ?? ""
     }
 }

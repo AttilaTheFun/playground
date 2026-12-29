@@ -11,7 +11,7 @@
 #   and Xcode 27.2's SDK served by Nimbus (ISOMER_APPLE_ON_LINUX=1, which
 #   .github/actions/nimbus_bazel sets): Apple's SDKs may not be
 #   redistributed, so no GitHub runner takes the archive. The Mac app's
-#   compiler there is the staged one (stage_playground_compilers.sh macos),
+#   compiler there is the staged one (stage_shaker_compilers.sh macos),
 #   as a Mac app built on Linux takes; on a Mac, the one Bazel assembles
 #   from the building Mac's toolchains (shared/compiler/toolchain.bzl).
 # Bazel's settings (its caches in GitHub's cache, BuildBuddy's on main, the
@@ -40,7 +40,7 @@
 #                    to compare two runs' action keys when the cache misses
 #
 # The apps build without the compilers they carry (the staged ones,
-# tools/ci/stage_playground_compilers.sh): they then can't compile a
+# tools/ci/stage_shaker_compilers.sh): they then can't compile a
 # project, which no test here asks of them. The publishing jobs and the
 # proof stage them first.
 #
@@ -105,17 +105,17 @@ elif [ $# -eq 0 ] || [ "$*" = all ] || [ "$*" = pr ]; then
     # needs a provisioning profile, which only the publishing jobs make up
     # (--config=ci_device).
     if has apple; then
-        apps+=(//apple/playground_ios_application:playground_ios_sim_application
-               //apple/playground_macos_application:playground_macos_application)
+        apps+=(//apple/shaker_ios_application:shaker_ios_sim_application
+               //apple/shaker_macos_application:shaker_macos_application)
     fi
     if has web; then
-        apps+=(//web/playground_web_application //web/splash_web_application:site)
+        apps+=(//web/shaker_web_application //web/splash_web_application:site)
     fi
     # With Android's, the release jobs' tools (build_tools' sign and what it
     # runs), built where the release jobs build them: a pull request that
     # breaks them fails here, not at a release.
-    has android && apps+=(//android/playground_android_application:playground_android_application_apk //tools/ci_tools:all)
-    has linux && apps+=(//linux/playground_linux_application)
+    has android && apps+=(//android/shaker_android_application:shaker_android_application_apk //tools/ci_tools:all)
+    has linux && apps+=(//linux/shaker_linux_application)
     set -- --ios_multi_cpus=sim_arm64 ${apps[@]+"${apps[@]}"}
 fi
 
@@ -128,13 +128,13 @@ cd "$root"
 # The tests without a GUI (above): the web-run site the iPhone and Android
 # apps serve, the whole web site, and the page running projects (Node).
 tests=()
-has web && tests+=(//apple/playground_ios_application:playground_site_imports_test
+has web && tests+=(//apple/shaker_ios_application:shaker_site_imports_test
                    //web/splash_web_application:site_imports_test
                    //tests/project_runs:project_runs_test
                    //tests/template_arrivals:template_arrivals_test
                    //tests/web_run_server:web_run_server_test)
 # Pure, builds on Linux regardless of platform: the desktop run keychain.
-tests+=(//tests/desktop_run_logins:desktop_run_logins_test)
+tests+=(//tests/desktop_run_logins:desktop_run_logins_test //tests/project_migration:migration_test)
 # An execution log an invocation, named for what it builds (ISOMER_EXECUTION_LOGS).
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"
@@ -179,7 +179,7 @@ fi
 df -h / /mnt 2> /dev/null || df -h /
 # What the repository cache holds, and what main saving it would trim
 # (tools/ci/ci_bazel.sh trim): its size against the 10 GB GitHub keeps.
-"$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/playground-bazel}" || true
+"$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/shaker-bazel}" || true
 [ $built -ne 0 ] || built=$tested
 exit $built
 '

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Playground's compilers (the archives tools/ci/stage_playground_compilers.sh
+# Shaker's compilers (the archives tools/ci/stage_shaker_compilers.sh
 # names by SHA-256) uploaded as the assets of this repository's `compilers`
 # release, each named by its SHA-256, where CI stages them from. A
 # maintainer's, run by hand with a login that may make the release and its
@@ -29,9 +29,9 @@ fail() { echo "publish_compilers: $*" >&2; exit 1; }
 [ $# -eq 1 ] || fail "usage: tools/ci/publish_compilers.sh <dir> | --from-shireworks"
 sha256() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# Every archive stage_playground_compilers.sh names.
-shas="$(sed -n 's/^[A-Z0-9_]*_TOOLCHAIN=\([0-9a-f]\{64\}\)$/\1/p' "$ROOT/tools/ci/stage_playground_compilers.sh")"
-[ -n "$shas" ] || fail "no SHA-256 in tools/ci/stage_playground_compilers.sh"
+# Every archive stage_shaker_compilers.sh names.
+shas="$(sed -n 's/^[A-Z0-9_]*_TOOLCHAIN=\([0-9a-f]\{64\}\)$/\1/p' "$ROOT/tools/ci/stage_shaker_compilers.sh")"
+[ -n "$shas" ] || fail "no SHA-256 in tools/ci/stage_shaker_compilers.sh"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -55,8 +55,8 @@ fi
 
 if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
     target="$(gh api "repos/$REPO/commits/main" --jq .sha)"
-    gh release create "$TAG" --repo "$REPO" --prerelease --target "$target" --title "The Playground's compilers" \
-        --notes "The compilers the Playground's apps carry, each asset named by its SHA-256, for CI to stage (tools/ci/stage_playground_compilers.sh). Not a release of the Playground." ||
+    gh release create "$TAG" --repo "$REPO" --prerelease --target "$target" --title "Shaker's compilers" \
+        --notes "The compilers Shaker's apps carry, each asset named by its SHA-256, for CI to stage (tools/ci/stage_shaker_compilers.sh). Not a release of Shaker." ||
         fail "the $TAG release wasn't made"
 fi
 there="$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')"

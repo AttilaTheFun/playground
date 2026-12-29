@@ -1,9 +1,9 @@
-// Exercises the web Playground's WASI shim (toolchain/driver.js) under Node
+// Exercises the web Shaker's WASI shim (toolchain/driver.js) under Node
 // with a small C program compiled for wasm32-wasi: reads a file from a
 // preopen, writes another, lists a directory, prints to stdout/stderr, and
 // exits with a code. Usage: node test_wasi_shim.mjs <program.wasm>
 import { readFileSync } from "node:fs";
-import { MemFS, WASI } from "../../web/playground_web_application/toolchain_driver.js";
+import { MemFS, WASI } from "../../web/shaker_web_application/toolchain_driver.js";
 
 const wasm = readFileSync(process.argv[2]);
 const fs = new MemFS();

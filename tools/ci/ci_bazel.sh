@@ -1,10 +1,10 @@
 #!/bin/bash
 # CI's Bazel settings, on GitHub's runners alone (nothing of the project's
 # own servers): written before a job's first Bazel command, as the
-# Playground's .bazelrc.user (which .bazelrc try-imports), so every Bazel
+# Shaker's .bazelrc.user (which .bazelrc try-imports), so every Bazel
 # the job runs reads them, its scripts', tools/proof/proof.py's and
-# tools/playground/package_site.sh's alike. Copied from isomer's
-# tools/ci/ci_bazel.sh, for the Playground's one module.
+# tools/shaker/package_site.sh's alike. Copied from isomer's
+# tools/ci/ci_bazel.sh, for Shaker's one module.
 #
 #   tools/ci/ci_bazel.sh setup [<cache>]   # the settings (<cache>: ISOMER_BAZEL_CACHE)
 #   tools/ci/ci_bazel.sh trim <cache> <GB> # the disk cache cut to <GB>, the repository cache's
@@ -28,7 +28,7 @@
 #   each file by its SHA-256 (<url>/<sha256>, as MODULE.bazel's
 #   windows-sdks.invalid placeholders name them). Microsoft's may not be
 #   redistributed, so nothing public serves it, and CI names none: the
-#   Playground's CI builds no Windows app (tier 2; built by hand on Windows).
+#   Shaker's CI builds no Windows app (tier 2; built by hand on Windows).
 # - BuildBuddy's remote cache (.bazelrc's --config=buildbuddy), when
 #   BUILDBUDDY_API_KEY is set: the config and the key's headers in a file of
 #   the job's own outside the checkout (mode 600), which .bazelrc.user
@@ -157,9 +157,9 @@ setup)
                 reviewed=1
                 case "${GITHUB_JOB:-}" in alpha | alpha-apple) whole=1 ;; esac ;;
         esac
-        instance="playground"
-        if [ $reviewed -eq 0 ]; then instance="playground-unreviewed"; fi
-        secret_dir="$HOME/.config/playground-ci"
+        instance="shaker"
+        if [ $reviewed -eq 0 ]; then instance="shaker-unreviewed"; fi
+        secret_dir="$HOME/.config/shaker-ci"
         (umask 077 && mkdir -p "$secret_dir")
         chmod 700 "$secret_dir"
         secret_rc="$secret_dir/buildbuddy.bazelrc"

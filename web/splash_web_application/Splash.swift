@@ -33,7 +33,7 @@ struct SplashPage: View {
         guard environment["ISOMER_BUNDLE_IDENTIFIER"] == "dev.isomer.splash",
               let version = environment["ISOMER_BUNDLE_SHORT_VERSION"],
               !version.isEmpty, !version.hasSuffix(".0") else { return repository + "/releases/latest" }
-        return repository + "/releases/download/v\(version)/Playground-\(version)-\(file)"
+        return repository + "/releases/download/v\(version)/Shaker-\(version)-\(file)"
     }
 
     private func send(_ value: String) {
@@ -53,7 +53,7 @@ struct SplashPage: View {
                 AsyncImage(url: icon) { $0.resizable() } placeholder: { Color.clear }
                     .frame(width: 38, height: 38).cornerRadius(10)
             }
-            Text("Playground").font(.system(size: compact ? 21 : 25, weight: .bold)).tracking(-0.8)
+            Text("Shaker").font(.system(size: compact ? 21 : 25, weight: .bold)).tracking(-0.8)
             Spacer()
             link("GitHub", repository)
             Button { send("edit") } label: {
@@ -71,8 +71,8 @@ struct SplashPage: View {
                 .accessibilityAddTraits(.isHeader)
             Text("Write, build and run SwiftUI apps in a small IDE powered by Isomer. The Swift compiler runs on your device.")
                 .font(.system(size: compact ? 17 : 20)).lineSpacing(4)
-            Button { send("playground") } label: {
-                Text("Open Playground →").font(.system(size: 17, weight: .semibold))
+            Button { send("shaker") } label: {
+                Text("Open Shaker →").font(.system(size: 17, weight: .semibold))
                     .foregroundColor(background).padding(.horizontal, 22).padding(.vertical, 15)
                     .background(RoundedRectangle(cornerRadius: 14).fill(ink))
             }.buttonStyle(.plain)
@@ -149,7 +149,7 @@ struct SplashPage: View {
             }
         }
         .foregroundColor(ink)
-        .onOpenURL { icon = URL(string: "assets/Playground-1024.png", relativeTo: $0)?.absoluteURL }
+        .onOpenURL { icon = URL(string: "assets/Shaker-1024.png", relativeTo: $0)?.absoluteURL }
         .platformCommand("splash", command, on: .wasm)
     }
 }

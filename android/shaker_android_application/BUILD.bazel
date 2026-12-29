@@ -1,0 +1,133 @@
+load("@isomer_android//:defs.bzl", "flat_assets", "isomer_android_app")
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# Shaker on Android: the web Shaker's Swift (projects, the agent
+# chat, the editor sheet, the run cover) built against Isomer's Android
+# SwiftUI under Jetpack Compose, with the host in Kotlin
+# (ShakerServices.kt). The compile is swift-frontend and wasm-ld built
+# for Android arm64 (tools/shaker_toolchain's Android phases), shipped in
+# the APK's native library directory and run as processes — a compile of the
+# Counter takes seconds on a Pixel 3a; the build runs on WasmKit in a
+# WasmView, in a process of its own (RunActivity); chat goes to OpenRouter.
+#
+#   android/shaker_android_application/stage_toolchain.sh   # once: toolchain/
+#   bazel run //android/shaker_android_application
+#
+# Without the staged toolchain the app builds and runs, and says so where the
+# compiler would be.
+
+swift_library(
+    name = "app_swift",
+    srcs = [
+        "//shared/app:srcs",
+        "//web/shaker_web_application:WebApp.swift",
+    ],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    module_name = "ShakerAndroid",
+    tags = ["manual"],
+    deps = [
+        "@isomer//shared/platform_services",
+        "@isomer//android/libraries/swift_ui",
+        "@isomer//android/libraries/swift_ui:isomer",
+        "@swiftpkg_agent_ui//:AgentUI",
+        "@swiftpkg_agent_ui//:NavigationUI",
+    ],
+)
+
+# The sample apps (the New Project templates), the staged toolchain when
+# stage_toolchain.sh has run (one zip: resource dir, sysroot, and the Isomer
+# modules it was staged with), and this build's own Isomer SDK (sdk.zip),
+# which the app unpacks over the staged one: a project builds against the
+# Isomer the app is, as the web's and the iPhone's do, and only the compiler
+# and the WASI sysroot are staged.
+flat_assets(
+    name = "assets",
+    srcs = [
+        ":sdk_zip",
+        ":web_site_zip",
+        "//web/shaker_web_application:templates",
+    ] + glob(["toolchain/toolchain.zip"], allow_empty = True),
+)
+
+# The Shaker SDK (wasm_sdk_bundle: modules, archives, clang modules and
+# its manifest.json) as one zip.
+genrule(
+    name = "sdk_zip",
+    srcs = ["//apple/shaker_ios_application:shaker_sdk"],
+    outs = ["sdk.zip"],
+    cmd = "cd $(location //apple/shaker_ios_application:shaker_sdk) && zip -q -r -X $$OLDPWD/$@ .",
+)
+
+# The web-run page — the iOS Shaker's bundled site (index.html, the
+# react renderer, the generic iso_hot host) — as one zip the app unpacks
+# (WebRunSite.kt) for the shared app's server; assets are flat, so a zip
+# carries the runtime/ directory.
+genrule(
+    name = "web_site_zip",
+    srcs = ["//apple/shaker_ios_application:shaker_site"],
+    outs = ["web_site.zip"],
+    cmd = "cd $(location //apple/shaker_ios_application:shaker_site) && zip -q -r -X $$OLDPWD/$@ .",
+)
+
+# The compiler, the linker and their libraries, as prebuilt native libraries
+# the APK carries under lib/<its ABI> (extracted at install: the app runs
+# libswift-frontend.so and libwasm-ld.so from its native library directory):
+# arm64's (toolchain/native), or x86_64's for emulators on x86_64 machines
+# (toolchain/native-x86_64; stage_toolchain.sh with ISO_ANDROID_ARCH=x86_64).
+cc_library(
+    name = "native_toolchain",
+    srcs = select({
+        "@platforms//cpu:x86_64": glob(["toolchain/native-x86_64/*.so"], allow_empty = True),
+        "//conditions:default": glob(["toolchain/native/*.so"], allow_empty = True),
+    }),
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:android"],
+)
+
+isomer_android_app(
+    name = "shaker_android_application",
+    assets = ":assets",
+    default_renderer = "jetpackCompose",
+    # The build's window: its own process (see RunActivity.kt).
+    extra_application = """
+        <activity
+            android:name="dev.isomer.runtime.RunActivity"
+            android:process=":run"
+            android:exported="false" />""",
+    extra_binary_deps = [
+        ":native_toolchain",
+        # The wasm engine (WasmKit) the build's window runs a reactor on.
+        "@isomer_android//wasm_view:engine_native",
+    ],
+    label = "Shaker",
+    icon = "//artwork/shaker_icon:ic_launcher.png",
+    package = "com.LoganShire.Shaker",
+    services_deps = [
+        "@isomer_android//wasm_view:wasm_engine_bindings",
+        # (Isomer's AndroidX, browser for Custom Tabs and coroutines among
+        # it, the macro gives the services already: @isomer//android/maven.)
+    ],
+    services_installer = "dev.isomer.runtime.ShakerAndroidServices.install(this)",
+    services_kt = ":host_kotlin",
+    swift_library = ":app_swift",
+    url_scheme = "shaker",
+    # A project may fetch over plain HTTP (a dev server on the LAN).
+    uses_cleartext_traffic = True,
+    version_code = 65000,
+    version_name = "0.65.0",
+)
+
+# The host, with the WasmView the run surface embeds (the wasm_view Kotlin
+# is a source set compiled per app) and the reactor's platform services.
+filegroup(
+    name = "host_kotlin",
+    srcs = [
+        "ShakerServices.kt",
+        "RunActivity.kt",
+        "WebRunSite.kt",
+        "//android/platform_services:wasm_srcs",
+        "@isomer//android/libraries/wasm_view:runtime_kotlin",
+    ],
+)

@@ -13,7 +13,7 @@
 # found by its type's module and name, and swift-syntax is then in it once.
 #
 # Sources: the swift worktree's lib/Macros (the macros the iOS and Android
-# Playgrounds load as libraries) over the swift-syntax worktree, both at
+# Shakers load as libraries) over the swift-syntax worktree, both at
 # swift-6.4.2-RELEASE; the swift.org toolchain of that release and the wasm SDK
 # that compiles user code (env.sh).
 set -euo pipefail
