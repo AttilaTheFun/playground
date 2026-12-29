@@ -18,7 +18,22 @@ Open [localhost](http://127.0.0.1:8200/). Stop the server with Control-C. On a M
 3. Press Play to apply an impulse to the vase, then scrub over the impact. Start restores the authored scene. Try increasing the mass, raising the breaking energy or removing the destruction component. See [physics limits](dynamics.md).
 4. Save writes a local version with the last built profile and its samples. Unbuilt Swift drafts are stored separately in that same version. A dot beside the title marks unsaved changes. Opening a different scene saves edits first and starts fresh undo history. If saving fails, the current scene stays open. The native app also attempts to save edits under Application Support/Shaker Studio when the window closes. Browsers can prompt before leaving a modified scene but may skip the prompt, especially on mobile. Save explicitly and export important work to a file. Browser storage belongs to this site and can be cleared.
 
-The layout puts the viewport first. At 970 points the hierarchy and inspector fit side by side. Below 720 points use a wider window to access the inspector and local versions.
+The browser puts the viewport first. At narrow widths, tap **Inspector** to open the controls below the scene or beside it in landscape. **Scene** contains Open, Save, Library and Export. Wide windows can show the hierarchy and inspector together.
+
+## Share a touch-friendly website
+
+Choose **Export** and select Fit, 9∶16 or 16∶9. Choose whether a tap plays or pauses, focuses a mesh or resets the view. Tap sound adds a synthesized click. The recipient can rotate the view, adjust lighting and scrub animated scenes. This is a player for one scene. It does not compile Swift.
+
+Choose **Export site** in the web app or **Export Interactive Website** in the Apple app. Save the ZIP, review its contents, then serve the unpacked folder over HTTP with Wasm support. No scene data is uploaded by Shaker. The ZIP includes scene names, hidden geometry, lighting and animation, so review them before publishing. Keep a separate editable .shaker document. The web app reads the player from the same site. Apple apps download the player from Shaker's public GitHub Pages site during export and require a network connection.
+
+To work in a file-capable chat, use the [agent kit](agent-kit.md). For a local build, build the combined site or place `//studio:viewer`'s player.zip beside a **copy** of the standalone Studio index.html. For headless export, build `//:shaker` and `//studio:viewer`, then run
+
+```sh
+bin="$(bazel info bazel-bin)"
+"$bin/shaker" create watch -o Watch.shaker
+"$bin/shaker" website Watch.shaker --player "$bin/studio/viewer/player.zip" --frame portrait --tap play -o Watch.zip
+```
+
 
 ## Profile function
 
