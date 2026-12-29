@@ -164,6 +164,16 @@ struct Inspector: View {
         let shape = fields.filter { $0.id.hasPrefix("geometry.") }
         return VStack(alignment: .leading, spacing: 13) {
             Text(node.name).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+            if let reference = node.asset, let asset = try? session.models.asset(reference.id) {
+                Header(asset.id)
+                HStack(spacing: 3) {
+                    ForEach(asset.styles, id: \.id) { style in
+                        Action(style.title, active: style.id == reference.style) {
+                            session.restyle(path, style: style.id)
+                        }
+                    }
+                }
+            }
             Header("Position  /  m")
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { axis in

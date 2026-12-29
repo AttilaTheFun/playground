@@ -30,6 +30,8 @@ enum Tool: String, CaseIterable {
 @MainActor
 @Observable
 final class Session {
+    let models: ModelLibrary
+    var placement: Placement?
     var editor: Editor
     var camera: Camera
     var followingCamera = false
@@ -141,6 +143,7 @@ final class Session {
     }
 
     init() throws {
+        models = try Catalog.builtins
         var editor = try Editor(Self.study())
         let scene = editor.document.scene
         try editor.select("vase")
@@ -204,7 +207,12 @@ final class Session {
         attempt {
             let direction = camera.ray(at: point / viewport, aspect: viewport.x / viewport.y)
             if index == nil { index = try RayIndex(frame) }
-            if let hit = index?.firstHit(direction) {
+            let hit = index?.firstHit(direction)
+            if let placement {
+                try place(placement, hit: hit, ray: direction)
+                return
+            }
+            if let hit {
                 if tool == .shoot && canShoot {
                     try shoot(at: hit.position)
                     return
@@ -220,6 +228,7 @@ final class Session {
     }
 
     func use(_ next: Tool) {
+        if placement != nil { cancelPlacement() }
         if next == .shoot {
             if (fallingStudy && elapsed > 0) || elapsed >= duration { seek(0) }
             playing = false

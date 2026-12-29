@@ -12,10 +12,11 @@ import ShakerRendering
 import ShakerScene
 
 public enum Template: String, Sendable, CaseIterable {
-    case blank, vase, countertop, livingRoom, watch, watchFilm, impacts
+    case blank, vase, countertop, livingRoom, watch, watchFilm, impacts, atelier
 
     public func document() -> Document {
         switch self {
+        case .atelier: return Document(Catalog.studio())
         case .impacts: return Document(Impacts.scene())
         case .watchFilm: return Document(PocketWatch.scene(), animation: PocketWatch.film())
         case .watch: return Document(PocketWatch.scene(), animation: PocketWatch.clip())
@@ -49,6 +50,7 @@ public struct Inspection: Encodable, Sendable {
         public var material: String?
         public var properties: [Field]
         public var systems: [String]
+        public var asset: AssetReference?
         public var localMesh: MeshReport?
         public var worldBounds: Bounds?
     }
@@ -84,7 +86,7 @@ public struct Inspection: Encodable, Sendable {
                     path: id, name: node.name, hidden: node.hidden, transform: node.transform,
                     material: node.geometry == nil ? nil : node.material.name,
                     properties: node.properties, systems: node.components.map { $0.type },
-                    localMesh: report, worldBounds: bounds))
+                    asset: node.asset, localMesh: report, worldBounds: bounds))
         }
         if let path, items.isEmpty { throw SceneError.missingNode(path) }
         self.scene = scene.name

@@ -172,7 +172,7 @@ swift_library(
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerAutomation",
     visibility = ["//visibility:public"],
-    deps = [":ShakerScene", ":ShakerGeometry", ":ShakerMaterials", ":ShakerRendering", ":ShakerOffline", ":ShakerAnimation", ":ShakerDocument", ":ShakerExamples", ":Physics", ":Destruction", ":ShakerLive"],
+    deps = [":ShakerScene", ":ShakerGeometry", ":ShakerMaterials", ":ShakerRendering", ":ShakerOffline", ":ShakerAnimation", ":ShakerDocument", ":ShakerExamples", ":Physics", ":Destruction", ":ShakerLive", ":Furniture"],
 )
 
 swift_test(

@@ -42,3 +42,42 @@ shaker export Sunday.shaker -o Sunday.glb
 ```
 
 The built-in camera is composed for a 16:9 frame. For the longer indirect lighting render, use `--bounces 1 --exposure 0.775 --samples 288`.
+
+## Browse a library
+
+In the wide Studio layout, choose **Open → Atelier** and then **Library**. Select a model and finish, choose **Place**, and click the floor. Click an asset root in the hierarchy to change its finish. Edited materials on its children stay in place. Use the move handles or rotate the whole group. Undo and redo include insertion and restyling.
+
+The same components are available to agents. The catalog includes a Swift expression for each style, the bounds of the original model, and its mesh and triangle counts. Coordinates are world metres and yaw is in degrees.
+
+```sh
+shaker catalog
+shaker create atelier -o room.shaker
+shaker place room.shaker Furniture.Chair --id lounge --yaw 24 --at=-0.48,0,0 -o chair.shaker
+shaker restyle chair.shaker --path lounge --style flax -o flax.shaker
+shaker place flax.shaker Furniture.FloorLamp --at=0.33,0,-0.4 -o pair.shaker
+shaker export pair.shaker -o pair.glb
+```
+
+Placement centres the model's footprint on the chosen point and puts the lowest vertex at the surface height. It leaves the component's own pivot in place. The document contains ordinary nodes plus a reference to the originating symbol and style. Opening it requires no package code. Changing styles requires the package and uses each part's local ID to match it to the previous style.
+
+## Register another package
+
+```swift
+import ShakerScene
+import Furniture
+
+let deskChair = ModelAsset(
+    "StudioProps", "DeskChair", title: "Reading chair",
+    defaultStyle: .init("cream", "Cream", "Chair(upholstery: .flax)") {
+        Chair(upholstery: .flax)
+    },
+    alternatives: [
+        .init("green", "Green", "Chair(upholstery: .spruce)") {
+            Chair(upholstery: .spruce)
+        }
+    ])
+let models = try ModelLibrary(FurnitureLibrary.assets + [deskChair])
+let readingChair = try models.asset("StudioProps.DeskChair").instance(style: "green")
+```
+
+Register factories explicitly in the host's Swift code. An application can supply its own library to `Catalog.describe` and `Catalog.place` from ShakerAutomation. Style variants should change materials while keeping geometry, lights and local IDs the same. Swift expressions are for display and code generation. Shaker never evaluates a project-supplied factory.

@@ -17,11 +17,12 @@ func number(_ value: Float, decimals: Int = 2) -> String {
 
 struct Viewport: View {
     let session: Session
+    let showHandles: Bool
     var body: some View {
         GeometryReader { geo in
             let h = session.filmGate ? min(geo.size.height, geo.size.width * 9 / 16) : geo.size.height
             let w = session.filmGate ? h * 16 / 9 : geo.size.width
-            CanvasView(session: session, dimensions: CGSize(width: w, height: h))
+            CanvasView(session: session, showHandles: showHandles, dimensions: CGSize(width: w, height: h))
                 .frame(width: geo.size.width, height: geo.size.height)
         }
     }
@@ -29,6 +30,7 @@ struct Viewport: View {
 
 private struct CanvasView: View {
     let session: Session
+    let showHandles: Bool
     let dimensions: CGSize
     @State private var display = Display()
     @State private var fault = ""
@@ -60,7 +62,7 @@ private struct CanvasView: View {
             } else {
                 Text(fault).foregroundColor(Ink.amber)
             }
-            ForEach(session.handles(viewport: size), id: \.axis) { handle in
+            ForEach(showHandles ? session.handles(viewport: size) : [], id: \.axis) { handle in
                 HandleControl(session: session, handle: handle).allowsHitTesting(false)
             }
             VStack(spacing: 0) {
@@ -71,6 +73,13 @@ private struct CanvasView: View {
                         }
                     }
                 }.padding(5).background(Ink.panel.opacity(0.95)).cornerRadius(10)
+                if let item = session.placement {
+                    HStack(spacing: 8) {
+                        Text("Place " + item.asset.title).font(.system(size: 12, weight: .semibold)).padding(
+                            .leading, 9)
+                        Action("Cancel") { session.cancelPlacement() }
+                    }.padding(5).background(Ink.panel.opacity(0.95)).cornerRadius(10).padding(.top, 4)
+                }
                 if session.tool == .shoot {
                     HStack(spacing: 3) {
                         Action("Light · 6 g", active: !session.heavyShot) { session.heavyShot = false }
