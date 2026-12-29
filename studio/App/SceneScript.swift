@@ -187,6 +187,8 @@ extension Session {
                     try self.publishScript(result.scene, source: source, group: group, reset: reset)
                     #if os(WASI)
                         _ = profiles?.acceptScene()
+                    #elseif os(macOS)
+                        self.nativeScene.accept(source)
                     #endif
                     self.status = (reuse ? "Updated inputs  ·  " : "Built Scene.swift  ·  ") + result.scene.name
                 } catch {

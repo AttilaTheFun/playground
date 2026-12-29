@@ -1,11 +1,19 @@
 // Runs in the isolated page used by the opt-in macOS build. Only the
 // trusted bundled module loader executes in the page itself.
 (() => {
-    let active, generation = 0;
+    let active, candidate, generation = 0;
     const code = new Map();
     function cancel() {
+        candidate = null;
         generation++;
         active?.("!Build cancelled");
+    }
+    function accept() {
+        if (!candidate) return;
+        code.delete(candidate.source);
+        code.set(candidate.source, candidate.compiled);
+        if (code.size > 2) code.delete(code.keys().next().value);
+        candidate = null;
     }
     function blob(text) {
         return URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -58,9 +66,7 @@
                 worker.onmessage = ({data}) => {
                     if (generation !== token || active !== finish) return;
                     if (data.error || !data.document) return finish("!" + String(data.error || "No scene").slice(0,4096));
-                    code.delete(source);
-                    code.set(source, data.compiled);
-                    if (code.size > 2) code.delete(code.keys().next().value);
+                    candidate = { source, compiled: data.compiled };
                     finish(data.document);
                 };
                 worker.postMessage({ compiled, bytes, values }, bytes ? [bytes.buffer] : []);
@@ -69,5 +75,5 @@
             }
         });
     }
-    globalThis.sceneHost = { cancel, install, evaluate };
+    globalThis.sceneHost = { accept, cancel, install, evaluate };
 })();

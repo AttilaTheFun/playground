@@ -33,6 +33,10 @@ async function check(toolchain, sdk) {
     assert(!original.startsWith("!"), original.slice(0, 256));
     const height = text => JSON.parse(text).scene.inputs.find(field => field.id === "height").value;
     assert.equal(height(original), 0.56);
+    await page.evaluate(() => sceneHost.accept());
+    const rejected = await evaluate(readFileSync(wasm).toString("base64"), {}, "rejected");
+    assert.equal(height(rejected), 0.56);
+    assert.match(await evaluate("", {}, "rejected"), /^!Scene cache unavailable/);
     assert.equal(height(await evaluate("", { height: 0.66 })), 0.66);
     const cancelled = await page.evaluate(() => {
       const result = sceneHost.evaluate("accepted", "", "{}");

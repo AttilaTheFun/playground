@@ -23,6 +23,13 @@
 
         func ready(_ source: String) -> Bool { enabled.contains(source) }
 
+        func accept(_ source: String) {
+            page?.evaluateJavaScript("globalThis.sceneHost?.accept()")
+            enabled.removeAll { $0 == source }
+            enabled.append(source)
+            if enabled.count > 2 { enabled.removeFirst() }
+        }
+
         func cancel() {
             page?.evaluateJavaScript("globalThis.sceneHost?.cancel()")
         }
@@ -99,11 +106,7 @@
                 arguments: ["source": source, "bytes": bytes, "values": values], in: view)
             try Task.checkCancellation()
             guard page === view else { throw MacSceneError("Scene runtime was replaced") }
-            if !response.hasPrefix("!") {
-                enabled.removeAll { $0 == source }
-                enabled.append(source)
-                if enabled.count > 2 { enabled.removeFirst() }
-            } else if response.hasPrefix("!Scene cache unavailable") {
+            if response.hasPrefix("!Scene cache unavailable") {
                 enabled.removeAll { $0 == source }
             }
             return response
