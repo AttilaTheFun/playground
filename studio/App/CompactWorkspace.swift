@@ -72,6 +72,9 @@ struct CompactWorkspace: View {
                     if session.hasTimeline {
                         HStack {
                             Button(session.playing ? "Pause" : "Play") { session.toggle() }.frame(width: 58, height: 44)
+                            if session.editor.document.animation != nil {
+                                Button(session.sceneKeySummary) { session.showKeys() }.font(.caption)
+                            }
                             Slider(value: Binding(get: { Double(session.elapsed) }, set: { session.slideTo(Float($0)) }),
                                    in: 0...Double(session.duration)).accessibilityLabel("Playhead")
                             Text(number(session.elapsed) + " s").font(.caption)

@@ -127,6 +127,11 @@ struct PlaybackBar: View {
                     Button("Key Camera") { session.recordView() }
                     Toggle("Camera Track", isOn: $session.cameraLane)
                     let times = session.keyTimes
+                    Text(session.sceneKeySummary)
+                    if times.isEmpty && (session.firstAnimatedPath != nil || session.hasCameraTrack) {
+                        Button("Find Keys") { session.showKeys() }
+                    }
+                    Text((session.cameraLane ? "Camera" : "Selection") + " · " + String(times.count))
                     Button("Previous Key") { if let t = times.last(where: { $0 < session.elapsed }) { session.seek(t) } }
                         .disabled(!times.contains { $0 < session.elapsed })
                     Button("Next Key") { if let t = times.first(where: { $0 > session.elapsed }) { session.seek(t) } }

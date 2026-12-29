@@ -29,7 +29,7 @@ import ShakerScene
         func supportsMetal() -> Bool
         func unsaved(value: Bool) -> Bool
         func pickDocument(hdr: Bool) async throws -> String
-        func download(kind: String, encoded: String) -> Bool
+        func download(kind: String, name: String, encoded: String) -> Bool
     }
 
     nonisolated(unsafe) let profiles: (any ProfileService)? = {

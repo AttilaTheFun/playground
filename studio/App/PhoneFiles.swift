@@ -9,8 +9,10 @@ struct SceneFile: FileDocument {
     static var readableContentTypes: [UTType] { [.data] }
     let data: Data
     let format: Format
+    var filename = "Scene.shaker"
 
-    init(data: Data, format: Format) {
+    init(data: Data, format: Format, name: String) {
+        filename = name + "." + format.rawValue
         self.data = data
         self.format = format
     }
@@ -73,7 +75,7 @@ struct PhoneFiles: ViewModifier {
                 }
             }
             .fileExporter(isPresented: $session.offeringFile, document: session.pendingFile, contentTypes: [.data],
-                          defaultFilename: "Scene." + (session.pendingFile?.format.rawValue ?? "shaker")) { result in
+                          defaultFilename: session.pendingFile?.filename) { result in
                 session.pendingFile = nil
                 session.attempt { session.status = "Saved " + (try result.get()).lastPathComponent }
             } onCancellation: {

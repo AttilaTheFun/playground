@@ -49,6 +49,11 @@ struct ObjectList: View {
                         .frame(maxWidth: .infinity, minHeight: hitSize, alignment: .leading)
                         .contentShape(Rectangle())
                 }
+                if entry.animated || entry.animatedChildren {
+                    Image(systemName: entry.animated ? "diamond.fill" : "diamond")
+                        .font(.caption).foregroundStyle(.orange)
+                        .accessibilityLabel(entry.animationLabel)
+                }
                 Button {
                     toggle(entry)
                 } label: {

@@ -93,6 +93,11 @@ private func study() -> Document {
         "display/vase", .property("geometry.bulge"), [.init(0, 0), .init(2, 1)], interpolation: .smooth)
     base.animation = Clip("Spin", duration: 2, tracks: [track, swelling])
     let doc = try Document.read(base.encoded())
+    #expect(doc.animation?.keyCount == 4)
+    var clip = try #require(doc.animation)
+    clip.tracks.append(Track("display", .property("position.x"), [.init(0, 1), .init(1, 2)]))
+    try clip.keyCamera(at: 1, camera: doc.scene.camera, in: doc.scene)
+    #expect(clip.keyCount == 7)
     let quarter = try doc.pose(at: 0.5)
     let group = try #require(quarter.node(at: "display"))
     #expect((group.transform.direction([1, 0, 0]) - Vector3(-1, 0, 0)).length < 1e-5)
@@ -402,4 +407,37 @@ private func study() -> Document {
     for bad in [Data(), Data(repeating: 0, count: 22), Data(repeating: 255, count: 256)] {
         #expect(throws: SceneError.self) { try value.website(player: bad) }
     }
+}
+
+@Test func savingAndUndoCompareContentIndependentlyOfPreviewRevision() throws {
+    var editor = try Editor(study())
+    try editor.select("display/vase")
+    #expect(!editor.hasUnsavedChanges)
+    let rename = Edit.rename(path: "display/vase", name: "Tall vase")
+    try editor.apply([rename], group: "drag")
+    #expect(editor.hasUnsavedChanges)
+    editor.markSaved()
+    let savedRevision = editor.revision
+    try editor.apply([.hide(path: "display/vase", hidden: true)], group: "drag")
+    #expect(editor.hasUnsavedChanges)
+    editor.undo()
+    #expect(editor.revision > savedRevision)
+    #expect(!editor.hasUnsavedChanges)
+    editor.redo()
+    #expect(editor.hasUnsavedChanges)
+    editor.undo()
+    editor.undo()
+    #expect(editor.hasUnsavedChanges)
+    try editor.apply([rename])
+    #expect(!editor.hasUnsavedChanges)
+}
+
+@Test func exportsUsePortableSceneNames() {
+    var doc = study()
+    doc.scene.name = "../Café:  夜 / lamp\n"
+    #expect(doc.exportName == "Café 夜 lamp")
+    doc.scene.name = ".../ .."
+    #expect(doc.exportName == "Scene")
+    doc.scene.name = String(repeating: "🎬", count: 100)
+    #expect(doc.exportName.utf8.count == 160)
 }

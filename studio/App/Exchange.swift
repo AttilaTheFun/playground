@@ -74,15 +74,15 @@ private func choose(hdr: Bool = false) async throws -> (Data, String)? {
 }
 
 @MainActor
-private func offer(_ data: Data, as format: Format) throws -> Bool {
+private func offer(_ data: Data, as format: Format, name: String) throws -> Bool {
     #if os(WASI)
-        guard profiles?.download(kind: format.rawValue, encoded: data.base64EncodedString()) == true else {
+        guard profiles?.download(kind: format.rawValue, name: name, encoded: data.base64EncodedString()) == true else {
             throw ExchangeError.unsupported
         }
         return true
     #elseif os(macOS)
         let dialog = NSSavePanel()
-        dialog.nameFieldStringValue = "Scene." + format.rawValue
+        dialog.nameFieldStringValue = name + "." + format.rawValue
         guard dialog.runModal() == .OK, let url = dialog.url else { return false }
         try data.write(to: url, options: .atomic)
         return true
@@ -206,6 +206,7 @@ extension Session {
         failure = ""
         let view = camera
         let captured = frame
+        let exportName = editor.document.exportName
         let portrait = framing == .portrait
         let short = trace ? traceHeight : 540
         let long = short * 16 / 9
@@ -262,11 +263,11 @@ extension Session {
                 }
                 try Task.checkCancellation()
                 #if os(iOS)
-                pendingFile = SceneFile(data: data, format: format)
+                pendingFile = SceneFile(data: data, format: format, name: exportName)
                 offeringFile = true
                 status = ""
                 #else
-                let saved = try offer(data, as: format)
+                let saved = try offer(data, as: format, name: exportName)
                 status = saved ? "Exported " + format.rawValue.uppercased() : ""
                 #endif
             } catch is CancellationError {

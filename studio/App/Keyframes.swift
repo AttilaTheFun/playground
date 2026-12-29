@@ -12,6 +12,22 @@ extension Session {
         return editor.document.animation?.times(for: cameraLane ? nil : path) ?? []
     }
 
+    var sceneKeySummary: String {
+        let total = editor.document.animation?.keyCount ?? 0
+        return String(total) + (total == 1 ? " scene key" : " scene keys")
+    }
+
+    var firstAnimatedPath: String? { editor.document.animation?.tracks.first?.path }
+
+    func showKeys() {
+        if let firstAnimatedPath {
+            cameraLane = false
+            select(firstAnimatedPath)
+        } else {
+            cameraLane = hasCameraTrack
+        }
+    }
+
     func newAnimation() {
         playing = false
         seek(0)
@@ -81,11 +97,15 @@ struct KeyControls: View {
             Action("Key camera") { session.recordView() }
             Spacer()
             Action(session.cameraLane ? "Camera" : "Object") { session.cameraLane.toggle() }
-            Action("‹") { if let previous { session.seek(previous) } }.disabled(previous == nil)
-            Text(String(times.count) + (times.count == 1 ? " key" : " keys")).font(.system(size: 11))
-                .foregroundColor(Ink.muted)
-            Action("›") { if let next { session.seek(next) } }.disabled(next == nil)
-            Action("Delete key") { session.deleteAtPlayhead() }.disabled(!times.contains(session.elapsed))
+            if times.isEmpty && (session.firstAnimatedPath != nil || session.hasCameraTrack) {
+                Action("Find keys") { session.showKeys() }
+            } else {
+                Action("‹") { if let previous { session.seek(previous) } }.disabled(previous == nil)
+                Text(String(times.count) + (times.count == 1 ? " key" : " keys")).font(.system(size: 11))
+                    .foregroundColor(Ink.muted)
+                Action("›") { if let next { session.seek(next) } }.disabled(next == nil)
+                Action("Delete key") { session.deleteAtPlayhead() }.disabled(!times.contains(session.elapsed))
+            }
         }
     }
 }
