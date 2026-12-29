@@ -19,6 +19,8 @@ struct RunGame: ParsableCommand {
     }
     #if os(Linux) || os(macOS)
       signal(SIGPIPE, SIG_IGN)
+      // An inherited SIG_IGN would let the kernel reap our workers early.
+      signal(SIGCHLD, SIG_DFL)
     #endif
     let file = try ProjectFile(opening: URL(fileURLWithPath: path))
     guard file.isSwift else { throw ValidationError("Choose a Swift game.") }

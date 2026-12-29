@@ -18,6 +18,8 @@ struct MCP: AsyncParsableCommand {
     }
     #if os(Linux) || os(macOS)
       signal(SIGPIPE, SIG_IGN)
+      // An inherited SIG_IGN would let the kernel reap our workers early.
+      signal(SIGCHLD, SIG_DFL)
     #endif
     let session = try AgentSession(
       url: URL(fileURLWithPath: path), executable: executable, games: GameWorker.available)
