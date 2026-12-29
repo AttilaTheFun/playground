@@ -1,6 +1,11 @@
 import Foundation
 import ShakerWorkspace
 import Testing
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 private func fixture(_ test: (URL, URL) throws -> Void) throws {
     let manager = FileManager.default
@@ -62,3 +67,25 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
         #expect(try Data(contentsOf: external) == local.original)
     }
 }
+
+#if canImport(Darwin) || canImport(Glibc)
+@Test func concurrentSaveKeepsTheDraftAndDoesNotWriteASecondFile() throws {
+    try fixture { _, folder in
+        var writer = try ProjectFile(opening: folder)
+        writer.draft = Data("mine".utf8)
+        let other = try FileHandle(forReadingFrom: writer.file)
+        do {
+            defer { try? other.close() }
+            try #require(flock(other.fileDescriptor, LOCK_EX | LOCK_NB) == 0)
+            #expect(throws: ProjectError.busy) { try writer.save() }
+            #expect(writer.hasUnsavedChanges)
+            #expect(writer.draft == Data("mine".utf8))
+            #expect(try Data(contentsOf: writer.file) == Data("start".utf8))
+        }
+        try writer.save()
+        #expect(!writer.hasUnsavedChanges)
+        #expect(try Data(contentsOf: writer.file) == Data("mine".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["Main.swift"])
+    }
+}
+#endif

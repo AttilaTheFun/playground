@@ -1,7 +1,12 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 public enum ProjectError: Error, CustomStringConvertible {
-    case missing, ambiguous, unsafeFile, oversized, invalidText, conflict
+    case missing, ambiguous, unsafeFile, oversized, invalidText, conflict, busy, lockUnavailable
 
     public var description: String {
         switch self {
@@ -10,6 +15,8 @@ public enum ProjectError: Error, CustomStringConvertible {
         case .unsafeFile: "Choose a regular project file inside the selected folder."
         case .oversized: "Project file exceeds 64 MiB."
         case .invalidText: "Swift source must be UTF-8."
+        case .lockUnavailable: "Could not lock this file for saving. Keep a local copy and compare changes before retrying."
+        case .busy: "Another writer is saving the file. Refresh before trying again."
         case .conflict: "The file changed on disk. Review those changes before saving."
         }
     }
@@ -96,6 +103,31 @@ public struct ProjectFile: Sendable {
 
     public mutating func save() throws {
         try Self.check(draft, file: file)
+        guard hasUnsavedChanges else {
+            try refresh()
+            return
+        }
+        #if canImport(Darwin) || canImport(Glibc)
+        // Shaker writers share the file itself as a lock. Never wait on
+        // the UI thread or leave a lock file in the user's checkout.
+        let fd = open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw ProjectError.unsafeFile }
+        defer { close(fd) }
+        var held = stat()
+        guard fstat(fd, &held) == 0, held.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
+            throw ProjectError.unsafeFile
+        }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            throw errno == EWOULDBLOCK ? ProjectError.busy : ProjectError.lockUnavailable
+        }
+        // An earlier save may have replaced the file between open and
+        // flock. A lock on that old inode cannot protect the replacement.
+        var current = stat()
+        guard lstat(file.path, &current) == 0,
+              held.st_dev == current.st_dev, held.st_ino == current.st_ino else {
+            throw ProjectError.conflict
+        }
+        #endif
         try refresh()
         guard hasUnsavedChanges else { return }
         try draft.write(to: file, options: .atomic)

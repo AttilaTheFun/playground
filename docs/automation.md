@@ -89,9 +89,20 @@ git diff -- Games/Vase
 
 The last command in Shaker reads the original scene before accepting the
 edit batch. It checks for an external change before writing the replacement
-atomically. This catches stale edits but does not lock out another writer
-between the check and rename. Use separate Git worktrees for concurrent
-editing. Use `-o copy.shaker` instead to preserve a separate copy.
+atomically. On Linux and Apple platforms, Shaker takes a nonblocking
+advisory lock on the file during the check and replacement. A competing
+Shaker save stops if the file is busy or has changed. Refresh and review
+the latest version before retrying. Git and other editors can ignore this
+lock. Use separate Git worktrees for concurrent editing or `-o copy.shaker`
+to preserve a separate copy.
+
+The operating system releases a local lock when the last descriptor closes,
+including when a writer exits or crashes. There is no lock file to remove.
+If a filesystem refuses the lock, Shaker reports that it could not lock
+the file and leaves it alone. In the app you can retry or keep a local
+copy. On network volumes and in iCloud, a successful lock may coordinate
+only processes on this device. Use separate checkouts and reconcile through
+Git when editing on multiple devices.
 
 ## Edit a Swift file in a checkout
 
@@ -108,9 +119,15 @@ commit and push. Opening the project never runs Git hooks or builds it.
 While the editor is open, a clean buffer picks up external changes.
 If the file changes during an edit, **Keep My Edits as a Local Project**
 saves your text in Shaker's library. Reopen the checkout to see the
-other version. Save checks the file again before writing. Avoid concurrent
-writes at the exact moment of a save, since the filesystem check and
-replacement are separate operations.
+other version. Save uses the same check and advisory lock as the CLI.
+The lock protects only saves by programs that honor it. Avoid running a
+Git checkout while saving a file in that worktree.
+
+On iPhone, iPad or Mac, a file provider may let you read an individual
+file but refuse to replace it. If Save fails, choose **Keep My Edits as
+a Local Project** before closing. Open the containing folder instead,
+compare the current file with your local copy and reapply your changes.
+Shaker keeps the atomic save and never retries by truncating the original.
 
 ## Connect an agent in a local checkout
 
