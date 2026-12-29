@@ -38,8 +38,14 @@ for tool in wasm-ld swift-frontend; do
     cp -L "$library" "$out/lib/"
   done
 done
-core="$(find "$output_base/external" -name libswiftCore.so -path '*linux*' | head -n1)"
-cp -L "$(dirname "$core")"/*.so "$out/lib/"
+# The repository itself may be a symlink into Bazel's shared cache.
+for runtime in "$output_base"/external/rules_swift++swift+swift_toolchain_ubuntu*/usr/lib/swift/linux; do
+  if [[ -f "$runtime/libswiftCore.so" ]]; then
+    cp -L "$runtime"/*.so "$out/lib/"
+    break
+  fi
+done
+test -f "$out/lib/libswiftCore.so" || { echo "Swift runtime missing" >&2; exit 1; }
 cat > "$out/run.sh" <<'RUN'
 #!/usr/bin/env bash
 here="$(cd "$(dirname "$0")" && pwd)"

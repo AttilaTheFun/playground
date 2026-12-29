@@ -95,6 +95,12 @@ enum DesktopFiles {
         if FileManager.default.fileExists(atPath: beside.path) { return beside }
         guard let runfiles = ProcessInfo.processInfo.environment["RUNFILES_DIR"] else { return nil }
         let root = URL(fileURLWithPath: runfiles).appendingPathComponent("_main")
+        // Bazel exposes the compiler directory through a symlink. The
+        // enumerator visits the link but skips the tree underneath it.
+        if name == "shaker_toolchain" {
+            let compiler = root.appendingPathComponent("shared/compiler/toolchain/shaker_toolchain")
+            if FileManager.default.fileExists(atPath: compiler.path) { return compiler }
+        }
         guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return nil }
         for case let url as URL in walker where url.lastPathComponent == name { return url }
         return nil
