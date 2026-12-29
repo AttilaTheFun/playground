@@ -6,7 +6,7 @@
 # version (`revision:` with a `// tag: <tag>` comment), not another
 # revision, a branch or a path outside this repository; a Bazel module from
 # a registry (the project's, then the BCR), not a git or archive override,
-# and not a local one outside this repository. The Shaker pins isomer
+# and not a local one outside this repository. Shaker pins isomer
 # both ways (MODULE.bazel's bazel_dep by the registry's version,
 # third_party/swift_packages/Package.swift by the release's tag), AgentUI
 # and UpdateKit by exact version. Copied from isomer's tools/released_pins.sh.

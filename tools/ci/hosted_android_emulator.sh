@@ -5,7 +5,7 @@
 # shoot --platform android): the runner's Android SDK's emulator, an x86_64
 # Android 15 (the AOSP image) shaped as Shireworks' android leases are
 # (1080×2400, 420 dpi), so its pictures and theirs compare, its status bar
-# held still by SystemUI's demo mode. Copied from isomer's. The Shaker
+# held still by SystemUI's demo mode. Copied from isomer's. The Shaker app
 # it runs is the x86_64 build, whose compiler is
 # tools/shaker_toolchain's x86_64 build. It boots, and stays running for the rest
 # of the job; its serial is written to <serial file>. (Not printed: a
@@ -20,7 +20,7 @@ mkdir -p "$(dirname "$log")"
 
 # On a Nimbus Android runner (Waydroid as the machine itself): the phone
 # its image's android-start boots, shaped as above, its output to the log
-# (never a pipe: what it starts keeps running). The Shaker it runs is
+# (never a pipe: what it starts keeps running). The Shaker app it runs is
 # then the arm64 build (PROOF_ANDROID_ABI=arm64-v8a).
 if command -v android-start > /dev/null; then
     android-start 1080x2400 420 > "$log" 2>&1 || { tail -5 "$log" >&2; exit 1; }

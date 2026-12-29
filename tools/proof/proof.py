@@ -838,7 +838,7 @@ def android(review, apk):
 # --- The web (this machine's headless Chrome, the optimized site served here)
 
 def build_web(toolchain):
-    """Shaker's whole site (the splash page and the Shaker under
+    """Shaker's whole site (the splash page and Shaker under
     app/), with the in-browser compiler staged from `toolchain`
     (package_site.sh)."""
     work = tempfile.mkdtemp(prefix="proof-web-")
@@ -855,7 +855,7 @@ def web(review, site):
                               cwd=site, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     cdp = os.path.join(ROOT, "tools", "testing", "cdp.py")
     # Chrome's profile is the run's own: a page's stored state outlasted the
-    # run that made it in a shared one (the Shaker opened on the project
+    # run that made it in a shared one (Shaker opened on the project
     # the last run's 2048 shot had chosen).
     profile = tempfile.mkdtemp(prefix="proof-chrome-")
     # Light, whatever this machine's appearance is (Chrome follows it).

@@ -4,7 +4,7 @@
 // process — Shaker's own screens and the program it runs cannot
 // share it — and so a program that crashes takes only this window down.
 // Back closes it, as does a shake (the accelerometer; a dialog asks first,
-// as the iOS run cover's shake does); the Shaker learns of that through
+// as the iOS run cover's shake does); Shaker learns of that through
 // a broadcast and takes its run cover down.
 
 package dev.isomer.runtime
@@ -102,7 +102,7 @@ class RunActivity : ComponentActivity() {
             if (askingToLeave) MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 AlertDialog(
                     onDismissRequest = { askingToLeave = false },
-                    title = { Text("Back to the Shaker?") },
+                    title = { Text("Back to Shaker?") },
                     text = { Text("Shake any time to get back here.") },
                     confirmButton = { TextButton(onClick = { finish() }) { Text("Leave") } },
                     dismissButton = { TextButton(onClick = { askingToLeave = false }) { Text("Keep running") } },
