@@ -118,6 +118,11 @@ var shakerBinary: URL {
 
 @Test(arguments: [0.0, 0.000_000_001])
 func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
+  #if os(Linux) || os(macOS)
+    // Like the CLI, let writes fail when a deadline closes the worker's
+    // pipe. The one-nanosecond case can expire before the first write.
+    signal(SIGPIPE, SIG_IGN)
+  #endif
   let url = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString + ".shaker")
   try Template.vase.document().encoded().write(to: url)
