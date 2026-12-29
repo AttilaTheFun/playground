@@ -137,11 +137,13 @@ struct AppleWorkspace: View {
     private var inspector: some View {
         VStack(spacing: 0) {
             HStack {
+                #if os(macOS)
+                tabPicker.pickerStyle(.segmented).frame(maxWidth: .infinity)
+                #else
                 ViewThatFits(in: .horizontal) {
                     tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
                     tabPicker.pickerStyle(.menu)
                 }
-                #if os(iOS)
                 Spacer(minLength: 0)
                 Button("Done") { inspectorVisible = false }.frame(minWidth: 44, minHeight: 44)
                 #endif
