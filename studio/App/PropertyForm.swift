@@ -74,8 +74,8 @@ struct ObjectList: View {
 
 struct PropertyForm: View {
     let session: Session
+    let editingMaterial: Bool
     let importLighting: () -> Void
-    @State private var editingMaterial = false
 
     private func controls(_ fields: [Field], inputs: Bool = false) -> some View {
         ForEach(fields, id: \.id) { field in
@@ -92,12 +92,6 @@ struct PropertyForm: View {
                 }
             }
             if let node = session.node, let path = session.path {
-                if node.geometry != nil {
-                    Picker("Properties", selection: $editingMaterial) {
-                        Text("Object").tag(false)
-                        Text("Material").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden()
-                }
                 if node.geometry != nil && editingMaterial {
                     material(node, path: path)
                 } else {
@@ -120,6 +114,9 @@ struct PropertyForm: View {
                 }
             }
         }.formStyle(.grouped)
+        #if os(iOS)
+        .contentMargins(.top, 8, for: .scrollContent)
+        #endif
     }
 
     @ViewBuilder private func properties(_ node: Node, path: String) -> some View {
@@ -149,7 +146,7 @@ struct PropertyForm: View {
             let prefix = "system." + component.type + "."
             let sliders = fields.filter { $0.id.hasPrefix(prefix) }
             if !sliders.isEmpty {
-                Section(component.type) {
+                Section(componentTitle(component.type)) {
                     controls(sliders.filter { $0.id != "system.Destruction.Brittle.damage" })
                     if let initial = Durability(node: node), component.type == Brittle.type {
                         let damage = session.presented.node(at: path).flatMap(Durability.init(node:))?.damage ?? initial.health
@@ -160,6 +157,17 @@ struct PropertyForm: View {
         }
         Section {
             Button("Remove Object", role: .destructive) { session.change(.remove(path: path)) }
+        }
+    }
+
+    private func componentTitle(_ type: String) -> String {
+        switch type {
+        case RigidBody.type: "Physical Properties"
+        case Brittle.type: "Breakable"
+        case Launch.type: "Launch"
+        case StaticCollider.type: "Collision"
+        case "Physics.ContactSphere": "Contact"
+        default: type.split(separator: ".").last.map(String.init) ?? "Properties"
         }
     }
 

@@ -33,7 +33,11 @@ struct AppleWorkspace: View {
     @State private var deferredPresentation: (() -> Void)?
     @State private var requestedExport: (() -> Void)?
     @State private var panel: Panel?
-    @State private var objects = false
+    private enum InspectorTab { case objects, details, material }
+    @State private var tab = InspectorTab.details
+    #if os(macOS)
+    @FocusState private var editingSwift: Bool
+    #endif
 
     var body: some View {
         layout
@@ -65,7 +69,7 @@ struct AppleWorkspace: View {
                 open: open, save: { session.save() }, export: { panel = .export },
                 inspector: { inspectorVisible.toggle() }, library: { showLibrary() },
                 undo: { session.undo() }, redo: { session.undo(true) },
-                canUndo: session.editor.canUndo, canRedo: session.editor.canRedo))
+                canUndo: session.editor.canUndo, canRedo: session.editor.canRedo, editingSwift: editingSwift))
             #endif
             .onChange(of: phase) {
                 if phase != .active {
@@ -88,7 +92,7 @@ struct AppleWorkspace: View {
             }
         } else if horizontal == .compact {
             GeometryReader { size in
-                let height = min(330, size.size.height * 0.43)
+                let height = min(380, size.size.height * 0.50)
                 canvas
                     .padding(.bottom, inspectorVisible ? height : 0)
                     .sheet(isPresented: $inspectorVisible, onDismiss: {
@@ -117,22 +121,38 @@ struct AppleWorkspace: View {
         }
     }
 
+    private var tabPicker: some View {
+        Picker("Panel", selection: $tab) {
+            Text("Objects").tag(InspectorTab.objects)
+            Text("Details").tag(InspectorTab.details)
+            if session.node?.geometry != nil { Text("Material").tag(InspectorTab.material) }
+        }
+        .labelsHidden()
+        .onChange(of: session.node?.geometry != nil) {
+            if session.node?.geometry == nil && tab == .material { tab = .details }
+        }
+    }
+
     private var inspector: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("Panel", selection: $objects) {
-                    Text("Objects").tag(true)
-                    Text("Inspector").tag(false)
-                }.pickerStyle(.segmented).labelsHidden()
+                ViewThatFits(in: .horizontal) {
+                    tabPicker.pickerStyle(.segmented).fixedSize(horizontal: true, vertical: false)
+                    tabPicker.pickerStyle(.menu)
+                }
                 #if os(iOS)
-                Button("Done") { inspectorVisible = false }.frame(minHeight: 44)
+                Spacer(minLength: 0)
+                Button("Done") { inspectorVisible = false }.frame(minWidth: 44, minHeight: 44)
                 #endif
             }.padding(.horizontal).padding(.vertical, 6)
             Divider()
-            if objects {
-                ObjectList(session: session) { objects = false }
+            if tab == .objects {
+                ObjectList(session: session) { tab = .details }
             } else {
-                PropertyForm(session: session) { presentAfterInspector { session.importLighting() } }
+                PropertyForm(session: session, editingMaterial: tab == .material) {
+                    presentAfterInspector { session.importLighting() }
+                }
+                .id(tab)
             }
         }
     }
@@ -144,7 +164,7 @@ struct AppleWorkspace: View {
             #if os(macOS)
             if session.showingCode {
                 Divider()
-                source.frame(minHeight: 130, idealHeight: 220, maxHeight: 260)
+                source.focused($editingSwift).frame(minHeight: 130, idealHeight: 220, maxHeight: 260)
             }
             #endif
             if session.hasTimeline {
@@ -212,7 +232,7 @@ struct AppleWorkspace: View {
     }
 
     private func inspect(_ hierarchy: Bool) {
-        objects = hierarchy
+        tab = hierarchy ? .objects : .details
         inspectorVisible = true
     }
 
@@ -226,6 +246,10 @@ struct AppleWorkspace: View {
                 .disabled(!session.editor.canUndo)
             Button("Redo", systemImage: "arrow.uturn.forward") { session.undo(true) }
                 .disabled(!session.editor.canRedo)
+            #else
+            if session.editor.canUndo {
+                Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+            }
             #endif
             add
             Menu {
