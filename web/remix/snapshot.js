@@ -33,7 +33,7 @@ export function snapshotWorker() {
             cell:()=>number(8,"getBigUint64"), done:()=>i===bytes.length};
     }
 
-    // This is the 3.0 compiler's closed set of sections. In particular,
+    // This is the FTV3 compiler's closed set of sections. In particular,
     // require one fixed page, no start, imports, tables or passive data.
     function verify(bytes) {
         require(bytes instanceof Uint8Array && bytes.length <= 1048576);
@@ -103,7 +103,7 @@ export function snapshotWorker() {
         const r = reader(bytes);
         require(bytes.length<=8192 && r.text(4)==="FTS3");
         const minor=r.short();
-        require(minor<=1 && r.short()===bytes.length,"Unsupported SwiftUI version");
+        require(minor<=2 && r.short()===bytes.length,"Unsupported SwiftUI version");
         const slots=r.byte(), inputs=r.byte(), count=r.byte(), nameLength=r.byte();
         require(slots<=32 && inputs===0 && count<=64 && r.word()===0,"Unsupported SwiftUI schema or inputs");
         function name(length) {
@@ -112,17 +112,48 @@ export function snapshotWorker() {
             return value;
         }
         const screen = name(nameLength), state=[], actions=[];
+        let collection=-1;
+        function descriptor() {
+            const length=r.byte(), count=r.byte(), key=r.byte();
+            require(count>=1 && count<=8 && key<count && r.byte()===32,"Invalid record size");
+            const record=name(length), fields=[], enums=new Map();
+            for (let i=0;i<count;i++) {
+                const type=r.byte(), length=r.byte(), enumLength=r.byte(), cases=r.byte();
+                const field=name(length);
+                require(!fields.some(f=>f.field===field),"Repeated record field");
+                if (type===9) {
+                    require(cases>=1 && cases<=32);
+                    const tag=name(enumLength), names=Array.from({length:cases},()=>name(r.byte()));
+                    require(new Set(names).size===cases,"Repeated enum case");
+                    const signature=names.join(",");
+                    require(!enums.has(tag) || enums.get(tag)===signature,"Inconsistent enum");
+                    enums.set(tag,signature);
+                    fields.push({field,type,tag,names});
+                } else {
+                    require((type===1 || type===2) && !enumLength && !cases);
+                    fields.push({field,type});
+                }
+            }
+            require(fields[key].field==="id" && fields[key].type===1,"Expected Int id");
+            return {record,key,fields};
+        }
         for (let i=0;i<slots;i++) {
             const type=r.byte(), length=r.byte();
             require(r.short()===0);
-            const value=cell(type,r.cell()), key=name(length);
+            const value=r.cell(), key=name(length);
             require(!state.some(s=>s.key===key));
-            state.push({type,key,value});
+            if (type===7) {
+                require(minor===2 && collection===-1 && !value,"Invalid SwiftUI collection");
+                collection=i;
+                state.push({type,key,value,layout:descriptor(),rows:[]});
+            } else state.push({type,key,value:cell(type,value)});
         }
+        require(minor!==2 || collection!==-1,"Missing SwiftUI collection");
         for (let i=0;i<count;i++) {
             const id=r.word(), mask=BigInt(r.word());
             require(id && !actions.some(a=>a.id===id) && mask < (1n<<BigInt(slots)));
             require(r.byte()===1 && r.take(7).every(v=>!v));
+            require(collection<0 || !(mask & (1n<<BigInt(collection))),"Collection is read-only");
             actions.push({id,mask});
         }
         require(r.done());
@@ -135,7 +166,7 @@ export function snapshotWorker() {
         const count=r.short();
         require(count>=1 && count<=1024 && r.word()===bytes.length && !r.word());
         const arity=[1,-1,-1,4,0,1,0,0,1,0,1,1,1,1,0,0,0,1,1,0,0,1,4,5,2,1];
-        if (schema.minor===1) Object.assign(arity,{28:2,29:4,30:4,56:1,57:1});
+        if (schema.minor>=1) Object.assign(arity,{28:2,29:4,30:4,56:1,57:1});
         const rows=[];
         for (let i=0;i<count;i++) {
             const op=r.byte(), n=r.byte(), length=r.short(), id=r.cell();
@@ -257,6 +288,26 @@ export function snapshotWorker() {
         return {root,navigation,scheme,bindings};
     }
 
+    // FTLS 3.2 accepts a read-only vector. Regenerate both banks from the
+    // same logical rows so unused fields, rows and reserved bytes stay zero.
+    function writeRows(mem,{layout,rows,value}) {
+        require(Array.isArray(rows) && rows.length<=32 && BigInt(rows.length)===value,"Invalid row count");
+        const ids=new Set();
+        for (const [i,row] of rows.entries()) {
+            require(Array.isArray(row) && row.length===layout.fields.length,"Invalid row width");
+            const id=row[layout.key];
+            require(!ids.has(id),"Repeated row id");
+            ids.add(id);
+            for (const [j,field] of layout.fields.entries()) {
+                const v=row[j];
+                require(typeof v==="bigint" && v>=0n,"Invalid field");
+                if (field.type===9) require(v<=BigInt(field.names.length),"Invalid enum tag");
+                else cell(field.type,v);
+                for (const base of [9216,12800]) mem.setBigUint64(base+64*i+8*j,v,true);
+            }
+        }
+    }
+
     // Each invocation starts from the original image. The host retains the
     // only durable state, even when an action traps halfway through a write.
     function invoke(program, state, action) {
@@ -266,6 +317,7 @@ export function snapshotWorker() {
         require(page.length===65536);
         const mem = new DataView(page.buffer);
         for (const [index,slot] of state.entries()) {
+            if (slot.type===7) writeRows(mem,slot);
             mem.setBigUint64(8192+index*8,slot.value,true);
             mem.setBigUint64(8448+index*8,slot.value,true);
         }
@@ -301,6 +353,10 @@ export function snapshotWorker() {
                 const old=prior.find(previous=>previous.key===slot.key);
                 if (!old) return slot;
                 require(old.type===slot.type,"Changed the type of "+slot.key);
+                if (slot.type===7) {
+                    require(JSON.stringify(slot.layout)===JSON.stringify(old.layout),"Changed the record layout of "+slot.key);
+                    return {...slot,value:old.value,rows:old.rows};
+                }
                 return {...slot,value:cell(slot.type,old.value)};
             });
             if (data.event) {

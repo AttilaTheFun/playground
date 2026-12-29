@@ -86,6 +86,7 @@ struct Meter: View {
 }`;
     const page = await open(link(probe));
     await require("./SnapshotCases.cjs")(page);
+    await require("./Lists.cjs")(page);
     const tap = () => page.tap("#screen button");
     const edit = async text => {
         await page.tap("#remix");

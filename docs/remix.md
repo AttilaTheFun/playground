@@ -59,7 +59,7 @@ white or black. A default scroll anchor has no visual effect until
 ScrollView support arrives.
 A host-owned DOM tree renders the checked records. This is a browser
 preview, with approximate SwiftUI styling. Full Isomer rendering, gestures,
-collections and the other project templates still need work. Unsupported
+mutable collections and the other project templates still need work. Unsupported
 source produces a diagnostic. There is no second compiler attempt.
 
 Each redraw starts with a fresh instance of the compiled module, no
@@ -68,6 +68,14 @@ signatures, schema, state types, action write masks, snapshot structure
 and node identity. It only publishes an action after validating both
 its complete state change and the resulting view. State migrates by
 screen type and property name. Changing a property's type is rejected.
+
+FTV3.2 adds one read-only collection of up to 32 Identifiable records.
+The player can restore host-provided rows when their layout still matches.
+It checks unique integer IDs, fields, optional enum tags and both memory
+banks on each call. Swift source currently initializes the list empty.
+Only the browser test supplies saved rows. It checks that reordering the
+rows preserves view identity, and that malformed rows and incompatible
+edits do not replace the last working preview.
 
 ## Prepare a private test site
 

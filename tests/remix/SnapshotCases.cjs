@@ -57,7 +57,7 @@ module.exports = async function snapshotCases(page) {
         {},{minor:1,shape},
         {pages:2},{extra:true},{duplicate:true},{missingElse:true},
         {write:8456},{mask:0},{value:2},{write:8192},
-        {minor:2},{minor:0,shape},{minor:1,shape:shape.slice(0,1)},
+        {minor:3},{minor:0,shape},{minor:1,shape:shape.slice(0,1)},
         {minor:1,shape:[...shape,shape[1]]},
         {minor:1,shape:[record(28,5,[2,1]),shape[1]]}
     ].map(fixture);
