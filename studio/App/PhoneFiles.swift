@@ -63,6 +63,8 @@ struct PhoneFiles: ViewModifier {
                     if session.importingHDR {
                         guard let map = try? EnvironmentMap(hdr: data) else { throw SceneImportError.hdr }
                         session.change(.environment(map))
+                    } else if ["glb", "stl"].contains(url.pathExtension.lowercased()) {
+                        try session.addModel(data, kind: url.pathExtension.lowercased())
                     } else {
                         guard let doc = try? ShakerDocument.Document.read(data) else { throw SceneImportError.scene }
                         try session.replace(doc)

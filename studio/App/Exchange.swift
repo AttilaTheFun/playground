@@ -4,6 +4,7 @@ import Physics
 import ShakerDocument
 import ShakerGLTF
 import ShakerOffline
+import ShakerRendering
 import ShakerScene
 import SwiftUI
 
@@ -38,7 +39,7 @@ private func playerArchive() async throws -> Data {
     #endif
 }
 
-private func choose(hdr: Bool = false) async throws -> Data? {
+private func choose(hdr: Bool = false) async throws -> (Data, String)? {
     #if os(WASI)
         guard let profiles else { throw ExchangeError.unsupported }
         let text = try await profiles.pickDocument(hdr: hdr)
@@ -46,9 +47,13 @@ private func choose(hdr: Bool = false) async throws -> Data? {
         guard !text.hasPrefix("!") else { throw ExchangeError.invalidFile }
         if hdr {
             guard let bytes = Data(base64Encoded: text) else { throw ExchangeError.invalidFile }
-            return bytes
+            return (bytes, "hdr")
         }
-        return Data(text.utf8)
+        if text.hasPrefix("glb:") || text.hasPrefix("stl:") {
+            guard let bytes = Data(base64Encoded: String(text.dropFirst(4))) else { throw ExchangeError.invalidFile }
+            return (bytes, String(text.prefix(3)))
+        }
+        return (Data(text.utf8), "shaker")
     #elseif os(macOS)
         return try await MainActor.run {
             let dialog = NSOpenPanel()
@@ -58,7 +63,7 @@ private func choose(hdr: Bool = false) async throws -> Data? {
             guard dialog.runModal() == .OK, let url = dialog.url else { return nil }
             let values = try url.resourceValues(forKeys: [.fileSizeKey])
             guard let size = values.fileSize, size <= 64 * 1024 * 1024 else { throw ExchangeError.invalidFile }
-            return try Data(contentsOf: url)
+            return (try Data(contentsOf: url), url.pathExtension.lowercased())
         }
     #else
         throw ExchangeError.unsupported
@@ -95,7 +100,7 @@ extension Session {
         playing = false
         Task {
             do {
-                guard let data = try await choose(hdr: true) else { return }
+                guard let (data, _) = try await choose(hdr: true) else { return }
                 let probe = try EnvironmentMap(hdr: data)
                 guard invalidated == stamp, editor.revision == revision else {
                     throw ExchangeError.changedDocument
@@ -119,17 +124,52 @@ extension Session {
         playing = false
         Task {
             do {
-                guard let data = try await choose() else { return }
+                guard let (data, kind) = try await choose() else { return }
                 guard invalidated == stamp, editor.revision == revision else {
                     throw ExchangeError.changedDocument
                 }
-                let doc = try ShakerDocument.Document.read(data)
-                try replace(doc)
+                if kind == "glb" || kind == "stl" {
+                    try addModel(data, kind: kind)
+                } else {
+                    let doc = try ShakerDocument.Document.read(data)
+                    try replace(doc)
+                    status = "Imported " + doc.scene.name
+                }
                 failure = ""
-                status = "Imported " + doc.scene.name
             } catch { failure = String(describing: error) }
         }
         #endif
+    }
+
+    func addModel(_ data: Data, kind: String) throws {
+        var model: Node
+        var skipped = 0
+        if kind == "glb" { model = try ModelFile.glb(data) }
+        else { (model, skipped) = try ModelFile.readSTL(data) }
+        var number = 1
+        while scene.node(at: "import-\(number)") != nil { number += 1 }
+        model.id = "import-\(number)"
+        // Place the model at the current view target without changing its scale.
+        let sample = try Frame(ShakerScene.Scene("Import") { model })
+        guard let fit = sample.focus(model.id, from: camera, aspect: 1), fit.isValid else {
+            throw ModelReadError.invalid
+        }
+        model.transform.position += camera.target - fit.target
+        var proposed = editor
+        try proposed.apply([.add(parent: nil, node: model)])
+        try proposed.select(model.id)
+        guard try proposed.document.encoded().count <= 64 * 1024 * 1024 else { throw ModelReadError.budget }
+        _ = try Frame(proposed.document.scene)
+        editor = proposed
+        elapsed = 0
+        playing = false
+        followingCamera = false
+        clearSimulation()
+        try refresh()
+        tool = .move
+        focus(aspect: Float(framing.aspect ?? 1))
+        status = kind == "glb" ? "Imported static GLB · base colors only" : "Imported STL · millimetres"
+        if skipped > 0 { status += " · Skipped \(skipped) zero-area faces" }
     }
 
     private func physicsMovie() async throws -> Data {

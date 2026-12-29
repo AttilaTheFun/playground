@@ -234,3 +234,9 @@ The equivalent document edits for an initially uncoated vase are
 ### Eclipse
 
 Paste [Eclipse.swift](scenes/Eclipse.swift) into a new Swift scene. It builds a celadon bottle, a turned jar and a shallow bowl. Change the bottle height and watch the brass bands follow its profile. Slide the luminous disc behind the pieces, then choose **Export → Path trace** to see its light on the table. All three pieces are decorative. Their nodes have no physics components.
+
+## Add a model
+
+Open **Import** and choose a .glb or .stl file. Shaker inserts the model at the camera target. Undo removes the whole import. A .shaker file instead opens a project. The CLI also accepts `shaker import-model Model.glb -o Model.shaker`.
+
+Use static uncompressed triangles. GLB reads translation, rotation, scale, normals, UVs and basic material factors. Textures, embedded animations, cameras and lights are skipped. Bake skinning and node matrices before import. Binary and ASCII STL coordinates are interpreted in millimetres. Shaker skips and counts zero-area faces. A file containing only those faces or any non-finite coordinates is rejected. Stay within 250,000 triangles and 64 MiB for both the input and the completed project.

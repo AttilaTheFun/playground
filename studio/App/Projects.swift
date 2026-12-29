@@ -175,7 +175,7 @@ struct Versions: View {
             Text(
                 session.isDirty
                     ? "Your edits will be saved as a local version before opening."
-                    : "Choose a scene or import a Shaker project."
+                    : "Import a .shaker project, GLB model or STL in mm."
             ).font(.system(size: 12)).foregroundColor(Ink.muted)
             HStack(spacing: 6) {
                 preset(.vase)

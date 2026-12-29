@@ -154,6 +154,7 @@ public struct Vase: Hashable, Codable, Sendable {
 /// Store parametric descriptions in the document. Subdivision and tessellation
 /// are resolved when an asset is needed and can be cached by this key.
 public enum Geometry: Hashable, Codable, Sendable {
+    case triangles(TriangleData)
     case box(size: Vector3, bevel: Float = 0, steps: Int = 3)
     case cylinder(radius: Float, height: Float, segments: Int = 48)
     case superellipsoid(size: Vector3, exponent: Float = 4, steps: Int = 12)
@@ -168,6 +169,7 @@ public enum Geometry: Hashable, Codable, Sendable {
 
     public func mesh() throws -> Mesh {
         switch self {
+        case .triangles(let data): return try data.mesh()
         case .box(let size, let bevel, let steps): return try .box(size: size, bevel: bevel, steps: steps)
         case .cylinder(let radius, let height, let segments):
             return try .cylinder(radius: radius, height: height, segments: segments)
