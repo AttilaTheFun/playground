@@ -24,7 +24,9 @@ extension Node {
         if geometry != nil {
             for (i, channel) in ["red", "green", "blue"].enumerated() {
                 add("material." + channel, channel, 0...1, material.base.color[i])
+                add("material.emission." + channel, "Glow " + channel, 0...1e9, material.base.emission[i])
             }
+            add("material.frequency", "Pattern scale", 0.0001...1e6, material.frequency)
             add("material.metallic", "Metallic", 0...1, material.base.metallic)
             add("material.roughness", "Roughness", 0...1, material.base.roughness)
             add("material.opacity", "Opacity", 0...1, material.base.opacity)
@@ -47,6 +49,10 @@ extension Node {
         guard matches.count == 1, matches[0].accepts(value) else { throw SceneError.invalidField(key) }
         switch key {
         case "material.metallic": material.base.metallic = value
+        case "material.frequency": material.frequency = value
+        case "material.emission.red": material.base.emission.x = value
+        case "material.emission.green": material.base.emission.y = value
+        case "material.emission.blue": material.base.emission.z = value
         case "material.roughness": material.base.roughness = value
         case "material.opacity": material.base.opacity = value
         case "material.red": material.base.color.x = value
