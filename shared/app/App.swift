@@ -258,7 +258,7 @@ public struct ShakerRoot: View {
             if !compact {
                 Section("Scenes") {
                     Button { showsStudio = true } label: {
-                        Label("3D Studio", systemImage: "cube")
+                        Label("3D Studio", systemImage: "square.stack.3d.up")
                     }.accessibilityIdentifier("open-studio")
                 }
             }
@@ -266,7 +266,7 @@ public struct ShakerRoot: View {
             if hasProjects {
                 Section("Projects") {
                     ForEach(searchedProjects) { project in
-                        Label(project.name, systemImage: "app.dashed")
+                        Label(project.name, systemImage: "folder")
                             .tag(project.id)
                             // Delete as Visor's and Shireworks' rows have it:
                             // a swipe (never a full one) and the context
@@ -298,7 +298,7 @@ public struct ShakerRoot: View {
         .overlay(alignment: .center) {
             if hasProjects, store.projects.isEmpty {
                 ContentUnavailableView {
-                    Label("No Projects", systemImage: "app.dashed")
+                    Label("No Projects", systemImage: "folder")
                 } description: {
                     Text("Make one from a template, or describe an app and let the agent write it.")
                 } actions: {
@@ -351,7 +351,7 @@ public struct ShakerRoot: View {
         } else if hasProjects {
             Barred {
                 ContentUnavailableView {
-                    Label("No Project Open", systemImage: "app.dashed")
+                    Label("No Project Open", systemImage: "folder")
                 } description: {
                     Text("Pick a project in the sidebar, or make a new one.")
                 } actions: {

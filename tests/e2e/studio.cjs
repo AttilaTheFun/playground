@@ -27,6 +27,8 @@ async function check() {
     });
     const item = name => page.getByText(name, { exact: true }).first();
     const enter = async () => {
+      await item("3D Studio").waitFor();
+      assert(!(await page.locator("body").innerText()).includes("\uFFFD"), "Missing sidebar symbol");
       await item("3D Studio").click();
       await item("65 meshes").waitFor();
     };
