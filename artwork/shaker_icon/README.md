@@ -1,7 +1,9 @@
 # Shaker icon
 
-`Shaker.icon` is the Icon Composer document for Shaker: three
-flush ribbons folding into a play triangle on a deep navy ground. The iOS
+`Shaker.icon` is the Icon Composer document for Shaker: a
+folded S on a violet gradient. Its upper fold, lower fold and sweeping
+ribbon are original SVG layers. Keep the source layers and icon.json in
+`.github/Shaker.icon` identical to the ones here. The iOS
 and Mac apps compile it through `app_icons`. `Shaker-1024.png` is its 1024 px
 export for the web sites' favicon and touch icon; regenerate it after an
 edit with Icon Composer's own ictool (the one in Xcode's usr/bin rejects
@@ -10,6 +12,11 @@ these flags):
     "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool" \
       Shaker.icon --export-image --output-file Shaker-1024.png \
       --platform iOS --rendition Default --width 1024 --height 1024 --scale 1
+
+Export the launcher and repository icons from the same render.
+
+    sips -z 192 192 Shaker-1024.png --out ic_launcher.png
+    sips -z 512 512 Shaker-1024.png --out ../../.github/icon.png
 
 ## Xcode's own images of it
 
