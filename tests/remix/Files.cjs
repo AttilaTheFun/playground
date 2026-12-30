@@ -51,13 +51,74 @@ module.exports = async function files(open,game,counter) {
     await edit.getByText("Tapped 1 times").waitFor();
     await edit.tap("#remix");
     await edit.fill("#code",counter+"\n// new file");
+    await edit.evaluate(()=>{
+        window.editMessages=[];
+        window.oldSpare=document.querySelectorAll("iframe")[2];
+    });
     edit.once("dialog",dialog=>dialog.accept());
     await edit.setInputFiles("#file",{name:"New.swift",mimeType:"text/plain",buffer:Buffer.from(game)});
     await edit.getByText("Review and run",{exact:true}).waitFor();
-    assert.equal(await frames.count(),2);
+    await edit.waitForFunction(()=>window.editMessages.length>0);
+    assert.equal(await frames.count(),3);
+    assert(await edit.evaluate(()=>!window.oldSpare.isConnected));
+    assert.deepEqual(await edit.evaluate(()=>window.editMessages),[["bytes"]]);
+    await edit.evaluate(()=>window.reviewFrame=document.querySelectorAll("iframe")[2]);
     await run(edit);
+    assert(await edit.evaluate(()=>window.reviewFrame.isConnected));
+    assert.equal(await edit.evaluate(()=>window.editMessages.filter(m=>m.includes("bytes")).length),1);
     await edit.close();
     console.log("Empty edit worker, reuse, cancellation, type change and file change passed");
+
+    // Hold the verified digest in flight during review. Closing or
+    // replacing a selection must drop the old frame. An immediate Run
+    // should join the pending request without sending unverified bytes.
+    const review = await open("");
+    await review.evaluate(()=>{
+        const digest=crypto.subtle.digest.bind(crypto.subtle);
+        const post=MessagePort.prototype.postMessage;
+        const timer=window.setTimeout;
+        window.messages=[];
+        window.digests=[];
+        crypto.subtle.digest=(...args)=>new Promise(resolve=>digests.push(()=>resolve(digest(...args))));
+        MessagePort.prototype.postMessage=function(data,...args) {
+            messages.push(Object.keys(data));
+            return post.call(this,data,...args);
+        };
+        window.setTimeout=(fn,ms,...args)=>{
+            if (ms===30000) window.expire=fn;
+            return timer(fn,ms,...args);
+        };
+    });
+    async function pick(n) {
+        if (n>1) review.once("dialog",dialog=>dialog.accept());
+        await review.setInputFiles("#file",{name:"File"+n+".swift",mimeType:"text/plain",buffer:Buffer.from(counter)});
+        await review.waitForFunction(n=>digests.length===n,n);
+        assert.equal(await review.locator("iframe").count(),3);
+    }
+    await review.tap("#source");
+    await pick(1);
+    await review.tap("#close");
+    assert.equal(await review.locator("iframe").count(),2);
+    await review.tap("#source");
+    await pick(2);
+    await review.evaluate(()=>window.expire());
+    assert.equal(await review.locator("iframe").count(),2);
+    await pick(3);
+    await review.evaluate(()=>window.abandoned=document.querySelectorAll("iframe")[2]);
+    await pick(4);
+    assert(await review.evaluate(()=>!window.abandoned.isConnected));
+    await review.tap("#run");
+    assert(await review.isDisabled("#run"));
+    await review.evaluate(()=>digests.slice(0,3).forEach(release=>release()));
+    assert.deepEqual(await review.evaluate(()=>messages),[]);
+    await review.evaluate(()=>digests[3]());
+    await review.waitForSelector("#editor[hidden]",{state:"attached"});
+    assert.equal(await review.evaluate(()=>digests.length),4);
+    assert.deepEqual(await review.evaluate(()=>messages.map(keys=>keys[0])),["bytes","source","wasm"]);
+    assert.equal(await review.locator("iframe").count(),2);
+    await review.close();
+    console.log("File review cancels stale frames and Run joins the verified compiler before sending Swift");
+
     const draft = await open("#swift="+gzipSync(counter).toString("base64url"));
     const initialURL = draft.url();
     const unloadGuard = () => draft.evaluate(()=>!window.dispatchEvent(new Event("beforeunload",{cancelable:true})));

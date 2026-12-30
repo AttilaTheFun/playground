@@ -294,6 +294,14 @@ until Run. Reverting the edit, closing the editor, choosing another file
 or leaving it idle for 30 seconds discards that worker. Switching between
 game and SwiftUI code requires a different worker.
 
+When a preview is working and you open another Swift file, Shaker can
+prepare a fresh compiler while you review it. Only the verified FTLS
+runtime goes to that worker before **Run**. The file stays in the editor.
+Closing the editor, picking a different file or waiting 30 seconds releases
+the prepared compiler. Run starts a new one if needed. A failed build
+keeps the previous preview and its state. A successful replacement
+starts the new project with its own state.
+
 The browser suite exercises both policies and the guest's work limit,
 including an endless loop supplied in a source link. It checks literal
 markup in file names, screen text, Swift, project names and a simulated

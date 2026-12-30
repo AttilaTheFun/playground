@@ -4,7 +4,19 @@ const el = id => document.getElementById(id);
 const canvas = document.querySelector("canvas");
 const context = canvas.getContext("2d");
 let player = new Player();
-let pendingFile;
+let pendingFile, review, reviewTimer;
+
+function takeReview() {
+    clearTimeout(reviewTimer);
+    const candidate = review;
+    review = undefined;
+    return candidate;
+}
+
+function cancelReview() {
+    takeReview()?.close();
+}
+
 const projectURL = location.href;
 let originalSource = "";
 const code = el("code");
@@ -221,7 +233,7 @@ window.addEventListener("keyup",e => { if (e.key==="ArrowLeft" || e.key==="Arrow
 function editor(show) {
     el("editor").hidden = !show;
     code.readOnly = busy || !remix;
-    if (!show) player.cancelEdit();
+    if (!show) { player.cancelEdit(); cancelReview(); }
     if (!show && ready) error("");
     el("run").hidden = !remix;
     resetInput();
@@ -257,6 +269,16 @@ el("file").onchange = async event => {
         el("remix").click();
         el("share").disabled = true;
         el("build").textContent = "Review and run";
+        // Keep the last good preview independent. Only warm the new
+        // compiler after a successful selection, never send Swift here.
+        cancelReview();
+        if (ready) {
+            const candidate = review = new Player();
+            reviewTimer = setTimeout(cancelReview, 30000);
+            candidate.prepareCompiler().catch(() => {
+                if (review === candidate) cancelReview();
+            });
+        }
         error("");
     } catch (e) { error(e.message); }
 };
@@ -315,7 +337,7 @@ async function build(reset=false) {
     el("build").textContent = "Compiling Swift…";
     // Reuse a warm compiler and compatible state only within a project.
     // A file stays pending across failures, even if the source matches.
-    const candidate = pendingFile ? new Player() : player;
+    const candidate = pendingFile ? takeReview() ?? new Player() : player;
     try {
         const result = await candidate.build(text,{reset});
         await present(result);

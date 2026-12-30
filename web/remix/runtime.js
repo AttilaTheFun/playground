@@ -234,6 +234,7 @@ export function validateFrame({state,frame}) {
 
 export class Player {
     #compiler;
+    #initializing;
     #active;
     #program;
     #spare;
@@ -272,18 +273,18 @@ export class Player {
         this.#state = Array(8).fill(0);
     }
 
-    async #startCompiler(id) {
-        // The blank compiler worker can start while the browser fetches
-        // and hashes FTLS. Only verified bytes cross the frame boundary.
-        const compiler = channel(compileWorker);
-        try {
-            const [bytes] = await Promise.all([loadCompiler(),compiler.ready]);
-            if (id !== this.#generation) return;
-            await compiler.send({bytes}, 10000);
-            if (id === this.#generation) this.#compiler = compiler;
-        } finally {
-            if (this.#compiler !== compiler) compiler.close();
-        }
+    // Only trusted compiler bytes go to the fresh frame. A review may
+    // finish before initialization does, so Run joins the same request.
+    prepareCompiler() {
+        if (this.#compiler && !this.#compiler.closed) return this.#initializing;
+        const compiler = this.#compiler = channel(compileWorker);
+        this.#initializing = Promise.all([loadCompiler(),compiler.ready])
+            .then(([bytes]) => compiler.send({bytes}, 10000))
+            .catch(error => {
+                compiler.close();
+                throw error;
+            });
+        return this.#initializing;
     }
 
     async build(source,{reset=false}={}) {
@@ -292,7 +293,7 @@ export class Player {
         const screen = /^\s*import[ \t]+SwiftUI\b/m.test(source);
         const [renderer] = await Promise.all([
             screen ? import("./snapshot.js") : null,
-            !this.#compiler || this.#compiler.closed ? this.#startCompiler(id) : null,
+            this.prepareCompiler(),
         ]);
         if (id !== this.#generation) return;
         const program = screen ? renderer.snapshotWorker : gameWorker;
