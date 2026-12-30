@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const {gzipSync} = require("node:zlib");
+const {gzipSync,gunzipSync} = require("node:zlib");
 
 module.exports = async function files(open,game,counter) {
     async function select(page,source) {
@@ -14,6 +14,64 @@ module.exports = async function files(open,game,counter) {
         assert.equal(await page.locator('iframe[sandbox="allow-scripts"]').count(),2);
         assert(await page.isEnabled("#share"));
     }
+    // Hold Slalom's compressed link while the user switches to Counter.
+    // A stale result must not open a dialog over a different project.
+    const sharing = await open("");
+    await sharing.evaluate(()=>{
+        const button = document.querySelector("#share");
+        const share = button.onclick;
+        button.onclick = () => {
+            button.onclick = share;
+            const read = Response.prototype.arrayBuffer;
+            Response.prototype.arrayBuffer = function() {
+                Response.prototype.arrayBuffer = read;
+                const bytes = read.call(this);
+                return new Promise(resolve=>{ window.finishCompression = () => resolve(bytes); });
+            };
+            window.pendingShare = share();
+        };
+    });
+    await sharing.tap("#share");
+    await sharing.waitForFunction(()=>typeof window.finishCompression==="function");
+    await select(sharing,counter);
+    await run(sharing);
+    await sharing.evaluate(async ()=>{
+        window.finishCompression();
+        await window.pendingShare;
+    });
+    assert(!await sharing.isVisible("#sharing"));
+    await sharing.tap("#share");
+    await sharing.waitForSelector("#sharing[open]");
+    assert.equal(await sharing.textContent("#preview"),counter);
+    const fragment = new URL(await sharing.inputValue("#link")).hash.slice(1);
+    const compressed = new URLSearchParams(fragment).get("swift");
+    assert.equal(gunzipSync(Buffer.from(compressed,"base64url")).toString("utf8"),counter);
+    // A late clipboard result for Counter must not close Slalom's new review.
+    await sharing.evaluate(()=>{
+        Object.defineProperty(navigator,"clipboard",{value:{
+            writeText:()=>new Promise(resolve=>{ window.finishCopy=resolve; })
+        }});
+        const button = document.querySelector("#copy");
+        const copy = button.onclick;
+        button.onclick = () => { window.pendingCopy=copy(); };
+    });
+    await sharing.tap("#copy");
+    await sharing.tap("#cancel");
+    await sharing.waitForFunction(()=>document.querySelector("#preview").textContent === ""
+        && document.querySelector("#link").value === "");
+    sharing.once("dialog",dialog=>dialog.accept());
+    await select(sharing,game);
+    await run(sharing);
+    await sharing.tap("#share");
+    await sharing.waitForSelector("#sharing[open]");
+    await sharing.evaluate(async ()=>{
+        window.finishCopy();
+        await window.pendingCopy;
+    });
+    assert(await sharing.isVisible("#sharing"));
+    assert.equal(await sharing.textContent("#preview"),game);
+    await sharing.close();
+
     // The optional extra frame is empty until Run. Reverting, returning
     // to Play, or opening a different file must discard it.
     const edit = await open("");
