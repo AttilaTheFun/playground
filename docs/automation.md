@@ -102,6 +102,10 @@ Use the path to a self-contained Swift source inside the package for
 `Package.swift` and versioned SwiftPM manifests. If you explicitly open a
 manifest with MCP, only inspection and revision-checked editing are available.
 
+The Linux app shows files containing null characters as read-only and
+marks each null with ␀. This keeps hidden characters visible when reviewing
+a file. Other UTF-8 files can be edited past the old 1,000-byte limit.
+
 Other directories can contain Main.swift or Scene.shaker, or a single visible
 Swift or Shaker file with a different name. Select a file explicitly if the
 choice is ambiguous. Scene commands also accept a directory that resolves
