@@ -219,16 +219,16 @@ final class WebProjectStore {
     }
 
     #if canImport(ShakerWorkspace)
-    func saveCopy(named name: String, source: Data) throws -> WebProject {
+    func saveCopy(named name: String, source: Data, select: Bool = true) throws -> WebProject {
         let title = uniqueName(for: name)
         let id = try ProjectCopies.save(source, in: ShakerFiles.root) { id in
             let next = projects + [WebProject(id: id, name: title)]
-            let contents = index(next, selection: id)
+            let contents = index(next, selection: select ? id : selection)
             try Data(contents.utf8).write(to: ShakerFiles.url(ShakerFiles.indexPath), options: .atomic)
         }
         let project = WebProject(id: id, name: title)
         projects.append(project)
-        selection = id
+        if select { selection = id }
         return project
     }
     #endif

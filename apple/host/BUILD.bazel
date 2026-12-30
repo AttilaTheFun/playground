@@ -14,7 +14,7 @@ exports_files(["HostServices.swift"])
 
 filegroup(
     name = "srcs",
-    srcs = glob(["*.swift"], exclude = ["ShellBridge.swift"]),
+    srcs = glob(["*.swift"], exclude = ["ShellBridge.swift"]) + ["@isomer//shared/swift_highlighter:srcs"],
 )
 
 # No SwiftUI dependency. The host owns the service instance, and both

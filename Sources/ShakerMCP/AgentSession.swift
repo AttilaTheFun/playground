@@ -33,7 +33,7 @@ public actor AgentSession {
     self.executable = executable
     let project = try ProjectFile(opening: url)
     self.project = project
-    player = games && project.isSwift ? GamePlayer(executable: executable) : nil
+    player = games && project.isPlayerSource ? GamePlayer(executable: executable) : nil
     worker = SceneWorker(executable: executable, timeout: timeout)
   }
 

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slalom</title>
+<style>
+body { margin: 0; overflow: hidden; background: #171f3d; color: white; font-family: system-ui; user-select: none; -webkit-user-select: none }
+canvas { width: 100vw; height: 100dvh; display: block; touch-action: none }
+</style>
+<canvas id="canvas" aria-label="Slalom"></canvas>
+<script type="module">
+import {boot} from "./runtime/boot.js";
+const canvas = document.getElementById("canvas");
+try {
+    await boot({canvas, wasmURL: "./app.wasm", rendererName: "dom", dependencies: {},
+        bundleIdentifier: "dev.shaker.slalom", bundleName: "Slalom"});
+} catch (error) {
+    document.body.textContent = String(error);
+}
+</script>
+</html>

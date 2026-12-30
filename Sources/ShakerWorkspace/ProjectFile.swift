@@ -28,6 +28,12 @@ public struct ProjectFile: Sendable {
     public let file: URL
     public let root: URL
     public var isSwift: Bool { file.pathExtension.lowercased() == "swift" }
+    /// A file can be offered to the single-source player even when its
+    /// enclosing package is open. SwiftPM manifests are only for editing.
+    public var isPlayerSource: Bool {
+        isSwift && !Self.isManifest(file)
+    }
+
     public private(set) var original: Data
     public var draft: Data
     public var hasUnsavedChanges: Bool { draft != original }
@@ -45,7 +51,7 @@ public struct ProjectFile: Sendable {
             let children = try manager.contentsOfDirectory(
                 at: selected, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
             let projects = children.filter {
-                Self.supports($0) && (!sceneOnly || $0.pathExtension.lowercased() == "shaker")
+                Self.supports($0) && !Self.isManifest($0) && (!sceneOnly || $0.pathExtension.lowercased() == "shaker")
             }
             let named = projects.filter { ["main.swift", "scene.shaker"].contains($0.lastPathComponent.lowercased()) }
             let candidates = named.isEmpty ? projects : named
@@ -67,6 +73,11 @@ public struct ProjectFile: Sendable {
         ["swift", "shaker"].contains(url.pathExtension.lowercased())
     }
 
+    private static func isManifest(_ url: URL) -> Bool {
+        let name = url.lastPathComponent.lowercased()
+        return name == "package.swift" || (name.hasPrefix("package@swift-") && name.hasSuffix(".swift"))
+    }
+
     private static func check(_ bytes: Data, file: URL) throws {
         guard bytes.count <= 64 * 1024 * 1024 else { throw ProjectError.oversized }
         if file.pathExtension.lowercased() == "swift", String(data: bytes, encoding: .utf8) == nil {
@@ -76,8 +87,11 @@ public struct ProjectFile: Sendable {
 
     private static func read(_ file: URL) throws -> Data {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        // Two names that Swift compares as equal can identify different
+        // checkout entries. Keep a draft bound to the original path bytes.
         guard attributes[.type] as? FileAttributeType == .typeRegular,
-              file.resolvingSymlinksInPath().path == file.path else { throw ProjectError.unsafeFile }
+              file.resolvingSymlinksInPath().path.utf8.elementsEqual(file.path.utf8)
+        else { throw ProjectError.unsafeFile }
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var data = Data()
@@ -154,8 +168,11 @@ public struct ProjectFile: Sendable {
                 }
             default: break
             }
+            // File-provider URLs can keep producing new URLs above the
+            // volume root. Only continue when a path component was removed.
+            guard folder.path != "/" else { return nil }
             let parent = folder.deletingLastPathComponent()
-            guard parent.path != folder.path, !parent.path.isEmpty else { return nil }
+            guard !parent.path.isEmpty, parent.path.utf8.count < folder.path.utf8.count else { return nil }
             folder = parent
         }
     }

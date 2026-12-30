@@ -14,6 +14,12 @@ struct ProjectFileSheet: View {
     let invalidateBuilds: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var project: ProjectFile?
+    @State private var package: SwiftPackageFolder?
+    @State private var selectedPath = ""
+    @State private var editID = UUID()
+    @State private var filter = ""
+    @State private var indexing = false
+    @State private var scan: Task<SwiftPackageFolder?, Error>?
     @State private var path = ""
     @State private var scoped: URL?
     @State private var picking = false
@@ -34,6 +40,14 @@ struct ProjectFileSheet: View {
         return !text.utf8.elementsEqual(project.original)
     }
 
+    private var unsavedCount: Int {
+        (package?.unsavedCount ?? 0) + (dirty ? 1 : 0)
+    }
+
+    private var discardTitle: String {
+        unsavedCount > 1 ? "Discard edits to \(unsavedCount) files?" : "Discard your edits?"
+    }
+
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
@@ -42,7 +56,14 @@ struct ProjectFileSheet: View {
                         Label("Git · " + repository, systemImage: "folder")
                             .font(.caption)
                     }
-                    Text(file.file.path).font(.caption).lineLimit(2)
+                    if package != nil {
+                        HStack {
+                            Button("Files") { returnToFiles() }.disabled(compiling)
+                            Text(verbatim: selectedPath).font(.caption).lineLimit(2)
+                        }
+                    } else {
+                        Text(file.file.path).font(.caption).lineLimit(2)
+                    }
                     if !status.isEmpty { Text(status).font(.footnote) }
                     if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
                     if dirty && (conflict || saveError != nil) {
@@ -50,21 +71,31 @@ struct ProjectFileSheet: View {
                         if let copyError { Text(copyError).font(.footnote) }
                     }
                     CodeEditorView(text: $text, fileName: file.file.lastPathComponent)
+                        .id(file.file.path)
                         .disabled(compiling)
                     HStack {
                         if compiling {
                             ProgressView()
                             Text("Building…")
                         } else {
-                            Text(dirty ? "Unsaved edits" : "Saved").font(.footnote)
+                            Text(dirty ? "Unsaved edits" : "Saved")
+                                .font(.footnote)
                             Spacer()
-                            Button("Run") { run() }
-                                .accessibilityIdentifier("run-project-file")
+                            if package == nil && file.isPlayerSource {
+                                Button("Run") { run() }
+                                    .accessibilityIdentifier("run-project-file")
+                            }
                             Button("Save") { save() }
                                 .disabled(!dirty || conflict)
                                 .accessibilityIdentifier("save-project-file")
                         }
                     }
+                } else if indexing {
+                    ProgressView()
+                    Text("Reading package files…")
+                    Spacer()
+                } else if let package {
+                    packageBrowser(package)
                 } else {
                     picker
                     if !status.isEmpty { Text(status) }
@@ -72,22 +103,22 @@ struct ProjectFileSheet: View {
                 }
             }
             .padding()
-            .navigationTitle(project?.file.lastPathComponent ?? "Open Swift Project")
+            .navigationTitle(project?.file.lastPathComponent ?? package?.root.lastPathComponent ?? "Open Swift Project")
             .inlineTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
-                        if dirty { discard = true } else { dismiss() }
+                        if unsavedCount > 0 { discard = true } else { dismiss() }
                     }.disabled(compiling)
                 }
             }
-            .confirmationDialog("Discard your edits?", isPresented: $discard, titleVisibility: .visible) {
+            .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
                 Button("Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
         }
         .windowSheetFrame(minWidth: 720, minHeight: 560)
-        .interactiveDismissDisabled(dirty || compiling)
+        .interactiveDismissDisabled(unsavedCount > 0 || compiling)
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
             BuildDiagnosticsSheet(diagnostics: diagnostics ?? "")
         }
@@ -102,14 +133,15 @@ struct ProjectFileSheet: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.swiftSource, .folder]) { result in
             do { open(try result.get()) } catch { status = error.localizedDescription }
         }
+        #endif
         .onDisappear {
+            scan?.cancel()
             if !running { releaseScope() }
         }
-        #endif
     }
 
     @ViewBuilder private var picker: some View {
-        Text("Open a Swift file or a folder containing Main.swift. Saving writes directly to that file.")
+        Text("Open a Swift file, a Main.swift folder or a Swift package. Saving writes directly to the selected file.")
         #if os(iOS) || os(macOS)
         Button("Choose File or Folder…") { picking = true }
         #else
@@ -126,39 +158,147 @@ struct ProjectFileSheet: View {
     }
 
     private func open(_ url: URL) {
+        guard !indexing else { return }
+        let existing = package
         #if os(iOS) || os(macOS)
-        if url.startAccessingSecurityScopedResource() { scoped = url }
+        if existing == nil, url.startAccessingSecurityScopedResource() { scoped = url }
         #endif
-        do {
-            let file = try ProjectFile(opening: url)
-            guard file.isSwift else {
-                status = "Select the Swift source file. Open .shaker documents in 3D Studio."
-                releaseScope()
-                return
-            }
-            repository = file.repository?.lastPathComponent
-            project = file
-            text = String(decoding: file.original, as: UTF8.self)
-            status = ""
-        } catch {
-            releaseScope()
-            status = String(describing: error)
+        indexing = true
+        let task = Task.detached(priority: .userInitiated) { () throws -> SwiftPackageFolder? in
+            if let existing { return try existing.refreshed() }
+            return try SwiftPackageFolder(opening: url)
         }
+        scan = task
+        Task { @MainActor in
+            defer {
+                indexing = false
+                scan = nil
+            }
+            do {
+                let folder = try await task.value
+                guard !task.isCancelled else { return }
+                if let folder {
+                    package = folder
+                    repository = folder.repository?.lastPathComponent
+                    status = ""
+                    return
+                }
+                let file = try ProjectFile(opening: url)
+                guard file.isSwift else {
+                    status = "Select the Swift source file. Open .shaker documents in 3D Studio."
+                    releaseScope()
+                    return
+                }
+                repository = file.repository?.lastPathComponent
+                edit(file)
+            } catch {
+                if existing == nil {
+                    releaseScope()
+                    status = String(describing: error)
+                } else {
+                    status = "Couldn’t refresh. The previous file list and edits are still here. " + String(describing: error)
+                }
+            }
+        }
+    }
+
+    private func packageBrowser(_ folder: SwiftPackageFolder) -> some View {
+        let missing = folder.missingDrafts
+        let matches = (missing.sorted() + folder.paths).filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
+        return VStack(alignment: .leading, spacing: 8) {
+            if let repository { Label("Git · " + repository, systemImage: "folder").font(.caption) }
+            if let summary = folder.summary {
+                Text(verbatim: summary.name).font(.headline)
+                if !summary.executables.isEmpty {
+                    Text(verbatim: "Executables at last scan · " + summary.executables.joined(separator: ", "))
+                        .font(.caption).lineLimit(2)
+                }
+            } else {
+                Text(SwiftPackageFolder.unsupportedManifest).font(.footnote)
+            }
+            Text("Browse and edit package sources. Shaker won’t run the manifest or fetch dependencies.")
+                .font(.footnote)
+            if folder.unsavedCount > 0 {
+                Text(folder.unsavedCount == 1 ? "1 unsaved file" : "\(folder.unsavedCount) unsaved files").font(.footnote)
+            }
+            HStack {
+                TextField("Filter Swift files", text: $filter).plainTextEntry()
+                Button("Refresh Files") { open(folder.root) }
+                    .accessibilityIdentifier("refresh-package-files")
+            }
+            if !status.isEmpty { Text(status).font(.footnote) }
+            if matches.isEmpty { Text("No matching Swift files.") }
+            List {
+                ForEach(matches, id: \.self) { name in
+                    Button {
+                        do {
+                            guard !indexing, project == nil, let file = try package?.beginEditing(name) else { return }
+                            selectedPath = name
+                            edit(file)
+                            if missing.contains(name) {
+                                conflict = true
+                                status = "This file is no longer in the package. Keep a local copy to recover your edits."
+                            }
+                        } catch { status = String(describing: error) }
+                    } label: {
+                        HStack {
+                            Text(verbatim: name).font(.system(size: 13, design: .monospaced))
+                            Spacer()
+                            if missing.contains(name) {
+                                Text("Missing · Unsaved").font(.caption)
+                            } else if folder.hasDraft(name) { Text("Unsaved").font(.caption) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func edit(_ file: ProjectFile) {
+        editID = UUID()
+        project = file
+        text = String(decoding: file.draft, as: UTF8.self)
+        status = ""
+        conflict = false
+        saveError = nil
+        copyError = nil
+    }
+
+    private func returnToFiles() {
+        guard !compiling, var file = project, package != nil else { return }
+        file.draft = Data(text.utf8)
+        do { try package?.storeDraft(file, at: selectedPath) }
+        catch {
+            status = String(describing: error)
+            return
+        }
+        clearEditor()
+    }
+
+    private func clearEditor() {
+        editID = UUID()
+        project = nil
+        text = ""
+        status = ""
     }
 
     private func refresh() async {
         guard let opened = project else { return }
+        let request = editID
         // The checkout may live on a slow volume. Read outside the UI
         // thread, then compare to the latest draft, including keystrokes
         // that arrived during the read. Ignore results overtaken by Save.
         let read = await Task.detached(priority: .utility) {
             Result {
                 var latest = opened
+                // The active text binding owns the current draft. The copy in
+                // opened may predate an undo or another edit in this view.
+                latest.draft = opened.original
                 try latest.refresh()
                 return latest
             }
         }.value
-        guard !Task.isCancelled, project?.original == opened.original else { return }
+        guard !Task.isCancelled, request == editID, project?.original == opened.original else { return }
         do {
             let file = try read.get()
             if file.original != opened.original {
@@ -181,6 +321,7 @@ struct ProjectFileSheet: View {
         file.draft = Data(text.utf8)
         do {
             try file.save()
+            editID = UUID()
             project = file
             status = ""
             saveError = nil
@@ -207,7 +348,14 @@ struct ProjectFileSheet: View {
         guard let project else { return }
         let title = project.file.deletingPathExtension().lastPathComponent + " (local edits)"
         do {
-            let local = try store.saveCopy(named: title, source: Data(text.utf8))
+            // Recovering one package file keeps the user in the package browser.
+            // Keep the library selection consistent across a relaunch too.
+            let local = try store.saveCopy(named: title, source: Data(text.utf8), select: package == nil)
+            if package != nil {
+                clearEditor()
+                status = "Saved a separate local project named " + local.name + "."
+                return
+            }
             select(local.id)
         } catch {
             copyError = "Couldn’t save the local project. Your edits are still here. Check storage and try again."
@@ -217,7 +365,7 @@ struct ProjectFileSheet: View {
     }
 
     private func run() {
-        guard !compiling, let host = ShakerHost.service else { return }
+        guard package == nil, project?.isPlayerSource == true, !compiling, let host = ShakerHost.service else { return }
         compiling = true
         let source = text
         invalidateBuilds()

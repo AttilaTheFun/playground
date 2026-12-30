@@ -75,3 +75,10 @@ the child PID reserved until the last signal. Other hosts use Foundation's
 Process. The loopback MCP listener uses Glibc on Linux and Darwin on
 macOS. Other hosts use stdio. On Linux, the FTLS child limits its address
 space with Glibc before reading source.
+
+## Slalom
+
+The example uses the same SwiftUI scene and game code on Apple, Linux
+and the web. In SlalomTests.swift, `SWIFT_PACKAGE` imports the testable
+Slalom executable under SwiftPM. The optimized Bazel test compiles the
+game sources into its test module so the shipped library can stay optimized.
