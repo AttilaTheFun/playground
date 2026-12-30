@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
     private(set) var external: URL?
     private(set) var current: ProjectLibrary.Project?
     private(set) var created = false
+    private(set) var openID = UUID()
     var expanded: Set<String> = []
     private(set) var index: [String: [ProjectTreeItem]] = [:]
     private(set) var indexError: [String: String] = [:]
@@ -105,6 +106,22 @@ import UniformTypeIdentifiers
         indexError[tag] = nil
     }
 
+    /// Moving between files updates the row revision. Only a new Open
+    /// changes the window's identity and can replace its active editor.
+    func remember(tag: String, product: String, source: String, in folder: SwiftPackageFolder) {
+        guard let library, let previous = current, tag == Self.tag(previous),
+              let index = projects.firstIndex(where: { $0.id == previous.id }),
+              folder.paths.contains(where: { $0.utf8.elementsEqual(source.utf8) }) else { return }
+        let executable = folder.summary?.executables.contains(product) == true ? product : previous.executable
+        let choice = product.isEmpty ? nil : product
+        if previous.source == source, previous.product == choice, previous.executable == executable { return }
+        do {
+            let updated = try library.remember(previous, executable: executable, product: choice, source: source)
+            current = updated
+            projects[index] = updated
+        } catch { self.error = error.localizedDescription }
+    }
+
     /// Restore only a previously authorized folder with the same identity.
     func select(_ tag: String, apply: (String) -> Void) {
         do {
@@ -170,12 +187,14 @@ import UniformTypeIdentifiers
                     }
                     projects = try library.snapshot().projects.filter { !$0.isVirtual }
                     current = project
+                    openID = UUID()
                     external = folder
                     created = create
                     apply(Self.tag(project))
                 } else {
                     guard folder.pathExtension == "swift" else { throw ProjectLibrary.Failure.invalidPath }
                     current = nil
+                    openID = UUID()
                     external = folder
                     created = false
                     apply(Self.file)

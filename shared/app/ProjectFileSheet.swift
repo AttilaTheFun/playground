@@ -272,7 +272,7 @@ struct ProjectFileSheet: View {
                 if let folder = package, let summary = folder.summary {
                     ToolbarItem(placement: .principal) {
                         productPicker(summary, folder: folder).labelsHidden()
-                            .help("Choose a product to preview")
+                            .help("Choose a package product")
                     }
                     ToolbarItem(placement: .secondaryAction) {
                         Toggle(isOn: $filterProduct) {
@@ -331,6 +331,11 @@ struct ProjectFileSheet: View {
             .onChange(of: package == nil && project?.isPlayerSource == true,
                       initial: true) { _, ready in
                 ShakerActions.shared.projectOpen = ready
+            }
+            .onChange(of: [product, selectedPath]) { _, _ in
+                if let package, project != nil, host.shelf.editorID == editorOwner {
+                    host.shelf.remember(tag: host.tag, product: product, source: selectedPath, in: package)
+                }
             }
             .onChange(of: ShakerActions.shared.runRequests) { _, _ in
                 if package == nil { run() }
@@ -707,12 +712,13 @@ struct ProjectFileSheet: View {
                     #if os(macOS) && canImport(ShakerProjectLibrary)
                     if existing == nil && !created {
                         indexing = false
-                        if folder.paths.contains("Package.swift") {
+                        if let choice = record?.product { showProduct(choice, in: folder) }
+                        if let source = record?.source, folder.paths.contains(where: { $0.utf8.elementsEqual(source.utf8) }) {
+                            choose(source)
+                        } else if folder.paths.contains("Package.swift") {
                             choose("Package.swift")
                         }
                     }
-                    #endif
-                    #if os(macOS) && canImport(ShakerProjectLibrary)
                     if existing == nil, let host = embedded, let request = host.shelf.destination,
                        request.tag == host.tag {
                         host.shelf.destination = nil

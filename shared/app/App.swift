@@ -169,7 +169,7 @@ public struct ShakerRoot: View {
             ProjectFileSheet(store: store, initialFolder: folder, savedProjectID: saved,
                              select: show, embedded: .init(shelf: shelf, tag: selection ?? "",
                                  sidebar: { AnyView(macSidebar($0)) }, close: { show(saved ?? "") }))
-                .id((selection ?? "") + "|" + (folder?.path ?? saved ?? "") + "|" + String(shelf.current?.revision ?? 0))
+                .id((selection ?? "") + "|" + (folder?.path ?? saved ?? "") + "|" + shelf.openID.uuidString)
         } else {
             ordinaryNavigation
         }
