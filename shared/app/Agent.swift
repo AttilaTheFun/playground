@@ -62,8 +62,6 @@ final class WebAgentSession {
     var busy = false
     var activity: String?
     var error: String?
-    var lastDiagnostics: String?
-    var buildOK = false
     /// Bumped when the agent rewrites the file, so the editor reloads.
     var fileVersion = 0
     var model: String { WebSettings.model }
@@ -213,14 +211,12 @@ final class WebAgentSession {
         case "write_file":
             guard let contents = call.arguments["contents"].string else { return "error: missing contents" }
             store.write(projectID, source: contents)
-            buildOK = false
             fileVersion += 1
             return "wrote App.swift (\(contents.utf8.count) bytes)"
         case "build":
             return await build()
         case "run":
-            guard buildOK else { return "error: no successful build yet — call build first" }
-            do { return try await host?.run(project: projectID) ?? "error: no host" } catch { return "error: \(error)" }
+            return await launch()
         case "logs":
             return host?.logs() ?? "(no host)"
         case "close_run":
@@ -242,23 +238,25 @@ final class WebAgentSession {
     }
 
     /// Compiles the project's source through the host; "ok" on success.
-    func build() async -> String {
-        guard let host = ShakerHost.service else { return "error: no host" }
+    @MainActor private func build() async -> String {
+        let source = store.source(projectID)
         do {
-            let diagnostics = try await host.compile(source: store.source(projectID))
-            if diagnostics.isEmpty {
-                buildOK = true
-                lastDiagnostics = nil
-                return "ok"
+            try await ProjectBuilds.shared.build(project: projectID, source: source) {
+                store.source(projectID).utf8.elementsEqual(source.utf8)
             }
-            buildOK = false
-            lastDiagnostics = diagnostics
-            return "build failed:\n" + String(diagnostics.prefix(6000))
+            return "ok"
         } catch {
-            buildOK = false
-            lastDiagnostics = "\(error)"
-            return "build failed:\n\(error)"
+            return "build failed:\n" + String(String(describing: error).prefix(6000))
         }
+    }
+
+    @MainActor private func launch() async -> String {
+        let source = store.source(projectID)
+        do {
+            return try await ProjectBuilds.shared.launch(project: projectID, source: source) {
+                store.source(projectID).utf8.elementsEqual(source.utf8)
+            }
+        } catch { return "error: \(error)" }
     }
 
     static let systemPrompt = """

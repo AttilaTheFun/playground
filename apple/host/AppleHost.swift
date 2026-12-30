@@ -26,8 +26,9 @@ import UIKit
 final class AppleHost: ShakerHostService, @unchecked Sendable {
     /// The last successful build (a project's), for run and the web run.
     private var lastBuild: Data?
-    private static let lastBuildFile = FileManager.default.temporaryDirectory
-        .appendingPathComponent("shaker-last-build.wasm")
+    private let lastBuildFile = FileManager.default.temporaryDirectory
+        .appendingPathComponent("shaker-build-\(UUID().uuidString).wasm")
+    private var webBuildPath = ""
 
     // WasmView exports this build flag exactly where it links GPUTreeView.
     // A host may still have no Metal device, for example in a VM.
@@ -75,7 +76,11 @@ final class AppleHost: ShakerHostService, @unchecked Sendable {
         switch result {
         case .success(let wasm):
             lastBuild = wasm
-            try? wasm.write(to: Self.lastBuildFile)
+            // A failed write must never let a web preview use older bytes.
+            webBuildPath = ""
+            if (try? wasm.write(to: lastBuildFile, options: .atomic)) != nil {
+                webBuildPath = lastBuildFile.path
+            }
             NSLog("[shaker] compiled %d bytes", wasm.count)
             return ""
         case .failure(let error):
@@ -114,7 +119,7 @@ final class AppleHost: ShakerHostService, @unchecked Sendable {
 
     func webRunSite() -> String { Self.webRunSite?.path ?? "" }
 
-    func lastBuildPath() -> String { lastBuild == nil ? "" : Self.lastBuildFile.path }
+    func lastBuildPath() -> String { webBuildPath }
 
     // MARK: Driving the run
 
