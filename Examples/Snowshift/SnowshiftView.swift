@@ -35,7 +35,13 @@ struct SnowshiftView: View {
 
     var body: some View {
         Group {
-            if browsing {
+            if game.deviceLost {
+                VStack(spacing: 16) {
+                    Text("Snowshift lost its graphics connection.").multilineTextAlignment(.center)
+                    Chip("Reload", true) { game.reloadGraphics() }
+                    Chip("Done", false, close)
+                }
+            } else if browsing {
                 VStack(spacing: 4) {
                     HStack {
                         Button("Back to Snowshift") { browsing = false }
