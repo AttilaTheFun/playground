@@ -68,7 +68,7 @@ public struct ShakerRoot: View {
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
     @State private var initialFolder: URL?
-    @State private var initialFile: ProjectFile?
+    @State private var savedProjectID: String?
     @State private var deletingExamples = false
     #endif
     @State private var showSettings = false
@@ -150,7 +150,7 @@ public struct ShakerRoot: View {
         .navigationSplitViewStyle(.balanced)
         #if canImport(ShakerWorkspace)
         .sheet(isPresented: $showProjectFile) {
-            ProjectFileSheet(store: store, initialFolder: initialFolder, initialFile: initialFile,
+            ProjectFileSheet(store: store, initialFolder: initialFolder, savedProjectID: savedProjectID,
                              select: { selection = $0 })
         }
         #endif
@@ -193,30 +193,27 @@ public struct ShakerRoot: View {
         .onChange(of: actions.newProjectRequests) { _ in
             if hasProjects { showNewProject = true }
         }
-        #if os(macOS) && canImport(ShakerWorkspace)
-        #if canImport(ShakerMCP)
-        .onChange(of: showNewProject) { _, showing in actions.creatingProject = showing }
+        #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
+        .onChange(of: showNewProject) { showing in actions.creatingProject = showing }
         .onChange(of: actions.editSourceRequests) { _ in
             guard hasProjects && actions.canEditSource else { return }
             if !showProjectFile {
                 initialFolder = nil
-                initialFile = nil
-                if let id = selection, store.projects.contains(where: { $0.id == id }),
-                   let file = try? ProjectCopies.savedFile(id: id, in: ShakerFiles.root) {
-                    initialFile = file
-                }
+                savedProjectID = store.projects.first { $0.id == selection }?.id
                 showProjectFile = true
             }
         }
         .onChange(of: showProjectFile) { showing in
             if !showing {
-                initialFile = nil
-                if let id = selection { sessions[id]?.invalidate() }
+                if let id = savedProjectID { sessions[id]?.invalidate() }
+                savedProjectID = nil
             }
         }
         #endif
+        #if os(macOS) && canImport(ShakerWorkspace)
         .onChange(of: actions.openPackageRequests) { _ in
             if hasProjects && !showProjectFile {
+                savedProjectID = nil
                 initialFolder = nil
                 showProjectFile = true
             }
@@ -340,7 +337,7 @@ public struct ShakerRoot: View {
             #if canImport(ShakerWorkspace)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { initialFolder = nil; showProjectFile = true } label: { Image(systemName: "folder") }
+                    Button { savedProjectID = nil; initialFolder = nil; showProjectFile = true } label: { Image(systemName: "folder") }
                         .accessibilityLabel("Open Swift File or Folder")
                         .accessibilityIdentifier("open-project-file")
                         .help("Open Swift File or Folder")
@@ -385,6 +382,7 @@ public struct ShakerRoot: View {
                     #if canImport(ShakerWorkspace)
                     if let examples = store.examples, matchesExamples {
                         Button {
+                            savedProjectID = nil
                             initialFolder = examples
                             showProjectFile = true
                         } label: {
@@ -585,7 +583,7 @@ struct ProjectView: View {
     #endif
 
     private func editSource() {
-        #if os(macOS) && canImport(ShakerMCP)
+        #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
         ShakerActions.shared.editSource()
         #else
         showEditor = true

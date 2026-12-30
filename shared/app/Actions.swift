@@ -20,6 +20,8 @@ public final class ShakerActions {
     private(set) var newProjectRequests = 0
     #if os(macOS)
     var settingsPane: String? = "general"
+    #endif
+    #if os(macOS) || os(Linux)
     // Do not present a second editor over an unsaved source sheet.
     var projectSheetOpen = false
     var creatingProject = false
@@ -28,7 +30,9 @@ public final class ShakerActions {
     public func editSource() {
         if canEditSource { editSourceRequests += 1 }
     }
+    #endif
 
+    #if os(macOS)
     private(set) var openPackageRequests = 0
     public func openPackage() { openPackageRequests += 1 }
     #endif

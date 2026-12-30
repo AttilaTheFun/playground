@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 struct ProjectFileSheet: View {
     let store: WebProjectStore
     var initialFolder: URL? = nil
-    var initialFile: ProjectFile? = nil
+    var savedProjectID: String? = nil
     @State private var openedInitialFolder = false
     let select: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -355,9 +355,14 @@ struct ProjectFileSheet: View {
         #endif
         .runCover(isPresented: $running)
         .task {
-            if let initialFile, !openedInitialFolder {
+            if let savedProjectID, !openedInitialFolder {
                 openedInitialFolder = true
-                edit(initialFile)
+                do {
+                    let file = try ProjectCopies.savedFile(id: savedProjectID, in: ShakerFiles.root)
+                    edit(file, savedID: savedProjectID)
+                } catch {
+                    status = "Couldn’t open this project’s App.swift. " + String(describing: error)
+                }
             } else if let initialFolder, !openedInitialFolder {
                 openedInitialFolder = true
                 open(initialFolder)
@@ -576,9 +581,12 @@ struct ProjectFileSheet: View {
         #endif
     }
 
-    private func edit(_ file: ProjectFile) {
+    private func edit(_ file: ProjectFile, savedID: String? = nil) {
         disconnectAgent()
         editID = UUID()
+        // Run and Edit Source → Run refer to one saved app. An unrelated
+        // file opened through the picker never inherits its storage.
+        runID = savedID ?? UUID().uuidString
         project = file
         draft = SourceDraft(String(decoding: file.draft, as: UTF8.self))
         status = ""

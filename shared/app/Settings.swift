@@ -192,8 +192,8 @@ public struct ShakerSettings: View {
                 Text("Run")
             } footer: {
                 Text(ShakerHost.service?.supports("engines") == true
-                    ? "What runs a build in the app; the app draws it either way. The web view runs it with WebKit's JIT, out of sight. Run on the web draws it as a web page instead. The next run takes the change. Show timings puts the engine's first frame and event-to-frame times under a run."
-                    : "Show timings puts the engine's first frame and event-to-frame times under a run.")
+                    ? "The engine runs your code inside Shaker. Changes apply on the next run. Show timings reports how long the first frame takes and how quickly the app responds to input."
+                    : "Show timings reports how long the first frame takes and how quickly the app responds to input.")
             }
         }
         if hasProjects {
