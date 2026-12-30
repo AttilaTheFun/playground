@@ -45,9 +45,25 @@ import AVFoundation
     #if !os(WASI)
     private var players: [Cue: AVAudioPlayer] = [:]
     #endif
+    #if os(iOS)
+    // The session is shared across runs. Leave other apps' audio playing
+    // and respect Silent mode even on the first effect.
+    private static let canPlayEffects: Bool = {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.ambient)
+            return true
+        } catch {
+            print("[Snowshift] Could not configure ambient audio. \(error)")
+            return false
+        }
+    }()
+    #endif
 
     func play(_ cue: Cue) {
         guard let data = sounds[cue] else { return }
+        #if os(iOS)
+        guard Self.canPlayEffects else { return }
+        #endif
         #if os(WASI)
         _ = profiles?.snowSound(samples: data.base64EncodedString(), rate: Double(Self.rate))
         #else
@@ -68,10 +84,17 @@ import AVFoundation
             wave.append(Data("data".utf8))
             append(UInt32(data.count))
             wave.append(data)
-            players[cue] = try? AVAudioPlayer(data: wave)
+            do {
+                players[cue] = try AVAudioPlayer(data: wave)
+            } catch {
+                print("[Snowshift] Could not load \(cue). \(error)")
+                return
+            }
         }
         players[cue]?.currentTime = 0
-        players[cue]?.play()
+        if players[cue]?.play() != true {
+            print("[Snowshift] Could not play \(cue).")
+        }
         #endif
     }
 
