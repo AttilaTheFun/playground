@@ -210,7 +210,7 @@ finished. Every new session uses a fresh token.
 - Closing the editor, returning to the file list or detecting an external
   file change revokes the connection.
 
-On Linux, choose **FTLS Preview** to exercise a single SwiftUI screen
+On desktop, choose **FTLS Preview** to exercise a single SwiftUI screen
 such as Counter. **Allow Editing & Preview** lets the client run it in
 that same preview. The worker compiles locally with FTLS, with a 64 KiB
 source limit. It shows labels and buttons without reproducing the full

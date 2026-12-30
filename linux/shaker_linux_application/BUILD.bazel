@@ -24,7 +24,6 @@ swift_binary(
     copts = ["-parse-as-library"],
     data = [
         ":shaker_wasm_loader",
-        "//:shaker",
         "//apple/shaker_ios_application:shaker_sdk",
         "//shared/compiler:toolchain",
     ],
@@ -34,6 +33,7 @@ swift_binary(
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
         "//:ShakerMCP",
+        "//:ShakerPreviewWorker",
         "@isomer//linux/libraries/swift_ui",
         "@isomer//linux/libraries/swift_ui:isomer",
         "@isomer//shared/platform_services",

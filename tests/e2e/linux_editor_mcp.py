@@ -11,13 +11,31 @@ import json
 import os
 from pathlib import Path
 import statistics
+import subprocess
+import tempfile
 import time
 import urllib.parse
 
 import linux_editor
 
 
+def verify_worker(binary, source):
+    # Same invocation as the preview process, with a clean home, no display
+    # and no Shaker preferences or project library. The next evaluation is warm.
+    request = dict(source=source, state=[], frames=0, start=False, screen=dict(values={}))
+    with tempfile.TemporaryDirectory() as root:
+        process = subprocess.run(
+            [binary, "game-worker"], env=dict(HOME=root, XDG_DATA_HOME=root), cwd=root,
+            input=(json.dumps(request) + "\n") * 2, capture_output=True, text=True, timeout=8, check=True)
+        initial, warm = [json.loads(line)["screen"]["_0"] for line in process.stdout.splitlines()]
+        if any(Path(root).iterdir()) or initial["state"] != {"count": 0} or warm["compileMS"] != 0:
+            raise AssertionError("Desktop worker started the editor or failed to reuse Counter")
+        print("Headless worker reused Counter and left its home empty")
+
+
 def exercise(home, ui, child):
+    source = (Path(__file__).resolve().parents[2] / "shared/sample_sources/Counter.swift").read_text()
+    verify_worker(child.args[0], source)
     os.environ["DISPLAY"] = ui.address
     os.environ["SDL_VIDEODRIVER"] = "x11"
     sdl = c.CDLL("libSDL2-2.0.so.0")
@@ -154,7 +172,6 @@ def exercise(home, ui, child):
                 raise AssertionError("Shared counter state was lost")
             return dict(preview=active["preview"], id=active["screen"]["buttons"][0]["id"])
 
-        source = (Path(__file__).resolve().parents[2] / "shared/sample_sources/Counter.swift").read_text()
         initial = tool("replace_source", revision=inspect("// live agent edit"), source=source)
         zero = tool("run", revision=initial["revision"])
         print(f"Fresh Counter compile {zero['screen']['compileMS']:.3f} ms")

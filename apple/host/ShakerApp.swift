@@ -12,7 +12,9 @@ import ShakerStudio
 #endif
 #endif
 
+#if !canImport(ShakerPreviewWorker)
 @main
+#endif
 struct ShakerApp: App {
     /// What the menu commands ask of the shell, and whether they can.
     @State private var actions = ShakerActions.shared

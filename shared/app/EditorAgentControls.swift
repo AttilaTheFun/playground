@@ -15,19 +15,13 @@ final class LiveEditorAgent {
     @ObservationIgnored private var serving: Task<Void, Never>?
     @ObservationIgnored private var token = ""
 
-    // Resolve only the packaged worker or the Bazel runfile. Never search
-    // PATH, the project checkout, or a location supplied by the agent.
-    static let worker: URL? = {
-        #if os(Linux)
-        let packaged = DesktopFiles.executableDirectory.appendingPathComponent("shaker_preview")
-        if FileManager.default.isExecutableFile(atPath: packaged.path) { return packaged }
-        if let runfiles = ProcessInfo.processInfo.environment["RUNFILES_DIR"] {
-            let tool = URL(fileURLWithPath: runfiles).appendingPathComponent("_main/shaker")
-            if FileManager.default.isExecutableFile(atPath: tool.path) { return tool }
-        }
-        #endif
-        return nil
-    }()
+    // Re-enter this exact app before SwiftUI starts. Never launch a worker
+    // from the user's project or a path supplied by an agent.
+    #if canImport(ShakerPreviewWorker)
+    static let worker = Bundle.main.executableURL
+    #else
+    static let worker: URL? = nil
+    #endif
 
     private(set) var current: EditorScreen.Preview?
     private(set) var diagnostic = ""

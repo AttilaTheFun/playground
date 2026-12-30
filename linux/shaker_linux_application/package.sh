@@ -5,7 +5,6 @@
 # It lands in the container's home, and the caller brings it out.
 #
 #   <out>/shaker              the app
-#   <out>/shaker_preview      the isolated FTLS worker
 #   <out>/shaker_wasm_loader  a build's window
 #   <out>/shaker_toolchain/   the compiler (swift-frontend, wasm-ld, the wasm SDK)
 #   <out>/shaker_sdk/         what a project compiles against
@@ -25,7 +24,6 @@ files() { bazel cquery "$@" --output=files 2>/dev/null | sed "s|^|$execution_roo
 output_base="$(bazel info output_base 2>/dev/null)"
 flags=("$@")
 cp -L "$(files "${flags[@]}" //linux/shaker_linux_application:shaker_linux_application_bin)" "$out/shaker"
-cp -L "$(files "${flags[@]}" //:shaker)" "$out/shaker_preview"
 cp -L "$(files "${flags[@]}" //linux/shaker_linux_application:shaker_wasm_loader)" "$out/shaker_wasm_loader"
 cp -RL "$(files "${flags[@]}" //shared/compiler:toolchain)/shaker_toolchain" "$out/shaker_toolchain"
 cp -RL "$(files "${flags[@]}" //apple/shaker_ios_application:shaker_sdk)" "$out/shaker_sdk"
