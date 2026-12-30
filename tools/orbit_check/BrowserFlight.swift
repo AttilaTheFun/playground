@@ -247,15 +247,18 @@ struct BrowserFlight {
         // CDP acknowledges the override before the old portrait surface
         // has necessarily been laid out again. Observe the actual canvas
         // before asking for the center of a button in the new orientation.
-        if try page.evaluate("!!document.querySelector('canvas')") as? Bool == true {
+        if width > height {
             let ready = try page.evaluate("""
                 (async () => {
                     let stable = 0;
                     for (let i=0; i<100; i++) {
                         await new Promise(requestAnimationFrame);
-                        const r = document.querySelector('canvas')?.getBoundingClientRect();
-                        if (innerWidth == \(width) && innerHeight == \(height) &&
-                            r && r.width > r.height && r.width >= innerWidth * 0.9) {
+                        const ready = Array.from(document.querySelectorAll("canvas")).some(c => {
+                            const r = c.getBoundingClientRect();
+                            return r.width >= innerWidth * 0.9 && r.height >= innerHeight * 0.9 &&
+                                r.width > r.height && c.width > c.height;
+                        });
+                        if (innerWidth == \(width) && innerHeight == \(height) && ready) {
                             if (++stable == 3) return true;
                         } else stable = 0;
                     }
