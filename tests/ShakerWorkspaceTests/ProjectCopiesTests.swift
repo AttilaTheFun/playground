@@ -128,3 +128,25 @@ private func library(_ test: (URL) throws -> Void) throws {
         #expect(FileManager.default.fileExists(atPath: package.path))
     }
 }
+
+@Test func localAppIsAReopenableSwiftPackageAndNeverOverwritesAnotherProject() throws {
+    try library { root in
+        let template = "import SwiftUI\nimport Isomer\n@main struct MyApp: App {}\nstruct CounterScreen: View { var body: some View { Text(\"Hi\") } }"
+        for name in [".", "../Elsewhere", "a/b", "   ", "X\nY", "x\"y", "x\\(exit())"] {
+            #expect(throws: StarterApp.Failure.self) { try StarterApp.create(named: name, in: root, counter: template) }
+        }
+        let url = try StarterApp.create(named: " My first app ", in: root, counter: template)
+        let package = try #require(try SwiftPackageFolder(opening: url))
+        #expect(package.summary?.name == "My first app")
+        #expect(package.paths(forProduct: "MyApp") == ["Package.swift", StarterApp.entry])
+        var file = try package.open(StarterApp.entry)
+        #expect(String(decoding: file.original, as: UTF8.self).contains("@main"))
+        file.draft.append(Data("\n// Human edit".utf8))
+        try file.save()
+        #expect(throws: StarterApp.Failure.self) {
+            try StarterApp.create(named: "My first app", in: root, counter: template)
+        }
+        #expect(try package.open(StarterApp.entry).original == file.draft)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["My first app"])
+    }
+}

@@ -94,14 +94,16 @@ private struct ManifestText {
         guard take(token) else { throw Failure.unsupported }
     }
 
-    private enum Literal { case name, path, dependency }
+    private enum Literal { case title, name, path, dependency }
 
     private mutating func literal(_ kind: Literal = .name) throws -> String {
         try expect("\"")
         let bytes = input.prefix(while: { $0 != 34 })
         guard !bytes.isEmpty, bytes.count < input.count,
-              bytes.allSatisfy({ identifierByte($0) || $0 == 45 || (kind != .name && ($0 == 46 || $0 == 47))
-                  || (kind == .dependency && $0 == 58) })
+              bytes.allSatisfy({ byte in
+                  if kind == .title { return byte >= 32 && byte != 92 && byte != 127 }
+                  return identifierByte(byte) || byte == 45 || (kind != .name && (byte == 46 || byte == 47))
+                  || (kind == .dependency && byte == 58) })
         else { throw Failure.unsupported }
         let value = String(decoding: bytes, as: UTF8.self)
         if kind == .path && value != "." {
@@ -198,7 +200,7 @@ private struct ManifestText {
         for token in ["import", "PackageDescription", "let", "package", "=", "Package", "(", "name", ":"] {
             try expect(token)
         }
-        let name = try literal()
+        let name = try literal(.title)
         try expect(",")
         if take("platforms") {
             try expect(":")

@@ -27,6 +27,8 @@ struct ProjectFileSheet: View {
     @State private var path = ""
     @State private var scoped: URL?
     @State private var picking = false
+    @State private var creating = false
+    @State private var appName = ""
     @State private var repository: String?
     @State private var draft = SourceDraft()
     private var text: String { draft.text }
@@ -171,6 +173,10 @@ struct ProjectFileSheet: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.swiftSource, .folder]) { result in
             do { open(try result.get()) } catch { status = error.localizedDescription }
         }
+        .fileImporter(isPresented: $creating, allowedContentTypes: [.folder]) { result in
+            do { createApp(in: try result.get()) }
+            catch { status = error.localizedDescription }
+        }
         #endif
         .onDisappear {
             #if canImport(ShakerSourceLinks)
@@ -183,6 +189,19 @@ struct ProjectFileSheet: View {
     }
 
     @ViewBuilder private var picker: some View {
+        #if os(iOS) || os(macOS)
+        Text("New Swift App").font(.headline)
+        Text("Start with a working counter. Shaker creates a Swift package in a new folder with the name you choose.")
+        HStack {
+            TextField("App name", text: $appName)
+                .accessibilityIdentifier("new-package-name")
+            Button("Choose Location…") { creating = true }
+                .disabled(appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("new-package-location")
+        }
+        Divider()
+        Text("Open Existing").font(.headline)
+        #endif
         Text("Open a Swift file, a Main.swift folder or a Swift package. Saving writes directly to the selected file.")
         #if os(iOS) || os(macOS)
         Button("Choose File or Folder…") { picking = true }
@@ -192,6 +211,21 @@ struct ProjectFileSheet: View {
         #endif
     }
 
+    #if os(iOS) || os(macOS)
+    private func createApp(in parent: URL) {
+        guard !indexing, package == nil, project == nil else { return }
+        if parent.startAccessingSecurityScopedResource() { scoped = parent }
+        do {
+            let folder = try StarterApp.create(named: appName, in: parent,
+                                               counter: TemplateSources.byName["Counter.swift"] ?? "")
+            open(folder, created: true)
+        } catch {
+            releaseScope()
+            status = String(describing: error)
+        }
+    }
+    #endif
+
     private func releaseScope() {
         #if os(iOS) || os(macOS)
         scoped?.stopAccessingSecurityScopedResource()
@@ -199,11 +233,11 @@ struct ProjectFileSheet: View {
         #endif
     }
 
-    private func open(_ url: URL) {
+    private func open(_ url: URL, created: Bool = false) {
         guard !indexing else { return }
         let existing = package
         #if os(iOS) || os(macOS)
-        if existing == nil, url.startAccessingSecurityScopedResource() { scoped = url }
+        if !created, existing == nil, url.startAccessingSecurityScopedResource() { scoped = url }
         #endif
         indexing = true
         let task = Task.detached(priority: .userInitiated) { () throws -> SwiftPackageFolder? in
@@ -224,6 +258,16 @@ struct ProjectFileSheet: View {
                     showProduct(product, in: folder)
                     repository = folder.repository?.lastPathComponent
                     status = ""
+                    if created {
+                        do {
+                            let entry = try folder.open(StarterApp.entry)
+                            selectedPath = StarterApp.entry
+                            edit(entry)
+                            #if canImport(ShakerMCP) && os(macOS)
+                            agent.run(file: entry.file, draft: $draft)
+                            #endif
+                        } catch { status = String(describing: error) }
+                    }
                     return
                 }
                 let file = try ProjectFile(opening: url)
