@@ -456,3 +456,43 @@ private func study() -> Document {
     doc.drafts = nil
     #expect(doc.swiftPaths.isEmpty)
 }
+
+@Test func referenceDraftsKeepTheirOwnSavePointsAndNeverChangeTheScene() throws {
+    var doc = study()
+    let nested = "Props/Shape.swift"
+    doc.sources[nested] = "// café"
+    doc.drafts = ["Shape.swift": "// previous draft", "Notes.swift": "// draft only"]
+    var files = SourceDrafts()
+    #expect(files.text(for: "Shape.swift", in: doc) == "// previous draft")
+    files.edit("// cafe\u{301}", at: nested, in: doc)
+    files.edit("", at: "Notes.swift", in: doc)
+    files.edit("// Profile", at: "Shape.swift", in: doc)
+    files.edit("ignored", at: "Missing.swift", in: doc)
+    #expect(files.unsaved == [nested, "Shape.swift", "Notes.swift"])
+    var copy = doc
+    files.apply(to: &copy)
+    let reopened = try Document.read(copy.encoded())
+    #expect(reopened.sources == doc.sources)
+    #expect(reopened.scene == doc.scene)
+    #expect(reopened.drafts?["Shape.swift"] == nil)
+    #expect(reopened.drafts?["Notes.swift"] == "")
+    #expect(reopened.drafts?[nested]?.utf8.elementsEqual("// cafe\u{301}".utf8) == true)
+    #expect(SourceDrafts().text(for: nested, in: reopened)?.utf8.elementsEqual("// cafe\u{301}".utf8) == true)
+    #expect(try Presentation(doc).encoded() == Presentation(reopened).encoded())
+    files.markSaved()
+    files.edit("// previous draft", at: "Shape.swift", in: doc)
+    #expect(files.unsaved == ["Shape.swift"])
+    files.edit("// Profile", at: "Shape.swift", in: doc)
+    #expect(files.unsaved.isEmpty)
+    files.edit("// café", at: nested, in: doc)
+    #expect(files.unsaved == [nested])
+}
+
+@Test func draftOnlyFilesKeepTheirNamesEvenIfTheyMatchAnImplicitTemplate() throws {
+    var doc = study()
+    doc.storeDraft("// default", for: "Radius.swift", defaultSource: "// default")
+    #expect(doc.drafts == nil)
+    doc.drafts = ["Radius.swift": "// draft only"]
+    doc.storeDraft("// default", for: "Radius.swift", defaultSource: "// default")
+    #expect(doc.drafts?["Radius.swift"] == "// default")
+}
