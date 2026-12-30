@@ -2,9 +2,8 @@
 // over the platform's text view (a UITextView on the iPhone, an NSTextView
 // in an NSScrollView on the Mac), with the code-unfriendly behaviors turned
 // off (smart quotes and dashes, autocorrection, capitals, spelling), Swift
-// syntax highlighting (SwiftHighlighter: a small built-in lexer over
-// NSAttributedString, no third-party package; docs/shaker.md for the
-// RSPM alternatives), a syntax check as you type (the compiler's parse-only
+// syntax highlighting with Isomer's SwiftHighlighter, a syntax check
+// as you type (the compiler's parse-only
 // pass) whose errors are underlined and the first shown under the text, and
 // the previous line's indentation kept on Return. The iPhone adds a
 // "coding keyboard" accessory row of the characters code needs.
@@ -385,120 +384,40 @@ extension PlatformColor {
 }
 #endif
 
-/// A small Swift lexer that colors keywords, types, strings (with
-/// interpolation left plain), comments, numbers and attributes/directives.
-/// Whole-buffer, single pass — shaker files are small.
-enum SwiftHighlighter {
+/// Reuse the Storybook and Studio tokens. Keep the original buffer as the
+/// backing string so selections, diagnostics and Undo use its UTF-16 offsets.
+@MainActor
+extension SwiftHighlighter {
     static let font = PlatformFont.monospacedSystemFont(ofSize: 14, weight: .regular)
 
-    static let keywords: Set<String> = [
-        "import", "struct", "class", "enum", "protocol", "extension", "func", "var", "let",
-        "if", "else", "for", "in", "while", "repeat", "return", "switch", "case", "default",
-        "break", "continue", "guard", "defer", "do", "try", "catch", "throw", "throws",
-        "rethrows", "async", "await", "some", "any", "where", "is", "as", "self", "Self",
-        "super", "init", "deinit", "static", "private", "fileprivate", "internal", "public",
-        "open", "final", "override", "mutating", "nonmutating", "lazy", "weak", "unowned",
-        "inout", "indirect", "typealias", "associatedtype", "subscript", "operator",
-        "true", "false", "nil", "get", "set", "willSet", "didSet", "actor", "macro",
-        "package", "consuming", "borrowing", "fallthrough", "convenience", "required",
-    ]
-
-    enum Token { case keyword, type, string, comment, number, attribute, plain }
-
-    static func color(_ token: Token) -> PlatformColor {
-        switch token {
-        case .keyword: return PlatformColor(red: 0.98, green: 0.30, blue: 0.62, alpha: 1)
-        case .type: return PlatformColor(red: 0.36, green: 0.85, blue: 0.93, alpha: 1)
-        case .string: return PlatformColor(red: 0.99, green: 0.42, blue: 0.36, alpha: 1)
-        case .comment: return PlatformColor(red: 0.45, green: 0.55, blue: 0.45, alpha: 1)
-        case .number: return PlatformColor(red: 0.85, green: 0.78, blue: 0.40, alpha: 1)
-        case .attribute: return PlatformColor(red: 0.75, green: 0.55, blue: 0.95, alpha: 1)
-        case .plain: return .codeText
+    private static let palette: [Token: PlatformColor] = {
+        var colors: [Token: PlatformColor] = [:]
+        for token: Token in [.keyword, .type, .string, .comment, .number, .attribute] {
+            let light = PlatformColor(color(token, dark: false))
+            let dark = PlatformColor(color(token, dark: true))
+            #if canImport(UIKit)
+            colors[token] = UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+            #else
+            colors[token] = NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            }
+            #endif
         }
-    }
+        return colors
+    }()
 
     static func highlight(_ text: String) -> NSAttributedString {
         let result = NSMutableAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: color(.plain),
+            .font: font, .foregroundColor: PlatformColor.codeText,
         ])
-        let utf16 = Array(text.utf16)
-        var i = 0
-        func at(_ k: Int) -> UInt16 { k < utf16.count ? utf16[k] : 0 }
-        func isIdentStart(_ c: UInt16) -> Bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 }
-        func isIdent(_ c: UInt16) -> Bool { isIdentStart(c) || (c >= 48 && c <= 57) }
-        func paint(_ from: Int, _ to: Int, _ token: Token) {
-            guard to > from else { return }
-            result.addAttribute(.foregroundColor, value: color(token), range: NSRange(location: from, length: to - from))
-        }
-        while i < utf16.count {
-            let c = at(i)
-            // Comments.
-            if c == 47, at(i + 1) == 47 { // //
-                var j = i
-                while j < utf16.count, at(j) != 10 { j += 1 }
-                paint(i, j, .comment); i = j; continue
+        var offset = 0
+        for (piece, token) in tokens(text) {
+            let length = piece.utf16.count
+            guard length <= result.length - offset else { break }
+            if let color = palette[token] {
+                result.addAttribute(.foregroundColor, value: color, range: NSRange(location: offset, length: length))
             }
-            if c == 47, at(i + 1) == 42 { // /* ... */ (nesting)
-                var j = i + 2, depth = 1
-                while j < utf16.count, depth > 0 {
-                    if at(j) == 47, at(j + 1) == 42 { depth += 1; j += 2; continue }
-                    if at(j) == 42, at(j + 1) == 47 { depth -= 1; j += 2; continue }
-                    j += 1
-                }
-                paint(i, j, .comment); i = j; continue
-            }
-            // Strings: "…", """…""", with \( … ) interpolation left plain.
-            if c == 34 {
-                let triple = at(i + 1) == 34 && at(i + 2) == 34
-                var j = i + (triple ? 3 : 1)
-                var segmentStart = i
-                while j < utf16.count {
-                    if at(j) == 92 { // backslash
-                        if at(j + 1) == 40 { // \( interpolation
-                            paint(segmentStart, j, .string)
-                            var k = j + 2, depth = 1
-                            while k < utf16.count, depth > 0 {
-                                if at(k) == 40 { depth += 1 } else if at(k) == 41 { depth -= 1 }
-                                k += 1
-                            }
-                            j = k; segmentStart = k; continue
-                        }
-                        j += 2; continue
-                    }
-                    if triple {
-                        if at(j) == 34, at(j + 1) == 34, at(j + 2) == 34 { j += 3; break }
-                    } else if at(j) == 34 || at(j) == 10 {
-                        j += at(j) == 34 ? 1 : 0; break
-                    }
-                    j += 1
-                }
-                paint(segmentStart, j, .string); i = j; continue
-            }
-            // Attributes and directives: @State, #if, #Preview.
-            if c == 64 || c == 35, isIdentStart(at(i + 1)) {
-                var j = i + 1
-                while isIdent(at(j)) { j += 1 }
-                paint(i, j, .attribute); i = j; continue
-            }
-            // Numbers.
-            if c >= 48 && c <= 57 {
-                var j = i
-                while isIdent(at(j)) || at(j) == 46 && (at(j + 1) >= 48 && at(j + 1) <= 57) { j += 1 }
-                paint(i, j, .number); i = j; continue
-            }
-            // Identifiers: keywords, or Capitalized → type.
-            if isIdentStart(c) {
-                var j = i
-                while isIdent(at(j)) { j += 1 }
-                let word = String(utf16CodeUnits: Array(utf16[i..<j]), count: j - i)
-                if keywords.contains(word) {
-                    paint(i, j, .keyword)
-                } else if c >= 65 && c <= 90 {
-                    paint(i, j, .type)
-                }
-                i = j; continue
-            }
-            i += 1
+            offset += length
         }
         return result
     }

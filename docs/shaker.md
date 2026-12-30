@@ -358,10 +358,10 @@ line's indentation (+4 after `{`); on the iPhone an ASCII-capable keyboard
 and a **coding keyboard** accessory row above it with the characters code
 needs (`" ' { } ( ) [ ] < > = : ; . , _ \ / $ ! ? & | * + - @ #`, Tab,
 hide); on the Mac undo and the find bar (⌘F).
-Syntax highlighting is a built-in single-pass Swift lexer over
-`NSAttributedString` (keywords, Capitalized types, strings with `\( )`
-interpolation left plain, `//` and nesting `/* */` comments, numbers,
-`@attributes`/`#directives`), re-colored 250ms after typing settles.
+The editor shares Isomer Storybook’s Swift lexer and light and dark
+palettes with the source browser in 3D Studio. It colors the original
+`NSAttributedString` by UTF-16 range so that a change of appearance
+preserves the text, cursor and Undo history.
 
 **Syntax squiggles**: half a second after typing stops, the editor runs the
 frontend's parse-only action (`swift-frontend -frontend -parse`, ~10ms
