@@ -159,7 +159,7 @@ struct DesktopAgentSettings: View {
                     .accessibilityIdentifier("mcp-disable")
             } else {
                 Text("MCP is off. Allow local apps running as you to read and edit the active Swift file, including unsaved changes. You control Save.")
-                Text("Access follows you when you switch files or projects. It stays on until you disconnect.")
+                Text("Access follows you when you switch files or projects. It stays on across launches until you disconnect.")
                 Button("Allow Editing") { access.enable(preview: false) }
                     .accessibilityIdentifier("mcp-enable")
                 if LiveEditorAgent.worker != nil {

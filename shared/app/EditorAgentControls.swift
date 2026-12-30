@@ -59,6 +59,9 @@ final class LiveEditorAgent {
         // Repeated view appearances must not invalidate an agent's in-flight
         // revision. A file switch or a new grant always gets a fresh attachment.
         if owner == id, focusedFile == file, let attachment, access.isAttached(attachment) { return }
+        // The endpoint treats another attachment of the same connection as
+        // a refocus. Resolve the optional preview before creating the grant.
+        // Changing permissions starts a new listener and a new connection.
         if access.allowsPreview && isSource { prepare(file: file, draft: draft) }
         let editor = EditorConnection(file: file, read: { draft.wrappedValue }, write: { draft.wrappedValue = $0 })
         attachment = access.attach(editor, file: file, screen: isSource ? screen : nil)
@@ -143,7 +146,7 @@ struct EditorAgentControls: View {
         .onDisappear { agent.blur(owner) }
         #if os(Linux)
         if confirming && !access.enabled {
-            Text("Local apps running as you can edit the active Swift file, including unsaved changes. Access follows file switches until you disconnect. You control Save.")
+            Text("Local apps running as you can read and edit the active Swift file, including unsaved changes. Access follows file switches and stays on across launches until you disconnect. You control Save.")
                 .font(.footnote)
             HStack {
                 Button("Cancel") { confirming = false }
