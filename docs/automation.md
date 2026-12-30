@@ -231,8 +231,7 @@ shaker link Examples/Slalom --player-url http://127.0.0.1:8080/play/
 shaker mcp Examples/Slalom --player-url http://127.0.0.1:8080/play/
 ```
 
-The first command checks a fresh game launch and prints JSON. SwiftUI
-source links are not yet supported by the CLI. The `url` contains
+The first command checks a fresh launch and prints JSON. The `url` contains
 the entire selected Swift file in gzip format. No upload
 occurs. No assets, sibling files, or game progress are included.
 The recipient starts from the source's initial state. A loopback URL works
@@ -248,3 +247,35 @@ and `source_link` with the same `revision`. A disk edit invalidates that
 revision. The separate fresh launch check leaves the live preview alone,
 even if the program only works with previously saved state. Ask the
 project owner before sending the link anywhere.
+
+## Run a SwiftUI screen without a window
+
+The Bazel-built Linux CLI recognizes an explicit `import SwiftUI` line.
+It uses the pinned FTLS snapshot compiler and WasmKit. Try the existing
+Counter template with a pair of taps.
+
+```sh
+shaker run shared/sample_sources/Counter.swift --tap "Tap me" --tap "Tap me"
+```
+
+The JSON includes the screen name, title, state, visible labels, and
+buttons with decimal string IDs. The counter reaches two. Each `--tap`
+takes a visible ID or a unique label. The command accepts up to 128 taps.
+Each invocation starts with the source's initial values. Compiler time
+describes the last operation, so a tap that reused the module reports zero.
+
+For continuous editing, use MCP. Pass the inspected file revision to
+`run`. The response contains the active revision, a `screen` object and
+a `preview` token. Pass that token and a visible button's string `id` to
+`tap`. Use the new token after each successful run or tap. A stale token
+cannot trigger a different action. Compatible edits keep scalar values
+by screen type and property name. A failed run leaves the last good
+preview available. To discard its state explicitly, pass `reset: true`
+with the current revision to `run`.
+
+This path returns a semantic snapshot. It supports Int and Bool state
+through FTV3.1. Collections and PNG rendering of screens are unavailable.
+The guest has one fixed 64 KiB memory, no imports and no start function.
+Each plan and tap runs in a fresh instance under the same worker deadline.
+Only validated changes to the declared state cells survive. An unsupported
+project returns a diagnostic without switching to another compiler.

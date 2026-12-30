@@ -23,6 +23,7 @@ public actor AgentSession {
   private let linkPlayer: LinkPlayer?
   private let executable: URL
   private var activeRevision: String?
+  private var screenPreview: String?
 
   public init(
     url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false,
@@ -63,8 +64,12 @@ public actor AgentSession {
         list.append(
           tool(
             "run",
-            "Compile and run the inspected Swift game locally with FTLS. Keep the last game on failure.",
-            ["revision": string], ["revision"]))
+            "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview.",
+            ["revision": string, "reset": ["type": "boolean"]], ["revision"]))
+        list.append(
+          tool(
+            "tap", "Tap a visible SwiftUI button by ID using the latest preview token.",
+            ["preview": string, "id": string], ["preview", "id"]))
         list.append(
           tool(
             "step",
@@ -144,7 +149,8 @@ public actor AgentSession {
         let args = (params["arguments"] ?? Object()) as? Object,
         Set(args.keys).isSubset(of: fields.keys), Set(required).isSubset(of: args.keys),
         args.allSatisfy({
-          name == "step" || ($0.key == "edits" ? $0.value is [Object] : $0.value is String)
+          name == "step" || (name == "run" && $0.key == "reset")
+            || ($0.key == "edits" ? $0.value is [Object] : $0.value is String)
         })
       else { return try fault(-32602, "Unknown tool or invalid arguments", id: id) }
       do {
@@ -192,11 +198,38 @@ public actor AgentSession {
       }
       return try text(info)
     }
+    func screenResult(_ frame: ScreenFrame) throws -> Object {
+      let token = UUID().uuidString
+      let preview = try JSONSerialization.jsonObject(with: JSONEncoder().encode(frame))
+      let response = try text([
+        "revision": activeRevision ?? "", "preview": token, "screen": preview,
+      ])
+      screenPreview = token
+      return response
+    }
+    if let player, name == "tap" {
+      guard let token = screenPreview, args["preview"] as? String == token,
+        let id = args["id"] as? String
+      else { throw ToolError("Stale SwiftUI preview.") }
+      return try screenResult(player.runScreen(tap: id))
+    }
     if let player, name == "run" || name == "step" {
       let frame: GameFrame
       if name == "run" {
         guard args["revision"] as? String == revision else { throw ProjectError.conflict }
+        if ScreenFrame.recognizes(project.original) {
+          struct Options: Decodable { var reset: Bool? }
+          guard !(args["reset"] is NSNull),
+            let options = try? JSONDecoder().decode(
+              Options.self, from: JSONSerialization.data(withJSONObject: args))
+          else { throw ToolError("Expected a boolean reset option.") }
+          let result = try player.runScreen(source: project.original, reset: options.reset ?? false)
+          activeRevision = revision
+          return try screenResult(result)
+        }
+        guard args["reset"] == nil else { throw ToolError("Use reset only with SwiftUI screens.") }
         frame = try player.run(source: project.original)
+        screenPreview = nil
         activeRevision = revision
       } else {
         struct Input: Decodable {
@@ -218,7 +251,6 @@ public actor AgentSession {
     }
     if let linkPlayer, name == "source_link" {
       guard args["revision"] as? String == revision else { throw ProjectError.conflict }
-      try LinkPlayer.checkGameSource(project.original)
       guard revision == activeRevision else {
         throw ToolError("Inspect and run the current source before drafting a link.")
       }
@@ -229,7 +261,9 @@ public actor AgentSession {
       ])
     }
     if let player, name == "render" {
-      guard let frame = player.frame else { throw ToolError("Run the project first.") }
+      guard let frame = player.frame else {
+        throw ToolError("Run a game first. SwiftUI returns a screen description.")
+      }
       return [
         "type": "image", "mimeType": "image/png", "data": try frame.png().base64EncodedString(),
       ]

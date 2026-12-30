@@ -4,14 +4,44 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const {gzipSync} = require("node:zlib");
 
+async function compareNative(page,source,taps=[]) {
+    if (!process.env.SHAKER_CLI) return;
+    const {execFileSync} = require("node:child_process");
+    const path = require("node:path");
+    const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(),"shaker-screen-"));
+    try {
+        const file = path.join(dir,"Main.swift");
+        fs.writeFileSync(file,source);
+        const native = JSON.parse(execFileSync(process.env.SHAKER_CLI,
+            ["run",file,...taps.flatMap(tap=>["--tap",tap])]));
+        const labels = await page.locator("#screen").evaluate(root => {
+            const texts = [], walker = document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                const node = walker.currentNode;
+                if (!node.parentElement.closest("button")) texts.push(node.textContent);
+            }
+            return texts;
+        });
+        const buttons = await page.locator("#screen button").evaluateAll(nodes=>
+            nodes.map(b=>({id:b.dataset.nodeId,label:b.textContent})));
+        assert.deepEqual(native.buttons.map(({id,label})=>({id,label})),buttons);
+        if (native.title && labels[0]===native.title) labels.shift();
+        assert.deepEqual(native.labels,labels);
+        assert((await page.innerText("#build")).endsWith(native.wasmBytes+" B Wasm"));
+        console.log("Matched FTLS screen",native.screen,"labels, button IDs and Wasm size after",taps.length,"taps");
+    } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+}
+
 module.exports = async function screens(open) {
     const link = text => "#swift="+gzipSync(text).toString("base64url");
     if (process.env.COUNTER) {
         const source = fs.readFileSync(process.env.COUNTER,"utf8");
         const page = await open(link(source));
         const tap = () => page.tap("#screen button");
+        await compareNative(page,source);
         await tap();
         await page.getByText("Tapped 1 times").waitFor();
+        await compareNative(page,source,["Tap me"]);
         await page.tap("#remix");
         const changed = source.replace("count = 0","count = 28").replace("+= 1","+= 3");
         await page.fill("#code",changed);
@@ -64,6 +94,7 @@ struct Pattern: View {
     assert.equal(bounds[3][2],"rgba(0, 0, 0, 0.25)");
     await pattern.tap("#screen button");
     await pattern.getByText("Active").waitFor();
+    await compareNative(pattern,shapes,["Toggle"]);
     await pattern.close();
 
     // A 70 × 60 child in a 32 × 48 frame overflows by 38 and 12.
@@ -135,6 +166,7 @@ struct Meter: View {
     await tap();
     await page.getByText("Score 1 yes").waitFor();
     await page.getByText("Done").waitFor();
+    await compareNative(page,probe,["Next"]);
     const reordered = probe.replace(state,state.split("\n    ").reverse().join("\n    "));
     await edit(reordered);
     await page.getByText("Score 1 yes").waitFor();

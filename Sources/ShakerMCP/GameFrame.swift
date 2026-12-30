@@ -8,6 +8,7 @@ public struct GameRequest: Codable, Sendable {
   public var frames: Int
   public var x: Float?
   public var start: Bool
+  public var screen: ScreenInput? = nil
 }
 
 public struct GameFrame: Codable, Sendable {
@@ -74,5 +75,6 @@ public struct GameFrame: Codable, Sendable {
 
 public enum GameReply: Codable, Sendable {
   case frame(GameFrame)
+  case screen(ScreenFrame)
   case failure(String)
 }

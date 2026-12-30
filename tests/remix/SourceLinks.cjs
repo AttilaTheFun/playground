@@ -32,14 +32,12 @@ module.exports = async function sourceLinks(base,open,original,score) {
         await page.tap("#start");
         await score(page,"02");
         await page.close();
-        // Even a file containing a valid game must use the same entry
-        // point as the player. Don't send a recipient an untested screen.
-        for (const source of ["import SwiftUI\n", "  import\tSwiftUI\n"+game]) {
-            fs.writeFileSync(swift,source);
-            const result=spawnSync(process.env.SHAKER_CLI,command,{timeout:10000});
-            assert(result.status>0);
-            assert.equal(result.stdout.length,0);
-            assert.match(result.stderr.toString(),/SwiftUI source links are not yet supported/);
+        if (process.env.COUNTER) {
+            const source = fs.readFileSync(process.env.COUNTER,"utf8");
+            const counter = await open(draft(source));
+            await counter.tap("#screen button");
+            await counter.getByText("Tapped 1 times").waitFor();
+            await counter.close();
         }
         // Input and compressed output can both be larger than a pipe.
         const padding = require("node:crypto").randomBytes(50000).toString("base64");
