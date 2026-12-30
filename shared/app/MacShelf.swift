@@ -18,6 +18,9 @@ import UniformTypeIdentifiers
     private(set) var external: URL?
     private(set) var current: ProjectLibrary.Project?
     private(set) var created = false
+    /// A volume without a stable ID can still be edited during the explicit
+    /// Open that granted it. Only the live directory handle can prove that.
+    private(set) var chosenDirectory: PackageDirectory?
     private(set) var openID = UUID()
     var expanded: Set<String> = []
     private(set) var index: [String: [ProjectTreeItem]] = [:]
@@ -140,6 +143,7 @@ import UniformTypeIdentifiers
                 current = nil
                 external = nil
             }
+            chosenDirectory = nil
             created = false
             apply(tag)
         } catch { self.error = error.localizedDescription }
@@ -181,6 +185,7 @@ import UniformTypeIdentifiers
                 }
                 if try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
                     guard let library else { throw ProjectLibrary.Failure.incompatibleDatabase }
+                    guard let chosen = try PackageDirectory(opening: folder) else { throw ProjectLibrary.Failure.missing }
                     let data = try folder.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
                                                        relativeTo: nil)
                     let project: ProjectLibrary.Project
@@ -190,7 +195,12 @@ import UniformTypeIdentifiers
                     } else {
                         project = try library.open(folder, bookmark: data)
                     }
+                    try chosen.check()
+                    guard chosen.url.path.utf8.elementsEqual(project.path.utf8) else {
+                        throw ProjectLibrary.Failure.changedFolder
+                    }
                     projects = try library.snapshot().projects.filter { !$0.isVirtual }
+                    chosenDirectory = project.directoryIdentity == nil ? chosen : nil
                     current = project
                     openID = UUID()
                     external = folder
@@ -199,6 +209,7 @@ import UniformTypeIdentifiers
                 } else {
                     guard folder.pathExtension == "swift" else { throw ProjectLibrary.Failure.invalidPath }
                     current = nil
+                    chosenDirectory = nil
                     openID = UUID()
                     external = folder
                     created = false
@@ -214,7 +225,11 @@ import UniformTypeIdentifiers
             try library.remove(project)
             collapse(Self.tag(project))
             projects = try library.snapshot().projects.filter { !$0.isVirtual }
-            if current?.id == project.id { current = nil; external = nil }
+            if current?.id == project.id {
+                current = nil
+                external = nil
+                chosenDirectory = nil
+            }
             done()
         } catch { self.error = error.localizedDescription }
     }

@@ -727,11 +727,19 @@ struct ProjectFileSheet: View {
         #if os(macOS) && canImport(ShakerProjectLibrary)
         let library = embedded?.shelf.library
         let record = embedded?.shelf.external == url ? embedded?.shelf.current : nil
+        let chosen = embedded?.shelf.chosenDirectory
         #endif
         let task = Task.detached(priority: .userInitiated) { () throws -> SwiftPackageFolder? in
             if let existing { return try existing.refreshed() }
             #if os(macOS) && canImport(ShakerProjectLibrary)
-            if let library, let record { return try library.reopen(record, granted: url) }
+            if let library, let record {
+                if record.directoryIdentity == nil, let chosen,
+                   chosen.url.path.utf8.elementsEqual(record.path.utf8) {
+                    try chosen.check()
+                    return try SwiftPackageFolder(opening: chosen)
+                }
+                return try library.reopen(record, granted: url)
+            }
             #endif
             return try SwiftPackageFolder(opening: url)
         }
