@@ -2,12 +2,15 @@
 
 Run with the path to shaker_linux_application_bin. Read the two clipboard
 values only on the fresh test display. Never log the bearer token.
+Set SHAKER_EDITOR_TIMINGS=1 for 30 additional edits and preview round trips.
 """
 
 import ctypes as c
 import http.client
 import json
 import os
+from pathlib import Path
+import statistics
 import time
 import urllib.parse
 
@@ -92,6 +95,8 @@ def exercise(home, ui, child):
 
         rpc("initialize", dict(protocolVersion="2025-11-25"), authenticated=False)
         rpc("initialize", dict(protocolVersion="2025-11-25"))
+        if [t["name"] for t in rpc("tools/list", {})["tools"]] != ["inspect", "replace_source"]:
+            raise AssertionError("Editing alone unexpectedly grants execution")
         stale = inspect("// savedz")
         ui.click(450, 310)
         ui.type("b")
@@ -127,14 +132,73 @@ def exercise(home, ui, child):
         closed()
         print("Live edits, stale rejection, undo, redo, save and disconnect passed")
         ui.click(800, 215)
-        ui.click(427, 282)
+        ui.click(603, 282)  # Allow Editing & Preview
         endpoint = urllib.parse.urlsplit(copy(612))
         if endpoint.hostname != "127.0.0.1" or endpoint.path != "/mcp" or not endpoint.port:
             raise AssertionError("Expected a new loopback MCP endpoint")
         rpc("ping", {}, expected=401)
         token = copy(720)
         rpc("initialize", dict(protocolVersion="2025-11-25"))
-        inspect("// live agent edit")
+        if [t["name"] for t in rpc("tools/list", {})["tools"]] != ["inspect", "replace_source", "run", "tap"]:
+            raise AssertionError("Missing shared preview")
+
+        def tool(name, **args):
+            result = rpc("tools/call", dict(name=name, arguments=args))
+            if result.get("isError"):
+                raise AssertionError(result["content"][0]["text"])
+            return json.loads(result["content"][0]["text"])
+
+        def check(count):
+            active = tool("inspect")["active"]
+            if active["screen"]["state"]["count"] != count:
+                raise AssertionError("Shared counter state was lost")
+            return dict(preview=active["preview"], id=active["screen"]["buttons"][0]["id"])
+
+        source = (Path(__file__).resolve().parents[2] / "shared/sample_sources/Counter.swift").read_text()
+        initial = tool("replace_source", revision=inspect("// live agent edit"), source=source)
+        zero = tool("run", revision=initial["revision"])
+        print(f"Fresh Counter compile {zero['screen']['compileMS']:.3f} ms")
+        old = check(0)
+        ui.click(590, 367)  # visible FTLS button, human tap
+        if not rpc("tools/call", dict(name="tap", arguments=old)).get("isError"):
+            raise AssertionError("Old button token accepted")
+        tool("tap", **check(1))
+        check(2)
+        changed = source.replace("+= 1", "+= 3")
+        tool("replace_source", revision=initial["revision"], source=changed)
+        ui.click(471, 215)  # FTLS Preview in the desktop editor
+        check(2)
+        failure = tool("replace_source", revision=inspect(changed), source="import SwiftUI\nfunc broken(")
+        if not rpc("tools/call", dict(name="run", arguments={"revision": failure["revision"]})).get("isError"):
+            raise AssertionError("Broken draft ran")
+        tool("tap", **check(2))
+        check(5)
+        ui.click(335, 215)  # Undo the broken draft
+        tool("run", revision=inspect(changed))
+        ui.click(590, 367)
+        check(8)
+        if swift.read_text() != "// live agent edit":
+            raise AssertionError("Preview wrote the draft to disk")
+        print("Shared Counter 0 → 1 → 2 → 2 → 5 → 8, including failed build and undo")
+        if os.environ.get("SHAKER_EDITOR_TIMINGS") == "1":
+            # From the client sending an edit until it has the new screen.
+            # This does not measure display scanout or time spent generating code.
+            revision = inspect(changed)
+            timings = []
+            for step in range(4, 34):
+                candidate = source.replace("+= 1", f"+= {step}")
+                start = time.perf_counter_ns()
+                revision = tool("replace_source", revision=revision, source=candidate)["revision"]
+                response = tool("run", revision=revision)
+                elapsed = (time.perf_counter_ns() - start) / 1e6
+                if response["revision"] != revision or response["screen"]["state"]["count"] != 8:
+                    raise AssertionError("Unexpected draft or state during timed edits")
+                timings.append((response["screen"]["compileMS"], elapsed))
+            tool("tap", **check(8))
+            check(41)
+            print("30 edit samples in ms (compile, client round trip)", json.dumps(timings))
+            for key, samples in zip(["FTLS", "Edit and run"], zip(*timings)):
+                print(f"{key} median {statistics.median(samples):.3f} ms, p95 {sorted(samples)[28]:.3f} ms")
         swift.write_text("// external change")
         closed()
         if swift.read_text() != "// external change":

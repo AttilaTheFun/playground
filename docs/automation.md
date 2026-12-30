@@ -164,8 +164,8 @@ separate local project before reopening the remote version. This returns
 you to the file list and keeps your other drafts and your selected
 library project in place. Closing the sheet asks
 before discarding any unsaved files. The app skips hidden
-folders, generated output and symlinks. Package files are available for
-editing only. The app does not run a package or treat its manifest as an app.
+folders, generated output and symlinks. The Linux FTLS preview can run
+an individual self-contained screen. Opening a package never runs its manifest.
 
 A regular folder containing Main.swift opens that file. If it also
 contains Scene.shaker, select the Swift file explicitly. Shaker shows the
@@ -206,9 +206,22 @@ finished. Every new session uses a fresh token.
 - `replace_source` requires that revision. If either person or agent has
   edited the draft in the meantime, inspect again and reconcile the changes.
 - **Undo** in the editor reverses an agent edit in one step. Only **Save**
-  writes the file. This connection has no run or publishing tools.
+  writes the file. **Allow Editing** grants no run or publishing tools.
 - Closing the editor, returning to the file list or detecting an external
   file change revokes the connection.
+
+On Linux, choose **FTLS Preview** to exercise a single SwiftUI screen
+such as Counter. **Allow Editing & Preview** lets the client run it in
+that same preview. The worker compiles locally with FTLS, with a 64 KiB
+source limit. It shows labels and buttons without reproducing the full
+layout or styling. A SwiftPM manifest cannot be previewed.
+
+With preview access, call `run` with the inspected revision. Use `tap`
+with the returned preview token and button ID. After a person presses
+a button, get the latest token and screen from `inspect` under `active`.
+A failed edit leaves the previous build interactive. Its revision can
+differ from the open draft. Use `reset: true` on a run to reset the state.
+The editor's separate **Run** action still uses the SwiftUI app compiler.
 
 For longer jobs in another checkout, use the CLI below and exchange Git
 commits.

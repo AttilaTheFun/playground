@@ -228,6 +228,7 @@ swift_test(
 
 swift_binary(
     name = "shaker",
+    visibility = ["//linux/shaker_linux_application:__pkg__"],
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = ["@shaker_ftls//:FTLS", "@isomer//shared/wasm_host:wasmkit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],

@@ -81,7 +81,8 @@ struct ProjectFileSheet: View {
                     }
                     #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
                     EditorAgentControls(agent: agent, draft: $draft, file: file.file,
-                                        available: !compiling && !conflict && !text.utf8.contains(0))
+                                        available: !compiling && !conflict && !text.utf8.contains(0),
+                                        isSource: file.isPlayerSource)
                     #endif
                     CodeEditorView(text: Binding(get: { text }, set: { draft.type($0) }),
                                    fileName: file.file.lastPathComponent)
