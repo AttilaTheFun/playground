@@ -255,11 +255,9 @@ struct MacProjectList: View {
         .onChange(of: displayed) { _, row in
             if highlighted != row { highlighted = nil }
         }
-        .onChange(of: outline?.folder.paths, initial: true) { _, paths in
-            if let paths, let selection {
-                shelf.expanded.insert(selection)
-                shelf.cache(ProjectTreeItem.tree(paths: paths), for: selection)
-            } else if let savedFile { shelf.expanded.insert(savedFile) }
+        .onChange(of: outline != nil, initial: true) { _, opened in
+            if opened, let selection { shelf.expanded.insert(selection) }
+            else if let savedFile { shelf.expanded.insert(savedFile) }
         }
         .safeAreaInset(edge: .bottom) {
             if DesktopAgentAccess.shared.enabled {

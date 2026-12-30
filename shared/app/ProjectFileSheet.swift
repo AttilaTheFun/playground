@@ -215,9 +215,18 @@ struct ProjectFileSheet: View {
         }
     }
 
-    private var outlinePaths: [String] {
-        guard let folder = package else { return [] }
-        return folder.missingDrafts.sorted() + (filterProduct ? productFiles ?? folder.paths : folder.paths)
+    /// An idle package keeps its full on-disk outline. Drafts and the
+    /// current product filter only affect the visible editor.
+    private struct OutlineInput: Equatable, Sendable {
+        let paths: [String]
+        let product: [String]?
+        let missing: Set<String>
+    }
+
+    private var outlineInput: OutlineInput? {
+        guard let package else { return nil }
+        return OutlineInput(paths: package.paths, product: filterProduct ? productFiles : nil,
+                            missing: package.missingDrafts)
     }
 
     private func outline(_ folder: SwiftPackageFolder) -> MacPackageOutline {
@@ -337,10 +346,17 @@ struct ProjectFileSheet: View {
                 }
             }
             .background { EditorWindowClose { confirmLeaving(nil) }.frame(width: 0, height: 0) }
-            .task(id: outlinePaths) {
-                let paths = outlinePaths
-                let nodes = await Task.detached(priority: .userInitiated) { ProjectTreeItem.tree(paths: paths) }.value
-                if !Task.isCancelled { indexedItems = nodes }
+            .task(id: outlineInput) {
+                guard let input = outlineInput else { return }
+                let (all, visible) = await Task.detached(priority: .userInitiated) {
+                    let all = ProjectTreeItem.tree(paths: input.paths)
+                    if input.product == nil && input.missing.isEmpty { return (all, all) }
+                    let paths = input.missing.sorted() + (input.product ?? input.paths)
+                    return (all, ProjectTreeItem.tree(paths: paths))
+                }.value
+                guard !Task.isCancelled, input == outlineInput, host.shelf.editorID == editorOwner else { return }
+                indexedItems = visible
+                host.shelf.cache(all, for: host.tag)
             }
             .onAppear {
                 host.shelf.editorID = editorOwner
