@@ -23,7 +23,10 @@ or between Apple's SwiftUI and Isomer's:
 | Where | What | Why it stays |
 | --- | --- | --- |
 | `App.swift`, `ProjectFileSheet.swift` | `canImport(ShakerWorkspace)` | Linux opens an absolute path. Apple platforms use the system file importer and security-scoped access. Both use the same file revision checks. |
-| `ProjectFileSheet.swift`, `Actions.swift`, `ShakerApp.swift` | macOS | File → New or Open Swift Package opens the three-column editor and inspector. The Apple folder picker can create a package on macOS and iOS. |
+| `App.swift`, `MacShelf.swift`, `MacProjectList.swift` | macOS with `ShakerProjectLibrary` | AppKit grants access to selected folders. The project catalog tracks directories and bookmarks. An outline in the system sidebar shows each package’s files. |
+| `ProjectFileSheet.swift`, `Actions.swift`, `ShakerApp.swift` | macOS | File has separate New Swift Package and Open commands. The View menu follows the focused editor window. iOS keeps the system file importer. |
+| `MacEditorClose.swift`, `ProjectBackup.swift` | macOS, with backup tests on Linux | AppKit processes window close and app termination separately. Both check for unsaved drafts. Shaker backs up local work before opening the new library. |
+| `PackageDirectory.swift`, `ProjectLibrary.swift` | Darwin and Linux | Live directory checks hold an open handle. Saved references use inode and birth time, plus the volume UUID on Mac. Linux reads the creation time using statx. |
 | `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker. Settings offers one opt-in loopback MCP connection that follows the active Swift file. The Mac shows the preview beside the source. Linux shows it above the editor. |
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | `canImport(ShakerSourceLinks)` | iOS, macOS and Linux can share a reviewed Swift file. Apple platforms offer the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Read-only Swift on Linux uses pages | Measuring thousands of lines in one Text can block input. Page boundaries preserve UTF-8, and the link or file contains all the saved bytes. |
@@ -51,7 +54,7 @@ AppKit, kept to the few lines that touch them:
 | `CodeEditor.swift` | `UIViewRepresentable` over a `UITextView`, with the coding-keyboard accessory row, on the iPhone; `NSViewRepresentable` over an `NSTextView` in an `NSScrollView` on the Mac | UIKit's and AppKit's text views; the highlighting, the syntax check, its underlines and the indentation on Return are one coordinator. The accessory row is the iPhone's alone: a Mac has its keyboard |
 | `WebViewEngine.swift` | where the web view out of sight lives: in the key `UIWindow` (or a window of its own, for the benchmark of each placement) on the iPhone, in the key `NSWindow` on the Mac | UIKit's windows and AppKit's |
 | `ShakeRelay.swift` | each shake posted to all three listeners (Isomer's `.onShake`, the run's device motion, Shireworks' kit's shake to report) on the iPhone; nothing on the Mac | each of the three overrides UIWindow's `motionEnded`, and only one override is in place, so the others' notifications are posted from it. A Mac has nothing to shake. It can go once isomer and the kit share one override |
-| `ShakerApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
+| `ShakerApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌥⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
 
 ## The compiler (apple/compiler, shared/compiler)
 
