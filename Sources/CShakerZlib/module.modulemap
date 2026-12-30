@@ -1,0 +1,5 @@
+module CShakerZlib [system] {
+    header "include/CShakerZlib.h"
+    link "z"
+    export *
+}

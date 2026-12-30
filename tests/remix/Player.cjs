@@ -171,6 +171,7 @@ async function exercise() {
         await page.tap("#close");
 
         const score = (p, value) => p.waitForFunction(v => document.querySelector("#score").textContent === v,value);
+        if (process.env.SHAKER_CLI) await require("./SourceLinks.cjs")(base,open,original,score);
         await page.tap("#start");
         await score(page,"01");
         await page.tap("#remix");

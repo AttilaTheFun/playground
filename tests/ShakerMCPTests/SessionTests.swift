@@ -179,11 +179,19 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
       """
     try Data(swift.utf8).write(to: url)
     defer { try? FileManager.default.removeItem(at: url) }
-    let session = try AgentSession(url: url, executable: shakerBinary, games: true)
+    let session = try AgentSession(
+      url: url, executable: shakerBinary, games: true,
+      linkPlayer: LinkPlayer("https://example.org/play/"))
     _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
     let initial = try fields(await tool(session, "inspect"))
     let id = try #require(initial["revision"] as? String)
+    let premature = try await tool(session, "source_link", ["revision": id])
+    #expect(premature["isError"] as? Bool == true)
     let first = try fields(await tool(session, "run", ["revision": id]))
+    let draft = try fields(await tool(session, "source_link", ["revision": id]))
+    #expect((draft["url"] as? String)?.hasPrefix("https://example.org/play/#swift=") == true)
+    #expect(draft["sourceBytes"] as? Int == swift.utf8.count)
+    #expect(draft["assets"] as? [String] == [])
     #expect(first["marks"] as? Int == 1)
     let play = try fields(await tool(session, "step", ["frames": 3, "start": true, "x": 50]))
     #expect(play["state"] as? [Int] == [1, 6, 50, 0, 0, 0, 0, 0])
@@ -195,6 +203,8 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     let rev = try #require(saved["revision"] as? String)
     let stale = try await tool(session, "run", ["revision": id])
     #expect(stale["isError"] as? Bool == true)
+    let oldLink = try await tool(session, "source_link", ["revision": id])
+    #expect(oldLink["isError"] as? Bool == true)
     let warm = try fields(await tool(session, "run", ["revision": rev]))
     #expect((warm["reusedFunctions"] as? Int ?? 0) > 0)
     #expect(warm["state"] as? [Int] == play["state"] as? [Int])
@@ -216,6 +226,19 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
       #expect(resumed["revision"] as? String == rev)
       #expect(resumed["state"] as? [Int] == [1, score, 50, 0, 0, 0, 0, 0])
     }
+    // An edit may be playable only with the state from an earlier run.
+    // Sharing should refuse a game that a new recipient cannot launch.
+    let coldTrap = edit.replacingOccurrences(
+      of: "mark.phase = 1", with: "mark.phase = 1; if s.phase == 0 { mark.phase = 4 }")
+    try Data(coldTrap.utf8).write(to: url, options: .atomic)
+    let current = try fields(await tool(session, "inspect"))
+    let args = ["revision": try #require(current["revision"] as? String)]
+    let continued = try fields(await tool(session, "run", args))
+    #expect(continued["state"] as? [Int] == [1, score, 50, 0, 0, 0, 0, 0])
+    let refused = try await tool(session, "source_link", args)
+    #expect(refused["isError"] as? Bool == true)
+    let after = try fields(await tool(session, "step"))
+    #expect(after["state"] as? [Int] == [1, score + 3, 50, 0, 0, 0, 0, 0])
     let image = try content(await tool(session, "render"))
     let data = try #require(image["data"] as? String)
     #expect(Data(base64Encoded: data)?.starts(with: [137, 80, 78, 71]) == true)
@@ -328,3 +351,19 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     _ = try fields(await tool(session, "inspect"))
   }
 #endif
+
+@Test func trustedSourceLinkBase() throws {
+  for base in [
+    "https://example.org/shaker/play/", "http://127.0.0.1:8080/", "http://localhost:8421/site/",
+  ] {
+    _ = try LinkPlayer(base)
+  }
+  for invalid in [
+    "https://example.org/play/#secret", "https://example.org/?key=123",
+    "https://id:password@example.org/play/", "http://example.org/play/",
+    "https://example.org/../other/", "file:///tmp/play", "javascript:alert(1)",
+    "http://localhost.example.org/", "http://localhost:65536/", "https://example.org/\n",
+  ] {
+    #expect(throws: (any Error).self) { try LinkPlayer(invalid) }
+  }
+}
