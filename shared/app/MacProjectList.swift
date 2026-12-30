@@ -97,6 +97,7 @@ struct MacProjectList: View {
     let store: WebProjectStore
     let shelf: MacShelf
     @Binding var selection: String?
+    @Binding var showExamples: Bool
     let search: String
     let studio: Bool
     let outline: MacPackageOutline?
@@ -208,13 +209,20 @@ struct MacProjectList: View {
     }
 
     @ViewBuilder private var builtIns: some View {
-        if let url = store.examples {
+        if showExamples, let url = store.examples {
             package(MacShelf.examples, "Examples", "shippingbox")
                 .accessibilityIdentifier("open-examples")
                 .contextMenu {
                     Button("Show in Finder") { shelf.reveal(url) }
                     if selection == MacShelf.examples, let outline {
                         Button("Refresh Files", action: outline.refresh)
+                    }
+                    Button("Remove from Sidebar") {
+                        removing(MacShelf.examples) {
+                            showExamples = false
+                            shelf.collapse(MacShelf.examples)
+                            if selection == MacShelf.examples { show("") }
+                        }
                     }
                 }
         }

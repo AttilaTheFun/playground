@@ -68,6 +68,7 @@ public struct ShakerRoot: View {
     @State private var shelf = MacShelf()
     @State private var requestedProject: (name: String, template: WebTemplate)?
     @AppStorage("dev.isomer.shaker.selectedItem") private var lastItem: String?
+    @AppStorage("dev.isomer.shaker.showExamples") private var showExamples = true
     #endif
     @State private var showNewProject = false
     #if canImport(ShakerWorkspace)
@@ -157,6 +158,7 @@ public struct ShakerRoot: View {
 
     #if os(macOS) && canImport(ShakerProjectLibrary)
     private func show(_ tag: String) {
+        if tag == MacShelf.examples { showExamples = true }
         if let id = savedProjectID { sessions[id]?.invalidate() }
         showProjectFile = false
         savedProjectID = nil
@@ -320,7 +322,7 @@ public struct ShakerRoot: View {
         guard !compact, selection == nil else { return }
         #if os(macOS) && canImport(ShakerProjectLibrary)
         if hasProjects, AppInfo.requestedTemplate.isEmpty {
-            if let item = lastItem, item == "/studio" || (item == MacShelf.examples && store.examples != nil)
+            if let item = lastItem, item == "/studio" || (item == MacShelf.examples && showExamples && store.examples != nil)
                 || store.projects.contains(where: { $0.id == item }) || shelf.projects.contains(where: { MacShelf.tag($0) == item }) {
                 shelf.select(item, apply: show)
                 if selection != nil { return }
@@ -401,7 +403,7 @@ public struct ShakerRoot: View {
     private var sidebar: some View { macSidebar(nil) }
 
     private func macSidebar(_ outline: MacPackageOutline?) -> some View {
-        MacProjectList(store: store, shelf: shelf, selection: $selection, search: search,
+        MacProjectList(store: store, shelf: shelf, selection: $selection, showExamples: $showExamples, search: search,
                        studio: offersScenes, outline: outline, savedFile: savedProjectID, show: show,
                        editSaved: { id in
             if let old = savedProjectID { sessions[old]?.invalidate() }
@@ -428,6 +430,11 @@ public struct ShakerRoot: View {
                 Menu {
                     Button("New Swift Package…") { actions.newPackage() }
                     Button("New Project from Template…") { actions.newProject() }
+                    if !showExamples, store.examples != nil {
+                        Button("Show Examples") {
+                            shelf.proceed { shelf.select(MacShelf.examples, apply: show) }
+                        }
+                    }
                     Divider()
                     MCPSettingsButton()
                     if let backup = store.backup {
