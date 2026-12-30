@@ -45,6 +45,37 @@ async function main() {
     await item("Paint").waitFor();
     await tap("Scene");
     await tap("Open");
+    await tap("Living room");
+    await tap("Scene");
+    await tap("Swift");
+    await tap("Files (6)");
+    await tap("Sources/ShakerExamples/LivingRoom.swift");
+    const preview = page.getByTestId("swift-source-preview");
+    await preview.waitFor();
+    const caption = await item("Source preview").boundingBox();
+    const bounds = await preview.boundingBox();
+    assert(caption && bounds && caption.y + caption.height <= bounds.y, "Caption overlaps the code");
+    // innerText also includes text clipped to the left of the scroll view.
+    // Check every highlighted run, including lines below the fold.
+    assert(await preview.evaluate(view => {
+      const box = view.getBoundingClientRect();
+      const range = document.createRange();
+      const nodes = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode;
+        if (!node.textContent.trim()) continue;
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.left < box.left - 1 || rect.right > box.right + 1) return false;
+          count++;
+        }
+      }
+      return count > 0 && view.textContent.startsWith("import Foundation");
+    }), "Part of the Swift listing is outside the phone viewport");
+    await tap("Done");
+    await tap("Scene");
+    await tap("Open");
     await tap("Watch");
     await tap("Play");
     await item("Pause").waitFor();

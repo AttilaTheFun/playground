@@ -66,14 +66,24 @@ struct SwiftListing: View {
     let source: String
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
+        // A two-axis scroll view currently clips horizontal overflow on the web.
+        // Wrap long lines there so both ends remain reachable at phone widths.
+        #if os(WASI)
+        let axes: Axis.Set = .vertical
+        #else
+        let axes: Axis.Set = [.horizontal, .vertical]
+        #endif
+        ScrollView(axes) {
             SwiftHighlighter.text(source, dark: scheme == .dark)
                 .font(.system(size: 13, design: .monospaced))
-                .fixedSize(horizontal: true, vertical: true)
-                #if os(iOS) || os(macOS)
+                .fixedSize(horizontal: axes.contains(.horizontal), vertical: true)
+                #if os(iOS) || os(macOS) || os(WASI)
                 .textSelection(.enabled)
                 #endif
                 .padding(8)
+                #if os(WASI)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                #endif
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .accessibilityIdentifier("swift-source-preview")
     }
@@ -127,13 +137,15 @@ private struct SourceVersions: View {
     @State private var original = false
 
     var body: some View {
-        HStack {
-            Text(original || draft == nil ? "Source preview" : "Draft preview").font(.caption)
-            Spacer()
-            if draft != nil && source != nil {
-                Button(original ? "Show Draft" : "Show Source") { original.toggle() }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(original || draft == nil ? "Source preview" : "Draft preview").font(.caption)
+                Spacer()
+                if draft != nil && source != nil {
+                    Button(original ? "Show Draft" : "Show Source") { original.toggle() }
+                }
             }
+            SwiftListing(source: original ? source ?? "" : draft ?? source ?? "")
         }
-        SwiftListing(source: original ? source ?? "" : draft ?? source ?? "")
     }
 }
