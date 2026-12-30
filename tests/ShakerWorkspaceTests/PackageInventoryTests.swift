@@ -18,6 +18,29 @@ private func inventoryFixture(_ body: (URL) throws -> Void) throws {
     try body(package.resolvingSymlinksInPath())
 }
 
+@Test func revealingAResourceRechecksItsPathAndRejectsLinks() throws {
+    try inventoryFixture { root in
+        let files = FileManager.default
+        let assets = root.appendingPathComponent("Art")
+        let icon = assets.appendingPathComponent("Icon.png")
+        try files.createDirectory(at: assets, withIntermediateDirectories: false)
+        try Data([0, 1, 2]).write(to: icon)
+        let folder = try #require(try SwiftPackageFolder(opening: root, includingResources: true))
+        let tree = ProjectTreeItem.tree(paths: folder.paths, inventory: folder.inventory)
+        let source = try #require(tree.first { $0.name == "Main.swift" })
+        let art = try #require(tree.first { $0.name == "Art" })
+        let item = try #require(art.children?.first)
+        #expect(try folder.directory.location(ofResource: item).path == icon.path)
+        for other in [source, art] {
+            #expect(throws: ProjectError.unsafeFile) { try folder.directory.location(ofResource: other) }
+        }
+        let moved = root.deletingLastPathComponent().appendingPathComponent("Moved")
+        try files.moveItem(at: assets, to: moved)
+        try files.createSymbolicLink(at: assets, withDestinationURL: moved)
+        #expect(throws: ProjectError.unsafeFile) { try folder.directory.location(ofResource: item) }
+    }
+}
+
 @Test func optionalInventoryKeepsResourcesOutOfSourceSelectionAndEdits() throws {
     try inventoryFixture { root in
         let files = FileManager.default
