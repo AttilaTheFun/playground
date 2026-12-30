@@ -82,6 +82,11 @@ uses the last valid result. If the action traps, its partial changes are
 discarded. If compilation fails, you can close the editor and keep playing
 with the previous build, including the last successful tap.
 
+The host gives each tap or frame 1.5 seconds to reply. If the old worker
+stops responding, the host closes it. **Run** can still install a valid
+edit using the last confirmed state. The interrupted action is never
+replayed against the new Swift.
+
 An explicit `import SwiftUI` line selects FTLS snapshot mode. This
 renderer supports the FTV3.0 and 3.1 subset with Int and Bool state,
 text, buttons, conditions, stacks, navigation titles, colors and basic

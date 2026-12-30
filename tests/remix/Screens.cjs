@@ -171,6 +171,43 @@ struct Meter: View {
     await racing.tap("#screen button");
     await racing.getByText("Score 8 no",{exact:true}).waitFor();
     assert.equal(await racing.locator("iframe").count(),2);
+
+    // A hung action must not hold Run hostage. Let the real action execute
+    // but withhold its reply from the host. Keep the channel's own timer,
+    // compiler, candidate and all subsequent input on their normal paths.
+    const before = await racing.evaluate(async () => {
+        const {Player} = await import("./runtime.js");
+        const tap = Player.prototype.tap;
+        const send = MessagePort.prototype.postMessage;
+        window.stalledTap = {sent:0, replies:0, error:""};
+        Player.prototype.tap = async function(...args) {
+            Player.prototype.tap = tap;
+            try { return await tap.apply(this,args); }
+            catch (error) { window.stalledTap.error = error.message; throw error; }
+        };
+        MessagePort.prototype.postMessage = function(message,...args) {
+            if (message?.event && message.previous) {
+                MessagePort.prototype.postMessage = send;
+                window.stalledTap.sent++;
+                this.onmessage = () => { window.stalledTap.replies++; };
+            }
+            return send.call(this,message,...args);
+        };
+        return performance.getEntriesByName("shaker:ready").length;
+    });
+    await tapAndRun(triple);
+    const stalled = await racing.evaluate(() => window.stalledTap);
+    assert.equal(stalled.sent,1);
+    assert.equal(stalled.replies,1);
+    assert.match(stalled.error,/worker timed out/i);
+    assert.equal(await racing.evaluate(()=>performance.getEntriesByName("shaker:ready").length),before+1);
+    assert(await racing.isHidden("#error"));
+    assert(await racing.isEnabled("#share"));
+    assert.equal(await racing.locator("iframe").count(),2);
+    await racing.getByText("Score 8 no",{exact:true}).waitFor();
+    await racing.tap("#screen button");
+    await racing.getByText("Score 11 yes",{exact:true}).waitFor();
+    console.log("Run recovered after an unanswered tap and kept the last confirmed state");
     await racing.close();
 
     const page = await open(link(probe));
