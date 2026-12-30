@@ -24,13 +24,14 @@ def exercise(home, ui, child):
     if 'path: ".."' in manifest or 'url: "https://github.com/AttilaTheFun/shaker.git"' not in manifest:
         raise AssertionError("Installed Examples still needs a parent checkout")
     checkout = Path(__file__).resolve().parents[2] / "Examples"
-    sources = set()
+    sources = {checkout / "Slalom/Main.swift": package / "Sources/Slalom/Course.swift"}
     for target in ["Slalom", "ReadingRoom"]:
-        sources.update((checkout / target / "Sources").rglob("*.swift"))
-    sources.update((checkout / "Slalom/Tests").rglob("*.swift"))
-    sources.add(checkout / "Slalom/Main.swift")
-    for source in sources:
-        if source.read_bytes() != (package / source.relative_to(checkout)).read_bytes():
+        for source in (checkout / target / "Sources").rglob("*.swift"):
+            sources[source] = package / "Sources" / target / source.name
+        for source in (checkout / target / "Tests").rglob("*.swift"):
+            sources[source] = package / source.relative_to(checkout / target)
+    for source, installed in sources.items():
+        if source.read_bytes() != installed.read_bytes():
             raise AssertionError(f"Installed example differs from {source}")
     package_products.compare(cli, package)
 
