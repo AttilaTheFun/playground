@@ -519,6 +519,7 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
 
 @MainActor private final class DraftHost {
   var draft = SourceDraft("saved")
+  func use(_ value: SourceDraft) { draft = value }
   func connect(_ url: URL) -> EditorConnection {
     EditorConnection(file: url, read: { self.draft }, write: { self.draft = $0 })
   }
@@ -526,6 +527,149 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
   func undo() { draft.undo() }
   func redo() { draft.redo() }
 }
+
+@Test(arguments: [false, true])
+func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
+  let endpoint = await DesktopEditorEndpoint(preview: preview)
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  func names() async throws -> [String] {
+    let list = try await request(session, "tools/list")
+    let tools = try #require((list["result"] as? Object)?["tools"] as? [Object])
+    return tools.compactMap { $0["name"] as? String }
+  }
+  let tools = ["inspect", "replace_source"] + (preview ? ["run", "tap"] : [])
+  #expect(try await names() == tools)
+  func denied(_ name: String, _ input: Object = [:]) async throws -> String {
+    let response = try await tool(session, name, input)
+    #expect(response["isError"] as? Bool == true)
+    return try #require(try content(response)["text"] as? String)
+  }
+  let idle = "No active document. Open a Swift file in Shaker."
+  #expect(try await denied("inspect") == idle)
+  #expect(try await denied("replace_source", ["revision": "", "source": "lost"]) == idle)
+  if preview {
+    #expect(try await denied("run", ["revision": ""]) == idle)
+    #expect(try await denied("tap", ["preview": "", "id": ""]) == idle)
+  }
+  // Duplicate names, identical bytes, even the same draft revision. The
+  // attachment must distinguish these without disclosing either directory.
+  let a = DraftHost(), b = DraftHost()
+  let draft = SourceDraft(String(repeating: "x", count: 8192) + "unique text")
+  await a.use(draft)
+  await b.use(draft)
+  let first = await a.connect(URL(fileURLWithPath: "/private/a/App.swift"))
+  let second = await b.connect(URL(fileURLWithPath: "/private/b/App.swift"))
+  let one = try #require(await endpoint.attach(first))
+  let source = try fields(await tool(session, "inspect"))
+  #expect(source["file"] as? String == "App.swift")
+  let revision = try #require(source["revision"] as? String)
+  let cursor = try #require(source["nextCursor"] as? String)
+  let tail = try fields(await tool(session, "inspect", ["cursor": cursor]))
+  #expect(tail["source"] as? String == "unique text")
+  #expect(tail["revision"] as? String == revision)
+  let two = try #require(await endpoint.attach(second))
+  #expect(one != two)
+  await endpoint.detach(one)
+  await #expect(throws: EditorConnection.Failure.disconnected) { try await first.inspect() }
+  #expect(try await names() == tools)
+  _ = try await denied("inspect", ["cursor": cursor])
+  _ = try await denied("replace_source", ["revision": revision, "match": "unique", "source": "lost"])
+  let current = try fields(await tool(session, "inspect"))
+  let active = try #require(current["revision"] as? String)
+  #expect(active != revision)
+  if preview {
+    #expect(try await denied("run", ["revision": active]) == "Preview is unavailable for the active document.")
+  }
+  let revised = try fields(await tool(session, "replace_source", [
+    "revision": active, "match": "unique text", "source": "agent",
+  ]))
+  let next = try fields(await tool(session, "inspect"))
+  #expect(revised["revision"] as? String == next["revision"] as? String)
+  #expect(await a.draft.text == draft.text)
+  #expect(await b.draft.text.hasSuffix("agent"))
+  await b.undo()
+  #expect(await b.draft.text == draft.text)
+  await endpoint.detach(two)
+  #expect(try await denied("inspect") == idle)
+  #expect(try await names() == tools)
+  let again = await a.connect(URL(fileURLWithPath: "/private/a/App.swift"))
+  _ = try #require(await endpoint.attach(again))
+  _ = try await denied("replace_source", ["revision": revision, "match": "unique", "source": "lost"])
+  await endpoint.disconnect()
+  await #expect(throws: EditorConnection.Failure.disconnected) { try await again.inspect() }
+  #expect(try await denied("inspect") == EditorConnection.Failure.disconnected.description)
+  let later = await b.connect(URL(fileURLWithPath: "/private/b/App.swift"))
+  #expect(await endpoint.attach(later) == nil)
+}
+
+#if !SWIFT_PACKAGE
+  @MainActor private func retireDuringReset(
+    _ endpoint: DesktopEditorEndpoint, session: AgentSession, screen: EditorScreen, revision: String,
+    replacement: EditorConnection?, replacementScreen: EditorScreen
+  ) async throws {
+    let token = screen.current?.preview
+    let bytes = try JSONSerialization.data(withJSONObject: [
+      "jsonrpc": "2.0", "id": 99, "method": "tools/call",
+      "params": ["name": "run", "arguments": ["revision": revision, "reset": true]] as Object,
+    ] as Object)
+    let operation = Task { try await session.receive(bytes) }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    while !screen.busy && ContinuousClock.now < deadline { await Task.yield() }
+    try #require(screen.busy)
+    if let replacement { endpoint.attach(replacement, screen: replacementScreen) }
+    else { endpoint.disconnect() }
+    let reply = try #require(try await operation.value)
+    let payload = try #require(JSONSerialization.jsonObject(with: reply) as? Object)
+    let result = try #require(payload["result"] as? Object)
+    #expect(result["isError"] as? Bool == true)
+    #expect(screen.current?.preview == token)
+    #expect(replacementScreen.current == nil)
+  }
+
+  @Test func desktopEndpointRevokesInFlightWorkAndPreviewTokens() async throws {
+    let source = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+    let draft = SourceDraft(source)
+    let host = DraftHost(), other = DraftHost()
+    await host.use(draft)
+    await other.use(draft)
+    let path = URL(fileURLWithPath: "/never-opened/Counter.swift")
+    let screen = await EditorScreen(executable: shakerBinary) { _ in }
+    let another = await EditorScreen(executable: shakerBinary) { _ in }
+    let endpoint = await DesktopEditorEndpoint(preview: true)
+    let session = AgentSession(desktop: endpoint)
+    _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+    await endpoint.attach(host.connect(path), screen: screen)
+    let revision = try await counterRevision(session)
+    let zero = try fields(await tool(session, "run", ["revision": revision]))
+    #expect(zero["revision"] as? String == revision)
+    let one = try fields(await tool(session, "tap", verifyCounter(zero, 0)))
+    let oldTap = try verifyCounter(one, 1)
+    let next = await other.connect(path)
+    try await retireDuringReset(endpoint, session: session, screen: screen, revision: revision,
+                                replacement: next, replacementScreen: another)
+    let latest = try fields(await tool(session, "inspect"))
+    #expect(latest["active"] == nil)
+    let rejected = try await tool(session, "run", ["revision": revision])
+    #expect(rejected["isError"] as? Bool == true)
+    // Reattaching the original window with its working human preview must
+    // issue fresh action tokens, even though the underlying screen survives.
+    await endpoint.attach(host.connect(path), screen: screen)
+    let stale = try await tool(session, "tap", oldTap)
+    #expect(stale["isError"] as? Bool == true)
+    let reopened = try fields(await tool(session, "inspect"))
+    let active = try #require(reopened["active"] as? Object)
+    let current = try #require(reopened["revision"] as? String)
+    #expect(active["revision"] as? String == current && current != revision)
+    let two = try fields(await tool(session, "tap", verifyCounter(active, 1)))
+    _ = try verifyCounter(two, 2)
+    try await retireDuringReset(endpoint, session: session, screen: screen, revision: current,
+                                replacement: nil, replacementScreen: another)
+    #expect(await screen.current?.screen.state["count"] == .integer(2))
+    #expect(await host.draft.text == source)
+    #expect(await other.draft.text == source)
+  }
+#endif
 
 @Test func editorSharesUnsavedSourceAndRevokesAccess() async throws {
   let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".swift")

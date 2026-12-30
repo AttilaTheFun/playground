@@ -6,7 +6,7 @@
     import Darwin
   #endif
 
-  /// Single-project, sequential Streamable HTTP. No browser access, SSE,
+  /// Single-session, sequential Streamable HTTP. No browser access, SSE,
   /// URL credentials or secondary routes. Each response closes its connection.
   public struct LoopbackMCP: Sendable {
     let port: UInt16

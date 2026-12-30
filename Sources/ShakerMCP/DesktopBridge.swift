@@ -16,7 +16,7 @@ public final class DesktopBridge {
     }
 
     private static let unavailable = ToolError(
-        "Open Shaker, select a Swift file and allow editing under Connect Agent. Then restart the Shaker connection.")
+        "Open Shaker and allow local agent access. Then restart the Shaker connection.")
     private static var folder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ShakerAgent", isDirectory: true)
@@ -128,6 +128,7 @@ public final class DesktopBridge {
                 if byte == 10 {
                     guard stillLive(fd) else { throw unavailable }
                     if let reply = try sendLine(line, to: endpoint) {
+                        guard stillLive(fd) else { throw unavailable }
                         try FileHandle.standardOutput.write(contentsOf: reply + Data([10]))
                     }
                     line.removeAll(keepingCapacity: true)
