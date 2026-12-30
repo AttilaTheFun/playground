@@ -34,6 +34,13 @@ public struct ProjectFile: Sendable {
         isSwift && !Self.isManifest(file)
     }
 
+    /// Check both the editor and the current checkout at each share step.
+    public func savedPlayerSource(matching text: String) -> Data? {
+        guard isPlayerSource, text.utf8.elementsEqual(original),
+              (try? Self.read(file)) == original else { return nil }
+        return original
+    }
+
     public private(set) var original: Data
     public var draft: Data
     public var hasUnsavedChanges: Bool { draft != original }
