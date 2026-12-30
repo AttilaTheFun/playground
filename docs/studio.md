@@ -45,7 +45,7 @@ Browsing a file does not build it. Reference files and drafts travel with a proj
 
 ## Profile function
 
-The Swift pane shows the current source. Editing it requires an optional host compiler supplied separately. The standard build can edit parameters and simulate without a compiler. A saved custom profile opens with its sampled radii and read-only shape controls when a compiler is unavailable.
+You can edit and save a draft of `Radius.swift` on any device. Building it requires an optional host compiler supplied separately. The standard build can edit parameters and simulate without a compiler. A saved custom profile opens with its sampled radii and read-only shape controls when a compiler is unavailable.
 
 A development host can serve a compatible worker compiler under `compiler/` and opt in with `?compiler=swift`. Only use a trusted compiler that enforces the entry signature and meters function and loop execution. The module takes four Float arguments in the order shown, returns one Float and imports nothing.
 
