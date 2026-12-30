@@ -1,6 +1,8 @@
 // Run against the combined site built in opt mode. Exercise both phone
 // orientations and the independent, editor-free viewer with local assets.
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
 const { chromium } = require("playwright-core");
 const { join, resolve } = require("node:path");
 
@@ -96,7 +98,50 @@ async function main() {
     await item("Unsaved").waitFor({state:"detached"});
     await tap("Preview");
     await item("Source preview").waitFor();
+    await tap("Edit Draft");
+    await editor.fill(changed);
+    await item("Unsaved").waitFor();
     await tap("Done");
+    await tap("Scene");
+    await tap("Save");
+    await item("Saved Sunday afternoon").waitFor();
+    await tap("Scene");
+    await tap("Open");
+    await tap("Watch");
+    await tap("Scene");
+    await tap("Open");
+    await tap("Sunday afternoon");
+    await item("Opened Sunday afternoon").waitFor();
+    await tap("Scene");
+    await tap("Swift");
+    await tap("Files (6)");
+    await tap("Sources/ShakerExamples/LivingRoom.swift");
+    await item("Draft preview").waitFor();
+    assert.equal(await item("Unsaved").count(), 0);
+    await tap("Edit Draft");
+    assert.equal(await editor.inputValue(), changed);
+    await tap("Done");
+
+    async function download(label, extension) {
+      await tap("Scene");
+      await tap("Export");
+      const [file] = await Promise.all([page.waitForEvent("download"), tap(label)]);
+      assert.equal(file.suggestedFilename(), "Sunday afternoon." + extension);
+      return await file.path();
+    }
+    const project = JSON.parse(readFileSync(await download("Project", "shaker"), "utf8"));
+    const path = "Sources/ShakerExamples/LivingRoom.swift";
+    assert.equal(project.sources[path], original);
+    assert.equal(project.drafts[path], changed);
+    const zip = await download("Export site", "zip");
+    const entries = execFileSync("unzip", ["-Z1", zip], {encoding:"utf8"});
+    assert.doesNotMatch(entries, /\.(swift|shaker)$/im);
+    const scene = JSON.parse(execFileSync("unzip", ["-p", zip, "scene.json"],
+      {encoding:"utf8", maxBuffer:64 * 1024 * 1024})).document;
+    assert.deepEqual(scene.sources, {});
+    assert.equal(scene.drafts, undefined);
+    assert.deepEqual(scene.scene, project.scene);
+    console.log("Saved and reopened the draft. Only the editable project included Swift.");
     await tap("Scene");
     await tap("Open");
     await tap("Watch");
