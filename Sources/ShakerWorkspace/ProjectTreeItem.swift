@@ -3,13 +3,29 @@ import Foundation
 /// The package outline is built entirely from the editor's index. A missing
 /// draft can therefore stay selectable even when its parent folder is gone.
 public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
+    private enum Kind: Sendable { case directory, source, resource, dependency }
+    private let kind: Kind
+    /// Real files keep their exact checkout-relative spelling. An initial
+    /// slash reserves a separate ID space for read-only manifest metadata.
     public let path: String
     public var id: String { path }
     public let name: String
-    /// nil for files, [] for an empty directory.
+    /// nil for leaves, [] for an empty directory. Package.swift stays
+    /// selectable as a source even with disclosure children.
     public let children: [ProjectTreeItem]?
-    /// Resource leaves are for display only. They cannot be opened as sources.
-    public let isResource: Bool
+    public let detail: String?
+    public var isResource: Bool { kind == .resource }
+    public var isDependency: Bool { kind == .dependency }
+    public var isSource: Bool { kind == .source }
+    public var isManifest: Bool { isSource && name == "Package.swift" }
+
+    private init(_ kind: Kind, path: String, name: String, children: [ProjectTreeItem]? = nil, detail: String? = nil) {
+        self.kind = kind
+        self.path = path
+        self.name = name
+        self.children = children
+        self.detail = detail
+    }
 
     /// Match the whole relative path so a folder match includes its contents
     /// and a filename match keeps the chain of folders leading to it.
@@ -32,6 +48,32 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
         return root.items(prefix: "", reserved: reserved)
     }
 
+    /// Attach only the declarations of the indexed root manifest. Neither
+    /// package locations nor referenced products are checkout paths.
+    public static func tree(paths: [String], inventory: PackageInventory? = nil,
+                            summary: PackageSummary?, filter: String = "") -> [ProjectTreeItem] {
+        guard let summary, !summary.dependencies.isEmpty else {
+            return tree(paths: paths, inventory: inventory, filter: filter)
+        }
+        var items = tree(paths: paths, inventory: inventory)
+        if let manifest = items.first, manifest.isManifest, manifest.path == "Package.swift" {
+            let packages = summary.dependencies.map { package in
+                let path = "/Package.swift/" + package.id
+                let products = package.products.map {
+                    ProjectTreeItem(.dependency, path: path + "/" + $0, name: $0)
+                }
+                return ProjectTreeItem(.dependency, path: path, name: package.identity,
+                                       children: products.isEmpty ? nil : products, detail: package.requirement)
+            }
+            items[0] = manifest.withChildren(packages)
+        }
+        return filtered(items, filter: filter)
+    }
+
+    private func withChildren(_ items: [ProjectTreeItem]) -> ProjectTreeItem {
+        ProjectTreeItem(kind, path: path, name: name, children: items, detail: detail)
+    }
+
     /// Search a preloaded tree without rebuilding, sorting or changing IDs.
     public static func filtered(_ tree: [ProjectTreeItem], filter: String) -> [ProjectTreeItem] {
         guard !filter.isEmpty else { return tree }
@@ -39,11 +81,11 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
             // A trailing slash disambiguates a draft's ID. It isn't part of
             // the directory name, particularly when that folder is empty.
             let path = item.path.hasSuffix("/") ? String(item.path.dropLast()) : item.path
-            if matches(path, filter) { return item }
+            if matches(path, filter) || item.detail.map({ matches($0, filter) }) == true { return item }
             guard let children = item.children else { return nil }
             let results = filtered(children, filter: filter)
             guard !results.isEmpty else { return nil }
-            return ProjectTreeItem(path: item.path, name: item.name, children: results, isResource: false)
+            return item.withChildren(results)
         }
     }
 
@@ -56,8 +98,6 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
     private final class Directory {
         var folders: [String: Directory] = [:]
         var files: [String: ProjectTreeItem] = [:]
-
-        enum Kind { case directory, source, resource }
 
         func insert(_ path: String, as kind: Kind) {
             // SwiftPackageFolder indexes up to 64 directory levels and a file.
@@ -79,7 +119,7 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
             }
             guard kind != .directory else { return }
             let name = String(decoding: last, as: UTF8.self)
-            folder.files[name] = ProjectTreeItem(path: path, name: name, children: nil, isResource: kind == .resource)
+            folder.files[name] = ProjectTreeItem(kind, path: path, name: name)
         }
 
         func items(prefix: String, reserved: Set<String>) -> [ProjectTreeItem] {
@@ -93,7 +133,7 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
                 // folder. Keep the draft's exact path and distinguish the IDs.
                 let id = files[name] != nil || reserved.contains(path) ? path + "/" : path
                 let children = folder.items(prefix: path + "/", reserved: reserved)
-                result.append(ProjectTreeItem(path: id, name: name, children: children, isResource: false))
+                result.append(ProjectTreeItem(.directory, path: id, name: name, children: children))
             }
             for file in files.values.sorted(by: { Self.ordered($0.name, $1.name) }) {
                 if file.path != manifest?.path { result.append(file) }

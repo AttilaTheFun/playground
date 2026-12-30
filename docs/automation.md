@@ -79,14 +79,17 @@ the path to Package.swift and the sorted Swift files relative to that folder.
 It reads the directory without running the manifest or fetching dependencies.
 A file selection grants access to that file alone.
 
-The optional `manifest` summary lists the package name, executable and
-library products, and targets at the last scan. For example, a product
-called Play can map to an App target in `executableTargets`. Select Play
-in the app’s product picker to see the manifest, App’s sources and its
-local dependencies. Choose **All files** to see tests and other products.
-Refresh Files reads the saved manifest again. The CLI applies the same
-filter with `shaker project Examples --product Slalom`. An unknown product
-returns an error so an agent cannot silently select the entire package.
+The optional `manifest` summary lists the package name, products, declared
+dependencies and targets at the last scan. `products` keeps the declaration
+order, followed by implicit executable products in target order. Each entry
+includes its kind and local targets. `dependencies` lists package identities,
+version requirements and referenced products. These are declarations in
+the source and may differ from the versions installed by SwiftPM.
+
+Refresh Files reads the saved manifest again. The CLI can list just the
+local files for one product with `shaker project Examples --product Slalom`.
+An unknown product returns an error so an agent cannot silently select the
+entire package.
 
 See [Slalom](../Examples/Slalom/Package.swift) and
 [Reading Room](../Examples/ReadingRoom/Package.swift) for supported forms.
@@ -94,11 +97,11 @@ Use a single `import PackageDescription` and a literal
 `let package = Package(...)` of up to 64 KiB. Names use ASCII letters,
 digits, underscores or hyphens. The reader recognizes iOS and macOS
 platforms, executable and library products, local package dependencies
-and HTTPS dependencies with `from` or `exact`. A `target`, `executableTarget`
+and HTTPS dependencies with `from`, `exact`, `revision` or `branch`. A `target`, `executableTarget`
 or `testTarget` may reference local targets by name and external products
 by `.product(name:package:)`. Browsing uses conventional `Sources/Target`
 directories or literal relative paths in `path`, `exclude` and `sources`.
-Dependency locations are discarded. Line comments are fine.
+The CLI omits dependency URLs and local paths. Line comments are fine.
 
 For unsupported syntax such as computed declarations or plugins, the
 CLI returns `manifestNotice` and the app still shows the files. The
