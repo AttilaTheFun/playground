@@ -66,6 +66,33 @@ struct Pattern: View {
     await pattern.getByText("Active").waitFor();
     await pattern.close();
 
+    // A 70 × 60 child in a 32 × 48 frame overflows by 38 and 12.
+    // Match Isomer's alignedRect on both axes, including negative offsets.
+    const placements = [
+        ["topLeading",0,0], ["top",-19,0], ["topTrailing",-38,0],
+        ["leading",0,-6], ["center",-19,-6], ["trailing",-38,-6],
+        ["bottomLeading",0,-12], ["bottom",-19,-12], ["bottomTrailing",-38,-12]
+    ];
+    const frames = placements.map(([alignment]) => `
+        ZStack {
+            Rectangle().fill(Color.black).frame(width: 70, height: 60)
+        }.frame(width: 32, height: 48, alignment: .${alignment})`);
+    const grid = await open(link(`import SwiftUI
+struct Positions: View {
+    @State private var active = false
+    var body: some View {
+        VStack { ${frames.join("\n")} }
+    }
+}`));
+    const rectangles = await grid.locator(".swift-screen > div > div").evaluateAll(nodes =>
+        nodes.map(node => {
+            const frame = node.getBoundingClientRect();
+            const shape = node.querySelector(".swift-shape").getBoundingClientRect();
+            return [frame.width,frame.height,shape.width,shape.height,shape.x-frame.x,shape.y-frame.y];
+        }));
+    assert.deepEqual(rectangles,placements.map(([,x,y]) => [32,48,70,60,x,y]));
+    await grid.close();
+
     const state = "@State private var count = 0\n    @State private var ready = false";
     const probe = String.raw`import SwiftUI
 import Isomer

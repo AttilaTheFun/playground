@@ -17,7 +17,12 @@ async function exercise() {
     };
     for (const name in types)
         files.set(name, gzipSync(fs.readFileSync(path.join(process.argv[2], name))));
+    if (process.env.SHAKER_TIMING) {
+        types["Counter.html"]="text/html";
+        files.set("Counter.html",gzipSync(fs.readFileSync(path.join(__dirname,"Counter.html"))));
+    }
     let tamper = false;
+    let compilerRequests = 0;
     const served=[];
     const server = createServer((req, res) => {
         const name = req.url.slice("/play/".length) || "index.html";
@@ -25,6 +30,7 @@ async function exercise() {
             res.writeHead(404);
             return res.end();
         }
+        if (name === "ftls.wasm") compilerRequests++;
         res.writeHead(200, {"Content-Type":types[name], "Cache-Control":"public,max-age=3600", "Content-Encoding":"gzip"});
         if (process.env.SHAKER_TIMING) served.push({name,bytes:files.get(name).length});
         res.end(tamper && name === "ftls.wasm" ? gzipSync("bad") : files.get(name));
@@ -192,11 +198,13 @@ async function exercise() {
         const link = await page.inputValue("#link");
         assert(link.startsWith(base+"#swift="));
         await page.tap("#cancel");
-        const copy = await open(link);
-        assert.equal(await copy.inputValue("#code"),modified);
-        await copy.tap("#start");
-        await score(copy,"02");
-        await copy.close();
+        for (const url of [link,link.replace("#swift=","#v=1&swift=")]) {
+            const copy = await open(url);
+            assert.equal(await copy.inputValue("#code"),modified);
+            await copy.tap("#start");
+            await score(copy,"02");
+            await copy.close();
+        }
         await page.reload();
         await page.waitForFunction(() => performance.getEntriesByName("shaker:ready").length);
         assert.equal(await page.inputValue("#code"),original);
@@ -333,7 +341,7 @@ async function exercise() {
             return route.fulfill({headers:{"Access-Control-Allow-Origin":"*"},
                 json:{files:{"Main.swift":{content:original}},owner:{login:"local-fixture"}}});
         });
-        const pinnedURL=base+"#gist="+pinned;
+        const pinnedURL=base+"#v=1&gist="+pinned;
         await phone.goto(pinnedURL);
         await phone.tap("#start");
         await score(phone,"01");
@@ -369,11 +377,62 @@ async function exercise() {
         await phone.close();
         console.log("Pinned Slalom → Remix → standalone link and original revision passed");
 
+        // Keep the real HTTP cache active. A page route would hide the
+        // stale response and allow a retry with the wrong fetch policy.
         tamper = true;
+        compilerRequests = 0;
         const invalid = await browser.newPage();
+        invalid.setDefaultTimeout(8000);
+        // A prestarted frame must never see unverified bytes. On recovery,
+        // observe that the parent transfers ownership of the full reactor.
+        await invalid.addInitScript(()=>{
+            if (top !== window) return;
+            window.reactors = [];
+            const send = MessagePort.prototype.postMessage;
+            MessagePort.prototype.postMessage = function(message,...args) {
+                const bytes = message?.bytes;
+                if (!(bytes instanceof ArrayBuffer)) return send.call(this,message,...args);
+                const length = bytes.byteLength;
+                send.call(this,message,...args);
+                window.reactors.push([length,bytes.byteLength]);
+            };
+        });
+        const badCompiler = async attempts => {
+            await invalid.waitForSelector("#error:visible");
+            assert.match(await invalid.innerText("#error"),/version mismatch/);
+            assert.equal(await invalid.locator("iframe").count(),0);
+            assert(await invalid.isDisabled("#share"));
+            assert.deepEqual(await invalid.evaluate(()=>window.reactors),[]);
+            assert.equal(compilerRequests,attempts);
+        };
         await invalid.goto(base);
-        await invalid.waitForSelector("#error:visible");
-        assert.match(await invalid.innerText("#error"),/version mismatch/);
+        await badCompiler(1);
+        await invalid.click("#remix");
+        await invalid.fill("#code",edited);
+        await invalid.click("#run");
+        await badCompiler(2);
+        tamper = false;
+        await invalid.click("#run");
+        await invalid.waitForSelector("#share:enabled");
+        assert.equal(await invalid.inputValue("#code"),edited);
+        assert.equal(compilerRequests,3);
+        assert.equal(await invalid.locator("iframe").count(),2);
+        const size = fs.statSync(path.join(process.argv[2],"ftls.wasm")).size;
+        assert.deepEqual(await invalid.evaluate(()=>window.reactors),[[size,0]]);
+        await invalid.click("#start");
+        await score(invalid,"02");
+        // A new file gets a fresh compiler instance from the repaired cache.
+        await invalid.click("#source");
+        invalid.once("dialog",dialog=>dialog.accept());
+        await invalid.setInputFiles("#file",{name:"Counter.swift",mimeType:"text/plain",buffer:Buffer.from(counter)});
+        await invalid.getByText("Review and run",{exact:true}).waitFor();
+        await invalid.click("#run");
+        await invalid.click("#screen button");
+        await invalid.getByText("Tapped 1 times").waitFor();
+        assert.equal(compilerRequests,3);
+        assert.deepEqual(await invalid.evaluate(()=>window.reactors),[[size,0],[size,0]]);
+        await invalid.close();
+        console.log("Rejected stale compiler twice, recovered edits on Run and reused the verified response");
     } finally {
         await browser.close();
         server.close();

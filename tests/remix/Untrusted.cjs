@@ -35,6 +35,14 @@ module.exports = async function untrusted(browser,base,game,counter) {
         }
         for (const [hash,reason,frames=0] of [
             ["#swift="+"a".repeat(90001),/size limit/],
+            ["#v=1&swift="+"a".repeat(90001),/size limit/],
+            ["#v=1",/one project/],
+            ["#v=1&gist=abcde/latest",/pinned revision/],
+            [link(counter)+"&v=1&gist=abcde/latest",/one project/],
+            [link(counter)+"&v=1&%76=1",/one link version/],
+            [link(counter)+"&v=",/cannot open this link version/],
+            ["#v=2&swift=invalid",/cannot open this link version/],
+            ["#v=2&gist=abcde/"+"a".repeat(40),/cannot open this link version/],
             [link(" ".repeat(65537)),/size limit/],
             [link(counter)+"&gist=abcde/latest",/one project/],
             [link(game.replace("return 92","while true {}\nreturn 92")),/512 steps/,1]

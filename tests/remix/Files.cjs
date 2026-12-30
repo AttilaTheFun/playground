@@ -14,6 +14,150 @@ module.exports = async function files(open,game,counter) {
         assert.equal(await page.locator('iframe[sandbox="allow-scripts"]').count(),2);
         assert(await page.isEnabled("#share"));
     }
+    // The optional extra frame is empty until Run. Reverting, returning
+    // to Play, or opening a different file must discard it.
+    const edit = await open("");
+    await edit.tap("#remix");
+    await edit.evaluate(()=>{
+        const post=MessagePort.prototype.postMessage;
+        window.editMessages=[];
+        MessagePort.prototype.postMessage=function(data,...rest) {
+            window.editMessages.push(Object.keys(data));
+            return post.call(this,data,...rest);
+        };
+    });
+    const frames=edit.locator('iframe[sandbox="allow-scripts"]');
+    await edit.fill("#code",game+"\n// first");
+    await edit.fill("#code",game+"\n// second");
+    assert.equal(await frames.count(),3);
+    assert.deepEqual(await edit.evaluate(()=>window.editMessages),[]);
+    await edit.fill("#code",game);
+    assert.equal(await frames.count(),2);
+    await edit.fill("#code",game+"\n// next");
+    assert.equal(await frames.count(),3);
+    await edit.tap("#close");
+    assert.equal(await frames.count(),2);
+    await edit.tap("#remix");
+    await edit.fill("#code",game+"\n// edit");
+    await edit.evaluate(()=>window.spare=document.querySelectorAll("iframe")[2]);
+    await run(edit);
+    assert(await edit.evaluate(()=>window.spare.isConnected));
+    await edit.tap("#remix");
+    await edit.fill("#code",counter);
+    await edit.evaluate(()=>window.oldKind=document.querySelectorAll("iframe")[2]);
+    await run(edit);
+    assert(await edit.evaluate(()=>!window.oldKind.isConnected));
+    await edit.tap("#screen button");
+    await edit.getByText("Tapped 1 times").waitFor();
+    await edit.tap("#remix");
+    await edit.fill("#code",counter+"\n// new file");
+    await edit.evaluate(()=>{
+        window.editMessages=[];
+        window.oldSpare=document.querySelectorAll("iframe")[2];
+    });
+    edit.once("dialog",dialog=>dialog.accept());
+    await edit.setInputFiles("#file",{name:"New.swift",mimeType:"text/plain",buffer:Buffer.from(game)});
+    await edit.getByText("Review and run",{exact:true}).waitFor();
+    await edit.waitForFunction(()=>window.editMessages.length>0);
+    assert.equal(await frames.count(),3);
+    assert(await edit.evaluate(()=>!window.oldSpare.isConnected));
+    assert.deepEqual(await edit.evaluate(()=>window.editMessages),[["bytes"]]);
+    await edit.evaluate(()=>window.reviewFrame=document.querySelectorAll("iframe")[2]);
+    await run(edit);
+    assert(await edit.evaluate(()=>window.reviewFrame.isConnected));
+    assert.equal(await edit.evaluate(()=>window.editMessages.filter(m=>m.includes("bytes")).length),1);
+    await edit.close();
+    console.log("Empty edit worker, reuse, cancellation, type change and file change passed");
+
+    // Hold the verified digest in flight during review. Closing or
+    // replacing a selection must drop the old frame. An immediate Run
+    // should join the pending request without sending unverified bytes.
+    const review = await open("");
+    await review.evaluate(()=>{
+        const digest=crypto.subtle.digest.bind(crypto.subtle);
+        const post=MessagePort.prototype.postMessage;
+        const timer=window.setTimeout;
+        window.messages=[];
+        window.digests=[];
+        crypto.subtle.digest=(...args)=>new Promise(resolve=>digests.push(()=>resolve(digest(...args))));
+        MessagePort.prototype.postMessage=function(data,...args) {
+            messages.push(Object.keys(data));
+            return post.call(this,data,...args);
+        };
+        window.setTimeout=(fn,ms,...args)=>{
+            if (ms===30000) window.expire=fn;
+            return timer(fn,ms,...args);
+        };
+    });
+    async function pick(n) {
+        if (n>1) review.once("dialog",dialog=>dialog.accept());
+        await review.setInputFiles("#file",{name:"File"+n+".swift",mimeType:"text/plain",buffer:Buffer.from(counter)});
+        await review.waitForFunction(n=>digests.length===n,n);
+        assert.equal(await review.locator("iframe").count(),3);
+    }
+    await review.tap("#source");
+    await pick(1);
+    await review.tap("#close");
+    assert.equal(await review.locator("iframe").count(),2);
+    await review.tap("#source");
+    await pick(2);
+    await review.evaluate(()=>window.expire());
+    assert.equal(await review.locator("iframe").count(),2);
+    await pick(3);
+    await review.evaluate(()=>window.abandoned=document.querySelectorAll("iframe")[2]);
+    await pick(4);
+    assert(await review.evaluate(()=>!window.abandoned.isConnected));
+    await review.tap("#run");
+    assert(await review.isDisabled("#run"));
+    await review.evaluate(()=>digests.slice(0,3).forEach(release=>release()));
+    assert.deepEqual(await review.evaluate(()=>messages),[]);
+    await review.evaluate(()=>digests[3]());
+    await review.waitForSelector("#editor[hidden]",{state:"attached"});
+    assert.equal(await review.evaluate(()=>digests.length),4);
+    assert.deepEqual(await review.evaluate(()=>messages.map(keys=>keys[0])),["bytes","source","wasm"]);
+    assert.equal(await review.locator("iframe").count(),2);
+    await review.close();
+    console.log("File review cancels stale frames and Run joins the verified compiler before sending Swift");
+
+    const draft = await open("#swift="+gzipSync(counter).toString("base64url"));
+    const initialURL = draft.url();
+    const unloadGuard = () => draft.evaluate(()=>!window.dispatchEvent(new Event("beforeunload",{cancelable:true})));
+    await draft.tap("#remix");
+    assert.equal(await unloadGuard(),false);
+    await draft.locator("#code").press("End");
+    await draft.keyboard.insertText(" ");
+    assert.equal(await draft.textContent("#filename"),"Main.swift •");
+    assert.equal(await unloadGuard(),true);
+    await draft.keyboard.press("Control+z");
+    assert.equal(await draft.inputValue("#code"),counter);
+    assert.equal(await draft.textContent("#filename"),"Main.swift");
+    assert.equal(await unloadGuard(),false);
+    const revised = counter.replace("+= 1","+= 3");
+    await draft.fill("#code",revised);
+    await run(draft);
+    await draft.tap("#screen button");
+    await draft.getByText("Tapped 3 times").waitFor();
+    assert.equal(await unloadGuard(),true);
+    const prompts=[];
+    draft.on("dialog",async dialog=>{
+        prompts.push(dialog.type());
+        if (prompts.length===1) await dialog.dismiss();
+        else await dialog.accept();
+    });
+    await draft.evaluate(()=>{location.hash=""});
+    await draft.waitForURL(initialURL);
+    assert.deepEqual(prompts,["confirm"]);
+    assert.equal(await draft.inputValue("#code"),revised);
+    await draft.tap("#screen button");
+    await draft.getByText("Tapped 6 times").waitFor();
+    await Promise.all([draft.waitForEvent("load"),draft.evaluate(()=>{location.hash=""})]);
+    await draft.waitForFunction(()=>performance.getEntriesByName("shaker:ready").length);
+    assert.deepEqual(prompts,["confirm","confirm"]);
+    assert.equal(await draft.inputValue("#code"),game);
+    assert.equal(await unloadGuard(),false);
+    await draft.close();
+    console.log("Undo clears edit marker, cancelling a link preserves running state, discarding prompts once");
+
     const slope = await open("");
     await slope.tap("#start");
     await slope.waitForFunction(()=>document.querySelector("#score").textContent==="01");

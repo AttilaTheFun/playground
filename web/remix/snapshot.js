@@ -468,6 +468,10 @@ export function renderScreen(tree, tap) {
                         if (node.shape===2 && frame[0]===1 && frame[2]===1)
                             control.style.width=control.style.height=Math.min(frame[1],frame[3])+"px";
                     }
+                    // A fixed frame aligns even an oversized child. An auto
+                    // grid track grows to fit the child and loses that offset.
+                    if (frame[0]===1) wrapper.style.gridTemplateColumns="minmax(0,1fr)";
+                    if (frame[2]===1) wrapper.style.gridTemplateRows="minmax(0,1fr)";
                     Object.assign(wrapper.style,{display:"grid",placeItems:align[frame[4]],
                         width:node.op===28 && !frame[0] ? "100%" : length(0),height:length(2)});
                 } else if (op===15) wrapper.style.padding="16px";

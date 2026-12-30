@@ -18,16 +18,27 @@ export async function compilerPin() {
     return value;
 }
 
+// A bad HTTP response can remain in the browser cache after the host
+// recovers. Only bypass that entry on a new, explicit attempt.
+const failedCompiler = new Set();
 export async function loadCompiler(mode = document.documentElement.dataset.runtime, pin = compilerPin()) {
+    const options = failedCompiler.has(mode) ? {...fetchOptions, cache:"reload"} : fetchOptions;
     const bytesRequest = mode === "pages"
-        ? pin.then(p => fetch("https://attilathefun.github.io/shaker/runtime/ftls/"+p.reactorSHA256+"/ftls.wasm",fetchOptions))
-        : asset("ftls.wasm");
+        ? pin.then(p => fetch("https://attilathefun.github.io/shaker/runtime/ftls/"+p.reactorSHA256+"/ftls.wasm",options))
+        : mode === "offline" ? asset("ftls.wasm") : fetch("./ftls.wasm",options);
     const [{reactorSHA256:compilerHash}, response] = await Promise.all([pin,bytesRequest]);
-    if (!response.ok) throw Error("Could not load FTLS");
+    if (!response.ok) {
+        failedCompiler.add(mode);
+        throw Error("Could not load FTLS");
+    }
     const bytes = await response.arrayBuffer();
     const hash = await crypto.subtle.digest("SHA-256", bytes);
-    if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash)
-        throw Error("FTLS version mismatch. Reload the player.");
+    if (Array.from(new Uint8Array(hash), v => v.toString(16).padStart(2,"0")).join("") !== compilerHash) {
+        if (mode === "offline") throw Error("FTLS version mismatch. Open a new offline copy.");
+        failedCompiler.add(mode);
+        throw Error("FTLS version mismatch. Choose Remix, then Run to download the compiler again.");
+    }
+    failedCompiler.delete(mode);
     return bytes;
 }
 
@@ -154,7 +165,7 @@ function sandbox() {
         URL.revokeObjectURL(url);
         worker.onerror = () => port.postMessage({fatal:"The isolated Swift worker stopped or is unsupported in this browser."});
         worker.onmessage = e => port.postMessage(e.data);
-        port.onmessage = e => worker.postMessage(e.data);
+        port.onmessage = e => worker.postMessage(e.data, e.data.bytes instanceof ArrayBuffer ? [e.data.bytes] : []);
         port.postMessage({connected:true});
     }, {once:true});
 }
@@ -195,11 +206,12 @@ function channel(program) {
                 }
                 else resolve(data);
             };
-            if (message) port1.postMessage(message);
+            // Move the verified reactor to the compiler without two full copies.
+            if (message) port1.postMessage(message, message.bytes instanceof ArrayBuffer ? [message.bytes] : []);
         });
     }
     const connected = exchange(null, 5000);
-    return {close, get closed(){return closed}, async send(message, timeout) {
+    return {close, ready:connected, get closed(){return closed}, async send(message, timeout) {
         await connected;
         return exchange(message,timeout);
     }};
@@ -222,13 +234,38 @@ export function validateFrame({state,frame}) {
 
 export class Player {
     #compiler;
+    #initializing;
     #active;
+    #program;
+    #spare;
+    #idle;
     #generation = 0;
     #snapshot;
     #state = Array(8).fill(0);
     #pending = false;
 
+    // Prepare only trusted worker code. No Swift, Wasm or state is sent
+    // before Run, and no worker ever hosts two revisions.
+    prepareEdit() {
+        if (!this.#active || this.#active.closed) return;
+        if (!this.#spare) {
+            const spare = this.#spare = channel(this.#program);
+            spare.ready.catch(() => {
+                if (this.#spare === spare) this.cancelEdit();
+            });
+        }
+        clearTimeout(this.#idle);
+        this.#idle = setTimeout(() => this.cancelEdit(),30000);
+    }
+
+    cancelEdit() {
+        clearTimeout(this.#idle);
+        this.#spare?.close();
+        this.#spare = undefined;
+    }
+
     close() {
+        this.cancelEdit();
         ++this.#generation;
         this.#active?.close();
         this.#compiler?.close();
@@ -236,27 +273,49 @@ export class Player {
         this.#state = Array(8).fill(0);
     }
 
+    // Only trusted compiler bytes go to the fresh frame. A review may
+    // finish before initialization does, so Run joins the same request.
+    prepareCompiler() {
+        if (this.#compiler && !this.#compiler.closed) return this.#initializing;
+        const compiler = this.#compiler = channel(compileWorker);
+        this.#initializing = Promise.all([loadCompiler(),compiler.ready])
+            .then(([bytes]) => compiler.send({bytes}, 10000))
+            .catch(error => {
+                compiler.close();
+                throw error;
+            });
+        return this.#initializing;
+    }
+
     async build(source,{reset=false}={}) {
         const id = ++this.#generation;
         if (new TextEncoder().encode(source).length > sourceLimit) throw Error("Swift source exceeds 64 KiB");
-        if (!this.#compiler || this.#compiler.closed) {
-            const bytes = await loadCompiler();
-            if (id !== this.#generation) return;
-            this.#compiler = channel(compileWorker);
-            await this.#compiler.send({bytes}, 10000);
-        }
         const screen = /^\s*import[ \t]+SwiftUI\b/m.test(source);
-        const {wasm,ms} = await this.#compiler.send({source,screen},5000);
-        const worker = screen ? (await import("./snapshot.js")).snapshotWorker : gameWorker;
+        const [renderer] = await Promise.all([
+            screen ? import("./snapshot.js") : null,
+            this.prepareCompiler(),
+        ]);
         if (id !== this.#generation) return;
-        const candidate = channel(worker);
+        const program = screen ? renderer.snapshotWorker : gameWorker;
+        // A change of project type needs a different validator.
+        const prepared = program === this.#program && this.#spare && !this.#spare.closed
+            ? this.#spare : undefined;
+        if (prepared) this.#spare = undefined;
+        this.cancelEdit();
+        const candidate = prepared ?? channel(program);
         try {
+            // Isolating the next preview can overlap Swift compilation.
+            const [{wasm,ms}] = await Promise.all([
+                this.#compiler.send({source,screen},5000), candidate.ready,
+            ]);
+            if (id !== this.#generation) {candidate.close();return;}
             const sample = screen
                 ? await candidate.send({wasm, previous:reset ? undefined : this.#snapshot},2000)
                 : validateFrame(await candidate.send({wasm, state:this.#state, dt:0, x:0, down:0},2000));
             if (id !== this.#generation) {candidate.close();return;}
             this.#active?.close();
             this.#active = candidate;
+            this.#program = program;
             this.#snapshot = screen ? sample : undefined;
             this.#state = screen ? Array(8).fill(0) : sample.state;
             return Object.assign(sample,{ms,size:wasm.length});

@@ -4,7 +4,21 @@ const el = id => document.getElementById(id);
 const canvas = document.querySelector("canvas");
 const context = canvas.getContext("2d");
 let player = new Player();
-let pendingFile;
+let pendingFile, review, reviewTimer;
+
+function takeReview() {
+    clearTimeout(reviewTimer);
+    const candidate = review;
+    review = undefined;
+    return candidate;
+}
+
+function cancelReview() {
+    takeReview()?.close();
+}
+
+const projectURL = location.href;
+let originalSource = "";
 const code = el("code");
 const utf8 = new TextDecoder("utf-8",{fatal:true});
 const bytes = text => new TextEncoder().encode(text);
@@ -44,12 +58,20 @@ async function readLimited(stream, limit) {
 
 async function loadProject() {
     // Bound the whole fragment before splitting fields or decoding escapes.
-    if (location.hash.length > 90007) throw Error("Link exceeds the size limit");
+    if (location.hash.length > 90011) throw Error("Link exceeds the size limit");
     const parameters = new URLSearchParams(location.hash.slice(1));
-    if (parameters.size > 1) throw Error("Expected one project per link");
+    // The first published links omitted the version. Never guess at a
+    // newer format or fetch its Gist before checking the version.
+    const versions = parameters.getAll("v");
+    if (versions.length > 1) throw Error("Expected one link version");
+    if (versions.length && versions[0] !== "1")
+        throw Error("This player cannot open this link version. Ask the sender for the Swift file.");
+    if (location.hash && parameters.size !== versions.length + 1)
+        throw Error("Expected one project per link");
     if (parameters.has("swift")) {
         const data = parameters.get("swift");
-        if (data.length > 90000 || !/^[\w-]+$/.test(data)) throw Error("Invalid source link");
+        if (data.length > 90000) throw Error("Link exceeds the size limit");
+        if (!/^[\w-]+$/.test(data)) throw Error("Invalid source link");
         const zipped = Uint8Array.from(atob(data.replaceAll("-","+").replaceAll("_","/")),c=>c.charCodeAt(0));
         projectName.value = "Shared Swift";
         originLabel = "an unverified link";
@@ -211,6 +233,7 @@ window.addEventListener("keyup",e => { if (e.key==="ArrowLeft" || e.key==="Arrow
 function editor(show) {
     el("editor").hidden = !show;
     code.readOnly = busy || !remix;
+    if (!show) { player.cancelEdit(); cancelReview(); }
     if (!show && ready) error("");
     el("run").hidden = !remix;
     resetInput();
@@ -239,21 +262,57 @@ el("file").onchange = async event => {
         try { selected = utf8.decode(await file.arrayBuffer()); }
         finally { el("open").disabled = busy; }
         if (busy || code.value !== previous || el("sharing").open) throw Error("The editor changed. Open the file again.");
-        code.value = selected;
+        player.cancelEdit();
+        replaceSource(selected);
         pendingFile = file.name.replace(/\.swift$/i,"").slice(0,64) || "Local Swift";
         el("remix").disabled = false;
         el("remix").click();
         el("share").disabled = true;
         el("build").textContent = "Review and run";
+        // Keep the last good preview independent. Only warm the new
+        // compiler after a successful selection, never send Swift here.
+        cancelReview();
+        if (ready) {
+            const candidate = review = new Player();
+            reviewTimer = setTimeout(cancelReview, 30000);
+            candidate.prepareCompiler().catch(() => {
+                if (review === candidate) cancelReview();
+            });
+        }
         error("");
     } catch (e) { error(e.message); }
 };
-window.addEventListener("hashchange", () => location.reload());
+// A successful Run updates the preview. Only opening source changes the
+// comparison point. A browser download can be cancelled without telling us.
+function replaceSource(source) {
+    code.value = source;
+    originalSource = code.value; // textarea normalizes line endings
+    trackEdits();
+}
+function warnBeforeLeaving(event) {
+    event.preventDefault();
+    event.returnValue = true;
+}
+function trackEdits() {
+    const edited = code.value !== originalSource;
+    el("filename").textContent = edited ? "Main.swift •" : "Main.swift";
+    el("filename").title = edited ? "Changed since opening" : "";
+    if (edited) window.addEventListener("beforeunload", warnBeforeLeaving);
+    else window.removeEventListener("beforeunload", warnBeforeLeaving);
+}
+window.addEventListener("hashchange", () => {
+    if (location.href === projectURL) return;
+    if (code.value !== originalSource && !confirm("Open another project and discard your edits? Save a copy first to keep them.")) {
+        history.replaceState(history.state, "", projectURL);
+        return;
+    }
+    window.removeEventListener("beforeunload", warnBeforeLeaving);
+    location.reload();
+});
 el("close").onclick = () => editor(false);
 el("remix").onclick = () => {
     remix = true;
     el("remix").textContent = "Edit Swift";
-    el("filename").textContent = "Main.swift";
     if (!pendingFile) el("author").textContent = "Remix of " + originLabel;
     editor(true);
     code.focus();
@@ -261,7 +320,11 @@ el("remix").onclick = () => {
     code.scrollTop = 0;
 };
 code.oninput = () => {
-    el("share").disabled = !!pendingFile || code.value !== runningSource;
+    trackEdits();
+    const changed = code.value !== runningSource;
+    el("share").disabled = !!pendingFile || changed;
+    if (remix && !busy && !pendingFile && changed) player.prepareEdit();
+    else player.cancelEdit();
     error("");
 };
 async function build(reset=false) {
@@ -274,7 +337,7 @@ async function build(reset=false) {
     el("build").textContent = "Compiling Swift…";
     // Reuse a warm compiler and compatible state only within a project.
     // A file stays pending across failures, even if the source matches.
-    const candidate = pendingFile ? new Player() : player;
+    const candidate = pendingFile ? takeReview() ?? new Player() : player;
     try {
         const result = await candidate.build(text,{reset});
         await present(result);
@@ -356,7 +419,7 @@ el("copy").onclick = async () => {
 };
 el("open").disabled = el("remix").disabled = true;
 try {
-    code.value = await loadProject();
+    replaceSource(await loadProject());
     await build();
 } catch (e) { error(e.message); }
 finally { el("open").disabled = false; }
