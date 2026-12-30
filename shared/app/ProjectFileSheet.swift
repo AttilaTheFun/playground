@@ -752,7 +752,8 @@ struct ProjectFileSheet: View {
             do {
                 let folder = try await task.value
                 guard !task.isCancelled else { return }
-                if let folder {
+                if let scanned = folder {
+                    let folder = try package?.adoptingIndex(of: scanned) ?? scanned
                     package = folder
                     showProduct(product, in: folder)
                     repository = folder.repository?.lastPathComponent

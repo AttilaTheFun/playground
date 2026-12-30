@@ -56,7 +56,9 @@ struct EditorWindowClose: NSViewRepresentable {
         }
 
         private func install() {
-            guard installed !== window || window?.delegate !== proxy else { return }
+            // After a project switch, an outgoing anchor can still receive
+            // updates. Leave the new editor in charge of Close and Quit.
+            if installed === window, window?.delegate is EditorCloseDelegate { return }
             uninstall()
             guard let window, window.sheetParent == nil else { return }
             installed = window

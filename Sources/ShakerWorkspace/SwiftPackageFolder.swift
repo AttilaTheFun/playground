@@ -21,8 +21,20 @@ public struct SwiftPackageFolder: Sendable {
     /// A pull may add, rename or delete sources. Replace the directory listing
     /// only on success. Drafts remain tied to their original paths and revisions.
     public func refreshed() throws -> Self {
-        guard var next = try Self(opening: directory, searchParents: searchParents)
+        guard let next = try Self(opening: directory, searchParents: searchParents)
         else { throw ProjectError.unsafeFile }
+        return try adoptingIndex(of: next)
+    }
+
+    /// A background scan may finish after the editor has parked or saved
+    /// more files. Take only the listing from the scan, never its drafts.
+    public func adoptingIndex(of scan: Self) throws -> Self {
+        guard directory.identity == scan.directory.identity, searchParents == scan.searchParents,
+              root.path.utf8.elementsEqual(scan.root.path.utf8) else { throw ProjectError.unsafeFile }
+        var next = scan
+        next.drafts = drafts
+        next.missing = []
+        guard !drafts.isEmpty else { return next }
         let members = Set(next.paths)
         for path in drafts.keys {
             if let index = members.firstIndex(of: path) {
@@ -31,7 +43,6 @@ public struct SwiftPackageFolder: Sendable {
                 next.missing.insert(path)
             }
         }
-        next.drafts = drafts
         return next
     }
 
