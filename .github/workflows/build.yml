@@ -89,6 +89,10 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, ci]
     timeout-minutes: 240
+    permissions:
+      contents: read
+      # Nimbus' cache written, pull requests' own partition (its OIDC check).
+      id-token: write
     env:
       ISOMER_PLATFORMS: web linux android
     steps:
@@ -96,6 +100,8 @@ jobs:
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: "true"
       - name: Every target built, and the tests that draw nothing
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
