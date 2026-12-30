@@ -121,17 +121,27 @@ struct MacProjectList: View {
 
     private var choice: Binding<SidebarRow?> {
         Binding(get: { highlighted }, set: { row in
-            highlighted = row
-            guard let row else { return }
+            guard let row else { highlighted = nil; return }
+            // Selection is a request. A canceled save prompt or an unavailable
+            // package must leave the highlight on the editor still in view.
             switch row {
             case .file(let tag, let path):
                 if let outline, selection == tag {
+                    highlighted = row
                     outline.choose(path)
                 } else if store.projects.contains(where: { $0.id == tag }) {
-                    if savedFile != tag { shelf.proceed { editSaved(tag) } }
+                    if savedFile == tag {
+                        highlighted = row
+                    } else {
+                        shelf.proceed {
+                            highlighted = row
+                            editSaved(tag)
+                        }
+                    }
                 } else {
                     shelf.proceed {
                         shelf.select(tag) { id in
+                            highlighted = row
                             shelf.destination = (id, path)
                             show(id)
                         }
@@ -139,9 +149,14 @@ struct MacProjectList: View {
                 }
             case .project(let tag):
                 if tag != selection || savedFile == tag {
-                    shelf.proceed { shelf.select(tag, apply: show) }
-                }
-            default: break
+                    shelf.proceed {
+                        shelf.select(tag) { id in
+                            highlighted = row
+                            show(id)
+                        }
+                    }
+                } else { highlighted = row }
+            case .directory: highlighted = row
             }
         })
     }
