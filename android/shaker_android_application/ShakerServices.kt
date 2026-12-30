@@ -201,7 +201,7 @@ class AndroidShakerHost(private val context: Context, private val preferences: a
         work.mkdirs()
         File(work, "App.swift").writeText(source)
         val obj = File(work, "UserApp.o"); obj.delete()
-        val wasm = File(work, "UserApp.wasm"); wasm.delete()
+        val wasm = File(work, "UserApp.link.wasm"); wasm.delete()
         File(work, "module-cache").mkdirs()
         val env = mapOf("HOME" to work.absolutePath, "TMPDIR" to work.absolutePath)
         // 1. swift-frontend -frontend -c … (the flags the web driver uses).
@@ -266,7 +266,9 @@ class AndroidShakerHost(private val context: Context, private val preferences: a
         // (The run's own window runs the module as it is, under Isomer's
         // wasm engine on Android, WasmKit's interpreter: nothing more to make
         // here.)
-        lastBuild = wasm
+        val installed = File(work, "UserApp.wasm")
+        android.system.Os.rename(wasm.absolutePath, installed.absolutePath)
+        lastBuild = installed
         return ""
     }
 
@@ -288,7 +290,19 @@ class AndroidShakerHost(private val context: Context, private val preferences: a
     // guest none (its files are not kept).
     override suspend fun run(project: String): String {
         val wasm = lastBuild ?: throw IllegalStateException("nothing built yet")
-        start(wasm, launchEnvironment(), project)
+        // The activity reads the file later, after startActivity returns.
+        // Give each project its own snapshot of the published module. A
+        // subsequent atomic replacement of UserApp.wasm leaves it intact.
+        val key = android.util.Base64.encodeToString(project.toByteArray(),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+        val snapshot = File(context.cacheDir, "shaker-run-$key.wasm")
+        if (snapshot.exists() && !snapshot.delete()) throw IllegalStateException("Cannot refresh app snapshot")
+        try {
+            android.system.Os.link(wasm.absolutePath, snapshot.absolutePath)
+        } catch (e: android.system.ErrnoException) {
+            wasm.copyTo(snapshot)
+        }
+        start(snapshot, launchEnvironment(), project)
         return "running"
     }
 

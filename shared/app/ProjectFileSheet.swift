@@ -13,7 +13,6 @@ struct ProjectFileSheet: View {
     var initialFolder: URL? = nil
     @State private var openedInitialFolder = false
     let select: (String) -> Void
-    let invalidateBuilds: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var project: ProjectFile?
     @State private var package: SwiftPackageFolder?
@@ -380,6 +379,7 @@ struct ProjectFileSheet: View {
             if showingLink { return }
             #endif
             disconnectAgent()
+            editID = UUID()
             scan?.cancel()
             if !running { releaseScope() }
         }
@@ -689,17 +689,16 @@ struct ProjectFileSheet: View {
     }
 
     private func run() {
-        guard package == nil, project?.isPlayerSource == true, !compiling, let host = ShakerHost.service else { return }
+        guard package == nil, project?.isPlayerSource == true, !compiling else { return }
         compiling = true
         let source = text
-        invalidateBuilds()
+        let request = editID
         Task { @MainActor in
             defer { compiling = false }
             do {
-                let errors = try await host.compile(source: source)
-                guard text.utf8.elementsEqual(source.utf8) else { status = "Source changed during build. Run again."; return }
-                guard errors.isEmpty else { diagnostics = errors; return }
-                _ = try await host.run(project: runID)
+                _ = try await ProjectBuilds.shared.run(project: runID, source: source) {
+                    request == editID && !conflict && text.utf8.elementsEqual(source.utf8)
+                }
                 if let present = ShakerSurfaces.presentRun { present() }
                 else { running = true }
             } catch { diagnostics = String(describing: error) }

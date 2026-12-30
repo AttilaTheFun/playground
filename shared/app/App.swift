@@ -150,10 +150,7 @@ public struct ShakerRoot: View {
         .navigationSplitViewStyle(.balanced)
         #if canImport(ShakerWorkspace)
         .sheet(isPresented: $showProjectFile) {
-            ProjectFileSheet(store: store, initialFolder: initialFolder, select: { selection = $0 }) {
-                // The host shares its last build between projects.
-                for session in sessions.values { session.buildOK = false }
-            }
+            ProjectFileSheet(store: store, initialFolder: initialFolder, select: { selection = $0 })
         }
         #endif
         .sheet(isPresented: $showNewProject) {
@@ -260,7 +257,7 @@ public struct ShakerRoot: View {
         Task { @MainActor in
             for (name, source) in projects {
                 do {
-                    let diagnostics = try await ShakerHost.service?.compile(source: source) ?? "no host"
+                    let diagnostics = try await ProjectBuilds.shared.check(source: source)
                     shakerLog(diagnostics.isEmpty ? "[shaker] compiled \(name): \(source.utf8.count) bytes of source"
                                   : "[shaker] compile failed \(name): \(diagnostics.prefix(300))")
                 } catch {
@@ -527,7 +524,8 @@ struct ProjectView: View {
     @State private var draft = ""
     @State private var ranAtLaunch = false
     @State private var editedAtLaunch = false
-    @State private var compiling = false
+    @State private var request: UUID?
+    private var compiling: Bool { request != nil }
     @State private var showEditor = false
     #if canImport(ShakerSourceLinks)
     @State private var showSourceLink = false
@@ -640,7 +638,6 @@ struct ProjectView: View {
                 load: { session.store.source(session.projectID) },
                 save: { text in
                     session.store.write(session.projectID, source: text)
-                    session.buildOK = false
                     session.fileVersion += 1
                 }
             ) { text in
@@ -654,6 +651,7 @@ struct ProjectView: View {
             WebRunSheet(url: webRun, title: session.store.projects.first(where: { $0.id == session.projectID })?.name ?? "Project")
         }
         .runCover(isPresented: $running)
+        .onDisappear { request = nil }
         // Project › Run (⌘R): this project, the one open.
         .onChange(of: ShakerActions.shared.runRequests) { _ in
             guard !compiling, !running else { return }
@@ -679,35 +677,30 @@ struct ProjectView: View {
     /// Build (when the last build is stale), then run full screen — or, on
     /// a host that serves it as a page, in the web-run sheet.
     private func run(onWeb: Bool = false) {
+        guard !compiling else { return }
+        let id = UUID()
+        let source = session.store.source(session.projectID)
+        request = id
         Task { @MainActor in
-            if !session.buildOK {
-                compiling = true
-                let result = await session.build()
-                compiling = false
-                guard result == "ok" else {
-                    buildFailure = session.lastDiagnostics ?? result
-                    return
-                }
-            }
+            defer { if request == id { request = nil } }
             do {
-                if onWeb {
-                    guard let host = ShakerHost.service else { return }
-                    let url = try host.publishWebRun()
+                let url = try await ProjectBuilds.shared.run(project: session.projectID, source: source, onWeb: onWeb) {
+                    request == id && session.store.source(session.projectID).utf8.elementsEqual(source.utf8)
+                }
+                guard request == id else { return }
+                if let url {
                     if let present = ShakerSurfaces.presentWeb {
                         present(url, session.store.projects.first(where: { $0.id == session.projectID })?.name ?? "Project")
                     } else {
                         webRun = url
                     }
+                } else if let present = ShakerSurfaces.presentRun {
+                    present()
                 } else {
-                    _ = try await ShakerHost.service?.run(project: session.projectID)
-                    if let present = ShakerSurfaces.presentRun {
-                        present()
-                    } else {
-                        running = true
-                    }
+                    running = true
                 }
             } catch {
-                session.error = "\(error)"
+                if request == id { buildFailure = String(describing: error) }
             }
         }
     }
