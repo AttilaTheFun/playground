@@ -25,6 +25,8 @@ const bytes = text => new TextEncoder().encode(text);
 let originLabel = "Shaker Slalom";
 const projectName = el("projectName");
 const offline = document.documentElement.dataset.runtime==="offline";
+// A cached copy of the previous page has no hosted export control.
+const online = el("online");
 function fileName() {
     const stem = projectName.value.trim().replace(/[^a-zA-Z0-9_-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,64);
     const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -405,6 +407,10 @@ el("share").onclick = async () => {
         el("copy").hidden = offline;
         el("send").hidden = offline || !navigator.share;
         el("site").open = offline;
+        if (online) {
+            el("onlineOption").hidden = offline;
+            online.checked = false;
+        }
         el("siteStatus").textContent = "";
         el("credit").textContent = el("author").textContent;
         updateDownload();
@@ -451,7 +457,7 @@ el("sharing").addEventListener("close", () => {
     el("link").value = "";
     el("preview").textContent = "";
 });
-el("download").onclick = () => download("local");
+el("download").onclick = () => download(!offline && online?.checked ? "pages" : "local");
 el("offline").onclick = () => download("offline");
 async function download(mode) {
     const generation = shareGeneration;
@@ -460,6 +466,7 @@ async function download(mode) {
     const filename = mode==="offline" ? fileName().replace(/\.zip$/,".html") : fileName();
     const status = el("siteStatus");
     el("download").disabled = el("offline").disabled = projectName.disabled = true;
+    if (online) online.disabled = true;
     status.textContent = mode==="offline" ? "Preparing offline copy…" : "Preparing website…";
     try {
         const {website} = await import("./site.js");
@@ -476,5 +483,7 @@ async function download(mode) {
         if (generation === shareGeneration) status.textContent = e.message;
     } finally {
         el("download").disabled = el("offline").disabled = projectName.disabled = false;
+        if (online) online.disabled = false;
+        if (reviewing(generation)) status.scrollIntoView({block:"nearest"});
     }
 }
