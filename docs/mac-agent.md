@@ -8,7 +8,7 @@ needs macOS 15 or later. You can use Shaker without Xcode or a Shaker account.
    apps running as you can now read and change the active Swift file,
    including unsaved text. Access follows the file you select until you
    disconnect. Try it with a sample.
-2. Choose **File → New or Open Swift Package** (⌘O) in Shaker. Name
+2. Choose **File → New Swift Package…** (⇧⌘N) in Shaker. Name
    your app, choose a location and click **Tap me** twice in the preview.
    Leave the editor open.
 3. In ChatGPT, open **Settings → MCP servers → Add server**. Name it
@@ -28,6 +28,27 @@ needs macOS 15 or later. You can use Shaker without Xcode or a Shaker account.
    the file leaves the client connected and idle. After quitting Shaker,
    restart the server in ChatGPT when you next use it. To remove it, remove Shaker from ChatGPT’s MCP
    servers. Moving Shaker to the Trash leaves your project folder intact.
+
+## Work in an existing package
+
+Choose **File → Open Swift File or Package…** (⌘O). Select the folder
+containing `Package.swift` to keep it in the sidebar. Choosing a single
+file opens just that file. The product menu lists the executables and libraries
+Shaker can identify without running the manifest.
+
+Expand a project to browse its folders. The toolbar and the **View** menu
+let you toggle the sidebar (⌃⌘S), source (⌥⌘Return) and inspector (⌥⌘I).
+A dot beside a file indicates unsaved edits. Switch files freely inside the
+package. When you leave, close the window or quit, you can save all the
+changes, discard them or cancel. If another app has edited a file on disk,
+review the conflict before saving.
+
+Control-click a package and choose **Remove from Sidebar** to forget it.
+The folder stays on disk. If you move a package, **Choose Folder Again…**
+links the same entry to its new location. Some disks lack persistent
+identifiers and need you to choose the folder again on the next launch.
+
+## Upgrading
 
 Upgrading from 0.70? Keep the command and argument you already set up.
 Allow access once in Shaker’s new **MCP Setup** pane. A previous file grant

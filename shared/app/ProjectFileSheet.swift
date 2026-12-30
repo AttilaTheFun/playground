@@ -2,6 +2,32 @@
 import Foundation
 import ShakerWorkspace
 import SwiftUI
+#if os(macOS) && canImport(ShakerProjectLibrary)
+import ShakerProjectLibrary
+
+/// The running app owns focus while playing. Keep View commands available
+/// for the whole editor window, and out of Settings and other windows.
+struct ProjectPaneActions {
+    let sourceVisible, inspectorVisible: Bool
+    let toggleSource, toggleInspector: @MainActor () -> Void
+}
+
+private struct ProjectPaneKey: FocusedValueKey { typealias Value = ProjectPaneActions }
+
+extension FocusedValues {
+    var projectPanes: ProjectPaneActions? {
+        get { self[ProjectPaneKey.self] }
+        set { self[ProjectPaneKey.self] = newValue }
+    }
+}
+
+@MainActor struct EmbeddedProject {
+    let shelf: MacShelf
+    let tag: String
+    let sidebar: (MacPackageOutline?) -> AnyView
+    let close: () -> Void
+}
+#endif
 #if os(iOS) || os(macOS)
 import UniformTypeIdentifiers
 #endif
@@ -14,12 +40,21 @@ struct ProjectFileSheet: View {
     var savedProjectID: String? = nil
     @State private var openedInitialFolder = false
     let select: (String) -> Void
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    var embedded: EmbeddedProject? = nil
+    @State private var editorOwner = UUID()
+    @State private var sourceVisible = true
+    @State private var initiallyRevealed: String?
+    @State private var filterProduct = false
+    @State private var indexedItems: [ProjectTreeItem] = []
+    @State private var askingToLeave = false
+    #endif
     @Environment(\.dismiss) private var dismiss
     @State private var project: ProjectFile?
     @State private var package: SwiftPackageFolder?
     @State private var selectedPath = ""
     #if os(macOS) && canImport(ShakerMCP)
-    @State private var showingSource = true
+    @State private var columns = NavigationSplitViewVisibility.all
     @State private var inspecting = false
     #endif
     @State private var editID = UUID()
@@ -138,6 +173,216 @@ struct ProjectFileSheet: View {
     }
 
     #if os(macOS) && canImport(ShakerMCP)
+    #if canImport(ShakerProjectLibrary)
+    private func leaveEditor(_ action: () -> Void) {
+        if canNavigate(nil) { action() }
+    }
+
+    private func canNavigate(_ deleting: WebProject?) -> Bool {
+        !compiling && !running && confirmLeaving(deleting)
+    }
+
+    private func confirmLeaving(_ deleting: WebProject?) -> Bool {
+        guard !askingToLeave else { return false }
+        guard unsavedCount > 0 || deleting != nil else { return true }
+        askingToLeave = true
+        defer { askingToLeave = false }
+        let changes = EditorChanges(file: project, draft: draft, package: package)
+        let answer = EditorPrompt.ask(changes.names, deleting: deleting)
+        guard answer != .cancel, embedded?.shelf.editorID == editorOwner else { return false }
+        do {
+            // A save can succeed for one file and fail for the next.
+            // Only advance the active file's baseline if it was saved.
+            let original = project?.original
+            defer {
+                if project?.original != original {
+                    draft.endTyping()
+                    editID = UUID()
+                    status = ""
+                    saveError = nil
+                    copyError = nil
+                    conflict = false
+                }
+            }
+            return try changes.resolve(answer, file: &project, draft: draft, package: &package)
+        } catch {
+            if case EditorChanges.Failure.cannotSave(let name, _) = error,
+               name == (package == nil ? project?.file.lastPathComponent : selectedPath) {
+                saveError = String(describing: error)
+            }
+            EditorPrompt.failed(error)
+            return false
+        }
+    }
+
+    /// An idle package keeps its full on-disk outline. Drafts and the
+    /// current product filter only affect the visible editor.
+    private struct OutlineInput: Equatable, Sendable {
+        let paths: [String]
+        let product: [String]?
+        let missing: Set<String>
+    }
+
+    private var outlineInput: OutlineInput? {
+        guard let package else { return nil }
+        return OutlineInput(paths: package.paths, product: filterProduct ? productFiles : nil,
+                            missing: package.missingDrafts)
+    }
+
+    private func outline(_ folder: SwiftPackageFolder) -> MacPackageOutline {
+        MacPackageOutline(folder: folder, items: indexedItems,
+                          selected: sourceVisible && project != nil ? selectedPath : nil,
+                          revealed: initiallyRevealed, dirtyFile: dirty ? selectedPath : nil,
+                          choose: { name in
+            sourceVisible = true
+            choose(name)
+        }, refresh: {
+            guard !indexing, !compiling else { return }
+            if project != nil { returnToFiles() }
+            if project == nil { open(folder.root) }
+        })
+    }
+
+    @ViewBuilder private var sourceColumn: some View {
+        if let file = project {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: fileLabel(file))
+                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                editor(file)
+            }.padding(10)
+        } else if indexing {
+            ProgressView("Opening package…")
+        } else if !status.isEmpty {
+            ContentUnavailableView("Couldn’t Open", systemImage: "folder.badge.questionmark",
+                                   description: Text(status))
+        } else {
+            ContentUnavailableView("Select a Swift file", systemImage: "doc.text")
+        }
+    }
+
+    // NavigationSplitView owns the standard sidebar button. The two
+    // optional panes can be hidden without replacing the running preview.
+    private func editorLayout(_ host: EmbeddedProject) -> some View {
+        VStack(spacing: 0) {
+            NavigationSplitView(columnVisibility: $columns) {
+                host.sidebar(package.map(outline))
+            } detail: {
+                GeometryReader { space in
+                    let width = inspecting ? min(252, max(208, space.size.width * 0.26)) : 0
+                    HStack(spacing: 0) {
+                        HSplitView {
+                            if sourceVisible {
+                                sourceColumn
+                                    .frame(minWidth: 224, idealWidth: 372, maxWidth: .infinity,
+                                           maxHeight: .infinity)
+                            }
+                            desktopPreview
+                                .frame(minWidth: 300, idealWidth: 670, maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        .frame(width: max(1, space.size.width - width - (inspecting ? 1 : 0)))
+                        if inspecting {
+                            Divider()
+                            EditorInspector(agent: agent)
+                                .frame(width: width)
+                                .background(.bar)
+                        }
+                    }
+                    .frame(height: space.size.height)
+                }
+                .navigationSplitViewColumnWidth(min: inspecting && sourceVisible ? 760 : 540, ideal: 940)
+            }
+            .navigationSplitViewStyle(.balanced)
+            if let file = project {
+                Divider()
+                connection(file).id(file.file)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(.bar)
+            }
+        }
+    }
+
+    @ViewBuilder private func inWindow(_ host: EmbeddedProject) -> some View {
+        editorLayout(host)
+            .focusedSceneValue(\.projectPanes, ProjectPaneActions(
+                sourceVisible: sourceVisible, inspectorVisible: inspecting,
+                toggleSource: { sourceVisible.toggle() }, toggleInspector: { inspecting.toggle() }))
+            .navigationTitle(package?.summary?.name ?? initialFolder?.lastPathComponent ??
+                             store.projects.first { $0.id == savedProjectID }?.name ?? "Shaker")
+            .toolbar {
+                if let folder = package, let summary = folder.summary {
+                    ToolbarItem(placement: .principal) {
+                        productPicker(summary, folder: folder).labelsHidden()
+                            .help("Choose a package product")
+                    }
+                    ToolbarItem(placement: .secondaryAction) {
+                        Toggle(isOn: $filterProduct) {
+                            Label("Only Show Product Files", systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                        .toggleStyle(.button)
+                        .labelStyle(.iconOnly)
+                        .help(filterProduct ? "Show all package files" : "Only show files in this product")
+                        .disabled(product.isEmpty)
+                    }
+                }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if project == nil { MCPSettingsButton() }
+                    Button {
+                        sourceVisible.toggle()
+                    } label: {
+                        Label(sourceVisible ? "Hide Source" : "Show Source", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                    .accessibilityIdentifier("toggle-source")
+                    .help(sourceVisible ? "Hide Source" : "Show Source")
+                    Button {
+                        inspecting.toggle()
+                    } label: { Label(inspecting ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right") }
+                    .accessibilityIdentifier("show-inspector")
+                    .help(inspecting ? "Hide Inspector" : "Show Inspector")
+                    Button {
+                        leaveEditor(host.close)
+                    } label: { Label(savedProjectID == nil ? "Close Project" : "Back to Project", systemImage: "xmark") }
+                    .disabled(compiling)
+                    .help(savedProjectID == nil ? "Close this project" : "Back to project history")
+                }
+            }
+            .background { EditorWindowClose { confirmLeaving(nil) }.frame(width: 0, height: 0) }
+            .task(id: outlineInput) {
+                guard let input = outlineInput else { return }
+                let (all, visible) = await Task.detached(priority: .userInitiated) {
+                    let all = ProjectTreeItem.tree(paths: input.paths)
+                    if input.product == nil && input.missing.isEmpty { return (all, all) }
+                    let paths = input.missing.sorted() + (input.product ?? input.paths)
+                    return (all, ProjectTreeItem.tree(paths: paths))
+                }.value
+                guard !Task.isCancelled, input == outlineInput, host.shelf.editorID == editorOwner else { return }
+                indexedItems = visible
+                host.shelf.cache(all, for: host.tag)
+            }
+            .onAppear {
+                host.shelf.editorID = editorOwner
+                host.shelf.beforeLeaving = canNavigate
+            }
+            .onDisappear {
+                if host.shelf.editorID == editorOwner {
+                    host.shelf.beforeLeaving = nil
+                    host.shelf.editorID = nil
+                }
+            }
+            .onChange(of: package == nil && project?.isPlayerSource == true,
+                      initial: true) { _, ready in
+                ShakerActions.shared.projectOpen = ready
+            }
+            .onChange(of: [product, selectedPath]) { _, _ in
+                if let package, project != nil, host.shelf.editorID == editorOwner {
+                    host.shelf.remember(tag: host.tag, product: product, source: selectedPath, in: package)
+                }
+            }
+            .onChange(of: ShakerActions.shared.runRequests) { _, _ in
+                if package == nil { run() }
+            }
+    }
+    #endif
+
     private var desktopEditor: some View {
         VStack(spacing: 0) {
             HStack {
@@ -154,7 +399,7 @@ struct ProjectFileSheet: View {
                     .font(.headline).lineLimit(1)
                 Spacer()
                 Button {
-                    showingSource.toggle()
+                    columns = columns == .detailOnly ? .all : .detailOnly
                 } label: { Label("Toggle Source", systemImage: "chevron.left.forwardslash.chevron.right") }
                     .help("Toggle Source")
                 Button { inspecting.toggle() } label: {
@@ -174,7 +419,7 @@ struct ProjectFileSheet: View {
             // A sheet with an embedded split view cannot grow a fourth
             // AppKit split column reliably. Reserve inspector space here.
             HStack(spacing: 0) {
-                if showingSource { desktopColumns } else { desktopPreview }
+                desktopColumns
                 if inspecting {
                     Divider()
                     EditorInspector(agent: agent).frame(width: 218)
@@ -184,14 +429,8 @@ struct ProjectFileSheet: View {
     }
 
     private var desktopColumns: some View {
-        NavigationSplitView {
-            if let folder = package {
-                desktopFiles(folder)
-            } else if let file = project {
-                List {
-                    Label(file.file.lastPathComponent, systemImage: "swift")
-                }
-            }
+        NavigationSplitView(columnVisibility: $columns) {
+            desktopSources
         } content: {
             if let file = project {
                 VStack(alignment: .leading, spacing: 8) {
@@ -201,6 +440,11 @@ struct ProjectFileSheet: View {
                 }
                 .padding(10)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 460)
+            } else if indexing {
+                ProgressView("Opening package…")
+            } else if !status.isEmpty {
+                ContentUnavailableView("Couldn’t Open", systemImage: "folder.badge.questionmark",
+                                       description: Text(status))
             } else {
                 ContentUnavailableView("Select a Swift file", systemImage: "doc.text")
             }
@@ -208,6 +452,14 @@ struct ProjectFileSheet: View {
             desktopPreview
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    @ViewBuilder private var desktopSources: some View {
+        if let folder = package {
+            desktopFiles(folder)
+        } else if let file = project {
+            List { Label(file.file.lastPathComponent, systemImage: "swift") }
+        }
     }
 
     private var desktopPreview: some View {
@@ -329,7 +581,15 @@ struct ProjectFileSheet: View {
     }
 
     @ViewBuilder private var content: some View {
-        #if os(macOS) && canImport(ShakerMCP)
+        #if os(macOS) && canImport(ShakerProjectLibrary)
+        if let embedded {
+            inWindow(embedded)
+        } else if package != nil || project != nil {
+            desktopEditor
+        } else {
+            compactEditor
+        }
+        #elseif os(macOS) && canImport(ShakerMCP)
         if package != nil || project != nil {
             desktopEditor
         } else {
@@ -343,8 +603,7 @@ struct ProjectFileSheet: View {
     var body: some View {
         content
         #if os(macOS) && canImport(ShakerMCP)
-        // Give the picker and editor the same minimum before the sheet opens.
-        .frame(minWidth: 1020, idealWidth: 1120, minHeight: 560, idealHeight: 660)
+        .frame(minWidth: 962, idealWidth: 1240, minHeight: 580, idealHeight: 780)
         #else
         .windowSheetFrame(minWidth: 720, minHeight: 560)
         #endif
@@ -374,7 +633,11 @@ struct ProjectFileSheet: View {
                 }
             } else if let initialFolder, !openedInitialFolder {
                 openedInitialFolder = true
+                #if os(macOS) && canImport(ShakerProjectLibrary)
+                open(initialFolder, created: embedded?.shelf.created == true && embedded?.shelf.external == initialFolder)
+                #else
                 open(initialFolder)
+                #endif
             }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -461,8 +724,23 @@ struct ProjectFileSheet: View {
         if !created, existing == nil, url.startAccessingSecurityScopedResource() { scoped = url }
         #endif
         indexing = true
+        #if os(macOS) && canImport(ShakerProjectLibrary)
+        let library = embedded?.shelf.library
+        let record = embedded?.shelf.external == url ? embedded?.shelf.current : nil
+        let chosen = embedded?.shelf.chosenDirectory
+        #endif
         let task = Task.detached(priority: .userInitiated) { () throws -> SwiftPackageFolder? in
             if let existing { return try existing.refreshed() }
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            if let library, let record {
+                if record.directoryIdentity == nil, let chosen,
+                   chosen.url.path.utf8.elementsEqual(record.path.utf8) {
+                    try chosen.check()
+                    return try SwiftPackageFolder(opening: chosen)
+                }
+                return try library.reopen(record, granted: url)
+            }
+            #endif
             return try SwiftPackageFolder(opening: url)
         }
         scan = task
@@ -474,11 +752,29 @@ struct ProjectFileSheet: View {
             do {
                 let folder = try await task.value
                 guard !task.isCancelled else { return }
-                if let folder {
+                if let scanned = folder {
+                    let folder = try package?.adoptingIndex(of: scanned) ?? scanned
                     package = folder
                     showProduct(product, in: folder)
                     repository = folder.repository?.lastPathComponent
                     status = ""
+                    #if os(macOS) && canImport(ShakerProjectLibrary)
+                    if existing == nil && !created {
+                        indexing = false
+                        if let choice = record?.product { showProduct(choice, in: folder) }
+                        if let source = record?.source, folder.paths.contains(where: { $0.utf8.elementsEqual(source.utf8) }) {
+                            choose(source)
+                        } else if folder.paths.contains("Package.swift") {
+                            choose("Package.swift")
+                        }
+                    }
+                    if existing == nil, let host = embedded, let request = host.shelf.destination,
+                       request.tag == host.tag {
+                        host.shelf.destination = nil
+                        indexing = false
+                        choose(request.path)
+                    }
+                    #endif
                     if created {
                         do {
                             let entry = try folder.open(StarterApp.entry)
@@ -489,6 +785,9 @@ struct ProjectFileSheet: View {
                             #endif
                         } catch { status = String(describing: error) }
                     }
+                    #if os(macOS) && canImport(ShakerProjectLibrary)
+                    if existing == nil, project != nil { initiallyRevealed = selectedPath }
+                    #endif
                     return
                 }
                 let file = try ProjectFile(opening: url)
@@ -647,6 +946,7 @@ struct ProjectFileSheet: View {
                 project = file
                 disconnectAgent()
                 draft = SourceDraft(String(decoding: file.original, as: UTF8.self))
+                if selectedPath == "Package.swift", let folder = package { open(folder.root) }
                 status = "Updated from disk."
                 saveError = nil
                 copyError = nil
@@ -671,6 +971,7 @@ struct ProjectFileSheet: View {
             saveError = nil
             copyError = nil
             conflict = false
+            if selectedPath == "Package.swift", let folder = package { open(folder.root) }
         } catch ProjectError.conflict {
             disconnectAgent()
             conflict = true
@@ -702,6 +1003,9 @@ struct ProjectFileSheet: View {
                 return
             }
             select(local.id)
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            if embedded != nil { return }
+            #endif
         } catch {
             copyError = "Couldn’t save the local project. Your edits are still here. Check storage and try again."
             return

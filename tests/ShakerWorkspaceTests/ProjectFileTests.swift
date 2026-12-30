@@ -502,6 +502,63 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
     }
 }
 
+@Test func applyingBackgroundIndexKeepsEditsParkedAndSavedDuringScan() throws {
+    try fixture { root, folder in
+        try Data("// package".utf8).write(to: folder.appendingPathComponent("Package.swift"))
+        var package = try #require(try SwiftPackageFolder(opening: folder))
+        var main = try package.beginEditing("Main.swift")
+        main.draft = Data("changes to save".utf8)
+        try package.storeDraft(main, at: "Main.swift")
+        var manifest = try package.beginEditing("Package.swift")
+        manifest.draft = Data("// first save".utf8)
+        try manifest.save()
+
+        // A manifest save starts the detached scan. Park new typing with
+        // Files, then save another file before the result is applied.
+        let scanning = package
+        manifest.draft = Data("// typed during scan".utf8)
+        try package.storeDraft(manifest, at: "Package.swift")
+        var saved = try package.beginEditing("Main.swift")
+        try saved.save()
+        try package.storeDraft(saved, at: "Main.swift")
+        try Data().write(to: folder.appendingPathComponent("New.swift"))
+
+        let result = try scanning.refreshed()
+        #expect(result.hasDraft("Main.swift"))
+        #expect(!result.hasDraft("Package.swift"))
+        package = try package.adoptingIndex(of: result)
+        #expect(package.paths.contains("New.swift"))
+        #expect(package.unsavedCount == 1)
+        #expect(!package.hasDraft("Main.swift"))
+        #expect(try package.open("Main.swift").original == main.draft)
+        let parked = try package.beginEditing("Package.swift")
+        #expect(parked.original == Data("// first save".utf8))
+        #expect(parked.draft == manifest.draft)
+
+        let other = root.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data().write(to: other.appendingPathComponent("Package.swift"))
+        let unrelated = try #require(try SwiftPackageFolder(opening: other))
+        #expect(throws: ProjectError.self) { try package.adoptingIndex(of: unrelated) }
+    }
+}
+
+@Test func applyingBackgroundIndexRecomputesWhichDraftsAreMissing() throws {
+    try fixture { _, folder in
+        try Data().write(to: folder.appendingPathComponent("Package.swift"))
+        var package = try #require(try SwiftPackageFolder(opening: folder))
+        var main = try package.beginEditing("Main.swift")
+        let scanning = package
+        try FileManager.default.removeItem(at: main.file)
+        let result = try scanning.refreshed()
+        main.draft = Data("new edits".utf8)
+        try package.storeDraft(main, at: "Main.swift")
+        package = try package.adoptingIndex(of: result)
+        #expect(package.missingDrafts == ["Main.swift"])
+        #expect(try package.beginEditing("Main.swift").draft == main.draft)
+    }
+}
+
 @Test func failedPackageRefreshRetainsDraftsAndRejectsRedirectedRoot() throws {
     try fixture { root, folder in
         let manager = FileManager.default

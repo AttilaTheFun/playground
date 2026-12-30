@@ -16,8 +16,15 @@ import ShakerStudio
 @main
 #endif
 struct ShakerApp: App {
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    @NSApplicationDelegateAdaptor(EditorTerminationDelegate.self) private var editorTermination
+    #endif
+
     /// What the menu commands ask of the shell, and whether they can.
     @State private var actions = ShakerActions.shared
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    @FocusedValue(\.projectPanes) private var panes
+    #endif
 
     init() {
         ShakerHost.service = AppleHost()
@@ -86,9 +93,18 @@ struct ShakerApp: App {
             CommandGroup(replacing: .newItem) {
                 #if os(macOS) && canImport(ShakerWorkspace)
                 if AppleHost.shellRenderer != "metal" {
+                    #if canImport(ShakerProjectLibrary)
+                    Button("New Swift Package…") { actions.newPackage() }
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+                        .disabled(!actions.canMakeProjects)
+                    Button("Open Swift File or Package…") { actions.openPackage() }
+                        .keyboardShortcut("o")
+                        .disabled(!actions.canMakeProjects)
+                    #else
                     Button("New or Open Swift Package…") { actions.openPackage() }
                         .keyboardShortcut("o")
                         .disabled(!actions.canMakeProjects)
+                    #endif
                 }
                 #endif
                 Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
@@ -118,6 +134,14 @@ struct ShakerApp: App {
             // searching the list): the sidebar's field. ⌘F stays Edit ›
             // Find's, the code editor's find bar.
             CommandGroup(after: .sidebar) {
+                #if canImport(ShakerProjectLibrary)
+                if let panes {
+                    Button(panes.sourceVisible ? "Hide Source" : "Show Source", action: panes.toggleSource)
+                        .keyboardShortcut(.return, modifiers: [.command, .option])
+                    Button(panes.inspectorVisible ? "Hide Inspector" : "Show Inspector", action: panes.toggleInspector)
+                        .keyboardShortcut("i", modifiers: [.command, .option])
+                }
+                #endif
                 Button("Search Projects") { focusProjectSearch() }
                     .keyboardShortcut("f", modifiers: [.command, .option])
             }
