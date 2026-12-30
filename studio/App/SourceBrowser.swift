@@ -1,4 +1,5 @@
 import Foundation
+import ShakerLive
 import SwiftUI
 
 /// Project-relative paths are labels, never URLs to read from disk.
@@ -160,7 +161,16 @@ private struct SourceVersions: View {
     @State private var original = false
     @State private var editing = false
 
-    private var source: String? { session.editor.document.sources[path] }
+    private var source: String? {
+        if let stored = session.editor.document.sources[path] { return stored }
+        // An older vase may use the built-in profile without storing a file.
+        guard session.hasProfile, session.editor.document.drafts?[path] == nil else { return nil }
+        switch path {
+        case "Radius.swift": return LiveVase.defaultSource
+        case "Finish.swift": return Session.defaultFinish
+        default: return nil
+        }
+    }
     private var hasDraft: Bool {
         guard let source else { return true }
         return !source.utf8.elementsEqual(text.utf8)
@@ -170,7 +180,7 @@ private struct SourceVersions: View {
         VStack(alignment: .leading, spacing: 6) {
             if editing {
                 HStack {
-                    Text("Saved with the project. Editing this draft leaves the scene unchanged.").font(.caption)
+                    Text("Save the project to keep this draft. The scene stays unchanged.").font(.caption)
                     Spacer()
                     Button("Preview") { editing = false }
                 }
