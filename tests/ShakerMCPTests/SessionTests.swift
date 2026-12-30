@@ -393,7 +393,7 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
       let result = try #require(response["result"] as? Object)
       #expect(result["isError"] as? Bool == true)
       let message = try #require(try content(result)["text"] as? String)
-      #expect(message.contains("SwiftUI source links are not yet supported"))
+      #expect(message.contains("Inspect and run the current source"))
     } else {
       #expect(response["error"] != nil)
     }

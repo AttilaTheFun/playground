@@ -62,7 +62,9 @@
     for pass in 0...1 {
       let server = Process()
       server.executableURL = shakerBinary
-      server.arguments = ["-d", "-p", String(port), file.path]
+      server.arguments = [
+        "-d", "-p", String(port), file.path, "--player-url", "https://example.org/play/",
+      ]
       server.environment = ["SHAKER_MCP_TOKEN": token]
       let log = Pipe()
       server.standardError = log
@@ -105,7 +107,7 @@
       let stdin = Pipe()
       let stdout = Pipe()
       process.executableURL = shakerBinary
-      process.arguments = ["mcp", file.path]
+      process.arguments = ["mcp", file.path, "--player-url", "https://example.org/play/"]
       process.standardInput = stdin
       process.standardOutput = stdout
       process.standardError = FileHandle.nullDevice
@@ -168,14 +170,22 @@
       _ = try rpc(false, "initialize", ["protocolVersion": "2025-11-25"])
       let local = try #require(try tool(false, "inspect")["revision"] as? String)
       let remote = try #require(try tool(true, "inspect")["revision"] as? String)
+      _ = try tool(true, "source_link", ["revision": remote], error: true)
       let a = try preview(tool(false, "run", ["revision": local]), 0)
       let b = try preview(tool(true, "run", ["revision": remote]), 0)
+      let draft = try tool(false, "source_link", ["revision": local])
+      let url = try #require(draft["url"] as? String)
+      #expect(url.hasPrefix("https://example.org/play/#swift="))
+      #expect(draft["sourceBytes"] as? Int == swift.utf8.count)
+      #expect(draft["assets"] as? [String] == [])
+      #expect(try tool(true, "source_link", ["revision": remote])["url"] as? String == url)
       _ = try preview(tool(false, "tap", a), 1)
       _ = try tool(true, "tap", a, error: true)
       _ = try preview(tool(true, "tap", b), 1)
 
       let change = swift.replacingOccurrences(of: "+= 1", with: "+= 3")
       let saved = try tool(true, "replace_source", ["revision": remote, "source": change])
+      _ = try tool(false, "source_link", ["revision": local], error: true)
       _ = try tool(false, "replace_source", ["revision": local, "source": swift], error: true)
       #expect(try String(contentsOf: file, encoding: .utf8) == change)
       let refreshed = try tool(false, "inspect")
@@ -193,6 +203,8 @@
           "source": "import SwiftUI\nfunc broken(",
         ])
       _ = try tool(true, "run", ["revision": try #require(bad["revision"] as? String)], error: true)
+      _ = try tool(
+        true, "source_link", ["revision": try #require(bad["revision"] as? String)], error: true)
       let invalid = try tool(false, "inspect")
       _ = try tool(
         false, "run", ["revision": try #require(invalid["revision"] as? String)], error: true)

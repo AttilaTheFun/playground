@@ -231,8 +231,7 @@ shaker link Examples/Slalom --player-url http://127.0.0.1:8080/play/
 shaker mcp Examples/Slalom --player-url http://127.0.0.1:8080/play/
 ```
 
-The first command checks a fresh game launch and prints JSON. SwiftUI
-source links are not yet supported by the CLI. The `url` contains
+The first command checks a fresh launch and prints JSON. The `url` contains
 the entire selected Swift file in gzip format. No upload
 occurs. No assets, sibling files, or game progress are included.
 The recipient starts from the source's initial state. A loopback URL works

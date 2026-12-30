@@ -251,7 +251,6 @@ public actor AgentSession {
     }
     if let linkPlayer, name == "source_link" {
       guard args["revision"] as? String == revision else { throw ProjectError.conflict }
-      try LinkPlayer.checkGameSource(project.original)
       guard revision == activeRevision else {
         throw ToolError("Inspect and run the current source before drafting a link.")
       }

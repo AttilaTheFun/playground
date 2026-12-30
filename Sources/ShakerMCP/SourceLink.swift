@@ -34,22 +34,17 @@ public struct LinkPlayer: Sendable {
       "Anyone with this link can read and remix the complete Swift file. Review it before sharing. No upload was made."
   }
 
-  // Match the browser's choice of entry point, even for mixed files.
-  static func checkGameSource(_ data: Data) throws {
-    if String(decoding: data, as: UTF8.self).range(
-      of: #"(?m)^\s*import[ \t]+SwiftUI\b"#, options: .regularExpression) != nil
-    {
-      throw ToolError("SwiftUI source links are not yet supported by this CLI. Select a Swift game.")
-    }
-  }
-
-  /// Check a fresh launch with no edits, user input or game
+  /// Check a fresh launch with no edits, user input, sample rows or game
   /// state. A warm session may succeed where a recipient's first run traps.
   public func draft(_ project: ProjectFile, executable: URL) throws -> Draft {
     guard project.isSwift else { throw ToolError("Select a Swift file.") }
     let source = project.original
-    try Self.checkGameSource(source)
-    try GamePlayer(executable: executable).run(source: source)
+    let check = GamePlayer(executable: executable)
+    if ScreenFrame.recognizes(source) {
+      try check.runScreen(source: source)
+    } else {
+      try check.run(source: source)
+    }
     let archive = try SourceArchive(source)
     return Draft(
       url: base + archive.fragment, sourceBytes: source.count,
