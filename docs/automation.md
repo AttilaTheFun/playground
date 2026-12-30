@@ -197,14 +197,27 @@ Agent**. Review the file before choosing **Allow Editing**. Anyone on this
 machine with the token can inspect the entire visible file, including
 unsaved work, and replace its text.
 
-Use **Copy URL** for a local client's Streamable HTTP endpoint and **Copy
-Token** for its bearer token. Keep the token out of chat, source, logs and
+For a desktop client with stdio, use the application executable as the
+command and `--mcp` as its only argument. See the [Mac setup guide](mac-agent.md).
+The command connects to the approved editor on this computer. It reads
+the active endpoint and token from a private file in the current user's
+application support directory. A stale process cannot follow you to the
+next file. Restart the connection after approving a different file.
+
+For Streamable HTTP, use **Copy URL** for the endpoint and **Copy Token**
+for its bearer token. On Mac these controls are in **Agent Setup**. Keep the token out of chat, source, logs and
 URLs. Copying puts it on the system clipboard. Select **Disconnect** when
 finished. Every new session uses a fresh token.
 
-- `inspect` reads the open draft and returns its revision.
-- `replace_source` requires that revision. If either person or agent has
-  edited the draft in the meantime, inspect again and reconcile the changes.
+- `inspect` reads up to 8 KiB of the open draft and returns its revision.
+  If the response has a `nextCursor`, pass it as `cursor` for the next
+  chunk. An intervening edit invalidates the cursor.
+- `replace_source` takes that revision, a unique literal `match` and the
+  replacement `source`. For example, send `"match": "count += 1"` and
+  `"source": "count += 3"`. Omit `match` to replace a whole file that fits
+  on one page. A stale revision or an ambiguous match leaves the text alone.
+  Use the returned revision to run the edit. Files over the 8 MiB undo
+  budget are read-only for live agents.
 - **Undo** in the editor reverses an agent edit in one step. Only **Save**
   writes the file. **Allow Editing** grants no run or publishing tools.
 - Closing the editor, returning to the file list or detecting an external

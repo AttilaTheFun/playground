@@ -200,7 +200,7 @@ def exercise(home, ui, child):
         tool("tap", **check(1))
         check(2)
         changed = source.replace("+= 1", "+= 3")
-        tool("replace_source", revision=initial["revision"], source=changed)
+        tool("replace_source", revision=initial["revision"], match="count += 1", source="count += 3")
         ui.click(471, 215)  # FTLS Preview in the desktop editor
         check(2)
         failure = tool("replace_source", revision=inspect(changed), source="import SwiftUI\nfunc broken(")
@@ -221,9 +221,9 @@ def exercise(home, ui, child):
             revision = inspect(changed)
             timings = []
             for step in range(4, 34):
-                candidate = source.replace("+= 1", f"+= {step}")
+                old, new = f"count += {step - 1}", f"count += {step}"
                 start = time.perf_counter_ns()
-                revision = tool("replace_source", revision=revision, source=candidate)["revision"]
+                revision = tool("replace_source", revision=revision, match=old, source=new)["revision"]
                 response = tool("run", revision=revision)
                 elapsed = (time.perf_counter_ns() - start) / 1e6
                 if response["revision"] != revision or response["screen"]["state"]["count"] != 8:

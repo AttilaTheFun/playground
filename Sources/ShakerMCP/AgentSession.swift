@@ -68,16 +68,18 @@ public actor AgentSession {
     let string = ["type": "string"]
     let swift = editor != nil || project?.isSwift == true
     let read = tool(
-      "inspect", "Get current revision and Swift source or scene state.",
-      swift ? [:] : ["path": string])
+      "inspect", editor == nil ? "Get current revision and Swift source or scene state."
+        : "Read the current draft and preview. Pass nextCursor as cursor for more source.",
+      editor != nil ? ["cursor": string] : (swift ? [:] : ["path": string]))
     if swift {
       var list = [
         read,
         tool(
           "replace_source",
           editor == nil ? "Save UTF-8 Swift source without running it."
-            : "Update the unsaved editor draft as one undoable change. Does not write to disk.",
-          ["revision": string, "source": string], ["revision", "source"]),
+            : "Replace one unique literal match with source, or omit match for a whole small file. One undoable edit. Returns a fresh revision for run.",
+          editor == nil ? ["revision": string, "source": string]
+            : ["revision": string, "source": string, "match": string], ["revision", "source"]),
       ]
       if player != nil || editorScreen != nil {
         list.append(
@@ -202,6 +204,34 @@ public actor AgentSession {
     return true
   }
 
+  // A chunk ends on a UTF-8 scalar boundary, including for one very long
+  // line. Never assemble chunks from two different editor revisions.
+  private static let pageBytes = 8192
+
+  private func sourcePage(_ view: EditorConnection.Snapshot, cursor: String?) throws -> Object {
+    let bytes = view.source.utf8
+    var start = 0
+    if let cursor {
+      let parts = cursor.split(separator: ":", omittingEmptySubsequences: false)
+      guard parts.count == 2, parts[0] == view.revision, let offset = Int(parts[1]),
+            offset > 0, offset < bytes.count else { throw ToolError("Draft changed or invalid cursor. Inspect again.") }
+      start = offset
+    }
+    let lower = bytes.index(bytes.startIndex, offsetBy: start)
+    guard lower == bytes.endIndex || bytes[lower] & 0xc0 != 0x80 else { throw ToolError("Invalid cursor.") }
+    var end = min(start + Self.pageBytes, bytes.count)
+    var upper = bytes.index(bytes.startIndex, offsetBy: end)
+    while upper < bytes.endIndex && bytes[upper] & 0xc0 == 0x80 {
+      end -= 1
+      upper = bytes.index(before: upper)
+    }
+    var result: Object = ["file": view.file, "revision": view.revision,
+                          "source": String(decoding: bytes[lower..<upper], as: UTF8.self)]
+    if bytes.count > Self.pageBytes { result["requiresMatch"] = true }
+    if upper < bytes.endIndex { result["nextCursor"] = view.revision + ":" + String(end) }
+    return result
+  }
+
   private func call(_ name: String, _ args: Object) async throws -> Object {
     func text(_ object: Object) throws -> Object {
       let data = try JSONSerialization.data(withJSONObject: object)
@@ -225,8 +255,8 @@ public actor AgentSession {
         }
         if name == "inspect" {
           let (view, active) = try await editorScreen.inspect(editor)
-          var info: Object = ["file": view.file, "source": view.source, "revision": view.revision]
-          if let active { info["active"] = try fields(active) }
+          var info = try sourcePage(view, cursor: args["cursor"] as? String)
+          if let active, args["cursor"] == nil { info["active"] = try fields(active) }
           return try text(info)
         }
         if name == "run", let base = args["revision"] as? String {
@@ -240,11 +270,30 @@ public actor AgentSession {
       }
       if name == "inspect" {
         let view = try await editor.inspect()
-        return try text(["file": view.file, "source": view.source, "revision": view.revision])
+        return try text(sourcePage(view, cursor: args["cursor"] as? String))
       }
       guard name == "replace_source", let source = args["source"] as? String,
             let base = args["revision"] as? String else { throw ToolError("Unknown editor operation.") }
-      let view = try await editor.replace(source, revision: base)
+      let draft = try await editor.inspect()
+      guard draft.revision == base else { throw EditorConnection.Failure.stale }
+      // A full replacement of a partial inspect result could discard the
+      // unseen suffix. Match bytes exactly, including normalization and CRLF.
+      let replacement: String
+      if let match = args["match"] as? String {
+        let needle = Data(match.utf8)
+        var bytes = Data(draft.source.utf8)
+        guard !needle.isEmpty, let range = bytes.range(of: needle),
+              bytes.range(of: needle, in: (range.lowerBound + 1)..<bytes.endIndex) == nil
+        else { throw ToolError("Match must occur exactly once. Include more context.") }
+        bytes.replaceSubrange(range, with: source.utf8)
+        replacement = String(decoding: bytes, as: UTF8.self)
+      } else {
+        guard draft.source.utf8.count <= Self.pageBytes else {
+          throw ToolError("Large file. Supply a unique match and its replacement source.")
+        }
+        replacement = source
+      }
+      let view = try await editor.replace(replacement, revision: base)
       return try text(["file": view.file, "revision": view.revision])
     }
     guard var project, let executable, let worker else { throw ToolError("Missing project.") }

@@ -627,3 +627,40 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     #expect(await preview.current?.screen.state["count"] == .integer(5))
   }
 #endif
+
+@Test func desktopEditsAreSmallExactAndUndoableAcrossSourcePages() async throws {
+  let host = DraftHost()
+  let connection = await host.connect(URL(fileURLWithPath: "/not-read/Counter.swift"))
+  let session = AgentSession(editor: connection)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let prefix = String(repeating: "x", count: 8191)
+  let suffix = "🧊\r\n// é e\u{301} aaa\r\ncount += 1\r\n"
+  let original = prefix + suffix
+  await host.type(original)
+  let first = try fields(await tool(session, "inspect"))
+  #expect(first["source"] as? String == prefix)
+  #expect(first["requiresMatch"] as? Bool == true)
+  let base = try #require(first["revision"] as? String)
+  let cursor = try #require(first["nextCursor"] as? String)
+  let rest = try fields(await tool(session, "inspect", ["cursor": cursor]))
+  #expect(rest["source"] as? String == suffix)
+  #expect(rest["nextCursor"] == nil)
+  let partial = try await tool(session, "replace_source", ["revision": base, "source": prefix])
+  #expect(partial["isError"] as? Bool == true)
+  for invalid in ["", "nothing", "aa", "x"] {
+    let rejected = try await tool(session, "replace_source", ["revision": base, "match": invalid, "source": "lost"])
+    #expect(rejected["isError"] as? Bool == true)
+  }
+  let edited = try fields(await tool(session, "replace_source", [
+    "revision": base, "match": "count += 1", "source": "count += 3",
+  ]))
+  let expected = original.replacingOccurrences(of: "count += 1", with: "count += 3")
+  #expect(await host.draft.text.utf8.elementsEqual(expected.utf8))
+  #expect(edited["source"] == nil)
+  let stale = try await tool(session, "inspect", ["cursor": cursor])
+  #expect(stale["isError"] as? Bool == true)
+  await host.undo()
+  #expect(await host.draft.text.utf8.elementsEqual(original.utf8))
+  let inspectAfterUndo = try await tool(session, "inspect", ["cursor": cursor])
+  #expect(inspectAfterUndo["isError"] as? Bool == true)
+}

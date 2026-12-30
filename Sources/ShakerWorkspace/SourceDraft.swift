@@ -12,13 +12,14 @@ public struct SourceDraft: Sendable {
     public init(_ text: String = "") { self.text = text }
 
     // Bound both retained bytes and entry count, including for large pastes.
+    fileprivate static let historyBudget = 8 * 1024 * 1024
     private struct History: Sendable {
         var values: [String] = []
         var bytes = 0
         mutating func push(_ value: String) {
             values.append(value)
             bytes += value.utf8.count
-            while bytes > 8 * 1024 * 1024 || values.count > 100 {
+            while bytes > SourceDraft.historyBudget || values.count > 100 {
                 bytes -= values.removeFirst().utf8.count
             }
         }
@@ -79,11 +80,12 @@ public struct SourceDraft: Sendable {
     }
 
     public enum Failure: Error, CustomStringConvertible {
-        case disconnected, stale, invalidSource
+        case disconnected, stale, invalidSource, historyLimit
         public var description: String {
             switch self {
             case .disconnected: "The editor disconnected this session."
             case .stale: "The draft changed. Inspect it again before editing."
+            case .historyLimit: "This file is too large to undo a live edit. Use a Git checkout instead."
             case .invalidSource: "Live editing requires Swift text without null characters."
             }
         }
@@ -116,6 +118,8 @@ public struct SourceDraft: Sendable {
         guard var draft = read?(), let write else { throw Failure.disconnected }
         guard revision == draft.revision else { throw Failure.stale }
         guard !draft.text.utf8.contains(0), !source.utf8.contains(0) else { throw Failure.invalidSource }
+        guard draft.text.utf8.count <= SourceDraft.historyBudget,
+              source.utf8.count <= SourceDraft.historyBudget else { throw Failure.historyLimit }
         draft.replace(source)
         write(draft)
         return Snapshot(file: filename, source: draft.text, revision: draft.revision)
