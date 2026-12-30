@@ -13,6 +13,7 @@ final class LiveEditorAgent {
     private(set) var active = false
     @ObservationIgnored private var connection: EditorConnection?
     @ObservationIgnored private var serving: Task<Void, Never>?
+    @ObservationIgnored private var bridge: DesktopBridge?
     @ObservationIgnored private var token = ""
 
     // Re-enter this exact app before SwiftUI starts. Never launch a worker
@@ -79,8 +80,12 @@ final class LiveEditorAgent {
 
     private func listening(_ port: UInt16, for access: EditorConnection) {
         guard connection === access else { return }
+        do { bridge = try DesktopBridge(port: port, token: token) }
+        catch { message = "Couldn’t enable the desktop command. Check for another active Shaker window." }
         address = "http://127.0.0.1:\(port)/mcp"
     }
+
+    var hasDesktopClient: Bool { bridge?.hasClient == true }
 
     func copyToken() {
         guard active && !address.isEmpty else { return }
@@ -102,6 +107,7 @@ final class LiveEditorAgent {
         connection = nil
         serving?.cancel()
         serving = nil
+        bridge = nil
         token = ""
         address = ""
         message = ""
@@ -117,6 +123,9 @@ struct EditorAgentControls: View {
     let isSource: Bool
     private var supportsPreview: Bool { isSource && LiveEditorAgent.worker != nil }
     @State private var confirming = false
+    #if os(macOS)
+    @State private var instructions = false
+    #endif
 
     var body: some View {
         HStack {
@@ -128,16 +137,28 @@ struct EditorAgentControls: View {
             Spacer()
             if agent.active {
                 if !agent.address.isEmpty {
+                    #if os(macOS)
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(agent.hasDesktopClient ? "Desktop connected" : "Waiting for desktop")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Agent Setup") { instructions = true }
+                        .sheet(isPresented: $instructions) { AgentSetup(agent: agent) }
+                    #else
                     Button("Copy URL") { Clipboard.string = agent.address }
                     Button("Copy Token") { agent.copyToken() }
+                    #endif
                 }
                 Button("Disconnect") { agent.disconnect() }
             } else {
                 Button("Connect Agent") { confirming = true }.disabled(!available)
             }
         }
+        #if os(macOS)
+        .onChange(of: agent.address) { _, address in instructions = !address.isEmpty }
+        #endif
         if confirming && !agent.active {
-            Text("A local MCP client with the token can read and change the open Swift file, including unsaved edits. You control Save. Closing the file disconnects the client.")
+            Text("Local apps running as you can read and change this Swift file, including unsaved edits. You control Save. Switching files disconnects the agent.")
                 .font(.footnote)
             HStack {
                 Button("Cancel") { confirming = false }
@@ -153,9 +174,11 @@ struct EditorAgentControls: View {
                 }
             }
         }
+        #if os(Linux)
         if agent.active {
             Text(verbatim: agent.address.isEmpty ? "Starting local MCP…" : "MCP · " + agent.address).font(.footnote)
         }
+        #endif
         if !agent.message.isEmpty { Text(verbatim: agent.message).font(.footnote) }
         if !agent.diagnostic.isEmpty {
             Text(verbatim: agent.diagnostic).font(.footnote).lineLimit(2)
@@ -204,6 +227,50 @@ struct EditorPreview: View {
 }
 
 #if os(macOS)
+private struct AgentSetup: View {
+    let agent: LiveEditorAgent
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Connect an Agent").font(.title2.bold())
+            Text("In the ChatGPT Mac app, go to Settings → MCP servers → Add server. Name it Shaker and choose STDIO.")
+            if let path = Bundle.main.executableURL?.path {
+                Text("Command").font(.headline)
+                HStack {
+                    Text(verbatim: path).font(.body.monospaced()).textSelection(.enabled)
+                    Spacer()
+                    Button("Copy Command") { Clipboard.string = path }
+                }
+                Text("Argument").font(.headline)
+                HStack {
+                    Text(verbatim: "--mcp").font(.body.monospaced()).textSelection(.enabled)
+                    Spacer()
+                    Button("Copy Argument") { Clipboard.string = "--mcp" }
+                }
+                Text("If there’s only one command field, add a space and --mcp after the command. Save, then select Restart. Type /mcp in ChatGPT to check the connection.")
+            }
+            DisclosureGroup("Other apps using local HTTP") {
+                HStack {
+                    Text(verbatim: agent.address).textSelection(.enabled)
+                    Button("Copy URL") { Clipboard.string = agent.address }
+                    Button("Copy Token") { agent.copyToken() }
+                }
+                Text("Use the token only in a trusted client’s bearer token field. Keep it out of chat.")
+                if !agent.message.isEmpty { Text(verbatim: agent.message) }
+            }
+            HStack {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(agent.hasDesktopClient ? "Desktop connected" : "Waiting for desktop")
+                }
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24).frame(width: 510)
+    }
+}
+
 struct EditorInspector: View {
     let agent: LiveEditorAgent
 

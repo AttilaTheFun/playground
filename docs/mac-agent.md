@@ -1,26 +1,31 @@
-# Try a live edit on Mac
+# Try a live edit in Shaker
 
-1. On macOS 15 or later, open the Shaker disk image, drag Shaker to
-   Applications and open it. You can start without an account or Xcode.
-2. Choose **File → New or Open Swift Package** (⌘O). Under **New Swift App**,
-   name your app and choose a location. Shaker creates a folder containing
-   a Swift package. Tap **Tap me** twice in the preview.
-3. Choose **Connect Agent** → **Allow Editing & Preview**. In a trusted MCP
-   client on this Mac, add an HTTP server. Use **Copy URL** for the address
-   and **Copy Token** for the bearer token. Paste the token only into the
-   client’s credential field. The client can read and change the open file,
-   including unsaved text. You control Save.
-4. Type or dictate this in the agent’s chat.
+Use the ChatGPT Mac app on the same Mac as Shaker. This walkthrough
+needs macOS 15 or later. You can use Shaker without Xcode or a Shaker account.
 
-   > Read the counter with inspect. Make each tap add three, then run it.
-   > Keep my current count and let me try the button.
+1. Open the disk image, drag **Shaker** to **Applications** and open it.
+   Choose **File → New or Open Swift Package** (⌘O). Name your app and
+   choose a location. Click **Tap me** twice in the preview.
+2. Click **Connect Agent → Allow Editing & Preview**. Local apps running
+   as you can now see and edit this file, including unsaved text.
+   Choose a sample without private information.
+3. In ChatGPT, open **Settings → MCP servers → Add server**. Name it
+   **Shaker** and choose **STDIO**. Use **Copy Command** in Shaker and
+   paste into Command. Paste **Copy Argument** into Arguments. If you see
+   only one command field, add a space and `--mcp` after the command.
+   Choose **Save**, then **Restart**. Type `/mcp` in ChatGPT to check.
+4. In a chat on this Mac, type or dictate the following request.
 
-   Tap once. The count should go from two to five. Preview currently
-   supports a subset of SwiftUI including text and buttons.
-5. Choose **Undo** to restore the code and **FTLS Preview** to run it again.
-   **Save** writes your changes to the package. **Disconnect** revokes
-   access. Remove the server from your client when finished. To uninstall,
-   move Shaker from Applications to the Trash. Your project folder remains.
+   > Use Shaker to make my counter add three per tap. Run the preview,
+   > keep my current count and let me try the button.
 
-The connection works only from the same Mac. Reconnecting gives you a new
-URL and token. Astra and voice input have yet to be verified with this build.
+   Click **Tap me** once. The count should go from two to five.
+   Click **Undo**, then **FTLS Preview**. The next tap should give six.
+5. **Save** writes the Swift file to your project folder. **Disconnect**
+   stops access. To reconnect, allow access in Shaker and restart the
+   server in ChatGPT. To remove it, remove Shaker from ChatGPT’s MCP
+   servers. Moving Shaker to the Trash leaves your project folder intact.
+
+Preview supports a subset of SwiftUI including text and buttons. A scripted
+client exercised the connection on Linux. The ChatGPT app and macOS Dictation
+still need testing together. See [OpenAI’s desktop setup guide](https://learn.chatgpt.com/docs/extend/mcp#configure-in-the-chatgpt-desktop-app).

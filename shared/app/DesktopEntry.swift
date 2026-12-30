@@ -1,4 +1,5 @@
 #if canImport(ShakerPreviewWorker) && (os(macOS) || os(Linux))
+import ShakerMCP
 import ShakerPreviewWorker
 import SwiftUI
 
@@ -7,6 +8,10 @@ import SwiftUI
 @main
 enum ShakerEntry {
     @MainActor static func main() throws {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--mcp"]) {
+            DesktopBridge.serveStandardIO()
+            return
+        }
         if CommandLine.arguments.dropFirst().elementsEqual(["game-worker"]) {
             try runShakerPreviewWorker()
             return

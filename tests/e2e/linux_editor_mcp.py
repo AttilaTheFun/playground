@@ -17,6 +17,7 @@ import time
 import urllib.parse
 
 import linux_editor
+from desktop_stdio import DesktopClient
 
 
 def verify_worker(binary, source):
@@ -34,6 +35,9 @@ def verify_worker(binary, source):
 
 
 def exercise(home, ui, child):
+    command = DesktopClient(child.args[0], home)
+    command.expect_disabled()
+    session = home / ".local/share/ShakerAgent/session"
     source = (Path(__file__).resolve().parents[2] / "shared/sample_sources/Counter.swift").read_text()
     verify_worker(child.args[0], source)
     os.environ["DISPLAY"] = ui.address
@@ -115,6 +119,10 @@ def exercise(home, ui, child):
         rpc("initialize", dict(protocolVersion="2025-11-25"))
         if [t["name"] for t in rpc("tools/list", {})["tools"]] != ["inspect", "replace_source"]:
             raise AssertionError("Editing alone unexpectedly grants execution")
+        if command.start() != ["inspect", "replace_source"]:
+            raise AssertionError("Unexpected tool access from stdio")
+        if session.stat().st_mode & 0o777 != 0o600 or session.parent.stat().st_mode & 0o777 != 0o700:
+            raise AssertionError("Live editing credentials are not private")
         stale = inspect("// savedz")
         ui.click(450, 310)
         ui.type("b")
@@ -148,6 +156,8 @@ def exercise(home, ui, child):
             raise AssertionError("Listener remained open")
 
         closed()
+        if session.exists():
+            raise AssertionError("Credentials left after Disconnect")
         print("Live edits, stale rejection, undo, redo, save and disconnect passed")
         ui.click(800, 215)
         ui.click(603, 282)  # Allow Editing & Preview
@@ -159,6 +169,14 @@ def exercise(home, ui, child):
         rpc("initialize", dict(protocolVersion="2025-11-25"))
         if [t["name"] for t in rpc("tools/list", {})["tools"]] != ["inspect", "replace_source", "run", "tap"]:
             raise AssertionError("Missing shared preview")
+
+        command.expect_revoked()
+        if command.start() != ["inspect", "replace_source", "run", "tap"]:
+            raise AssertionError("Desktop tools missing")
+        # Use the same GUI draft over stdio for the full interaction below.
+        http_rpc = rpc
+        rpc = command.rpc
+        print("STDIO and HTTP see the same draft, old process revoked")
 
         def tool(name, **args):
             result = rpc("tools/call", dict(name=name, arguments=args))
@@ -216,12 +234,18 @@ def exercise(home, ui, child):
             print("30 edit samples in ms (compile, client round trip)", json.dumps(timings))
             for key, samples in zip(["FTLS", "Edit and run"], zip(*timings)):
                 print(f"{key} median {statistics.median(samples):.3f} ms, p95 {sorted(samples)[28]:.3f} ms")
+        if token.encode() in swift.read_bytes() or token in str(command.args):
+            raise AssertionError("Credential leaked")
+        rpc = http_rpc
         swift.write_text("// external change")
         closed()
+        command.expect_revoked()
+        command.expect_disabled()
         if swift.read_text() != "// external change":
             raise AssertionError("External edit lost")
         print("Old token rejected and external checkout change revoked the new session")
     finally:
+        command.close()
         sdl.SDL_Quit()
 
 

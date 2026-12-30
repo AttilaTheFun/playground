@@ -58,6 +58,7 @@ public actor AgentSession {
     ) -> Object {
       [
         "name": name, "description": summary,
+        "annotations": ["readOnlyHint": name == "inspect", "openWorldHint": false],
         "inputSchema": [
           "type": "object", "properties": properties, "additionalProperties": false,
           "required": required,
