@@ -264,6 +264,60 @@ any remaining worker to exit and waits for cleanup. A timeout or worker
 crash discards the child. The host can reconstruct
 the last game from its source and validated state in a new worker.
 
+## Share from a native editor
+
+On Linux, macOS and iOS, native links open [Shaker’s public player](https://attilathefun.github.io/shaker/play/).
+To test a different player, set `SHAKER_PLAYER_URL` in the app’s launch
+environment. The review identifies custom destinations. Only use sites
+you trust with the source. A loopback address works on the same device.
+An invalid override hides the share action. CLI and MCP still require an
+explicit player address.
+
+Open a project and choose **Share Swift**. For a file in a Git checkout,
+save your edits and choose **Share** in the file editor. In a package,
+choose **Share File** on a self-contained source such as Slalom’s
+`Main.swift`. Manifests have no share action. Review the player
+address and the entire saved Swift file. Check for private information,
+including comments and embedded values. Hidden formatting controls appear
+as escapes in the review. **Create Link** compresses the original bytes
+locally and puts them in the URL fragment. No upload or login is required.
+On Linux, use **Next** to review longer files. Create the link on the last page.
+Anyone with the link can read the Swift. No assets, chat, neighboring files
+or current game state go with it.
+
+A change to the file before confirmation requires another review. Later
+edits leave an existing link unchanged. Use **Open in Browser** to test
+the recipient’s first run before sharing. The native share sheet does not
+compile the project. The player supports Slalom and a subset of SwiftUI.
+
+**Copy Link** puts the link on the clipboard. Some messaging apps truncate
+long links. Above 64 KiB of Swift, Shaker offers a project-named file
+instead. On Linux choose a destination folder without an existing copy.
+
+### Verify a native link before release
+
+Publishing 0.69 makes the native apps available and starts the Pages deploy.
+Check the deployment and verify that the live `play/ftls.json` and the new
+Wasm at its hashed URL match the release inventory. If deployment fails,
+rerun the Pages job for that tag. Keep the previous compiler available for
+existing exports. Reload a link opened during the update to get the new player.
+The share sheet works offline and cannot tell which compiler a recipient
+will load. Keep emitting `#swift=` until all supported readers accept a
+versioned link.
+
+Open `tests/e2e/Bonus.swift` as a file in the native app and copy its link.
+Save the clipboard contents to a temporary text file. With Playwright Core
+installed and `CHROMIUM` pointing at Chrome, run the check below against
+the staged site. It routes requests to local files and tests error recovery,
+the same page after a simulated deployment and reload, state after a remix
+and independent runs from both links. Append staged Pages roots from
+0.68.1 or 0.67.1 to repeat the check with those exact releases.
+
+```sh
+bazel build -c opt //tools/shaker_game:pages
+node tests/e2e/native-share.cjs bazel-bin/tools/shaker_game/pages /tmp/bonus-link.txt
+```
+
 ## Make a playable link from a local file
 
 Point the Bazel-built CLI at a trusted deployment of the matching Shaker

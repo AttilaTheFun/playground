@@ -8,21 +8,12 @@ public struct LinkPlayer: Sendable {
   let base: String
 
   public init(_ address: String) throws {
-    guard address.utf8.count <= 2048,
-      address.range(
-        of: #"\Ahttps?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]*)*\z"#,
-        options: .regularExpression) != nil,
-      let parts = URLComponents(string: address), let host = parts.host,
-      !host.hasPrefix("."), !host.hasSuffix("."), !host.contains(".."),
-      (1...65535).contains(parts.port ?? 443),
-      parts.scheme == "https" || host == "127.0.0.1" || host == "localhost",
-      !parts.path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." })
-    else {
+    guard let player = SourcePlayer(address) else {
       throw ToolError(
         "Use a trusted HTTPS player URL or local loopback HTTP URL with a simple path and no credentials, query or fragment."
       )
     }
-    base = address
+    base = player.address
   }
 
   public struct Draft: Encodable, Sendable {

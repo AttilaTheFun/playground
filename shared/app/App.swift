@@ -16,6 +16,9 @@ import Foundation
 import NavigationUI
 import SwiftUI
 import Isomer
+#if canImport(ShakerWorkspace)
+import ShakerWorkspace
+#endif
 
 /// The views a native host injects where the platform has its own: the run
 /// surface (a WasmView on Apple platforms; the run's own window on Linux
@@ -480,6 +483,9 @@ struct ProjectView: View {
     @State private var editedAtLaunch = false
     @State private var compiling = false
     @State private var showEditor = false
+    #if canImport(ShakerSourceLinks)
+    @State private var showSourceLink = false
+    #endif
     @State private var running = false
     @State private var buildFailure: String?
     /// The page the host serves the build at, while the web-run sheet is up.
@@ -538,6 +544,21 @@ struct ProjectView: View {
                     .accessibilityLabel("Edit")
                     .accessibilityIdentifier("edit")
                     .help("Edit App.swift")
+                #if canImport(ShakerSourceLinks)
+                if SourceLinkSheet.player != nil {
+                    Button { showSourceLink = true } label: {
+                        #if os(Linux)
+                        Text("Share")
+                        #else
+                        Image(systemName: "square.and.arrow.up")
+                        #endif
+                    }
+                    .accessibilityLabel("Share Swift")
+                    .accessibilityIdentifier("share-swift")
+                    .help("Share the saved Swift as a link")
+                    .disabled(session.busy)
+                }
+                #endif
                 if ShakerHost.service?.supports("web-run") == true {
                     Button { run(onWeb: true) } label: { Image(systemName: "globe") }
                         .accessibilityLabel("Run on the web")
@@ -558,6 +579,15 @@ struct ProjectView: View {
                     .background(RoundedRectangle(cornerRadius: 14).fill(Color.gray.opacity(0.2)))
             }
         }
+        #if canImport(ShakerSourceLinks)
+        .sheet(isPresented: $showSourceLink) {
+            let id = session.projectID
+            let name = session.store.projects.first { $0.id == id }?.name ?? "Main"
+            SourceLinkSheet(projectName: name, fileName: "App.swift") {
+                try? ProjectCopies.savedSource(id: id, in: ShakerFiles.root)
+            }
+        }
+        #endif
         .sheet(isPresented: $showEditor) {
             ProjectEditorSheet(
                 fileName: "App.swift",

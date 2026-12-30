@@ -2,6 +2,20 @@ import Foundation
 
 /// Native library entries live directly under the library root, one UUID per project.
 public enum ProjectCopies {
+    /// A share may read only the saved App.swift of this library entry.
+    /// Reread it on confirmation, even when the editor is still open.
+    public static func savedSource(id: String, in root: URL) throws -> Data {
+        guard root.isFileURL, UUID(uuidString: id) != nil else { throw ProjectError.unsafeFile }
+        let folder = root.resolvingSymlinksInPath().appendingPathComponent(id, isDirectory: true)
+        let source = folder.appendingPathComponent("App.swift", isDirectory: false)
+        guard source.resolvingSymlinksInPath().path.utf8.elementsEqual(source.path.utf8),
+              try FileManager.default.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType == .typeRegular
+        else { throw ProjectError.unsafeFile }
+        let file = try ProjectFile(opening: source)
+        guard file.file.path.utf8.elementsEqual(source.path.utf8) else { throw ProjectError.unsafeFile }
+        return file.original
+    }
+
     /// Publish the index last. If the app exits between writes, the next launch
     /// can still find the complete Swift file. A failed save can be retried.
     public static func save(_ source: Data, in root: URL, register: (String) throws -> Void) throws -> String {

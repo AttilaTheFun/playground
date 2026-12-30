@@ -42,6 +42,7 @@ swift_library(
     module_name = "ShakerMac",
     tags = ["manual"],
     deps = [
+        "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
         "//apple/host:services",
         "//apple/platform_services_host",

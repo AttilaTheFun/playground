@@ -48,6 +48,28 @@ private func library(_ test: (URL) throws -> Void) throws {
 }
 #endif
 
+@Test func sharingReadsOnlyTheCurrentLibraryEntry() throws {
+    try library { root in
+        let files = FileManager.default
+        let original = Data("// first".utf8)
+        let id = try ProjectCopies.save(original, in: root) { _ in }
+        let folder = root.appendingPathComponent(id)
+        let updated = Data("// second".utf8)
+        let source = folder.appendingPathComponent("App.swift")
+        #expect(try ProjectCopies.savedSource(id: id, in: root) == original)
+        try updated.write(to: source, options: .atomic)
+        #expect(try ProjectCopies.savedSource(id: id, in: root) == updated)
+        #expect(throws: ProjectError.self) { try ProjectCopies.savedSource(id: "../" + id, in: root) }
+        let alias = UUID().uuidString
+        try files.createSymbolicLink(at: root.appendingPathComponent(alias), withDestinationURL: folder)
+        #expect(throws: ProjectError.self) { try ProjectCopies.savedSource(id: alias, in: root) }
+        let other = try ProjectCopies.save(original, in: root) { _ in }
+        try files.removeItem(at: source)
+        try files.createSymbolicLink(at: source, withDestinationURL: root.appendingPathComponent(other + "/App.swift"))
+        #expect(throws: ProjectError.self) { try ProjectCopies.savedSource(id: id, in: root) }
+    }
+}
+
 @Test func discoverOnlyMissingLocalSources() throws {
     try library { root in
         let files = FileManager.default

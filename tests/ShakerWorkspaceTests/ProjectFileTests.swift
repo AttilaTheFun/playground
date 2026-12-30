@@ -17,6 +17,25 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
     try test(root.resolvingSymlinksInPath(), folder.resolvingSymlinksInPath())
 }
 
+@Test func shareRequiresTheSameSavedBytesInTheEditorAndCheckout() throws {
+    try fixture { _, folder in
+        let file = folder.appendingPathComponent("Main.swift")
+        let saved = "// café"
+        let different = "// cafe\u{301}"
+        try Data(saved.utf8).write(to: file)
+        let project = try ProjectFile(opening: file)
+        #expect(project.savedPlayerSource(matching: saved) == Data(saved.utf8))
+        #expect(project.savedPlayerSource(matching: different) == nil)
+        try Data(different.utf8).write(to: file, options: .atomic)
+        #expect(project.savedPlayerSource(matching: saved) == nil)
+        for name in ["Package.swift", "Package@swift-6.0.swift"] {
+            let manifest = folder.appendingPathComponent(name)
+            try Data(saved.utf8).write(to: manifest)
+            #expect(try ProjectFile(opening: manifest).savedPlayerSource(matching: saved) == nil)
+        }
+    }
+}
+
 @Test func repositoryIsNotTheEditRoot() throws {
     try fixture { root, folder in
         let project = try ProjectFile(opening: folder)

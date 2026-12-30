@@ -366,7 +366,13 @@ async function build(reset=false) {
     } catch (e) {
         if (candidate !== player) candidate.close();
         el("build").textContent = ready ? "Previous build retained" : "Build failed";
-        error(e.message,ready && e.canReset && code.value===text);
+        // A new native app can reach a recipient before Pages finishes
+        // updating. Never suggest a reload once someone is editing.
+        const openingLink = !ready && !remix && !pendingFile && !offline && location.hash;
+        const message = openingLink
+            ? e.message.trimEnd()+"\nThis link may need a newer Swift compiler. Reload the page after the player updates."
+            : e.message;
+        error(message,ready && e.canReset && code.value===text);
         editor(true);
     } finally {
         busy = false;

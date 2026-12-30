@@ -30,6 +30,7 @@ swift_binary(
     module_name = "ShakerLinux",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
         "@isomer//linux/libraries/swift_ui",
         "@isomer//linux/libraries/swift_ui:isomer",
