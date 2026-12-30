@@ -11,6 +11,9 @@ struct MCP: AsyncParsableCommand {
   var daemon = false
   @Option(name: .shortAndLong, help: "Loopback port (default 8420).")
   var port: UInt16?
+  @Option(
+    name: .customLong("player-url"), help: "Enable source_link for a trusted Shaker player URL.")
+  var playerURL: String?
 
   mutating func run() async throws {
     guard let executable = Bundle.main.executableURL else {
@@ -22,7 +25,8 @@ struct MCP: AsyncParsableCommand {
       signal(SIGCHLD, SIG_DFL)
     #endif
     let session = try AgentSession(
-      url: URL(fileURLWithPath: path), executable: executable, games: GameWorker.available)
+      url: URL(fileURLWithPath: path), executable: executable, games: GameWorker.available,
+      linkPlayer: try playerURL.map(LinkPlayer.init))
     if daemon {
       #if os(Linux) || os(macOS)
         try await LoopbackMCP(port: port ?? 8420, session: session).serve()

@@ -20,9 +20,16 @@ public actor AgentSession {
 
   private let worker: SceneWorker
   private let player: GamePlayer?
+  private let linkPlayer: LinkPlayer?
+  private let executable: URL
   private var activeRevision: String?
 
-  public init(url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false) throws {
+  public init(
+    url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false,
+    linkPlayer: LinkPlayer? = nil
+  ) throws {
+    self.linkPlayer = linkPlayer
+    self.executable = executable
     let project = try ProjectFile(opening: url)
     self.project = project
     player = games && project.isSwift ? GamePlayer(executable: executable) : nil
@@ -67,6 +74,13 @@ public actor AgentSession {
               "frames": ["type": "integer", "minimum": 0, "maximum": 120] as Object,
               "x": ["type": "number", "minimum": 0, "maximum": 360] as Object,
             ]))
+        if linkPlayer != nil {
+          list.append(
+            tool(
+              "source_link",
+              "Draft a link containing the complete Swift file from the current successful run. No upload. Review the source before sharing.",
+              ["revision": string], ["revision"]))
+        }
         list.append(tool("render", "Return the last good game frame as a PNG."))
       }
       return list
@@ -200,6 +214,18 @@ public actor AgentSession {
         "revision": activeRevision ?? "", "state": frame.state, "marks": frame.marks.count,
         "wasmBytes": frame.wasmBytes, "compileMS": frame.compileMS,
         "reusedFunctions": frame.reusedFunctions,
+      ])
+    }
+    if let linkPlayer, name == "source_link" {
+      guard args["revision"] as? String == revision else { throw ProjectError.conflict }
+      try LinkPlayer.checkGameSource(project.original)
+      guard revision == activeRevision else {
+        throw ToolError("Inspect and run the current source before drafting a link.")
+      }
+      let draft = try linkPlayer.draft(project, executable: executable)
+      return try text([
+        "revision": revision, "url": draft.url, "sourceBytes": draft.sourceBytes,
+        "compressedBytes": draft.compressedBytes, "assets": draft.assets, "notice": draft.notice,
       ])
     }
     if let player, name == "render" {

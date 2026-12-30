@@ -27,7 +27,10 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     ],
     targets: [
-        .target(name: "ShakerMCP", dependencies: ["ShakerAutomation", "ShakerGLTF", "ShakerDocument", "ShakerOffline", "ShakerWorkspace"]),
+        .systemLibrary(name: "CShakerZlib", providers: [.apt(["zlib1g-dev"])]),
+        .target(name: "ShakerSourceLinks", dependencies: ["CShakerZlib"]),
+        .testTarget(name: "ShakerSourceLinksTests", dependencies: ["ShakerSourceLinks"], path: "tests/ShakerSourceLinksTests"),
+        .target(name: "ShakerMCP", dependencies: ["ShakerAutomation", "ShakerGLTF", "ShakerDocument", "ShakerOffline", "ShakerWorkspace", "ShakerSourceLinks"]),
         .testTarget(name: "ShakerMCPTests", dependencies: ["ShakerMCP", "ShakerAutomation"], path: "tests/ShakerMCPTests"),
         .target(name: "ShakerWorkspace"),
         .testTarget(name: "ShakerWorkspaceTests", dependencies: ["ShakerWorkspace"], path: "tests/ShakerWorkspaceTests"),

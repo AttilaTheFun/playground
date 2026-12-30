@@ -219,3 +219,32 @@ At the deadline, Shaker asks the worker to stop. After 100 ms it forces
 any remaining worker to exit and waits for cleanup. A timeout or worker
 crash discards the child. The host can reconstruct
 the last game from its source and validated state in a new worker.
+
+## Make a playable link from a local file
+
+Point the Bazel-built CLI at a trusted deployment of the matching Shaker
+player. For example, if you serve the bundled player on loopback at
+`http://127.0.0.1:8080/play/`, try these commands.
+
+```sh
+shaker link Examples/Slalom --player-url http://127.0.0.1:8080/play/
+shaker mcp Examples/Slalom --player-url http://127.0.0.1:8080/play/
+```
+
+The first command checks a fresh game launch and prints JSON. SwiftUI
+source links are not yet supported by the CLI. The `url` contains
+the entire selected Swift file in gzip format. No upload
+occurs. No assets, sibling files, or game progress are included.
+The recipient starts from the source's initial state. A loopback URL works
+on the machine serving the player. To send a link to another device, supply
+a trusted HTTPS player address accessible there. Avoid links that redirect.
+The page can read the source, as can anyone who gets the URL. Review the file
+before sending a link and keep private links out of logs and public issues.
+
+The second command enables the MCP tool `source_link`. The same option
+works with `shaker -d -p 8420`. Only the person launching the process can
+set the player URL. Inspect the file, review the source, then call `run`
+and `source_link` with the same `revision`. A disk edit invalidates that
+revision. The separate fresh launch check leaves the live preview alone,
+even if the program only works with previously saved state. Ask the
+project owner before sending the link anywhere.

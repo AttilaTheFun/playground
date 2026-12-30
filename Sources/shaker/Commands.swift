@@ -27,7 +27,7 @@ struct Shaker: AsyncParsableCommand {
         commandName: "shaker",
         abstract: "Author, inspect and render a Shaker scene without a window.",
         subcommands: [
-            MCP.self, MCPPreview.self, GameWorker.self, RunGame.self, Project.self, Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
+            MCP.self, MCPPreview.self, GameWorker.self, RunGame.self, Link.self, Project.self, Create.self, ImportModel.self, CatalogCommand.self, Place.self, Restyle.self, Validate.self, Inspect.self,
             EditScene.self, Shoot.self, Simulate.self, Render.self,
             SequenceCommand.self, Export.self, Website.self, GameWebsite.self, Environment.self,
         ])
