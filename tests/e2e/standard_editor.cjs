@@ -45,6 +45,12 @@ async function check() {
     };
     await page.goto(base + "app/" + (disabled ? "?scenes=swift&compiler=swift" : ""));
     await checkEditor();
+    if (process.argv.includes("--project-runs")) {
+      await require("./project_runs.cjs")(page, item, label);
+      assert.deepEqual(errors, []);
+      console.log("Project Run kept code, files, preferences and keychain together after switching and reloading");
+      return;
+    }
     await page.evaluate(require("./project_search.js"), !disabled);
     if (disabled) assert.deepEqual(studioRequests, []);
     else {
