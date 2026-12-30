@@ -370,3 +370,9 @@ swift_test(
     ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
 )
+
+filegroup(
+    name = "starter_sources",
+    srcs = ["Examples/Package.swift"] + glob(["Examples/ReadingRoom/Sources/ReadingRoom/*.swift"]),
+    visibility = ["//shared/app:__pkg__"],
+)

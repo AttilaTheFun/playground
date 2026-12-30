@@ -91,3 +91,40 @@ private func library(_ test: (URL) throws -> Void) throws {
         #expect(ProjectCopies.unindexed(in: root, excluding: [known, lost]).isEmpty)
     }
 }
+
+@Test func exampleEditsAndDeletionSurviveLaunch() throws {
+    try library { root in
+        let package = try #require(try ExampleLibrary.install(in: root) {
+            ["Package.swift": "// example", "Game/Main.swift": "original"]
+        })
+        let game = package.appendingPathComponent("Game/Main.swift")
+        try Data("my edit".utf8).write(to: game)
+        #expect(try ExampleLibrary.install(in: root) { [:] } == package)
+        #expect(try String(contentsOf: game, encoding: .utf8) == "my edit")
+        try ExampleLibrary.delete(in: root)
+        #expect(try ExampleLibrary.install(in: root) { [:] } == nil)
+        #expect(!FileManager.default.fileExists(atPath: package.path))
+    }
+}
+
+@Test func unsafeExamplePathsNeverPublishOrDeleteOutsideThePackage() throws {
+    try library { root in
+        #expect(throws: ProjectError.self) {
+            try ExampleLibrary.install(in: root) { ["Package.swift": "", "../outside.swift": ""] }
+        }
+        let package = try #require(try ExampleLibrary.install(in: root) { ["Package.swift": ""] })
+        try ExampleLibrary.delete(in: root)
+        try FileManager.default.createSymbolicLink(at: package, withDestinationURL: root)
+        #expect(throws: ProjectError.self) { try ExampleLibrary.delete(in: root) }
+        #expect(FileManager.default.fileExists(atPath: root.path))
+    }
+}
+
+@Test func similarlyNamedFoldersAreNotAdopted() throws {
+    try library { root in
+        let package = root.appendingPathComponent("BundledProjects/Examples")
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        #expect(throws: (any Error).self) { try ExampleLibrary.delete(in: root) }
+        #expect(FileManager.default.fileExists(atPath: package.path))
+    }
+}

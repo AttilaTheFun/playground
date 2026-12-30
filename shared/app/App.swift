@@ -74,6 +74,8 @@ public struct ShakerRoot: View {
     @State private var showNewProject = false
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
+    @State private var initialFolder: URL?
+    @State private var deletingExamples = false
     #endif
     @State private var showSettings = false
     // Keep the pending choice across sheet dismissals. Only an edit sends
@@ -148,7 +150,7 @@ public struct ShakerRoot: View {
         .navigationSplitViewStyle(.balanced)
         #if canImport(ShakerWorkspace)
         .sheet(isPresented: $showProjectFile) {
-            ProjectFileSheet(store: store, select: { selection = $0 }) {
+            ProjectFileSheet(store: store, initialFolder: initialFolder, select: { selection = $0 }) {
                 // The host shares its last build between projects.
                 for session in sessions.values { session.buildOK = false }
             }
@@ -298,7 +300,7 @@ public struct ShakerRoot: View {
             #if canImport(ShakerWorkspace)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { showProjectFile = true } label: { Image(systemName: "folder") }
+                    Button { initialFolder = nil; showProjectFile = true } label: { Image(systemName: "folder") }
                         .accessibilityLabel("Open Swift File or Folder")
                         .accessibilityIdentifier("open-project-file")
                         .help("Open Swift File or Folder")
@@ -333,6 +335,33 @@ public struct ShakerRoot: View {
             #endif
             if hasProjects {
                 Section("Projects") {
+                    #if canImport(ShakerWorkspace)
+                    if let examples = store.examples, matchesExamples {
+                        Button {
+                            initialFolder = examples
+                            showProjectFile = true
+                        } label: {
+                            Label("Examples", systemImage: "folder")
+                        }
+                        .accessibilityIdentifier("open-examples")
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", role: .destructive) { deletingExamples = true }
+                        }
+                        .contextMenu {
+                            Button("Delete", role: .destructive) { deletingExamples = true }
+                        }
+                        .confirmationDialog("Delete Examples?", isPresented: $deletingExamples,
+                                            titleVisibility: .visible) {
+                            Button("Delete", role: .destructive) { store.deleteExamples() }
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("This deletes the entire Examples package, including your edits and any files you added. This can't be undone.")
+                        }
+                    }
+                    if let error = store.examplesError {
+                        Text("Examples: " + error).font(.footnote)
+                    }
+                    #endif
                     ForEach(searchedProjects) { project in
                         Label(project.name, systemImage: "folder")
                             .tag(project.id)
@@ -364,7 +393,7 @@ public struct ShakerRoot: View {
             Text("“\(project.name)”, its code and its chat are deleted. This can't be undone.")
         }
         .overlay(alignment: .center) {
-            if hasProjects, store.projects.isEmpty, !offersScenes {
+            if hasProjects, store.projects.isEmpty, !offersScenes, !matchesExamples {
                 ContentUnavailableView {
                     Label("No Projects", systemImage: "folder")
                 } description: {
@@ -373,7 +402,7 @@ public struct ShakerRoot: View {
                     Button("New Project") { showNewProject = true }
                         .accessibilityIdentifier("empty-new-project")
                 }
-            } else if hasProjects, searchedProjects.isEmpty, !search.isEmpty {
+            } else if hasProjects, searchedProjects.isEmpty, !search.isEmpty, !matchesExamples {
                 ContentUnavailableView {
                     Label("No Results", systemImage: "magnifyingglass")
                 } description: {
@@ -387,6 +416,15 @@ public struct ShakerRoot: View {
     private var offersScenes: Bool {
         #if canImport(ShakerStudio)
         true
+        #else
+        false
+        #endif
+    }
+
+    private var matchesExamples: Bool {
+        #if canImport(ShakerWorkspace)
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return store.examples != nil && (query.isEmpty || "Examples".localizedCaseInsensitiveContains(query))
         #else
         false
         #endif

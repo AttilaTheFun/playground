@@ -18,3 +18,17 @@ From the repository root, run `shaker project Examples --product Slalom`
 to inspect the game. To compare the editor’s product filters with SwiftPM,
 run `python3 tests/e2e/package_products.py /path/to/shaker`. This comparison
 executes the checked-in manifest through SwiftPM.
+
+### Examples in the app
+
+On macOS, iOS and Linux, choose **Examples** in Projects to browse the
+installed package. The product menu filters the files for Slalom or
+ReadingRoom. Opening the package does not run its manifest or fetch packages.
+The app copies the Swift files once to `BundledProjects/Examples` in its
+library. The installed manifest uses Shaker 0.68.1 from GitHub so the
+package can leave the checkout. Building it with SwiftPM may need a network
+connection the first time.
+
+Updates leave your files alone. Deleting Examples also deletes any edits
+and extra files inside it. It stays deleted after relaunch. Existing
+standalone projects are separate and keep their own edits.

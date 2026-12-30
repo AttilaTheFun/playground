@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 /// its own storage identity, never the selected path or a Git credential.
 struct ProjectFileSheet: View {
     let store: WebProjectStore
+    var initialFolder: URL? = nil
+    @State private var openedInitialFolder = false
     let select: (String) -> Void
     let invalidateBuilds: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -156,6 +158,10 @@ struct ProjectFileSheet: View {
         #endif
         .runCover(isPresented: $running)
         .task {
+            if let initialFolder, !openedInitialFolder {
+                openedInitialFolder = true
+                open(initialFolder)
+            }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 if !compiling && !running { await refresh() }

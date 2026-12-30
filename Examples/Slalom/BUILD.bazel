@@ -50,3 +50,9 @@ swift_test(
     features = ["swift.enable_v6"],
     deps = ["@isomer//:swift_ui"],
 )
+
+filegroup(
+    name = "starter_sources",
+    srcs = GAME_SOURCES + ["Sources/Slalom/SlalomApp.swift", "Tests/SlalomGameTests/SlalomTests.swift"],
+    visibility = ["//shared/app:__pkg__"],
+)

@@ -16,6 +16,10 @@ def main():
     parser.add_argument("shaker", type=Path)
     shaker = parser.parse_args().shaker.resolve(strict=True)
     package = Path(__file__).resolve().parents[2] / "Examples"
+    compare(shaker, package)
+
+
+def compare(shaker, package):
     with tempfile.TemporaryDirectory() as scratch:
         model = json.loads(subprocess.check_output([
             "swift", "package", "--package-path", package, "--scratch-path", scratch,

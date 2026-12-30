@@ -16,12 +16,12 @@ exports_files(glob(["*.swift"]))
 # shells. Other hosts keep the declarations beside their generated bindings.
 filegroup(
     name = "shell",
-    srcs = glob(["*.swift"], exclude = ["Services.swift"]) + [":template_sources"],
+    srcs = glob(["*.swift"], exclude = ["Services.swift"]) + [":starter_package", ":template_sources"],
 )
 
 filegroup(
     name = "srcs",
-    srcs = glob(["*.swift"]) + [":template_sources"],
+    srcs = glob(["*.swift"]) + [":starter_package", ":template_sources"],
 )
 
 # The templates' sources, compiled into the app: its store makes new
@@ -43,6 +43,35 @@ genrule(
   done
   echo '    ]'
   echo '}'
+} > $@
+""",
+)
+
+# Embed the checkout's actual Swift sources. Installed copies have no parent
+# checkout, and the standalone Slalom package's metadata isn't shipped.
+genrule(
+    name = "starter_package",
+    srcs = ["//:starter_sources", "//Examples/Slalom:starter_sources"],
+    outs = ["StarterPackage.swift"],
+    cmd = """
+{
+    echo '#if canImport(ShakerWorkspace)'
+    echo 'enum StarterPackage {'
+    echo '    static let files: [String: String] = ['
+    for f in $(SRCS); do
+        printf '        "%s": ####\"\"\"\n' "$${f#Examples/}"
+        if [ "$$f" = Examples/Package.swift ]; then
+            sed -e 's|name: "Shaker", path: ".."|url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.68.1"|' \\
+                -e 's|package: "Shaker"|package: "shaker"|g' \\
+                -e 's|exclude: .*|exclude: ["Tests"],|' "$$f"
+        else
+            cat "$$f"
+        fi
+        printf '\n\"\"\"####,\n'
+    done
+    echo '    ]'
+    echo '}'
+    echo '#endif'
 } > $@
 """,
 )
