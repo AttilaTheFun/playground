@@ -43,6 +43,12 @@ package. When you leave, close the window or quit, you can save all the
 changes, discard them or cancel. If another app has edited a file on disk,
 review the conflict before saving.
 
+Control-click an image, sound or other resource and choose **Show in
+Finder**. Browsing these names leaves the active Swift file and your
+agent’s access unchanged. **Only Show Product Files** hides resources.
+If the project has more than 10,000 folders and resources combined, or
+some names are ambiguous, the sidebar falls back to the Swift file list.
+
 Control-click a package and choose **Remove from Sidebar** to forget it.
 The folder stays on disk. If you move a package, **Choose Folder Again…**
 links the same entry to its new location. Some disks lack persistent

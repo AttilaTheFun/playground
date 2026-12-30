@@ -1,5 +1,41 @@
 import Foundation
 
+/// Optional checkout-relative names for an outline. Regular files outside the
+/// Swift index are included regardless of the manifest's resource declarations.
+/// The inventory never opens a resource or interprets its contents.
+public struct PackageInventory: Equatable, Sendable {
+    public enum Omission: Equatable, Sendable {
+        case tooLarge, ambiguousName
+    }
+
+    /// Bound the additional outline independently of the Swift index.
+    public static let entryLimit = 10_000
+    public private(set) var resourcePaths: Set<String> = []
+    public private(set) var directories: Set<String> = []
+    /// On failure expose the Swift index alone. A partial listing would
+    /// depend on enumeration order and could show full folders as empty.
+    public private(set) var omission: Omission?
+
+    fileprivate mutating func record(_ path: String, isDirectory: Bool) {
+        guard omission == nil else { return }
+        if directories.count + resourcePaths.count >= Self.entryLimit {
+            self = Self(omission: .tooLarge)
+        } else if directories.contains(path) || resourcePaths.contains(path) {
+            self = Self(omission: .ambiguousName)
+        } else if isDirectory {
+            directories.insert(path)
+        } else {
+            resourcePaths.insert(path)
+        }
+    }
+
+    fileprivate mutating func checkNames(against paths: Set<String>) {
+        if !directories.isDisjoint(with: paths) || !resourcePaths.isDisjoint(with: paths) {
+            self = Self(omission: .ambiguousName)
+        }
+    }
+}
+
 /// A selection of Swift source files. Reading an index does not run Package.swift,
 /// consult Git configuration, resolve packages, or follow links into another checkout.
 public struct SwiftPackageFolder: Sendable {
@@ -7,6 +43,8 @@ public struct SwiftPackageFolder: Sendable {
     public var root: URL { directory.url }
     private let searchParents: Bool
     public let paths: [String]
+    /// Display only. Selection, editing and product membership use paths alone.
+    public let inventory: PackageInventory?
     public let repository: URL?
     public let summary: PackageSummary?
     public static let unsupportedManifest = "Shaker can’t read this manifest’s declarations. You can still browse and edit the files."
@@ -21,7 +59,11 @@ public struct SwiftPackageFolder: Sendable {
     /// A pull may add, rename or delete sources. Replace the directory listing
     /// only on success. Drafts remain tied to their original paths and revisions.
     public func refreshed() throws -> Self {
-        guard let next = try Self(opening: directory, searchParents: searchParents)
+        try refreshed(includingResources: inventory != nil)
+    }
+
+    public func refreshed(includingResources: Bool) throws -> Self {
+        guard let next = try Self(opening: directory, searchParents: searchParents, includingResources: includingResources)
         else { throw ProjectError.unsafeFile }
         return try adoptingIndex(of: next)
     }
@@ -37,6 +79,7 @@ public struct SwiftPackageFolder: Sendable {
         guard !drafts.isEmpty else { return next }
         let members = Set(next.paths)
         for path in drafts.keys {
+            try Task.checkCancellation()
             if let index = members.firstIndex(of: path) {
                 guard members[index].utf8.elementsEqual(path.utf8) else { throw IndexError.ambiguousName }
             } else {
@@ -99,19 +142,22 @@ public struct SwiftPackageFolder: Sendable {
 
     /// Only an explicitly selected directory grants access to its contents.
     /// Selecting one source file, even a manifest, does not grant sibling access.
-    public init?(opening url: URL) throws {
+    public init?(opening url: URL, includingResources: Bool = false) throws {
+        try Task.checkCancellation()
         guard let directory = try PackageDirectory(opening: url) else { return nil }
-        try self.init(opening: directory, searchParents: true)
+        try self.init(opening: directory, searchParents: true, includingResources: includingResources)
     }
 
     /// A stored grant is specific to the package. Keep discovery of Git
     /// metadata inside that folder, including on later refreshes.
-    public init?(opening directory: PackageDirectory, searchParents: Bool = false) throws {
+    public init?(opening directory: PackageDirectory, searchParents: Bool = false, includingResources: Bool = false) throws {
+        try Task.checkCancellation()
         guard let entry = try directory.manifest() else { return nil }
         let manager = FileManager.default
 
         var pending: [(url: URL, prefix: String, depth: Int)] = [(directory.url, "", 0)]
         var names: Set<String> = []
+        var inventory = includingResources ? PackageInventory() : nil
         var count = 0
         while let folder = pending.popLast() {
             try Task.checkCancellation()
@@ -119,12 +165,20 @@ public struct SwiftPackageFolder: Sendable {
             guard folder.url.resolvingSymlinksInPath().path.utf8.elementsEqual(folder.url.path.utf8) else {
                 throw ProjectError.unsafeFile
             }
-            let children = try manager.contentsOfDirectory(
-                at: folder.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
-            count += children.count
-            guard count <= 50_000 else { throw IndexError.tooManyFiles }
-            for child in children {
+            // Pull one level incrementally so a wide directory can't force an
+            // unbounded array of URLs before the first limit or cancellation check.
+            var failure: (any Error)?
+            guard let children = manager.enumerator(
+                at: folder.url, includingPropertiesForKeys: [],
+                options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants],
+                errorHandler: { _, error in
+                    failure = error
+                    return false
+                }) else { throw ProjectError.unsafeFile }
+            for case let child as URL in children {
                 try Task.checkCancellation()
+                count += 1
+                guard count <= 50_000 else { throw IndexError.tooManyFiles }
                 let name = child.lastPathComponent
                 guard !name.hasPrefix(".") else { continue }
                 let path = folder.prefix + name
@@ -132,23 +186,31 @@ public struct SwiftPackageFolder: Sendable {
                 switch attributes[.type] as? FileAttributeType {
                 case .typeDirectory:
                     guard !name.hasPrefix("bazel-"), !["build", "DerivedData", "node_modules", "Pods", "Carthage"].contains(name) else { continue }
+                    inventory?.record(path, isDirectory: true)
                     // Darwin may enumerate /var/... as /private/var/.... Keep
                     // the selected root spelling for the next link check.
                     let subfolder = folder.url.appendingPathComponent(name, isDirectory: true)
                     pending.append((subfolder, path + "/", folder.depth + 1))
                 case .typeRegular where child.pathExtension.lowercased() == "swift":
                     guard names.insert(path).inserted else { throw IndexError.ambiguousName }
+                case .typeRegular:
+                    inventory?.record(path, isDirectory: false)
                 default: continue
                 }
             }
+            if let failure { throw failure }
         }
         guard names.contains("Package.swift") else { throw ProjectError.unsafeFile }
-        try directory.check()
+        try Task.checkCancellation()
+        inventory?.checkNames(against: names)
         self.directory = directory
+        self.inventory = inventory
         self.searchParents = searchParents
         summary = PackageSummary(source: entry.original)
         paths = ["Package.swift"] + names.filter { $0 != "Package.swift" }.sorted()
         repository = entry.repository(searchParents: searchParents)
+        try Task.checkCancellation()
+        try directory.check()
     }
 
     /// Recheck the path at selection time. A checkout can change under an open picker.

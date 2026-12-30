@@ -221,12 +221,13 @@ struct ProjectFileSheet: View {
         let paths: [String]
         let product: [String]?
         let missing: Set<String>
+        let inventory: PackageInventory?
     }
 
     private var outlineInput: OutlineInput? {
         guard let package else { return nil }
         return OutlineInput(paths: package.paths, product: filterProduct ? productFiles : nil,
-                            missing: package.missingDrafts)
+                            missing: package.missingDrafts, inventory: package.inventory)
     }
 
     private func outline(_ folder: SwiftPackageFolder) -> MacPackageOutline {
@@ -349,14 +350,14 @@ struct ProjectFileSheet: View {
             .task(id: outlineInput) {
                 guard let input = outlineInput else { return }
                 let (all, visible) = await Task.detached(priority: .userInitiated) {
-                    let all = ProjectTreeItem.tree(paths: input.paths)
+                    let all = ProjectTreeItem.tree(paths: input.paths, inventory: input.inventory)
                     if input.product == nil && input.missing.isEmpty { return (all, all) }
                     let paths = input.missing.sorted() + (input.product ?? input.paths)
-                    return (all, ProjectTreeItem.tree(paths: paths))
+                    return (all, ProjectTreeItem.tree(paths: paths, inventory: input.product == nil ? input.inventory : nil))
                 }.value
                 guard !Task.isCancelled, input == outlineInput, host.shelf.editorID == editorOwner else { return }
                 indexedItems = visible
-                host.shelf.cache(all, for: host.tag)
+                host.shelf.cache(all, omission: input.inventory?.omission, for: host.tag)
             }
             .onAppear {
                 host.shelf.editorID = editorOwner
@@ -736,12 +737,14 @@ struct ProjectFileSheet: View {
                 if record.directoryIdentity == nil, let chosen,
                    chosen.url.path.utf8.elementsEqual(record.path.utf8) {
                     try chosen.check()
-                    return try SwiftPackageFolder(opening: chosen)
+                    return try SwiftPackageFolder(opening: chosen, includingResources: true)
                 }
-                return try library.reopen(record, granted: url)
+                return try library.reopen(record, granted: url, includingResources: true)
             }
-            #endif
+            return try SwiftPackageFolder(opening: url, includingResources: true)
+            #else
             return try SwiftPackageFolder(opening: url)
+            #endif
         }
         scan = task
         Task { @MainActor in

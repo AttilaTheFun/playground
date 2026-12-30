@@ -25,6 +25,7 @@ import UniformTypeIdentifiers
     var expanded: Set<String> = []
     private(set) var index: [String: [ProjectTreeItem]] = [:]
     private(set) var indexError: [String: String] = [:]
+    private(set) var omissions: [String: PackageInventory.Omission] = [:]
     var destination: (tag: String, path: String)?
     @ObservationIgnored private var scans: [String: UUID] = [:]
     var error: String?
@@ -86,24 +87,27 @@ import UniformTypeIdentifiers
             let db = library
             Task {
                 let result = await Task.detached(priority: .userInitiated) {
-                    Result { () throws -> [ProjectTreeItem] in
+                    Result { () throws -> ([ProjectTreeItem], PackageInventory.Omission?) in
                         let scoped = url.startAccessingSecurityScopedResource()
                         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                         let folder: SwiftPackageFolder
-                        if let project, let db { folder = try db.reopen(project, granted: url) }
-                        else if let local = try SwiftPackageFolder(opening: url) { folder = local }
+                        if let project, let db { folder = try db.reopen(project, granted: url, includingResources: true) }
+                        else if let local = try SwiftPackageFolder(opening: url, includingResources: true) { folder = local }
                         else { throw ProjectLibrary.Failure.notPackage }
-                        return ProjectTreeItem.tree(paths: folder.paths)
+                        return (ProjectTreeItem.tree(paths: folder.paths, inventory: folder.inventory), folder.inventory?.omission)
                     }
                 }.value
                 guard scans[tag] == token else { return }
-                do { cache(try result.get(), for: tag) }
-                catch { indexError[tag] = error.localizedDescription }
+                do {
+                    let (tree, omission) = try result.get()
+                    cache(tree, omission: omission, for: tag)
+                } catch { indexError[tag] = error.localizedDescription }
             }
         } catch { indexError[tag] = error.localizedDescription }
     }
 
-    func cache(_ tree: [ProjectTreeItem], for tag: String) {
+    func cache(_ tree: [ProjectTreeItem], omission: PackageInventory.Omission?, for tag: String) {
+        omissions[tag] = omission
         scans[tag] = nil
         indexError[tag] = nil
         index[tag] = tree
@@ -112,7 +116,10 @@ import UniformTypeIdentifiers
     func collapse(_ tag: String, keepIndex: Bool = false) {
         expanded.remove(tag)
         scans[tag] = nil
-        if !keepIndex { index[tag] = nil }
+        if !keepIndex {
+            index[tag] = nil
+            omissions[tag] = nil
+        }
         indexError[tag] = nil
     }
 
@@ -233,6 +240,24 @@ import UniformTypeIdentifiers
                 chosenDirectory = nil
             }
             done()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    // A resource row is only a name. Revalidate the grant and the path on
+    // demand. Finder selects the file without giving its contents to a run.
+    func revealResource(_ item: ProjectTreeItem, in tag: String, store: WebProjectStore) {
+        do {
+            guard item.isResource else { return }
+            let folder: URL
+            if let project = projects.first(where: { Self.tag($0) == tag }) {
+                folder = try authorized(project)
+            } else if let local = url(for: tag, store: store) {
+                folder = local
+            } else { throw ProjectLibrary.Failure.missing }
+            let scoped = folder.startAccessingSecurityScopedResource()
+            defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+            guard let directory = try PackageDirectory(opening: folder) else { throw ProjectError.missing }
+            reveal(try directory.location(ofResource: item))
         } catch { self.error = error.localizedDescription }
     }
 

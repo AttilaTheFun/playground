@@ -73,6 +73,21 @@ public struct PackageDirectory: Sendable {
         #endif
     }
 
+    /// A displayed resource can move after indexing. Check the path again
+    /// before handing it to the system's file browser. Never open its data.
+    public func location(ofResource item: ProjectTreeItem) throws -> URL {
+        guard item.isResource, item.children == nil else { throw ProjectError.unsafeFile }
+        try check()
+        let candidate = url.appendingPathComponent(item.path, isDirectory: false)
+        let resolved = candidate.standardizedFileURL.resolvingSymlinksInPath()
+        guard resolved.path.utf8.elementsEqual(candidate.path.utf8),
+              candidate.path.utf8.starts(with: (url.path == "/" ? "/" : url.path + "/").utf8),
+              try FileManager.default.attributesOfItem(atPath: candidate.path)[.type] as? FileAttributeType == .typeRegular
+        else { throw ProjectError.unsafeFile }
+        try check()
+        return candidate
+    }
+
     /// Read only the regular UTF-8 manifest. Swift declarations are indexed
     /// separately and manifest code is never evaluated.
     public func manifest() throws -> ProjectFile? {

@@ -26,12 +26,34 @@ private struct MacSourceRow: View {
     let item: ProjectTreeItem
     let tag: String
     let open: MacPackageOutline?
+    let reveal: (ProjectTreeItem) -> Void
+
+    private var symbol: String {
+        switch (item.name as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg", "png", "webp", "heic", "svg": "photo"
+        case "mp3", "wav", "aif", "aiff", "m4a", "mid", "midi": "waveform"
+        case "mp4", "mov", "webm": "film"
+        case "obj", "usdz", "glb", "stl": "cube"
+        case "json", "plist", "md", "txt": "doc.text"
+        default: "doc"
+        }
+    }
 
     var body: some View {
         if item.children != nil {
             Label(item.name, systemImage: "folder")
                 .lineLimit(1).help(item.path)
                 .tag(SidebarRow.directory(tag, item.path))
+        } else if item.isResource {
+            Label(item.name, systemImage: symbol)
+                .lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(.secondary)
+                .help(item.path)
+                .accessibilityIdentifier("resource-" + item.path)
+                .selectionDisabled()
+                .contextMenu {
+                    Button("Show in Finder") { reveal(item) }
+                }
         } else {
             HStack {
                 Label(item.name, systemImage: item.name == "Package.swift" ? "shippingbox" : "swift")
@@ -62,22 +84,23 @@ private struct MacSourceBranches: View {
     let tag: String
     let open: MacPackageOutline?
     let searching: Bool
+    let reveal: (ProjectTreeItem) -> Void
 
     var body: some View {
         ForEach(items) { item in
             if let children = item.children,
                searching || open?.revealed?.hasPrefix(item.path + "/") == true {
                 RevealedDirectory {
-                    MacSourceBranches(items: children, tag: tag, open: open, searching: searching)
+                    MacSourceBranches(items: children, tag: tag, open: open, searching: searching, reveal: reveal)
                 } label: {
-                    MacSourceRow(item: item, tag: tag, open: open)
+                    MacSourceRow(item: item, tag: tag, open: open, reveal: reveal)
                 }
             } else if item.children != nil {
                 OutlineGroup(item, children: \.children) { node in
-                    MacSourceRow(item: node, tag: tag, open: open)
+                    MacSourceRow(item: node, tag: tag, open: open, reveal: reveal)
                 }
             } else {
-                MacSourceRow(item: item, tag: tag, open: open)
+                MacSourceRow(item: item, tag: tag, open: open, reveal: reveal)
             }
         }
     }
@@ -178,24 +201,29 @@ struct MacProjectList: View {
         if selection == id { shelf.proceed(action) } else { action() }
     }
 
-    private func filtered(_ items: [ProjectTreeItem]) -> [ProjectTreeItem] {
-        func paths(_ items: [ProjectTreeItem]) -> [String] {
-            items.flatMap { item in item.children.map(paths) ?? [item.path] }
+    private func resourceNotice(_ reason: PackageInventory.Omission) -> String {
+        switch reason {
+        case .tooLarge: "Showing Swift files only. This project has too many other items to list."
+        case .ambiguousName: "Showing Swift files only. Some resource names look identical."
         }
-        return ProjectTreeItem.tree(paths: paths(items), filter: query)
     }
 
     @ViewBuilder private func package(_ tag: String, _ title: String, _ symbol: String) -> some View {
         let active = selection == tag ? outline : nil
         let items = active?.items ?? shelf.index[tag]
         let byTitle = matches(title)
-        let nodes = byTitle ? items : items.map(filtered)
+        let nodes = byTitle ? items : items.map { ProjectTreeItem.filtered($0, filter: query) }
         if byTitle || nodes?.isEmpty == false {
             DisclosureGroup(isExpanded: expansion(tag, package: true)) {
                 if let message = shelf.indexError[tag], active == nil {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                 } else if let nodes {
-                    MacSourceBranches(items: nodes, tag: tag, open: active, searching: !byTitle)
+                    if query.isEmpty, let omission = shelf.omissions[tag] {
+                        Text(resourceNotice(omission)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    MacSourceBranches(items: nodes, tag: tag, open: active, searching: !byTitle) { item in
+                        shelf.revealResource(item, in: tag, store: store)
+                    }
                 } else {
                     ProgressView().controlSize(.small)
                 }
