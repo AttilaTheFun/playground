@@ -8,7 +8,8 @@ struct ToolError: Error, CustomStringConvertible {
   init(_ message: String) { description = message }
 }
 
-/// One session owns one entry. Tool arguments never supply filesystem paths.
+/// One session owns one entry or follows a foreground desktop editor.
+/// Tool arguments never supply filesystem paths.
 /// The opaque revision identifies exactly the bytes the caller last read.
 public actor AgentSession {
   public static let maxRequest = 1024 * 1024
@@ -17,6 +18,7 @@ public actor AgentSession {
   private var project: ProjectFile?
   private let editor: EditorConnection?
   private let editorScreen: EditorScreen?
+  private let desktop: DesktopEditorEndpoint?
   private var revision = UUID().uuidString
   private var initialized = false
 
@@ -33,6 +35,7 @@ public actor AgentSession {
   ) throws {
     self.editor = nil
     editorScreen = nil
+    desktop = nil
     self.linkPlayer = linkPlayer
     self.executable = executable
     let project = try ProjectFile(opening: url)
@@ -46,6 +49,19 @@ public actor AgentSession {
   public init(editor: EditorConnection, screen: EditorScreen? = nil) {
     self.editor = editor
     editorScreen = screen
+    desktop = nil
+    worker = nil
+    executable = nil
+    player = nil
+    linkPlayer = nil
+  }
+
+  /// The user chooses the tool set when enabling this listener. Switching
+  /// the foreground document never requires a second MCP handshake.
+  public init(desktop: DesktopEditorEndpoint) {
+    self.desktop = desktop
+    editor = nil
+    editorScreen = nil
     worker = nil
     executable = nil
     player = nil
@@ -66,26 +82,27 @@ public actor AgentSession {
       ]
     }
     let string = ["type": "string"]
-    let swift = editor != nil || project?.isSwift == true
+    let live = editor != nil || desktop != nil
+    let swift = live || project?.isSwift == true
     let read = tool(
-      "inspect", editor == nil ? "Get current revision and Swift source or scene state."
+      "inspect", !live ? "Get current revision and Swift source or scene state."
         : "Read the current draft and preview. Pass nextCursor as cursor for more source.",
-      editor != nil ? ["cursor": string] : (swift ? [:] : ["path": string]))
+      live ? ["cursor": string] : (swift ? [:] : ["path": string]))
     if swift {
       var list = [
         read,
         tool(
           "replace_source",
-          editor == nil ? "Save UTF-8 Swift source without running it."
+          !live ? "Save UTF-8 Swift source without running it."
             : "Replace one unique literal match with source, or omit match for a whole small file. One undoable edit. Returns a fresh revision for run.",
-          editor == nil ? ["revision": string, "source": string]
+          !live ? ["revision": string, "source": string]
             : ["revision": string, "source": string, "match": string], ["revision", "source"]),
       ]
-      if player != nil || editorScreen != nil {
+      if player != nil || editorScreen != nil || desktop?.preview == true {
         list.append(
           tool(
             "run",
-            editor == nil ? "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview."
+            !live ? "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview."
               : "Run the inspected SwiftUI draft in the shared FTLS preview. Preserve state unless reset.",
             ["revision": string, "reset": ["type": "boolean"]], ["revision"]))
         list.append(
@@ -232,6 +249,74 @@ public actor AgentSession {
     return result
   }
 
+  // Scope every continuation to the attachment, even when the user
+  // returns to an unchanged draft with the same underlying revision.
+  private func editorCall(
+    _ name: String, _ args: Object, editor: EditorConnection, screen: EditorScreen?,
+    prefix: String, reset: Bool
+  ) async throws -> Object {
+    func local(_ key: String) throws -> String? {
+      guard let value = args[key] as? String else { return nil }
+      guard value.hasPrefix(prefix) else { throw EditorConnection.Failure.stale }
+      return String(value.dropFirst(prefix.count))
+    }
+    func fields(_ preview: EditorScreen.Preview) throws -> Object {
+      guard var value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(preview)) as? Object
+      else { throw ToolError("Invalid preview.") }
+      value["revision"] = prefix + preview.revision
+      value["preview"] = prefix + preview.preview
+      return value
+    }
+    if name == "inspect" {
+      let cursor = try local("cursor")
+      let draft: EditorConnection.Snapshot
+      let active: EditorScreen.Preview?
+      if let screen {
+        (draft, active) = try await screen.inspect(editor)
+      } else {
+        draft = try await editor.inspect()
+        active = nil
+      }
+      var info = try sourcePage(draft, cursor: cursor)
+      info["revision"] = prefix + draft.revision
+      if let next = info["nextCursor"] as? String { info["nextCursor"] = prefix + next }
+      if let active, cursor == nil { info["active"] = try fields(active) }
+      return info
+    }
+    if name == "run" || name == "tap" {
+      guard let screen else { throw ToolError("Preview is unavailable for the active document.") }
+      if name == "run", let base = try local("revision") {
+        return try fields(await screen.run(editor, revision: base, reset: reset))
+      }
+      if name == "tap", let preview = try local("preview"), let id = args["id"] as? String {
+        return try fields(await screen.tap(editor, preview: preview, id: id))
+      }
+    }
+    guard name == "replace_source", let source = args["source"] as? String,
+          let base = try local("revision") else { throw ToolError("Unknown editor operation.") }
+    let draft = try await editor.inspect()
+    guard draft.revision == base else { throw EditorConnection.Failure.stale }
+    // A full replacement of a partial inspect result could discard the
+    // unseen suffix. Match bytes exactly, including normalization and CRLF.
+    let replacement: String
+    if let match = args["match"] as? String {
+      let needle = Data(match.utf8)
+      var bytes = Data(draft.source.utf8)
+      guard !needle.isEmpty, let range = bytes.range(of: needle),
+            bytes.range(of: needle, in: (range.lowerBound + 1)..<bytes.endIndex) == nil
+      else { throw ToolError("Match must occur exactly once. Include more context.") }
+      bytes.replaceSubrange(range, with: source.utf8)
+      replacement = String(decoding: bytes, as: UTF8.self)
+    } else {
+      guard draft.source.utf8.count <= Self.pageBytes else {
+        throw ToolError("Large file. Supply a unique match and its replacement source.")
+      }
+      replacement = source
+    }
+    let view = try await editor.replace(replacement, revision: base)
+    return ["file": view.file, "revision": prefix + view.revision]
+  }
+
   private func call(_ name: String, _ args: Object) async throws -> Object {
     func text(_ object: Object) throws -> Object {
       let data = try JSONSerialization.data(withJSONObject: object)
@@ -246,55 +331,24 @@ public actor AgentSession {
       else { throw ToolError("Expected a boolean reset option.") }
       return options.reset ?? false
     }
+    if let desktop {
+      let attachment = try await desktop.capture()
+      let result: Object
+      do {
+        result = try text(await editorCall(
+          name, args, editor: attachment.editor, screen: attachment.screen,
+          prefix: attachment.id.uuidString + ".", reset: name == "run" && resetOption()))
+      } catch {
+        // Retired workers must not leak a late diagnostic to another editor.
+        try await desktop.check(attachment.id)
+        throw error
+      }
+      try await desktop.check(attachment.id)
+      return result
+    }
     if let editor {
-      if let editorScreen {
-        func fields(_ preview: EditorScreen.Preview) throws -> Object {
-          guard let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(preview)) as? Object
-          else { throw ToolError("Invalid preview.") }
-          return value
-        }
-        if name == "inspect" {
-          let (view, active) = try await editorScreen.inspect(editor)
-          var info = try sourcePage(view, cursor: args["cursor"] as? String)
-          if let active, args["cursor"] == nil { info["active"] = try fields(active) }
-          return try text(info)
-        }
-        if name == "run", let base = args["revision"] as? String {
-          let updated = try await editorScreen.run(editor, revision: base, reset: resetOption())
-          return try text(fields(updated))
-        }
-        if name == "tap", let preview = args["preview"] as? String, let id = args["id"] as? String {
-          let updated = try await editorScreen.tap(editor, preview: preview, id: id)
-          return try text(fields(updated))
-        }
-      }
-      if name == "inspect" {
-        let view = try await editor.inspect()
-        return try text(sourcePage(view, cursor: args["cursor"] as? String))
-      }
-      guard name == "replace_source", let source = args["source"] as? String,
-            let base = args["revision"] as? String else { throw ToolError("Unknown editor operation.") }
-      let draft = try await editor.inspect()
-      guard draft.revision == base else { throw EditorConnection.Failure.stale }
-      // A full replacement of a partial inspect result could discard the
-      // unseen suffix. Match bytes exactly, including normalization and CRLF.
-      let replacement: String
-      if let match = args["match"] as? String {
-        let needle = Data(match.utf8)
-        var bytes = Data(draft.source.utf8)
-        guard !needle.isEmpty, let range = bytes.range(of: needle),
-              bytes.range(of: needle, in: (range.lowerBound + 1)..<bytes.endIndex) == nil
-        else { throw ToolError("Match must occur exactly once. Include more context.") }
-        bytes.replaceSubrange(range, with: source.utf8)
-        replacement = String(decoding: bytes, as: UTF8.self)
-      } else {
-        guard draft.source.utf8.count <= Self.pageBytes else {
-          throw ToolError("Large file. Supply a unique match and its replacement source.")
-        }
-        replacement = source
-      }
-      let view = try await editor.replace(replacement, revision: base)
-      return try text(["file": view.file, "revision": view.revision])
+      return try text(await editorCall(name, args, editor: editor, screen: editorScreen,
+                                       prefix: "", reset: name == "run" && resetOption()))
     }
     guard var project, let executable, let worker else { throw ToolError("Missing project.") }
     if try project.refresh() {

@@ -2,7 +2,24 @@
 # Each test launches this immutable executable via a private symlink.
 # Its inputs and PID belong to that link, never to the checkout.
 set -eu
-[ -L "$0" ] && [ -f "$0.reply" ] || exit 1
+[ -L "$0" ] || exit 1
+if [ "$1" = game-worker ] && [ -x "$0.worker" ]; then
+    # Keep a real worker warm. Hold only the explicitly marked reply until
+    # the test switches documents. Bound the wait if the test is interrupted.
+    "$0.worker" "$@" | while IFS= read -r reply; do
+        if [ -f "$0.wait" ]; then
+            : > "$0.held"
+            attempts=0
+            while [ -f "$0.wait" ] && [ "$attempts" -lt 300 ]; do
+                /bin/sleep 0.01
+                attempts=$((attempts + 1))
+            done
+        fi
+        printf '%s\n' "$reply"
+    done
+    exit 0
+fi
+[ -f "$0.reply" ] || exit 1
 if [ "$1" = game-worker ]; then
     IFS= read -r request
     if [ -f "$0.pid" ]; then

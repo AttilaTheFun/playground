@@ -22,7 +22,7 @@ private actor ScreenWorker {
 
   public private(set) var current: Preview?
   private var installed = ""
-  private var busy = false
+  public private(set) var busy = false
   private let worker: ScreenWorker
   private let changed: @MainActor (Preview) -> Void
 
