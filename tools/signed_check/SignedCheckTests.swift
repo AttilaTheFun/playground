@@ -139,3 +139,40 @@ func assessBothCopies(_ artifact: Artifact) throws {
     try StandardIO.connected(connected, source: "guest")
     #expect(throws: Failure.self) { try StandardIO.connected(connected, source: "other") }
 }
+
+@Test func requireAccessibility() throws {
+    #expect(try Juicebox.accessible(trusted: true, required: true))
+    #expect(try Juicebox.accessible(trusted: true, required: false))
+    #expect(try !Juicebox.accessible(trusted: false, required: false))
+    #expect(throws: Failure.self) { try Juicebox.accessible(trusted: false, required: true) }
+}
+
+@Test func editorGrantAndRefusalChecks() throws {
+    typealias Call = StandardIO.Call
+    let calls = [Call("run", ["revision": "a"], .unavailable),
+                 Call("replace_source", ["revision": "stale", "source": "x"], .rejected)]
+    let packets = try StandardIO.input(calls).split(separator: 10).map {
+        try #require(JSONSerialization.jsonObject(with: Data($0)) as? StandardIO.Object)
+    }
+    #expect(packets.compactMap { $0["id"] as? Int } == [1, 2, 3, 4, 5])
+    let transcript = #"""
+        {"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"shaker"}}}
+        {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"inspect","annotations":{"readOnlyHint":true}},{"name":"replace_source","annotations":{"readOnlyHint":false}}]}}
+        {"jsonrpc":"2.0","id":3,"result":{"content":[{"text":"{\"source\":\"guest\",\"revision\":\"a\"}"}]}}
+        {"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"Unknown tool or invalid arguments"}}
+        {"jsonrpc":"2.0","id":5,"result":{"isError":true,"content":[{"text":"The draft changed."}]}}
+        """#
+    func check(_ body: String, preview: Bool = false) throws {
+        try StandardIO.connected(Result(status: 0, output: body, errors: ""), source: "guest",
+                                 preview: preview, calls: calls)
+    }
+    try check(transcript)
+    #expect(throws: Failure.self) { try check(transcript, preview: true) }
+    for (before, after) in [
+        ("-32602", "-32601"), (#""id":4"#, #""id":5"#),
+        (#""isError":true"#, #""isError":false"#), (#""readOnlyHint":false"#, #""readOnlyHint":true"#),
+        (#"\"source\":"#, #"\"active\":{},\"source\":"#),
+    ] {
+        #expect(throws: Failure.self) { try check(transcript.replacingOccurrences(of: before, with: after)) }
+    }
+}

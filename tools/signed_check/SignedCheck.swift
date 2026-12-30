@@ -8,6 +8,8 @@ struct SignedCheck: ParsableCommand {
 
     @Flag(help: "On Linux, verify juicebox has ended.") var ended = false
     @Flag(help: "Exercise the editor before signing.") var preflight = false
+    @Flag(name: .customLong("require-ax"), help: "Fail if Juicebox cannot drive the app through Accessibility.")
+    var requireAX = false
     @Option(help: "The Shaker Mac zip.") var zip: String?
     @Option(help: "The signed disk image.") var image: String?
     @Option(help: "The expected release version.") var version: String?
@@ -34,9 +36,9 @@ struct SignedCheck: ParsableCommand {
             try check.judge(app: app, image: URL(fileURLWithPath: image))
         }
         let editor = Editor(binary: try Artifact.executable(in: app, version: version), work: work)
-        try editor.run(template: String(contentsOfFile: fixture, encoding: .utf8), signed: !preflight)
+        try editor.run(template: String(contentsOfFile: fixture, encoding: .utf8), signed: !preflight, requireAX: requireAX)
         #elseif os(Linux)
-        guard ended, !preflight, zip == nil, image == nil, version == nil, fixture == nil else {
+        guard ended, !preflight, !requireAX, zip == nil, image == nil, version == nil, fixture == nil else {
             throw ValidationError("Run the app check in juicebox. Linux accepts only --ended.")
         }
         try Juicebox.ended()

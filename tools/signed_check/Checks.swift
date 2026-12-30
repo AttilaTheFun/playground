@@ -10,6 +10,11 @@ func say(_ message: String) {
 }
 
 enum Juicebox {
+    static func accessible(trusted: Bool, required: Bool) throws -> Bool {
+        guard trusted || !required else { throw Failure("Juicebox did not grant Accessibility to signed-check (--require-ax)") }
+        return trusted
+    }
+
     static func require(macOS: Bool, marker: Bool, environment: [String: String]) throws {
         guard macOS, marker else {
             throw Failure("Only in juicebox. This check starts and stops the editor and writes test projects.")
