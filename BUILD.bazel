@@ -203,6 +203,36 @@ swift_test(
     deps = [":ShakerWorkspace"],
 )
 
+cc_library(
+    name = "CShakerDirectoryIdentity",
+    hdrs = ["Sources/CShakerDirectoryIdentity/include/CShakerDirectoryIdentity.h"],
+    aspect_hints = [":directory_identity_swift"],
+)
+
+swift_interop_hint(
+    name = "directory_identity_swift",
+    module_name = "CShakerDirectoryIdentity",
+)
+
+swift_library(
+    name = "ShakerProjectLibrary",
+    srcs = glob(["Sources/ShakerProjectLibrary/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerProjectLibrary",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerWorkspace", "@swiftpkg_swift_sql//:SwiftSQL"] + select({
+        "@platforms//os:linux": [":CShakerDirectoryIdentity"],
+        "//conditions:default": [],
+    }),
+)
+
+swift_test(
+    name = "ShakerProjectLibraryTests",
+    srcs = glob(["tests/ShakerProjectLibraryTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerProjectLibrary", ":ShakerWorkspace", "@swiftpkg_swift_sql//:SwiftSQL"],
+)
+
 swift_library(
     name = "ShakerMCP",
     srcs = glob(["Sources/ShakerMCP/*.swift"]),
