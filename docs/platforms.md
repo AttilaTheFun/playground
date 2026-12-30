@@ -5,14 +5,14 @@ on the iPhone and the Mac and against Isomer's elsewhere. What a platform
 does differently belongs to its host (`ShakerHostService`, the views in
 `ShakerSurfaces`), so the shell itself has as few `#if`s as possible:
 the Mac gets what the iPhone has (the engines, Run on the web, the
-highlighted editor, OpenRouter sign-in) because both run the same Apple host
+highlighted editor) because both run the same Apple host
 (`apple/host`), and the shell picks the host's views with no `#if`.
 
 This file lists every conditional left in Shaker's own Swift (the
 templates in `shared/sample_sources` aside: they are isomer's examples'),
 and why it stays. It describes the tree with shaker#57 and the pull
 requests that unified the Mac with the iPhone merged (the Mac's engines and
-Run on the web, its highlighted editor, its sign-in, its polish pass). When
+Run on the web, its highlighted editor, its polish pass). When
 you add one, add it here; when one can go, take it out of both.
 
 ## The shell (shared/app)
@@ -24,7 +24,7 @@ or between Apple's SwiftUI and Isomer's:
 | --- | --- | --- |
 | `App.swift`, `ProjectFileSheet.swift` | `canImport(ShakerWorkspace)` | Linux opens an absolute path. Apple platforms use the system file importer and security-scoped access. Both use the same file revision checks. |
 | `ProjectFileSheet.swift`, `Actions.swift`, `ShakerApp.swift` | macOS | File → New or Open Swift Package opens the three-column editor and inspector. The Apple folder picker can create a package on macOS and iOS. |
-| `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker and offer an opt-in loopback MCP session scoped to the open file. The Mac shows the preview beside the source. Linux shows it above the editor. |
+| `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker. The editor offers an opt-in loopback MCP connection to the open Swift file. The Mac shows the preview beside the source. Linux shows it above the editor. |
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | `canImport(ShakerSourceLinks)` | iOS, macOS and Linux can share a reviewed Swift file. Apple platforms offer the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Read-only Swift on Linux uses pages | Measuring thousands of lines in one Text can block input. Page boundaries preserve UTF-8, and the link or file contains all the saved bytes. |
 | `App.swift`, the sidebar's toolbar | the Settings gear `#if !os(macOS)` | the Mac has Settings in its Settings scene (⌘,), the place a Mac app's are; elsewhere the gear at the top leading edge, as Visor and Shireworks have it |
@@ -47,8 +47,6 @@ AppKit, kept to the few lines that touch them:
 | --- | --- | --- |
 | `CodeEditor.swift` | `UIViewRepresentable` over a `UITextView`, with the coding-keyboard accessory row, on the iPhone; `NSViewRepresentable` over an `NSTextView` in an `NSScrollView` on the Mac | UIKit's and AppKit's text views; the highlighting, the syntax check, its underlines and the indentation on Return are one coordinator. The accessory row is the iPhone's alone: a Mac has its keyboard |
 | `WebViewEngine.swift` | where the web view out of sight lives: in the key `UIWindow` (or a window of its own, for the benchmark of each placement) on the iPhone, in the key `NSWindow` on the Mac | UIKit's windows and AppKit's |
-| `AppleHost.swift`, OpenRouter's sign-in | the presentation anchor: the key `UIWindow` or `NSWindow` | `ASPresentationAnchor` is one or the other |
-| `AppleHost.swift`, imports | UIKit on the iPhone, AppKit on the Mac | the anchor's and the web view's types |
 | `ShakeRelay.swift` | each shake posted to all three listeners (Isomer's `.onShake`, the run's device motion, Shireworks' kit's shake to report) on the iPhone; nothing on the Mac | each of the three overrides UIWindow's `motionEnded`, and only one override is in place, so the others' notifications are posted from it. A Mac has nothing to shake. It can go once isomer and the kit share one override |
 | `ShakerApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
 

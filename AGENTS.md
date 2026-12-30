@@ -20,7 +20,7 @@ The shell is `shared/app` (App.swift: the projects in a sidebar and the
 project open, Visor's two-column shape; a phone opens on the sidebar),
 compiled against Apple's SwiftUI on iOS and macOS and Isomer's elsewhere.
 What is platform-bound is the host's: `ShakerHostService`
-(shared/app/Services.swift: compiling, running a build, the chat's network,
+(shared/app/Services.swift: compiling, running a build,
 the renderer choice, the capabilities: "projects" where it compiles) and
 `ShakerSurfaces` (the run surface, the code editor).
 
@@ -31,7 +31,7 @@ of SwiftUI. Other platforms still compile `//shared/app:srcs` as a unit.
 
 | Platform | App | Host | A build runs in |
 | --- | --- | --- | --- |
-| iOS | `apple/shaker_ios_application` | `apple/host` (AppleHost: the embedded compiler, the web-run site, OpenRouter sign-in) | WasmView on WasmKit, SwiftUI or Metal |
+| iOS | `apple/shaker_ios_application` | `apple/host` (AppleHost: the embedded compiler, the web-run site) | WasmView on WasmKit, SwiftUI or Metal |
 | macOS | `apple/shaker_macos_application` | `apple/host` (AppleHost: the compiler it carries, run as processes, the web-run site) | WasmView on WasmKit or a web view (a sheet) |
 | Android | `android/shaker_android_application` | Kotlin (ShakerServices.kt) | RunActivity (a process of its own), WasmView on WasmKit |
 | Web | `web/shaker_web_application` | index.html | the page's runner (hot_runner.js, run_services.js), the browser's engine |

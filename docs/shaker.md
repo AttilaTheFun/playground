@@ -1,11 +1,8 @@
 # Shaker — compile-and-run Swift, inside an app
 
-`apple/shaker_ios_application` is an agent-driven shaker:
-describe an app in a chat, a coding agent (any tool-capable model via OpenRouter, or Claude through the
-Anthropic API) writes the SwiftUI, and the app compiles it **with the real
-Swift compiler, on the device**, into a `iso_hot` wasm feature reactor,
-feeds compiler errors back to the agent until the build is clean, and runs
-the result two ways:
+Shaker compiles SwiftUI on the device and runs it with Isomer. You can
+write code yourself or [connect a local desktop agent](mac-agent.md).
+The iOS app supports two ways to run a project.
 
 - **Play (native)** — a full-screen modal: the reactor loads in-process
   under `WasmView` and renders with the REAL SwiftUI renderer
@@ -20,118 +17,8 @@ the result two ways:
   APIs): WebKit's own WebAssembly engine runs the reactor and the tree
   mounts as real DOM.
 
-The composer's pills open the **Model** and **Effort** sheets. The model
-picker shows the selected model in its own section, then the provider's
-catalog: searchable, and (OpenRouter lists hundreds) sortable by most used
-for coding (OpenRouter's `?category=programming` ranking — the only
-popularity signal its API exposes), coding-arena score (its design-arena
-benchmarks), newest, name, price or context, with show-only filters for
-popular-for-coding, tool use, image input, free, and a provider. The Effort
-sheet offers the efforts the selected model accepts (some add xhigh/max).
-Both lists are cached on disk and refreshed in the background.
-
-The chat also takes **images**: the photo button beside the composer attaches
-mocks or screenshots (JPEG, ≤1280px) that go to the model as image content
-(OpenRouter `image_url` parts; Anthropic `image` blocks). The agent can check
-its own work with three tools beyond the file/build ones — `run` (launches
-the build **offscreen** and waits for it to load), `screenshot` (captures
-that run and returns it as an image; Anthropic gets it inside the tool
-result, chat-completions models in a follow-up user turn), `logs` (the
-run's status, guest `print()` output and load errors, from `RunMonitor`),
-and `close_run`. The system prompt tells it to run → screenshot → compare
-with the request or mock → fix → repeat, then close.
-
-**Offscreen runs** (`HeadlessRun.swift`): the agent's build runs in a
-screen-sized `UIWindow` behind the app's own (`windowLevel = normal - 1`,
-touches disabled), so the user keeps the chat and can play their own copy
-full screen at the same time — two WasmView runtimes, each with its own
-`WasmViewModel` and dependency table. `drawHierarchy` renders the covered
-window for the screenshot (no status bar in it). Only the agent's run feeds
-`RunMonitor` (`ServicedWasmView(monitored: true)`); the user's runs just log.
-The presenter owns the engine: `HeadlessRun` / `PlayFullScreen` create the
-`WasmViewModel` (`WasmViewModel.shaker()`, engine injected from the
-registry) and hand it to `ServicedWasmView`, so leaving a run is
-`model.shutdown(timeout: 1)` — graceful (the build's view tasks unwind,
-`iso_hot_shutdown` + job drain) and forced after one second — before the
-window or cover goes away; `close_run` reports a forced shutdown to the
-agent. Footprint lines (`[shaker] footprint …`, phys_footprint) bracket
-each run for memory measurements. See docs/wasm_view_architecture.md
-"Lifecycle".
-
-**Run snapshots** (`ProjectStore.snapshotForRun`): every build — the play
-button's and the agent's `build` tool, both through `ProjectBuilder` —
-first copies the sources into a fresh directory under `tmp/runs/<project>/`
-and compiles from the copy, writing the wasm beside it. A write landing
-mid-compile (the agent's while the user plays, or the user's edit while the
-agent builds) is picked up by the next build instead of tearing this one,
-and `buildIsCurrent` stays false when the source changed during the
-compile. Snapshots are pruned at launch.
-
-**Crash attribution** (`CrashRecorder.swift`): every run leaves a marker
-(`Documents/active_runs/<id>.json`: project, agent-or-user, start time)
-and streams its status + guest log to a file beside it, removed when the
-run's view disappears. A marker left behind means the process died with
-that run up; the next launch turns it into a crash record under the
-project's `crashes/` (owner, log tail), notes it in that project's
-transcript (a red "crash" row — sent to the model as a user-turn note, like
-imports), and subscribes to MetricKit so the OS diagnostic (signal,
-exception, call-stack JSON), delivered on that next launch, attaches to
-the record. The `crash_report` tool returns the project's latest record;
-the prompt tells the agent to call it when the user says "it crashed".
-
-**Driving the run** (`HeadlessRun` + five tools): the offscreen run is a
-live WasmView, and the host talks to the guest over the same event channel
-a finger uses (node id + value), so the agent drives the app semantically
-instead of by pixels. `ui_tree` lists every node — path, kind, text,
-accessibility label/identifier, placeholder, and what it accepts
-(`[tap]`, `[edit]`, `[submit]`, `[drag]`); `tap`, `type_text`, `submit`
-and `swipe` take a node by path (`0.2.1`) or by label (accessibility
-label/identifier, text or placeholder; exact then prefix, case-insensitive)
-and send the event the renderer would send — the nearest handler on, inside
-or above the node, so tapping a Button's label taps the button. `swipe`
-synthesizes a guest `DragGesture`'s stream (`changed:` over eight steps,
-then `ended:` at the requested translation), which is how the 2048 sample
-is driven. Native scrolling is the gap: a ScrollView scrolls in the host
-and cannot be swiped from here; rows it hides are still in the tree and
-still tappable. The mock agent taps `Add` and reads `Count: 1` back.
-
-**Hot reloaders** (`HotReload.swift`): the project list has two sections —
-Projects (with a "New Project" row) and Hot Reloaders (with a "New Hot
-Reloader" row). A hot reloader is a name, a polling interval and a URL
-(GitHub Pages works) that returns the published versions of an app as JSON
-— a bare array or `{"versions": [...]}`, newest first, each `{"version",
-"url" (absolute or relative to the JSON), "notes"?, "published"?}`; the
-`url` is a Isomer feature bundle (a `iso_hot` reactor built against
-the framework version the Shaker embeds).
-`tools/shaker/publish_hot_reload.sh <site-dir> <app.wasm> [version]`
-maintains that JSON beside the wasm for a static site, so a remote Claude
-Code / Codex session can publish builds while the phone follows along.
-Opening a hot reloader fetches the list; invalid JSON or an empty list is
-an alert (Retry / Cancel). Otherwise the newest version's wasm is fetched
-and run full screen like a project's build; the first run explains which
-version is running, that new versions announce themselves, and that a
-shake exits. Polling continues while it runs: a newer version shows an
-alert with Reload (swap in place — the same graceful shutdown as a project
-run, then the new bundle) or Later (kept as the pending version; the next
-open uses it). The versions are cached per reloader
-(`Documents/HotReloaders/<id>/`), so a phone offline still runs the last
-fetched build.
-
-Two **research tools** (`WebTools.swift`) let it look things up, like a
-search engine and then reading a page: `web_search` returns a short answer
-plus the pages found, and `fetch_url` returns one public page or API
-response as text (HTML reduced to visible text, JSON verbatim, 30k-char
-cap, private hosts refused). Search goes through the signed-in provider so
-it rides the user's one key — OpenRouter's `web` plugin (Exa, ~$0.007 per
-call, a small model summarizes; `url_citation` annotations become the
-result list) or Anthropic's server-side `web_search` tool on Haiku. The
-prompt scopes them to facts (find the endpoint, fetch its real JSON, then
-write the parsing), not SwiftUI questions. The mock agent fetches
-example.com as its first step so the headless loop covers `fetch_url`.
-
-Both build first when the last build is stale: a blocking "Compiling…" panel
-over the chat, then either the run or a "Build Failed" sheet (wrapped,
-selectable diagnostics with a Copy button).
+Both actions build first when needed. If compilation fails, Shaker
+shows the diagnostics and keeps the source available for editing.
 
 ```sh
 bazel run //apple/shaker_ios_application:run
@@ -139,77 +26,43 @@ bazel run //apple/shaker_ios_application:run
 
 ## Projects and templates
 
-A new project starts from a **template**: Blank (an App and a ContentView)
-or any bundled example — Counter, 2048, Meme Creator, Wikipedia, Hacker
-News, Pokédex. The examples are the example apps' sources
-(isomer's examples/shared/example_application), copied here
-(shared/sample_sources); `samples.bzl`'s `shaker_sample`
-assembles each into one file at build time (a `@main` wrapper hosting the
-screen, imports stripped, plus the platform-services helpers and a `Bridge`
-shim where needed), A fresh install seeds one
-project per example (each seeds once; a deleted example stays deleted and
-can be recreated from the picker). An untouched example is refreshed when
-its bundled source changes; one the user or the agent edited is never
-overwritten (its file no longer matches the seeded hash). Saved builds are
-stamped with the app build and redone after an app update.
+Start from a blank app or a bundled example such as Counter, Living
+Typography or 2048. Shaker keeps one copy per project. When an example
+changes, Shaker refreshes copies that still match a shipped version.
+It preserves your edits and remembers examples you removed.
 
-## The shell
+## The editor
 
-- **Sign-in splash** until a model provider is linked: a provider picker
-  (OpenRouter / Anthropic) + an API-key field + Continue. Keys live in the
-  Keychain (`Auth.swift`). OpenRouter's OAuth PKCE flow is implemented too
-  (`AuthStore.signInWithOpenRouter`, callback `shaker://auth`) but
-  not on the splash — in testing the web view never reached the approval
-  screen, and a pasted key with a spending limit is the simpler story. A claude.ai subscription cannot be used by a
-  third-party app (Anthropic does not allow third parties to offer claude.ai
-  login), hence the provider seam — cheap OpenRouter models for testing,
-  pricier ones when it matters (Settings lists OpenRouter's tool-capable
-  models with prompt prices).
-- **NavigationSplitView**: sidebar = projects (+ new project, settings);
-  detail = the chat (`ChatView`: the shared `TranscriptView` — bubbles,
-  tool activity rows, streaming reply — over the composer) with three
-  toolbar items that all present MODALLY (`PreviewPane.swift`): **Edit**
-  (the shared `ProjectEditorSheet` around `CodeEditor` — Cancel confirms
-  unsaved edits, Save writes App.swift and invalidates the last build,
-  Share hands the .swift file to the system share sheet), **Web** and
-  **Play** (above; both wrapped in the shared `ShakeToLeave`). There is no
-  run button in the editor by design. The screens live in
-  `shared/shaker_ui` and the web Shaker compiles the same
-  sources (docs/shaker_web.md, "One Shaker").
-- **Projects** (`Projects.swift`): `Documents/Projects/<id>/{project.json,
-  files/*.swift, chat.json}`.
+Choose a project in the sidebar to see its saved Swift source. Choose
+**Edit source** to make changes. If the project contains an earlier
+conversation, **History** opens a read-only copy. Saving code leaves
+the conversation intact.
 
-## The agent
+You can work offline without an account. To collaborate with a
+[desktop agent](mac-agent.md), open a Swift file on your Mac or Linux
+computer and grant access there. A separate
+[command-line session](automation.md#connect-an-agent-in-a-local-checkout)
+can work in a checkout without opening the editor.
 
-`Agent.swift`: a tool loop over a streaming chat model (`LLMClient.swift`
-— OpenRouter's OpenAI-style chat completions with tool calls, or the
-Anthropic Messages API; SSE parsed by hand, provider-neutral transcript).
-Tools: `list_files`, `read_file`, `write_file`, `delete_file`, `build` (the
-in-process compiler; returns `ok` or the diagnostics), `run` (shows the
-build in the preview), `screenshot`, `logs`, `close_run`, `web_search`,
-`fetch_url`. The system prompt pins the Isomer SwiftUI
-subset (one module, `import SwiftUI` only, one `@main` App, the skim Foundation subset)
-and the workflow (write → build → fix → run). Up to 16 rounds; every
-compiler call is serialized on `ToolchainCompiler.queue`.
+### Upgrading from a version with built-in chat
 
-Headless: `ISO_SHAKER_AUTORUN=agent` with `ISO_SHAKER_AGENT_MOCK=1`
-and `ISO_SHAKER_OPENROUTER_KEY=mock` drives a canned transcript through
-the REAL loop (write → build fails on a deliberate type error → fix → build
-ok → run), logging the transcript — verified in the simulator and on device.
-`ISO_SHAKER_OPENROUTER_KEY=<real key>` runs the real model headlessly.
+Shaker no longer signs in to OpenRouter. It leaves stored keys in place
+and never reads, moves, logs or sends them. If you no longer use the key,
+delete it on [OpenRouter’s API keys page](https://openrouter.ai/settings/keys).
+This revokes access for every app that uses that key. It leaves the
+inactive copy on the device. If you set `ISO_SHAKER_OPENROUTER_KEY`
+yourself, remove it from your launch configuration too. Clearing browser
+data or deleting project folders can erase your work.
 
 ## Foundation and the injected services
 
-Since 0.31 an agent-written app reaches the network, its files and its
-settings the way an app on Apple platforms does: `URLSession`,
-`FileManager` in its own directories (`URL.documentsDirectory`,
-`.applicationSupportDirectory`) and `UserDefaults` / `@AppStorage`, from
-Isomer's Foundation. Each project's runs have a home of their own: iOS
-gives WasmView `<project>/data` (`WasmViewModel.guestHomeDirectory`), the
-web passes `dev.isomer.shaker.run.<id>` as the run's bundle identifier
-(its files kept in the browser's IndexedDB under it); Android's WasmView
-gives a run no home yet. A run's `URLSession` goes through the transports
-its host injects (the Shaker SDK links isomer's `hot_bridge_network`).
+A guest app uses `URLSession`, `FileManager`, `UserDefaults` and
+`@AppStorage` from Isomer’s Foundation. On Apple platforms the default
+WasmKit engine keeps files in Application Support under `runs/<project-id>`.
+The browser uses IndexedDB. The browser and the Apple host use
+`dev.isomer.shaker.run.<project-id>` for preferences and provide each
+project with its own keychain namespace. Android’s WasmView does not yet
+provide a persistent home directory.
 Models are `@Observable`: every Shaker compiler expands the
 toolchain's prebuilt macros (iOS and Android load the plugin libraries,
 the browser runs them as wasm: tools/browser_toolchain/README.md "Macros").
@@ -387,9 +240,11 @@ tree-sitter grammars — the heaviest, best for large files).
 
 ## Build failures and repeated builds
 
-Compiler diagnostics present **modally** (the "Build Failed" sheet: wrapped,
-selectable, Copy + Done); a run reuses the last build only while it is
-current (an Edit-sheet Save or an agent write invalidates it). Repeated in-process builds needed a second toolchain patch:
+The Build Failed sheet shows selectable diagnostics. Run can reuse
+the last successful build only when the project and the exact source
+bytes both match.
+
+Repeated in-process builds needed a second toolchain patch.
 LLVM keeps a fixed table of 8 signal callbacks and every `InitLLVM` (once
 per `swift::mainEntry`) registers another, so the 9th build aborted in
 `report_fatal_error("too many signal callbacks already registered")` — a
