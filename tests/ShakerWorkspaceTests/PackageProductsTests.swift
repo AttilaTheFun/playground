@@ -102,3 +102,42 @@ private let withDependencies = """
         try withManifest(invalid) { folder in #expect(folder.summary == nil) }
     }
 }
+
+@Test func dependencyBranchesLeaveTheManifestEditableAndCannotBeOpenedAsFiles() throws {
+    try withManifest(withDependencies) { folder in
+        let paths = folder.paths + ["Sources/Scene.swift", "Shaker/Package.swift"]
+        let tree = ProjectTreeItem.tree(paths: paths, inventory: folder.inventory, summary: folder.summary)
+        let manifest = try #require(tree.first)
+        #expect(manifest.isManifest && manifest.isSource && manifest.path == "Package.swift")
+        #expect(try folder.open(manifest.path).file.lastPathComponent == "Package.swift")
+        let packages = try #require(manifest.children)
+        #expect(packages.map(\.name) == ["Shaker", "Tools", "Extra"])
+        #expect(packages.map(\.detail) == ["Local package", "Revision abc123", "From 1.2.3"])
+        #expect(packages[0].children?.map(\.name) == ["Scene", "World"])
+        #expect(packages[2].children == nil)
+        let nodes = packages + packages.flatMap { $0.children ?? [] }
+        #expect(Set(nodes.map(\.id)).count == nodes.count)
+        for node in nodes {
+            #expect(node.isDependency && !node.isResource && !node.isSource && !node.isManifest)
+            #expect(node.id.hasPrefix("/"))
+            #expect(throws: ProjectError.unsafeFile) { try folder.open(node.path) }
+            #expect(throws: ProjectError.unsafeFile) { try folder.directory.location(ofResource: node) }
+        }
+        let nested = try #require(tree.first { $0.name == "Shaker" }?.children?.first)
+        #expect(nested.isManifest && nested.children == nil && nested.path == "Shaker/Package.swift")
+        #expect(ProjectTreeItem.tree(paths: ["Other.swift"], summary: folder.summary).count == 1)
+
+        for text in ["Scene", "123", "local", "tools", "missing"] {
+            #expect(ProjectTreeItem.filtered(tree, filter: text)
+                == ProjectTreeItem.tree(paths: paths, summary: folder.summary, filter: text))
+        }
+        let filtered = ProjectTreeItem.filtered(tree, filter: "Scene")
+        #expect(filtered.map(\.path) == ["Package.swift", "Sources"])
+        let matches = try #require(filtered.first?.children)
+        #expect(matches.map(\.id) == packages.prefix(2).map(\.id))
+        #expect(matches.allSatisfy { $0.isDependency && $0.children?.map(\.name) == ["Scene"] })
+        #expect(matches[0].children?.first?.id != matches[1].children?.first?.id)
+        #expect(matches[1].detail == packages[1].detail)
+        #expect(filtered.first?.isManifest == true && filtered.last?.children?.first?.isSource == true)
+    }
+}
