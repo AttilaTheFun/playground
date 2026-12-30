@@ -365,6 +365,7 @@ swift_library(
         "//conditions:default": [],
     }),
     deps = [
+        "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
         "//apple/host:services",
         "//apple/platform_services_host",

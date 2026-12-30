@@ -12,6 +12,39 @@
 import Foundation
 import Isomer
 import SwiftUI
+#if os(Linux)
+import ShakerSourceLinks
+
+struct SourcePageText: View {
+    let page: SourcePage
+
+    var body: some View {
+        let blocks = page.blocks
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(blocks.indices), id: \.self) { i in
+                Text(verbatim: blocks[i].replacingOccurrences(of: "\0", with: "␀"))
+                    .font(.system(size: 13, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+struct SourcePageControls: View {
+    let page: SourcePage
+    @Binding var index: Int
+
+    var body: some View {
+        HStack {
+            Button("Previous") { index = page.index - 1 }.disabled(page.index == 0)
+            Spacer()
+            Text("Page \(page.index + 1) of \(page.count)").font(.caption)
+            Spacer()
+            Button("Next") { index = page.index + 1 }.disabled(page.index + 1 == page.count)
+        }
+    }
+}
+#endif
 
 enum PlatformTraits {
     static var systemSearch: Bool {
@@ -148,6 +181,7 @@ struct BuiltInCodeEditor: View {
     let fileName: String
 
     #if os(Linux)
+    @State private var pageIndex = 0
     // Remove with the Isomer Linux text input fix. In 0.86.1 a focused
     // editor copies only the first 1,023 bytes into a C string.
     private var readOnly: Bool { text.utf8.count > 1000 || text.utf8.contains(0) }
@@ -165,13 +199,14 @@ struct BuiltInCodeEditor: View {
         }
         #elseif os(Linux)
         if readOnly {
+            let page = SourcePage(text, index: pageIndex)
             VStack(alignment: .leading) {
                 Text("Read-only on Linux. This editor can safely edit up to 1,000 bytes without null characters.")
                     .font(.footnote)
+                if page.count > 1 { SourcePageControls(page: page, index: $pageIndex) }
                 ScrollView {
-                    Text(text.replacingOccurrences(of: "\0", with: "␀")).font(.system(size: 13, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                    SourcePageText(page: page)
+                }.id(page.index)
             }
         } else {
             // Reject late input if an external refresh replaced the file.

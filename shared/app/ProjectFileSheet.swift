@@ -33,6 +33,9 @@ struct ProjectFileSheet: View {
     @State private var diagnostics: String?
     @State private var compiling = false
     @State private var running = false
+    #if canImport(ShakerSourceLinks)
+    @State private var showingLink = false
+    #endif
     @State private var runID = UUID().uuidString
 
     private var dirty: Bool {
@@ -81,6 +84,13 @@ struct ProjectFileSheet: View {
                             Text(dirty ? "Unsaved edits" : "Saved")
                                 .font(.footnote)
                             Spacer()
+                            #if canImport(ShakerSourceLinks)
+                            if file.isPlayerSource && SourceLinkSheet.player != nil {
+                                Button(package == nil ? "Share" : "Share File") { showingLink = true }
+                                    .disabled(dirty || conflict)
+                                    .accessibilityIdentifier("share-project-file")
+                            }
+                            #endif
                             if package == nil && file.isPlayerSource {
                                 Button("Run") { run() }
                                     .accessibilityIdentifier("run-project-file")
@@ -122,6 +132,16 @@ struct ProjectFileSheet: View {
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
             BuildDiagnosticsSheet(diagnostics: diagnostics ?? "")
         }
+        #if canImport(ShakerSourceLinks)
+        .sheet(isPresented: $showingLink) {
+            if let file = project, file.isPlayerSource {
+                SourceLinkSheet(projectName: package?.summary?.name ?? file.file.deletingPathExtension().lastPathComponent,
+                                fileName: package == nil ? file.file.lastPathComponent : selectedPath) {
+                    file.savedPlayerSource(matching: text)
+                }
+            }
+        }
+        #endif
         .runCover(isPresented: $running)
         .task {
             while !Task.isCancelled {
@@ -135,6 +155,9 @@ struct ProjectFileSheet: View {
         }
         #endif
         .onDisappear {
+            #if canImport(ShakerSourceLinks)
+            if showingLink { return }
+            #endif
             scan?.cancel()
             if !running { releaseScope() }
         }
