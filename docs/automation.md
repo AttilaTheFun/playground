@@ -190,6 +190,29 @@ a Local Project** before closing. Open the containing folder instead,
 compare the current file with your local copy and reapply your changes.
 Shaker keeps the atomic save and never retries by truncating the original.
 
+## Edit together in a desktop window
+
+In the Mac or Linux file editor, open a Swift file and choose **Connect
+Agent**. Review the file before choosing **Allow Editing**. Anyone on this
+machine with the token can inspect the entire visible file, including
+unsaved work, and replace its text.
+
+Use **Copy URL** for a local client's Streamable HTTP endpoint and **Copy
+Token** for its bearer token. Keep the token out of chat, source, logs and
+URLs. Copying puts it on the system clipboard. Select **Disconnect** when
+finished. Every new session uses a fresh token.
+
+- `inspect` reads the open draft and returns its revision.
+- `replace_source` requires that revision. If either person or agent has
+  edited the draft in the meantime, inspect again and reconcile the changes.
+- **Undo** in the editor reverses an agent edit in one step. Only **Save**
+  writes the file. This connection has no run or publishing tools.
+- Closing the editor, returning to the file list or detecting an external
+  file change revokes the connection.
+
+For longer jobs in another checkout, use the CLI below and exchange Git
+commits.
+
 ## Connect an agent in a local checkout
 
 For a client that launches MCP servers, set its command to the absolute

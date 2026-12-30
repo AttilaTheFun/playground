@@ -26,7 +26,11 @@ struct ProjectFileSheet: View {
     @State private var scoped: URL?
     @State private var picking = false
     @State private var repository: String?
-    @State private var text = ""
+    @State private var draft = SourceDraft()
+    private var text: String { draft.text }
+    #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+    @State private var agent = LiveEditorAgent()
+    #endif
     @State private var status = ""
     @State private var conflict = false
     @State private var saveError: String?
@@ -75,7 +79,12 @@ struct ProjectFileSheet: View {
                         Button("Keep My Edits as a Local Project") { keepCopy() }
                         if let copyError { Text(copyError).font(.footnote) }
                     }
-                    CodeEditorView(text: $text, fileName: file.file.lastPathComponent)
+                    #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+                    EditorAgentControls(agent: agent, draft: $draft, file: file.file,
+                                        available: !compiling && !conflict && !text.utf8.contains(0))
+                    #endif
+                    CodeEditorView(text: Binding(get: { text }, set: { draft.type($0) }),
+                                   fileName: file.file.lastPathComponent)
                         .id(file.file.path)
                         .disabled(compiling)
                     HStack {
@@ -120,12 +129,12 @@ struct ProjectFileSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
-                        if unsavedCount > 0 { discard = true } else { dismiss() }
+                        if unsavedCount > 0 { discard = true } else { disconnectAgent(); dismiss() }
                     }.disabled(compiling)
                 }
             }
             .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Discard Changes", role: .destructive) { disconnectAgent(); dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
         }
@@ -160,6 +169,7 @@ struct ProjectFileSheet: View {
             #if canImport(ShakerSourceLinks)
             if showingLink { return }
             #endif
+            disconnectAgent()
             scan?.cancel()
             if !running { releaseScope() }
         }
@@ -297,10 +307,17 @@ struct ProjectFileSheet: View {
         }
     }
 
+    private func disconnectAgent() {
+        #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+        agent.stop()
+        #endif
+    }
+
     private func edit(_ file: ProjectFile) {
+        disconnectAgent()
         editID = UUID()
         project = file
-        text = String(decoding: file.draft, as: UTF8.self)
+        draft = SourceDraft(String(decoding: file.draft, as: UTF8.self))
         status = ""
         conflict = false
         saveError = nil
@@ -319,9 +336,10 @@ struct ProjectFileSheet: View {
     }
 
     private func clearEditor() {
+        disconnectAgent()
         editID = UUID()
         project = nil
-        text = ""
+        draft = SourceDraft()
         status = ""
     }
 
@@ -347,13 +365,15 @@ struct ProjectFileSheet: View {
             if file.original != opened.original {
                 guard !dirty || text.utf8.elementsEqual(file.original) else { throw ProjectError.conflict }
                 project = file
-                text = String(decoding: file.original, as: UTF8.self)
+                disconnectAgent()
+                draft = SourceDraft(String(decoding: file.original, as: UTF8.self))
                 status = "Updated from disk."
                 saveError = nil
                 copyError = nil
             } else if conflict { status = "" }
             conflict = false
         } catch {
+            disconnectAgent()
             conflict = true
             status = "Your text is still here. " + String(describing: error)
         }
@@ -364,6 +384,7 @@ struct ProjectFileSheet: View {
         file.draft = Data(text.utf8)
         do {
             try file.save()
+            draft.endTyping()
             editID = UUID()
             project = file
             status = ""
@@ -371,6 +392,7 @@ struct ProjectFileSheet: View {
             copyError = nil
             conflict = false
         } catch ProjectError.conflict {
+            disconnectAgent()
             conflict = true
             status = ProjectError.conflict.description
         } catch ProjectError.busy {
@@ -416,6 +438,7 @@ struct ProjectFileSheet: View {
             defer { compiling = false }
             do {
                 let errors = try await host.compile(source: source)
+                guard text.utf8.elementsEqual(source.utf8) else { status = "Source changed during build. Run again."; return }
                 guard errors.isEmpty else { diagnostics = errors; return }
                 _ = try await host.run(project: runID)
                 if let present = ShakerSurfaces.presentRun { present() }

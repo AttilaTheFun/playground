@@ -208,6 +208,7 @@ swift_library(
     srcs = glob(["Sources/ShakerMCP/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerMCP",
+    visibility = ["//apple/shaker_macos_application:__pkg__", "//linux/shaker_linux_application:__pkg__"],
     deps = [":ShakerAutomation", ":ShakerGLTF", ":ShakerDocument", ":ShakerOffline", ":ShakerWorkspace", ":ShakerSourceLinks"],
 )
 

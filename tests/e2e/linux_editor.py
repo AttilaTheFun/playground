@@ -31,6 +31,7 @@ def process(command, **kwargs):
 
 class Input:
     def __init__(self, display):
+        self.address = display
         self.x = c.CDLL("libX11.so.6")
         self.events = c.CDLL("libXtst.so.6")
         self.x.XOpenDisplay.restype = c.c_void_p
@@ -170,7 +171,7 @@ def exercise(home, ui, child):
     print("Disk preserved and both edits recovered")
 
 
-def main():
+def main(action=exercise):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     binary = parser.parse_args().binary.resolve(strict=True)
@@ -184,7 +185,7 @@ def main():
                        ISO_SHAKER_OPEN_PROJECT="Counter", RUNFILES_DIR=str(binary) + ".runfiles")
             try:
                 with process([str(binary)], env=env, cwd=root) as app:
-                    exercise(Path(root), ui, app)
+                    action(Path(root), ui, app)
             finally:
                 ui.x.XCloseDisplay(ui.display)
 
