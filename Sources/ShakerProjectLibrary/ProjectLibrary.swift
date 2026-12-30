@@ -91,8 +91,9 @@ public final class ProjectLibrary: Sendable {
             let existing = try Self.locate(path, in: tx)
             try Self.checkOwner(identity, allowing: existing?.id, in: tx)
             if let old = existing {
-                guard old.directoryIdentity == nil || old.directoryIdentity == identity else { throw Failure.changedFolder }
-                let grant = bookmark ?? (identity != nil && old.directoryIdentity == identity ? old.bookmark : nil)
+                let unchanged = Self.matches(old.directoryIdentity, identity)
+                guard old.directoryIdentity == nil || unchanged else { throw Failure.changedFolder }
+                let grant = bookmark ?? (unchanged ? old.bookmark : nil)
                 project = try Self.update(old, path: path, identity: identity, name: name ?? old.name, bookmark: grant, in: tx)
             } else {
                 let id = UUID().uuidString
@@ -121,11 +122,19 @@ public final class ProjectLibrary: Sendable {
     public func reopen(_ project: Project, granted url: URL) throws -> SwiftPackageFolder {
         guard !project.isVirtual else { throw Failure.invalidPath }
         try Task.checkCancellation()
-        _ = try db.transaction { try Self.current(project, in: $0) }
-        let directory = try Self.reference(url, matching: project)
+        let before = try db.transaction { try Self.current(project, in: $0) }
+        let (directory, identity) = try Self.reference(url, matching: before)
         guard let folder = try SwiftPackageFolder(opening: directory) else { throw Failure.notPackage }
         try Task.checkCancellation()
-        _ = try db.transaction { try Self.current(project, in: $0) }
+        try directory.check()
+        try db.transaction(before.directoryIdentity == identity ? .deferred : .immediate) { tx in
+            try Task.checkCancellation()
+            let row = try Self.current(before, in: tx)
+            guard row.directoryIdentity != identity else { return }
+            guard Self.matches(row.directoryIdentity, identity) else { throw Failure.conflict }
+            try Self.checkOwner(identity, allowing: row.id, in: tx)
+            _ = try Self.update(row, path: row.path, identity: identity, name: row.name, bookmark: row.bookmark, in: tx)
+        }
         try directory.check()
         return folder
     }
@@ -170,8 +179,8 @@ public final class ProjectLibrary: Sendable {
             try Self.checkOwner(directory.identity, allowing: current.id, in: tx)
             let automatic = Self.same(current.name, current.directory?.lastPathComponent)
             let name = automatic ? directory.url.lastPathComponent : current.name
-            let unchanged = directory.identity != nil && Self.same(current.path, directory.url.path)
-                && current.directoryIdentity == directory.identity
+            let unchanged = Self.same(current.path, directory.url.path)
+                && Self.matches(current.directoryIdentity, directory.identity)
             let grant = bookmark ?? (unchanged ? current.bookmark : nil)
             return try Self.update(current, path: directory.url.path, identity: directory.identity,
                                    name: name, bookmark: grant, in: tx)
@@ -196,35 +205,67 @@ public final class ProjectLibrary: Sendable {
 
 private extension ProjectLibrary {
     static func package(_ folder: URL, matching expected: Project? = nil) throws -> (url: URL, identity: String?) {
-        let directory = try reference(folder, matching: expected)
+        let (directory, identity) = try reference(folder, matching: expected)
         do {
             guard try directory.manifest() != nil else { throw Failure.notPackage }
         } catch ProjectError.unsafeFile { throw Failure.notPackage }
-        return (directory.url, try persistentIdentity(directory))
+        return (directory.url, identity)
     }
 
     static func persistentIdentity(_ directory: PackageDirectory) throws -> String? {
+        // st_dev identifies a live mount and can change across restarts. Keep
+        // it in PackageDirectory's handle checks only. The remaining fields
+        // are the inode and, on Darwin, the exact birth timestamp.
+        let live = directory.identity.split(separator: ":", maxSplits: 1)
+        guard live.count == 2 else { return nil }
         #if os(Linux)
         var seconds: Int64 = 0
         var nanoseconds: UInt32 = 0
         guard shaker_directory_birth(directory.url.path, &seconds, &nanoseconds) != 0 else { return nil }
         try directory.check()
-        return "\(directory.identity):\(seconds):\(nanoseconds)"
+        return "linux:\(live[1]):\(seconds):\(nanoseconds)"
         #elseif canImport(Darwin)
-        return directory.identity.hasSuffix(":0:0") ? nil : directory.identity
+        // Without a volume UUID or birth time the same path and inode may
+        // refer to a different directory. Require an explicit choice again.
+        var url = directory.url
+        url.removeCachedResourceValue(forKey: .volumeUUIDStringKey)
+        guard !directory.identity.hasSuffix(":0:0"),
+              let value = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString,
+              let volume = UUID(uuidString: value) else { return nil }
+        try directory.check()
+        return "\(volume.uuidString):\(live[1])"
         #else
         return nil
         #endif
     }
 
-    static func reference(_ folder: URL, matching expected: Project?) throws -> PackageDirectory {
+    /// Build 6 stored device:inode:seconds:nanoseconds. Only a numeric device
+    /// can be replaced. Once upgraded, a different volume must never match.
+    static func matches(_ stored: String?, _ identity: String?) -> Bool {
+        guard let stored, let identity else { return false }
+        if stored == identity { return true }
+        let old = stored.split(separator: ":", omittingEmptySubsequences: false)
+        let new = identity.split(separator: ":", omittingEmptySubsequences: false)
+        guard old.count == 4, new.count == 4, old.dropFirst() == new.dropFirst(),
+              Int32(old[0]) != nil || UInt64(old[0]) != nil else { return false }
+        #if os(Linux)
+        return new[0] == "linux"
+        #elseif canImport(Darwin)
+        return UUID(uuidString: String(new[0])) != nil
+        #else
+        return false
+        #endif
+    }
+
+    static func reference(_ folder: URL, matching expected: Project?) throws -> (PackageDirectory, String?) {
         if let expected, expected.directoryIdentity == nil { throw Failure.changedFolder }
         do {
             guard let directory = try PackageDirectory(opening: folder, matching: expected?.path) else {
                 throw expected == nil ? Failure.notPackage : Failure.changedFolder
             }
-            if let expected, try expected.directoryIdentity != persistentIdentity(directory) { throw Failure.changedFolder }
-            return directory
+            let identity = try persistentIdentity(directory)
+            if let expected, !matches(expected.directoryIdentity, identity) { throw Failure.changedFolder }
+            return (directory, identity)
         } catch ProjectError.unsafeFile { throw Failure.invalidPath }
     }
 
@@ -346,8 +387,10 @@ private extension ProjectLibrary {
 
     static func checkOwner(_ identity: String?, allowing id: String?, in tx: Connection) throws {
         guard let identity else { return }
-        let owners = try tx.query("SELECT id FROM projects WHERE directory_id = ?", identity) { $0.text(0) }
-        guard owners.allSatisfy({ $0 == id }) else { throw Failure.duplicate }
+        let rows = try tx.query("SELECT id, directory_id FROM projects WHERE directory_id IS NOT NULL") {
+            ($0.text(0), $0.text(1))
+        }
+        guard !rows.contains(where: { $0.0 != id && matches($0.1, identity) }) else { throw Failure.duplicate }
     }
 
     static func find(_ id: String, in tx: Connection) throws -> Project {
@@ -355,11 +398,16 @@ private extension ProjectLibrary {
         return project
     }
 
-    /// Called under BEGIN IMMEDIATE, so no other writer can change this
-    /// revision between checking it and committing the operation.
+    /// A window may still hold its build 6 value after a verified reopen.
+    /// Accept that one-way representation change only at the same revision.
     static func current(_ expected: Project, in tx: Connection) throws -> Project {
         let stored = try find(expected.id, in: tx)
-        guard stored == expected, same(stored.path, expected.path), same(stored.source, expected.source)
+        guard stored.id == expected.id, stored.revision == expected.revision, stored.isVirtual == expected.isVirtual,
+              stored.bookmark == expected.bookmark, same(stored.name, expected.name),
+              same(stored.path, expected.path), same(stored.source, expected.source),
+              same(stored.executable, expected.executable), same(stored.product, expected.product),
+              stored.directoryIdentity == expected.directoryIdentity
+                || matches(expected.directoryIdentity, stored.directoryIdentity)
         else { throw Failure.conflict }
         return stored
     }
@@ -371,8 +419,16 @@ private extension ProjectLibrary {
 
     static func update(_ old: Project, path: String, identity: String?, name: String,
                        bookmark: Data?, in tx: Connection) throws -> Project {
-        if same(path, old.path), same(name, old.name), bookmark == old.bookmark,
-           identity == old.directoryIdentity { return old }
+        if same(path, old.path), same(name, old.name), bookmark == old.bookmark {
+            if identity == old.directoryIdentity { return old }
+            // A representation-only upgrade neither renews a grant nor
+            // invalidates the snapshot a caller will use for remember().
+            if matches(old.directoryIdentity, identity) {
+                guard try tx.run("UPDATE projects SET directory_id = ? WHERE id = ?", identity, old.id) == 1
+                else { throw Failure.corrupt }
+                return try find(old.id, in: tx)
+            }
+        }
         guard try tx.run("""
             UPDATE projects SET path = ?, directory_id = ?, name = ?, bookmark = ?, revision = revision + 1 WHERE id = ?
             """, path, identity, name, bookmark.map { Array($0) }, old.id) == 1 else { throw Failure.corrupt }

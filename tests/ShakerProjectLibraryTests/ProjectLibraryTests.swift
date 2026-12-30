@@ -143,6 +143,105 @@ private func package(_ name: String, in root: URL) throws -> URL {
     }
 }
 
+/// Simulate build 6 observing the same inode on a previous mount.
+private func previousMount(_ project: ProjectLibrary.Project, at folder: URL) throws -> String {
+    let directory = try #require(try PackageDirectory(opening: folder))
+    let live = directory.identity.split(separator: ":")
+    let identity = try #require(project.directoryIdentity)
+    let stored = identity.split(separator: ":")
+    try #require(stored.count == 4 && live.count >= 2)
+    #expect(stored[1] == live[1])
+    #if canImport(Darwin)
+    let value = try #require(try folder.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString)
+    #expect(UUID(uuidString: String(stored[0])) == UUID(uuidString: value))
+    #expect(stored.dropFirst() == live.dropFirst())
+    #elseif os(Linux)
+    #expect(stored[0] == "linux")
+    #endif
+    let device = live[0] == "17" ? "18" : "17"
+    return device + ":" + stored.dropFirst().joined(separator: ":")
+}
+
+@Test func verifiedReopenMigratesBuildSixWithoutRenewingTheGrantOrInvalidatingTheEditor() throws {
+    try fixture { root, path in
+        let folder = try package("Reader", in: root)
+        let library = try ProjectLibrary(path: path)
+        let entry = try library.open(folder, name: "My Reader", bookmark: Data([0, 8, 255]))
+        let saved = try library.remember(entry, executable: "Reader", product: "Models", source: "Sources/Book.swift")
+        let raw = try Database(path: path)
+        let legacy = try previousMount(saved, at: folder)
+        try raw.run("UPDATE projects SET directory_id = ?", legacy)
+        let restarted = try ProjectLibrary(path: path)
+        let old = try #require(try restarted.snapshot().selected)
+        #expect(old.directoryIdentity == legacy)
+        #expect(try ProjectLibrary.checkedFolder(for: old, granted: folder).path == folder.path)
+        try raw.execute("""
+            CREATE TRIGGER skip_upgrade BEFORE UPDATE OF directory_id ON projects
+            BEGIN SELECT RAISE(IGNORE); END;
+            """)
+        #expect(throws: ProjectLibrary.Failure.corrupt) { try restarted.reopen(old, granted: folder) }
+        #expect(try restarted.snapshot().selected == old)
+        try raw.execute("DROP TRIGGER skip_upgrade")
+        #expect(try restarted.reopen(old, granted: folder).paths == ["Package.swift"])
+        #expect(try ProjectLibrary(path: path).snapshot().selected == saved)
+        #expect(try library.reopen(old, granted: folder).paths == ["Package.swift"])
+        let edited = try library.remember(old, executable: "Reader", product: "App", source: "Main.swift")
+        #expect(edited.revision == old.revision + 1)
+        #expect(edited.directoryIdentity == saved.directoryIdentity && edited.bookmark == saved.bookmark)
+        #expect(throws: ProjectLibrary.Failure.conflict) { try restarted.reopen(old, granted: folder) }
+        #expect(throws: ProjectLibrary.Failure.conflict) { try restarted.remove(old) }
+        #expect(throws: ProjectLibrary.Failure.conflict) {
+            try restarted.remember(old, executable: nil, product: nil, source: nil)
+        }
+    }
+}
+
+@Test func oldMountNumbersDoNotDuplicateMovedPackagesOrDiscardUnchangedBookmarks() throws {
+    try fixture { root, path in
+        let library = try ProjectLibrary(path: path)
+        let folder = try package("Reader", in: root)
+        let moved = root.appendingPathComponent("Moved")
+        let saved = try library.open(folder, bookmark: Data([1]))
+        let raw = try Database(path: path)
+        let legacy = try previousMount(saved, at: folder)
+        try raw.run("UPDATE projects SET directory_id = ?", legacy)
+        let old = try #require(try library.snapshot().selected)
+        try FileManager.default.moveItem(at: folder, to: moved)
+        #expect(throws: ProjectLibrary.Failure.changedFolder) { try library.reopen(old, granted: moved) }
+        #expect(throws: ProjectLibrary.Failure.duplicate) { try library.open(moved) }
+        #expect(try library.snapshot().projects == [old])
+        try FileManager.default.moveItem(at: moved, to: folder)
+        #expect(try library.open(folder) == saved)
+        try raw.run("UPDATE projects SET directory_id = ?", legacy)
+        #expect(try library.relink(old, to: folder) == saved)
+        let renewed = try library.open(folder, bookmark: Data([2]))
+        #expect(renewed.revision == saved.revision + 1)
+        #expect(throws: ProjectLibrary.Failure.conflict) { try library.reopen(old, granted: folder) }
+        #expect(throws: ProjectLibrary.Failure.conflict) { try library.relink(old, to: folder) }
+    }
+}
+
+@Test func aDifferentInodeBirthTimeOrVolumeCannotInheritAStoredGrant() throws {
+    try fixture { root, path in
+        let library = try ProjectLibrary(path: path)
+        let folder = try package("Reader", in: root)
+        let saved = try library.open(folder, bookmark: Data([1]))
+        let raw = try Database(path: path)
+        let legacy = try previousMount(saved, at: folder).split(separator: ":").map(String.init)
+        for index in legacy.indices {
+            var changed = legacy
+            changed[index] = index == 0 ? UUID().uuidString : (legacy[index] == "1" ? "2" : "1")
+            try raw.run("UPDATE projects SET directory_id = ?", changed.joined(separator: ":"))
+            let wrong = try #require(try library.snapshot().selected)
+            #expect(throws: ProjectLibrary.Failure.changedFolder) { try ProjectLibrary.checkedFolder(for: wrong) }
+            #expect(throws: ProjectLibrary.Failure.changedFolder) { try library.reopen(wrong, granted: folder) }
+            #expect(throws: ProjectLibrary.Failure.changedFolder) { try library.open(folder) }
+            #expect(throws: ProjectLibrary.Failure.conflict) { try library.remove(saved) }
+            #expect(try library.snapshot().selected == wrong)
+        }
+    }
+}
+
 @Test func reopeningTheSameFolderFocusesOneRowWithItsLastEditorSelection() throws {
     try fixture { root, path in
         let files = FileManager.default
