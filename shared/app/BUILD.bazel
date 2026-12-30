@@ -46,31 +46,12 @@ genrule(
 """,
 )
 
-# Embed the checkout's actual Swift sources. Installed copies have no parent
-# checkout, and the standalone Slalom package's metadata isn't shipped.
+# The installed Examples package has a released dependency and two products.
+# Orbit is installed separately and pins the public Shaker package.
 genrule(
     name = "starter_package",
     srcs = ["//:starter_sources", "//Examples/Slalom:starter_sources"],
     outs = ["StarterPackage.swift"],
-    cmd = """
-{
-    echo '#if canImport(ShakerWorkspace)'
-    echo 'enum StarterPackage {'
-    echo '    static let files: [String: String] = ['
-    for f in $(SRCS); do
-        printf '        "%s": ####\"\"\"\n' "$${f#Examples/}"
-        if [ "$$f" = Examples/Package.swift ]; then
-            sed -e 's|name: "Shaker", path: ".."|url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.68.1"|' \\
-                -e 's|package: "Shaker"|package: "shaker"|g' \\
-                -e 's|exclude: .*|exclude: ["Tests"],|' "$$f"
-        else
-            cat "$$f"
-        fi
-        printf '\n\"\"\"####,\n'
-    done
-    echo '    ]'
-    echo '}'
-    echo '#endif'
-} > $@
-""",
+    cmd = "$(location //tools/starter_package:starter-package) $@ $(SRCS)",
+    tools = ["//tools/starter_package:starter-package"],
 )

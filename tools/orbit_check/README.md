@@ -1,0 +1,43 @@
+# Orbit checks on Linux
+
+Run from the repository root with the CI image's Swift, Bazel, and Chrome for Testing.
+The ordinary Linux test sweep includes the headless game, package and browser checks.
+
+```bash
+bazel test -c opt //:ShakerWorldTests //:OrbitTests //tools/orbit_check:site_test
+bazel test -c opt //tools/orbit_check:orbit_package_test //tools/orbit_check:orbit_browser_test
+scratch="$(mktemp -d)"
+swift build --package-path Examples --scratch-path "$scratch" --product Orbit --jobs 2 \
+  --configuration release --disable-automatic-resolution
+bazel build -c opt //tools/orbit_check:orbit-check //Examples/Orbit:web_site
+bin="$(bazel info -c opt bazel-bin)"
+"$bin/tools/orbit_check/orbit-check" --orbit "$scratch/release/Orbit" --site "$bin/Examples/Orbit/web_site"
+```
+
+Use `--chrome /path/to/chrome` to select another Chromium with WebGPU and
+SwiftShader. To fly the entire route with touch controls, run the same
+checker with `--pilot` in the ordinary Linux CI container.
+
+```bash
+"$bin/tools/orbit_check/orbit-check" --orbit "$scratch/release/Orbit" \
+  --site "$bin/Examples/Orbit/web_site" --pilot
+```
+
+The pilot taps “Begin flight” in a fresh portrait session and uses the
+stick, Jump, Pull, Flip and Ring. Each step logs the location, voice
+count and hint. The pilot waits for Chime’s pulse and follows the swing
+past Eclipse back to the Meadow. The check requires “Dawn returns” and
+all six voices. Camera pauses use the duration of stereo audio submitted
+by the game so slow frames have time to settle. The regular Theater
+check then runs on a new flight.
+Add `--tour` with or without `--pilot` to watch a separate guided flight
+in landscape after Theater.
+
+The checker compares the headless recording and replay, then replays a
+one-tick cut to catch a player that always runs the demonstration. In a
+fresh browser profile it taps Jump, steers to the Frost beacon, then opens
+Theater. It checks that the free camera moves while time is frozen, starts
+a shorter take with a different tool selected, switches takes twice, and
+resumes the branch. It also checks graphics submissions, stereo sound,
+storage names, and page requests. Chromium reads the site through a private
+DevTools pipe at a nested path. No HTTP server or npm install is needed.

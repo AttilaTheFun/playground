@@ -1,0 +1,24 @@
+import Foundation
+import Testing
+
+@Test func servesOnlyTheOrbitTreeIncludingVersionedAssets() throws {
+    let files = FileManager.default
+    let scratch = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: scratch) }
+    let root = scratch.appendingPathComponent("site")
+    try files.createDirectory(at: root, withIntermediateDirectories: true)
+    try Data("Orbit".utf8).write(to: root.appendingPathComponent("index.html"))
+    try Data([0, 97, 115, 109]).write(to: root.appendingPathComponent("app.wasm"))
+    let unrelated = scratch.appendingPathComponent("out.txt")
+    try Data("Other".utf8).write(to: unrelated)
+    try files.createSymbolicLink(at: root.appendingPathComponent("other"), withDestinationURL: unrelated)
+    let site = Site(root: root)
+    #expect(try site.asset(Site.address).data == Data("Orbit".utf8))
+    let wasm = try site.asset(Site.address + "app.wasm?v=123")
+    #expect(wasm.name == "app.wasm" && wasm.type == "application/wasm")
+    for request in ["https://elsewhere.invalid/", "https://orbit.test/app.wasm",
+                    Site.address + "missing", Site.address + "../out.txt",
+                    Site.address + "%2E%2E/out.txt", Site.address + "other"] {
+        #expect(throws: (any Error).self) { try site.asset(request) }
+    }
+}
