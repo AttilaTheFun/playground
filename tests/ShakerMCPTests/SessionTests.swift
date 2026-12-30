@@ -604,8 +604,27 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
 }
 
 #if !SWIFT_PACKAGE
+  private struct ScreenReplyGate {
+    let worker: URL
+    var wait: URL { worker.appendingPathExtension("wait") }
+    var held: URL { worker.appendingPathExtension("held") }
+
+    init() throws {
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+      worker = folder.appendingPathComponent("preview")
+      let fixture = URL(fileURLWithPath: "tests/fixtures/unresponsive-worker.sh")
+      try FileManager.default.createSymbolicLink(at: worker, withDestinationURL: fixture)
+      try FileManager.default.createSymbolicLink(
+        at: worker.appendingPathExtension("worker"), withDestinationURL: shakerBinary)
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: worker.deletingLastPathComponent()) }
+  }
+
   @MainActor private func retireDuringReset(
-    _ endpoint: DesktopEditorEndpoint, session: AgentSession, screen: EditorScreen, revision: String,
+    _ endpoint: DesktopEditorEndpoint, gate: ScreenReplyGate,
+    session: AgentSession, screen: EditorScreen, revision: String,
     replacement: EditorConnection?, replacementScreen: EditorScreen
   ) async throws {
     let token = screen.current?.preview
@@ -613,12 +632,19 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
       "jsonrpc": "2.0", "id": 99, "method": "tools/call",
       "params": ["name": "run", "arguments": ["revision": revision, "reset": true]] as Object,
     ] as Object)
+    // A warm response can otherwise arrive before the first Task.yield().
+    try Data().write(to: gate.wait)
+    defer { try? FileManager.default.removeItem(at: gate.held) }
     let operation = Task { try await session.receive(bytes) }
-    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-    while !screen.busy && ContinuousClock.now < deadline { await Task.yield() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while !FileManager.default.fileExists(atPath: gate.held.path), ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(5))
+    }
+    try #require(FileManager.default.fileExists(atPath: gate.held.path))
     try #require(screen.busy)
     if let replacement { endpoint.attach(replacement, screen: replacementScreen) }
     else { endpoint.disconnect() }
+    try FileManager.default.removeItem(at: gate.wait)
     let reply = try #require(try await operation.value)
     let payload = try #require(JSONSerialization.jsonObject(with: reply) as? Object)
     let result = try #require(payload["result"] as? Object)
@@ -634,7 +660,9 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
     await host.use(draft)
     await other.use(draft)
     let path = URL(fileURLWithPath: "/never-opened/Counter.swift")
-    let screen = await EditorScreen(executable: shakerBinary) { _ in }
+    let gate = try ScreenReplyGate()
+    defer { gate.remove() }
+    let screen = await EditorScreen(executable: gate.worker) { _ in }
     let another = await EditorScreen(executable: shakerBinary) { _ in }
     let endpoint = await DesktopEditorEndpoint(preview: true)
     let session = AgentSession(desktop: endpoint)
@@ -646,7 +674,7 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
     let one = try fields(await tool(session, "tap", verifyCounter(zero, 0)))
     let oldTap = try verifyCounter(one, 1)
     let next = await other.connect(path)
-    try await retireDuringReset(endpoint, session: session, screen: screen, revision: revision,
+    try await retireDuringReset(endpoint, gate: gate, session: session, screen: screen, revision: revision,
                                 replacement: next, replacementScreen: another)
     let latest = try fields(await tool(session, "inspect"))
     #expect(latest["active"] == nil)
@@ -663,7 +691,7 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
     #expect(active["revision"] as? String == current && current != revision)
     let two = try fields(await tool(session, "tap", verifyCounter(active, 1)))
     _ = try verifyCounter(two, 2)
-    try await retireDuringReset(endpoint, session: session, screen: screen, revision: current,
+    try await retireDuringReset(endpoint, gate: gate, session: session, screen: screen, revision: current,
                                 replacement: nil, replacementScreen: another)
     #expect(await screen.current?.screen.state["count"] == .integer(2))
     #expect(await host.draft.text == source)
