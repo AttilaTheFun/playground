@@ -40,6 +40,8 @@ how a large transcript scrolls and streams. The web app is published with a
 front page beside it (`//web/splash_web_application`, the whole site is its
 `:site`).
 
+[Orbit](docs/orbit.md) is a miniature solar system you can fly through, rewind and replay. On a Mac, run `swift run --package-path Examples Orbit`.
+
 ## Build
 
 This repository is a Bazel module of its own, `shaker`, an application

@@ -92,6 +92,13 @@ Process. The loopback MCP listener uses Glibc on Linux and Darwin on
 macOS. Other hosts use stdio. On Linux, the FTLS child limits its address
 space with Glibc before reading source.
 
+## Orbit
+
+On macOS, `OrbitApp.swift` mounts a first responder behind the game surface.
+`Pilot/OrbitDevices.swift` routes keyboard and controller input while the game
+has focus. The browser build uses Isomer Metal. Linux can run the same
+simulation headlessly and verify a saved take. See [Orbit](orbit.md).
+
 ## Slalom
 
 The example uses the same SwiftUI scene and game code on Apple, Linux
