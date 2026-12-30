@@ -192,22 +192,23 @@ Shaker keeps the atomic save and never retries by truncating the original.
 
 ## Edit together in a desktop window
 
-In the Mac or Linux file editor, open a Swift file and choose **Connect
-Agent**. Review the file before choosing **Allow Editing**. Anyone on this
-machine with the token can inspect the entire visible file, including
-unsaved work, and replace its text.
+On Mac or Linux, open **Settings → MCP Setup**. **Allow Editing** gives
+apps running as you access to the active Swift file, including unsaved
+changes. It starts off. Your choice applies across projects until you
+disconnect. Start with a sample you can share.
 
-For a desktop client with stdio, use the application executable as the
-command and `--mcp` as its only argument. See the [Mac setup guide](mac-agent.md).
-The command connects to the approved editor on this computer. It reads
-the active endpoint and token from a private file in the current user's
-application support directory. A stale process cannot follow you to the
-next file. Restart the connection after approving a different file.
+For a desktop client with STDIO, copy the executable path as the command
+and `--mcp` as the only argument. See the [Mac setup guide](mac-agent.md).
+The command reads a private endpoint file in your application support
+directory. You can leave the client connected as you switch files.
+When you change files, have the agent inspect the new one first.
+Closing the editor or finding a conflicting disk edit detaches that file.
 
-For Streamable HTTP, use **Copy URL** for the endpoint and **Copy Token**
-for its bearer token. On Mac these controls are in **Agent Setup**. Keep the token out of chat, source, logs and
-URLs. Copying puts it on the system clipboard. Select **Disconnect** when
-finished. Every new session uses a fresh token.
+For Streamable HTTP, use **Copy URL** and **Copy Token** in **MCP Setup**.
+Keep the token out of chat, source code, logs and URLs. Copying puts it
+on the system clipboard. **Disconnect** turns access off for all projects.
+Quitting ends the current connection. If you left MCP on, the next launch
+starts with a fresh address and token. Restart the client connection.
 
 - `inspect` reads up to 8 KiB of the open draft and returns its revision.
   If the response has a `nextCursor`, pass it as `cursor` for the next
@@ -220,8 +221,6 @@ finished. Every new session uses a fresh token.
   budget are read-only for live agents.
 - **Undo** in the editor reverses an agent edit in one step. Only **Save**
   writes the file. **Allow Editing** grants no run or publishing tools.
-- Closing the editor, returning to the file list or detecting an external
-  file change revokes the connection.
 
 On desktop, choose **FTLS Preview** to exercise a single SwiftUI screen
 such as Counter. **Allow Editing & Preview** lets the client run it in

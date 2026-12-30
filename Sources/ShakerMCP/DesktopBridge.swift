@@ -16,7 +16,7 @@ public final class DesktopBridge {
     }
 
     private static let unavailable = ToolError(
-        "Open Shaker and allow local agent access. Then restart the Shaker connection.")
+        "Open Shaker and allow editing in Settings → MCP Setup. Then restart the Shaker connection.")
     private static var folder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ShakerAgent", isDirectory: true)

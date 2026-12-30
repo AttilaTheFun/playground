@@ -33,7 +33,7 @@ final class PokedexDetailProbe: XCTestCase {
         try? ("pushed via: " + how + "\n" + app.debugDescription).write(toFile: outDir + "/detail_tree.txt", atomically: true, encoding: .utf8)
     }
 
-    /// The chat page's modal flow: play (build → full-screen run), edit
+    /// The project page: play (build → full-screen run), edit
     /// (sheet with Cancel/Save/Share), web (build → Safari sheet).
     @MainActor
     func testChatFlow() throws {
@@ -86,29 +86,22 @@ final class PokedexDetailProbe: XCTestCase {
         XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 10), "\(name) did not open")
     }
 
-    /// Two runtimes at once: the user's full-screen run of the selected
-    /// project while the (mock) agent builds and runs its own project
-    /// offscreen. The list must stay up throughout; the agent's completion
-    /// is checked in the simulator log afterwards.
+    /// The compact sheet opens on the panes list. There is no phone listener.
     @MainActor
-    func testCoexistingRuns() throws {
+    func testSettingsNavigation() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_AUTORUN"] = "agent"
-        app.launchEnvironment["ISO_SHAKER_AGENT_MOCK"] = "1"
-        app.launchEnvironment["ISO_SHAKER_MOCK_KEEP_RUN"] = "1"  // both runtimes stay up together
         app.launch()
-        sleep(3)  // the autorun creates + selects its own project
-        openProject(app, "Pokédex")
-        let play = app.buttons["Run"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 30), "no play button")
-        play.tap()
-        let row = app.staticTexts["Bulbasaur"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 180), "native run never showed the list")
-        // The agent's compile + offscreen run happen meanwhile.
-        sleep(75)
-        XCTAssertTrue(row.exists, "the user's run went away while the agent ran")
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Grass"].firstMatch.waitForExistence(timeout: 15), "detail never pushed after the agent's run")
+        let settings = app.buttons["settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let setup = app.descendants(matching: .any)["settings-mcp"].firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 8))
+        setup.tap()
+        let explanation = app.staticTexts.containing(NSPredicate(
+            format: "label CONTAINS 'Open Shaker on Mac or Linux'")).firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["mcp-enable"].exists)
+        XCTAssertFalse(app.buttons["Sign in with OpenRouter"].exists)
     }
 
     /// Crash attribution: kill the Shaker while the user's full-screen

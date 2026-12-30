@@ -24,7 +24,7 @@ or between Apple's SwiftUI and Isomer's:
 | --- | --- | --- |
 | `App.swift`, `ProjectFileSheet.swift` | `canImport(ShakerWorkspace)` | Linux opens an absolute path. Apple platforms use the system file importer and security-scoped access. Both use the same file revision checks. |
 | `ProjectFileSheet.swift`, `Actions.swift`, `ShakerApp.swift` | macOS | File → New or Open Swift Package opens the three-column editor and inspector. The Apple folder picker can create a package on macOS and iOS. |
-| `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker. The editor offers an opt-in loopback MCP connection to the open Swift file. The Mac shows the preview beside the source. Linux shows it above the editor. |
+| `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker. Settings offers one opt-in loopback MCP connection that follows the active Swift file. The Mac shows the preview beside the source. Linux shows it above the editor. |
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | `canImport(ShakerSourceLinks)` | iOS, macOS and Linux can share a reviewed Swift file. Apple platforms offer the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Read-only Swift on Linux uses pages | Measuring thousands of lines in one Text can block input. Page boundaries preserve UTF-8, and the link or file contains all the saved bytes. |
 | `App.swift`, the sidebar's toolbar | the Settings gear `#if !os(macOS)` | the Mac has Settings in its Settings scene (⌘,), the place a Mac app's are; elsewhere the gear at the top leading edge, as Visor and Shireworks have it |
@@ -37,6 +37,9 @@ or between Apple's SwiftUI and Isomer's:
 | `App.swift`, `shakerLog` | `NSLog` on Apple platforms, `print` elsewhere | the tests read the unified log on Apple platforms, where `print` is not kept. Isomer's Swift SDKs have `NSLog` from isomer-6.4.2.3, and the Shaker registers isomer-6.4.2.9 (MODULE.bazel), so this can become `NSLog` everywhere: a change of its own, as the tests off Apple read what `print` writes |
 | `PlatformAdaptations.swift`, `BuiltInCodeEditor` and `CodeEditor` | the web's `CodeEditor` host view (`codeeditor`, highlighted), a monospaced `TextEditor` everywhere else when no host editor is installed | the Apple hosts install their own editor (`ShakerSurfaces.codeEditor`); the web's is the page's highlighted one. Android's is a `TextEditor` since isomer 0.69, whose Android text fields and editors draw the app's font |
 | `PlatformAdaptations.swift`, `BuiltInRunSurface` and `RunSurface` | the web's and Android's host view (`surface`) compiled only off Apple | a `PlatformViewRepresentable`, Isomer's; on Apple the host installs the run surface |
+
+Settings has its own split view. Mac uses a Settings window. Mobile apps
+use a sheet. Web and Linux use the full window to keep the controls reachable.
 
 ## The Apple host (apple/host)
 

@@ -38,9 +38,17 @@ Choose a project in the sidebar to see its saved Swift source. Choose
 conversation, **History** opens a read-only copy. Saving code leaves
 the conversation intact.
 
-You can work offline without an account. To collaborate with a
-[desktop agent](mac-agent.md), open a Swift file on your Mac or Linux
-computer and grant access there. A separate
+You can work offline without an account. On a Mac, press ⌘, for
+**Settings**. On a phone, tap the gear. Choose **General**, **MCP Setup**
+or **Rendering** where a renderer choice is available.
+
+### Working with an agent
+
+On a Mac or Linux computer, open **MCP Setup** to invite a
+[desktop agent](mac-agent.md). Choose whether to allow editing alone
+or editing and preview. The agent follows the active Swift file.
+Closing the file leaves the connection idle. **Disconnect** turns
+off access throughout Shaker. A separate
 [command-line session](automation.md#connect-an-agent-in-a-local-checkout)
 can work in a checkout without opening the editor.
 

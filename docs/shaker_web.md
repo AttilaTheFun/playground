@@ -189,7 +189,7 @@ The web app and native shells share the SwiftUI project sidebar, editor,
 Settings, build diagnostics and run controls. The browser editor
 uses a text area over highlighted Swift. Earlier projects can have a saved
 conversation. Choose **History** to read it. Editing and saving Swift leave
-that history intact. The browser never starts an MCP listener.
+that history intact. The MCP Setup pane explains how to connect on desktop. The browser never starts an MCP listener.
 
 The **run cover** on the web hosts a `RunSurface` in a `fullScreenCover`.
 The DOM and MetalRenderer hosts pass its element to `window.isoSurfaceMount`.

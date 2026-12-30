@@ -78,7 +78,7 @@ def exercise(home, ui, child):
         time.sleep(0.5)
         ui.click(462, 300)
         ui.type("z")
-        ui.click(800, 215)  # Connect Agent
+        ui.click(800, 215)  # MCP Setup
         ui.click(427, 282)  # Allow Editing
         endpoint = urllib.parse.urlsplit(copy(612))
         if endpoint.hostname != "127.0.0.1" or endpoint.path != "/mcp" or not endpoint.port:
@@ -141,6 +141,35 @@ def exercise(home, ui, child):
         ui.click(843, 752)
         if swift.read_text() != "// live agent edit":
             raise AssertionError("Human save failed")
+
+        def wait_for_idle():
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                reply = command.rpc("tools/call", dict(name="inspect"))
+                if reply.get("isError") and "No active document" in reply["content"][0]["text"]:
+                    return
+                time.sleep(0.15)
+            raise AssertionError("Document remained available after leaving it")
+
+        prior = inspect("// live agent edit")
+        ui.click(340, 145)  # close the file, keeping the app-wide grant
+        wait_for_idle()
+        other = home / "swift_other"
+        other.mkdir()
+        swift = other / "Main.swift"
+        swift.write_text("// live agent edit")
+        ui.click(317, 112)
+        ui.click(385, 249)
+        ui.type(str(other))
+        ui.click(337, 282)
+        time.sleep(0.6)
+        if not session.exists() or replace(prior, "// for the previous file"):
+            raise AssertionError("A new document inherited a stale edit")
+        latest = inspect("// live agent edit")
+        seen = command.rpc("tools/call", dict(name="inspect"))
+        if latest == prior or json.loads(seen["content"][0]["text"])["revision"] != latest:
+            raise AssertionError("Desktop transport lost the foreground document")
+        print("One STDIO and HTTP connection followed two identically named files via idle")
         ui.click(817, 215)
 
         def closed():
@@ -238,12 +267,18 @@ def exercise(home, ui, child):
             raise AssertionError("Credential leaked")
         rpc = http_rpc
         swift.write_text("// external change")
+        wait_for_idle()
+        if replace(initial["revision"], "// must fail"):
+            raise AssertionError("Conflicting file remained editable")
+        rpc("ping", {})
+        child.terminate()
+        child.wait(timeout=5)
         closed()
         command.expect_revoked()
         command.expect_disabled()
         if swift.read_text() != "// external change":
             raise AssertionError("External edit lost")
-        print("Old token rejected and external checkout change revoked the new session")
+        print("Conflict detached the file, quitting Shaker revoked the entire session")
     finally:
         command.close()
         sdl.SDL_Quit()

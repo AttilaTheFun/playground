@@ -99,8 +99,7 @@ struct ShakerApp: App {
             CommandMenu("Project") {
                 #if os(macOS) && canImport(ShakerMCP)
                 if AppleHost.shellRenderer != "metal" {
-                    Button("Connect Agent…") { actions.connectAgent() }
-                        .disabled(!actions.canConnectAgent)
+                    MCPSettingsButton()
                     Divider()
                 }
                 #endif
@@ -133,7 +132,7 @@ struct ShakerApp: App {
             ShakerSettings()
                 // A grouped Form scrolls when the settings exceed the window.
                 .formStyle(.grouped)
-                .frame(minWidth: 540, minHeight: 480)
+                .frame(minWidth: 720, idealWidth: 800, minHeight: 520, idealHeight: 620)
         }
         #endif
     }
