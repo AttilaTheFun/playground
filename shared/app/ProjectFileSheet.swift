@@ -30,8 +30,20 @@ struct ProjectFileSheet: View {
     @State private var scan: Task<SwiftPackageFolder?, Error>?
     @State private var path = ""
     @State private var scoped: URL?
+    #if os(iOS) || os(macOS)
+    private enum PickerPurpose {
+        case openExisting, createInFolder
+
+        var contentTypes: [UTType] {
+            switch self {
+            case .openExisting: [.swiftSource, .folder]
+            case .createInFolder: [.folder]
+            }
+        }
+    }
+    @State private var pickerPurpose: PickerPurpose = .openExisting
     @State private var picking = false
-    @State private var creating = false
+    #endif
     @State private var appName = ""
     @State private var repository: String?
     @State private var draft = SourceDraft()
@@ -353,12 +365,14 @@ struct ProjectFileSheet: View {
             }
         }
         #if os(iOS) || os(macOS)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.swiftSource, .folder]) { result in
-            do { open(try result.get()) } catch { status = error.localizedDescription }
-        }
-        .fileImporter(isPresented: $creating, allowedContentTypes: [.folder]) { result in
-            do { createApp(in: try result.get()) }
-            catch { status = error.localizedDescription }
+        .fileImporter(isPresented: $picking, allowedContentTypes: pickerPurpose.contentTypes) { result in
+            do {
+                let url = try result.get()
+                switch pickerPurpose {
+                case .openExisting: open(url)
+                case .createInFolder: createApp(in: url)
+                }
+            } catch { status = error.localizedDescription }
         }
         #endif
         .onDisappear {
@@ -378,7 +392,10 @@ struct ProjectFileSheet: View {
         HStack {
             TextField("App name", text: $appName)
                 .accessibilityIdentifier("new-package-name")
-            Button("Choose Location…") { creating = true }
+            Button("Choose Location…") {
+                pickerPurpose = .createInFolder
+                picking = true
+            }
                 .disabled(appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("new-package-location")
         }
@@ -387,7 +404,10 @@ struct ProjectFileSheet: View {
         #endif
         Text("Open a Swift file, a Main.swift folder or a Swift package. Saving writes directly to the selected file.")
         #if os(iOS) || os(macOS)
-        Button("Choose File or Folder…") { picking = true }
+        Button("Choose File or Folder…") {
+            pickerPurpose = .openExisting
+            picking = true
+        }
         #else
         TextField("Full path to a Swift file or folder", text: $path).plainTextEntry()
         Button("Open") { open(URL(fileURLWithPath: path)) }.disabled(!path.hasPrefix("/"))
