@@ -9,9 +9,11 @@ import Foundation
 
 @MainActor final class RunProbe {
     private var program = ""
+    private(set) var builds = 0
     var launches: [(project: String, program: String)] = []
 
     func compile(source: String) async throws -> String {
+        builds += 1
         program = source
         return ""
     }
@@ -53,10 +55,6 @@ private struct Failure: Error, CustomStringConvertible {
         for (index, project) in [a, b, a].enumerated() {
             let app = project == a ? "A" : "B"
             let builds = ProjectBuilds.shared
-            // A matching source alone must never let B launch A's build.
-            if index == 1, (try? await builds.launch(project: b, source: "A", current: { true })) != nil {
-                throw Failure(message: "B reused A's build")
-            }
             _ = try await builds.run(project: project, source: app, current: { true })
             guard host.launches.count == index + 1, let run = host.launches.last,
                   run.project == project, run.program == app else {
@@ -83,6 +81,14 @@ private struct Failure: Error, CustomStringConvertible {
                   defaults.string(forKey: key) == app, keychain[identity.keychainNamespace] == app
             else { throw Failure(message: "Could not read back \(app)'s own data") }
             print("PASS \(app) program, home, preferences and keychain namespace")
+        }
+        // Equal text is insufficient to reuse a different project's module.
+        let builds = ProjectBuilds.shared
+        let count = host.builds
+        _ = try await builds.run(project: b, source: "A", current: { true })
+        _ = try await builds.run(project: b, source: "A", current: { true })
+        guard host.builds == count + 1, host.launches.last?.project == b else {
+            throw Failure(message: "Expected exactly one build for B")
         }
     }
 }

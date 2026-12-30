@@ -1,15 +1,5 @@
-// What the Shaker asks of its host: compiling, running a build, the
-// files a web run serves, driving the build, and signing in where the system
-// can. The agent's network and key, the app's version, the launch template
-// and the web run's server are the app's own, the same on every platform
-// (OpenRouter.swift, WebRunServer.swift). The web page implements it in
-// index.html (docs/wasm_di.md): compiling runs in a Web Worker
-// (swift-frontend.wasm + wasm-ld.wasm when the toolchain bundle is present;
-// a dev compile server otherwise), running mounts the build in an overlay
-// through hot_host.js, and chat proxies OpenRouter with the key the page
-// keeps in localStorage. Android's Kotlin implements it through the
-// generated binding; the native hosts (iOS, macOS, Linux, Windows) in Swift,
-// setting `ShakerHost.service` before the app starts.
+// The host compiles and runs Swift. The native hosts install a service
+// before launch. Android and the browser use generated bindings.
 
 import IsomerFFI
 
@@ -20,13 +10,8 @@ public enum ShakerHostKey: String {
 
 @ExportedInterface(namespace: "shaker_web")
 public protocol ShakerHostService {
-    /// What this host can do, comma-separated: "projects" (it compiles),
-    /// "sign-in" (it links an OpenRouter account: `signIn`), "web-run" (it
-    /// carries the web-run site, which the app serves: `webRunSite`).
+    /// Comma-separated capabilities include "projects" and "web-run".
     func capabilities() -> String
-    /// Signs in to OpenRouter in the system's web sign-in (PKCE) and returns
-    /// the key it gives, which the app keeps (OpenRouter.swift).
-    func signIn() async throws -> String
     /// Compiles one App.swift; "" on success, else the diagnostics.
     func compile(source: String) async throws -> String
     /// Mounts the last successful build full screen; returns a status line.
@@ -44,15 +29,6 @@ public protocol ShakerHostService {
     func logs() -> String
     /// "wasm" (in-browser toolchain), "dev" (compile server), or "none: <why>".
     func toolchainStatus() -> String
-    /// The OpenRouter key as the host kept it before the app kept its own
-    /// (Android's preferences, the page's localStorage), "" when there is
-    /// none or the app's store is the same (Apple's Keychain). Read when the
-    /// app's store has no key.
-    func legacyKey() -> String
-    /// Deletes the host's own copy of the key (`legacyKey`): called once the
-    /// app's store has it, written and read back, so the secret is kept in
-    /// one place and a key cleared in Settings stays cleared.
-    func forgetLegacyKey()
     /// The projects as Shaker kept them before 0.31, in the host's
     /// storage (the page's localStorage, the Android app's old sandbox): a
     /// JSON object of path → base64 contents under `shaker/`, "{}" when

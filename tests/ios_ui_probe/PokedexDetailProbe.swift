@@ -4,7 +4,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testDetailArtwork() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Pokédex"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
@@ -39,7 +38,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testChatFlow() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -95,7 +93,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testCoexistingRuns() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launchEnvironment["ISO_SHAKER_AUTORUN"] = "agent"
         app.launchEnvironment["ISO_SHAKER_AGENT_MOCK"] = "1"
         app.launchEnvironment["ISO_SHAKER_MOCK_KEEP_RUN"] = "1"  // both runtimes stay up together
@@ -120,7 +117,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testCrashAttribution() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         openProject(app, "Pokédex")
         let play = app.buttons["Run"].firstMatch
@@ -148,7 +144,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testKeyboardAvoidance() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         openProject(app, "Counter")
         let play = app.buttons["Run"].firstMatch
@@ -180,7 +175,6 @@ final class PokedexDetailProbe: XCTestCase {
     func testHotReloader() throws {
         let site = "/private/tmp/iso_hot"
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         // Back to the project list (the chat of the selected project opens).
         if !app.buttons["new-hot-reloader"].firstMatch.waitForExistence(timeout: 5) {
@@ -251,7 +245,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testPlaySelected() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         // Keep the shell accessible to XCUITest regardless of its saved
         // choice. ISO_PROBE_RENDERER controls only the selected project.
         app.launchEnvironment["ISO_SHAKER_RENDERER"] = "component"
@@ -282,7 +275,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testSwipe2048() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "2048"
         app.launch()
         XCTAssertTrue(app.staticTexts["SCORE"].firstMatch.waitForExistence(timeout: 180), "game never showed")
@@ -309,7 +301,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testModelSheet() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         // No OPEN_PROJECT (that runs the project full screen); the Pokédex chat opens.
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
@@ -353,7 +344,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testNewProjectTemplate() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -384,7 +374,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testMemePicker() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Meme Creator"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
@@ -423,7 +412,6 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testImportPhoto() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPENROUTER_KEY"] = "sk-or-headless"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)

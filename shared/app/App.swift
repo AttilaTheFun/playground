@@ -1,12 +1,5 @@
-// Shaker: one shell on every platform, written in SwiftUI and
-// compiled against Apple's SwiftUI (iOS, macOS) and Isomer's (the web,
-// Android, Linux, Windows). Its sidebar is the projects: describe an app,
-// an agent writes the SwiftUI, and the app compiles it to a wasm reactor
-// on the device and runs it. New projects start from the canned examples
-// (the templates: Counter, 2048, the Pokédex…), which live only here.
-// What is platform-bound (the compiler, running a reactor, the chat's
-// network, the code editor) is the host's: ShakerHostService
-// (Services.swift), and the views a host injects (ShakerSurfaces).
+// Shaker's shared SwiftUI shell. Projects use the local compiler. On
+// desktop, people can invite an MCP client from the Swift file editor.
 
 #if canImport(ShakerStudio)
 import ShakerStudio
@@ -56,7 +49,7 @@ public struct ShakerRoot: View {
     /// Projects only where the host compiles.
     private let hasProjects = ShakerHost.service?.supportsProjects() ?? false
     @State private var store: WebProjectStore
-    @State private var sessions: [String: WebAgentSession] = [:]
+    @State private var sessions: [String: ProjectSession] = [:]
     /// The project open.
     @State private var selection: String?
     #if canImport(ShakerStudio)
@@ -75,6 +68,8 @@ public struct ShakerRoot: View {
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
     @State private var initialFolder: URL?
+    @State private var invitingAgent = false
+    @State private var initialFile: ProjectFile?
     @State private var deletingExamples = false
     #endif
     @State private var showSettings = false
@@ -150,7 +145,9 @@ public struct ShakerRoot: View {
         .navigationSplitViewStyle(.balanced)
         #if canImport(ShakerWorkspace)
         .sheet(isPresented: $showProjectFile) {
-            ProjectFileSheet(store: store, initialFolder: initialFolder, select: { selection = $0 })
+            ProjectFileSheet(store: store, initialFolder: initialFolder, initialFile: initialFile,
+                             invitingAgent: $invitingAgent,
+                             select: { selection = $0 })
         }
         #endif
         .sheet(isPresented: $showNewProject) {
@@ -180,6 +177,31 @@ public struct ShakerRoot: View {
             if hasProjects { showNewProject = true }
         }
         #if os(macOS) && canImport(ShakerWorkspace)
+        #if canImport(ShakerMCP)
+        .onChange(of: showNewProject) { _, showing in actions.creatingProject = showing }
+        .onChange(of: actions.agentRequests) { _ in
+            guard hasProjects && actions.canConnectAgent else { return }
+            if !showProjectFile {
+                initialFolder = nil
+                initialFile = nil
+                if let id = selection, store.projects.contains(where: { $0.id == id }),
+                   let file = try? ProjectCopies.savedFile(id: id, in: ShakerFiles.root) {
+                    initialFile = file
+                }
+                showProjectFile = true
+            }
+            // Show the editor's permission prompt. Opening the editor alone
+            // never enables access or starts a listener.
+            invitingAgent = true
+        }
+        .onChange(of: showProjectFile) { showing in
+            if !showing {
+                invitingAgent = false
+                initialFile = nil
+                if let id = selection { sessions[id]?.invalidate() }
+            }
+        }
+        #endif
         .onChange(of: actions.openPackageRequests) { _ in
             if hasProjects && !showProjectFile {
                 initialFolder = nil
@@ -402,7 +424,7 @@ public struct ShakerRoot: View {
                 ContentUnavailableView {
                     Label("No Projects", systemImage: "folder")
                 } description: {
-                    Text("Make one from a template, or describe an app and let the agent write it.")
+                    Text("Start with a template or open your Swift source.")
                 } actions: {
                     Button("New Project") { showNewProject = true }
                         .accessibilityIdentifier("empty-new-project")
@@ -488,10 +510,10 @@ public struct ShakerRoot: View {
         return store.projects.first(where: { $0.id == key || $0.name == key })?.id == id
     }
 
-    private func session(for id: String) -> WebAgentSession? {
+    private func session(for id: String) -> ProjectSession? {
         guard store.projects.contains(where: { $0.id == id }) else { return nil }
         if let existing = sessions[id] { return existing }
-        let session = WebAgentSession(projectID: id, store: store)
+        let session = ProjectSession(projectID: id, store: store)
         Task { @MainActor in sessions[id] = session }
         return session
     }
@@ -511,17 +533,15 @@ struct Placeholder: View {
     }
 }
 
-/// One project: AgentUI's AgentView (the transcript over the composer), with
-/// Edit and Run as bar items that open modals (the editor sheet, the
-/// full-screen run).
+/// A saved app with its Swift source and any transcript from an older version.
 struct ProjectView: View {
-    var session: WebAgentSession
+    var session: ProjectSession
     /// Build and run as soon as the page appears (ISO_SHAKER_RUN_PROJECT).
     var runAtLaunch = false
     /// Its code in the editor as soon as the page appears
     /// (ISO_SHAKER_EDIT_PROJECT: the proof's shot of the editor).
     var editAtLaunch = false
-    @State private var draft = ""
+    @State private var showHistory = false
     @State private var ranAtLaunch = false
     @State private var editedAtLaunch = false
     @State private var request: UUID?
@@ -535,49 +555,52 @@ struct ProjectView: View {
     /// The page the host serves the build at, while the web-run sheet is up.
     @State private var webRun: URL?
 
-    private var agent: some View {
-        AgentView(
-            messages: session.messages.map(TranscriptMessage.init),
-            activity: session.activity,
-            error: session.error,
-            emptyBody: "Describe a screen or an app. The agent writes the SwiftUI, compiles it here, fixes errors, and runs it.",
-            emptyFootnote: "Model: \(WebSettings.model)",
-            draft: $draft,
-            placeholder: "Describe the app…",
-            busy: session.busy,
-            send: send,
-            stop: { session.cancel() })
+    #if os(macOS) && canImport(ShakerMCP)
+    private var presentingProject: Bool {
+        #if canImport(ShakerSourceLinks)
+        if showSourceLink { return true }
+        #endif
+        return showEditor || compiling || running || webRun != nil || buildFailure != nil
     }
+    #endif
 
     private var projectContent: some View {
-        #if canImport(ShakerStudio)
-        Group {
-            if ShakerHost.service?.supports("local-preview") == true {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Text("App.swift").font(.headline)
-                        Spacer()
-                        Button("Edit source") { showEditor = true }
-                        Button("Run project") { run() }.buttonStyle(.borderedProminent)
-                    }
-                    ScrollView {
-                        Text(session.store.source(session.projectID))
-                            .font(.system(size: 14, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(16)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.gray.opacity(0.08)).cornerRadius(10)
-                    Text("Local preview • Use sample data only. Network access and agent chat are disabled.")
-                        .font(.footnote).foregroundColor(.secondary)
-                }.padding(20)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("App.swift").font(.headline)
+                Spacer()
+                if !session.messages.isEmpty {
+                    Button(showHistory ? "Source" : "History") { showHistory.toggle() }
+                        .accessibilityIdentifier("project-history")
+                }
+                #if os(macOS) && canImport(ShakerMCP)
+                Button("Connect Agent…") { ShakerActions.shared.connectAgent() }
+                    .accessibilityIdentifier("connect-project-agent")
+                #endif
+            }
+            if showHistory {
+                TranscriptView(messages: session.messages.map(TranscriptMessage.init), emptyBody: "")
             } else {
-                agent
+                ScrollView {
+                    Text(verbatim: session.source)
+                        .font(.system(size: 14, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.gray.opacity(0.08)).cornerRadius(10)
+            }
+            HStack {
+                Button("Edit source") { showEditor = true }
+                Spacer()
+                Button("Run project") { run() }.buttonStyle(.borderedProminent)
+            }
+            if ShakerHost.service?.supports("local-preview") == true {
+                Text("Local preview • Use sample data only. Network access is disabled.")
+                    .font(.footnote).foregroundColor(.secondary)
             }
         }
-        #else
-        agent
-        #endif
+        .padding()
     }
 
     var body: some View {
@@ -600,7 +623,6 @@ struct ProjectView: View {
                     .accessibilityLabel("Share Swift")
                     .accessibilityIdentifier("share-swift")
                     .help("Share the saved Swift as a link")
-                    .disabled(session.busy)
                 }
                 #endif
                 if ShakerHost.service?.supports("web-run") == true {
@@ -638,7 +660,7 @@ struct ProjectView: View {
                 load: { session.store.source(session.projectID) },
                 save: { text in
                     session.store.write(session.projectID, source: text)
-                    session.fileVersion += 1
+                    session.invalidate()
                 }
             ) { text in
                 CodeEditorView(text: text, fileName: "App.swift")
@@ -651,6 +673,12 @@ struct ProjectView: View {
             WebRunSheet(url: webRun, title: session.store.projects.first(where: { $0.id == session.projectID })?.name ?? "Project")
         }
         .runCover(isPresented: $running)
+        #if os(macOS) && canImport(ShakerMCP)
+        .onChange(of: presentingProject, initial: true) { _, showing in
+            ShakerActions.shared.projectSheetOpen = showing
+        }
+        .onDisappear { ShakerActions.shared.projectSheetOpen = false }
+        #endif
         .onDisappear { request = nil }
         // Project › Run (⌘R): this project, the one open.
         .onChange(of: ShakerActions.shared.runRequests) { _ in
@@ -666,12 +694,6 @@ struct ProjectView: View {
             ranAtLaunch = true
             run()
         }
-    }
-
-    private func send() {
-        let text = draft
-        draft = ""
-        session.send(text)
     }
 
     /// Build (when the last build is stale), then run full screen — or, on
@@ -764,7 +786,7 @@ extension TranscriptMessage {
         }
         self.init(
             id: message.id, role: role, text: message.text,
-            activities: message.toolCalls.map { WebAgentSession.activityLabel($0).withoutEllipsis },
+            activities: message.activities,
             toolName: message.toolName)
     }
 }
@@ -773,19 +795,11 @@ extension TranscriptMessage {
 /// (⌘,), which has no Done.
 public struct ShakerSettings: View {
     let hasProjects: Bool
-    private var showsAgentSettings: Bool {
-        #if canImport(ShakerStudio)
-        hasProjects && ShakerHost.service?.supports("local-preview") != true
-        #else
-        hasProjects
-        #endif
-    }
     /// In the Mac's Settings window, not a sheet.
     let inWindow: Bool
     @Environment(\.dismiss) private var dismiss
 
-    /// What the Mac's Settings scene shows: Settings as the host can have
-    /// them (sign-in and compiler where it compiles).
+    /// The Mac settings window uses the capabilities of the active host.
     public init() {
         self.init(hasProjects: ShakerHost.service?.supportsProjects() ?? false, inWindow: true)
     }
@@ -817,10 +831,6 @@ public struct ShakerSettings: View {
         ))
     }
 
-    @State private var key = ""
-    @State private var hasKey = OpenRouter.hasKey
-    @State private var model = WebSettings.model
-    @State private var signInError: String?
     /// What runs a build in the app (a host with the "engines" capability:
     /// the iPhone's AppleRun.Engine reads it).
     @AppStorage("shaker.engine") private var engine = "wasmKit"
@@ -831,6 +841,31 @@ public struct ShakerSettings: View {
     public var body: some View {
         NavigationStack {
             Form {
+                #if os(macOS) && canImport(ShakerMCP)
+                if hasProjects {
+                    Section {
+                        if ShakerHost.service?.supports("shell-metal") == true {
+                            Text("Choose SwiftUI below and reopen Shaker to use the Swift editor with an agent.")
+                        } else {
+                            Button("Connect Agent…") {
+                                dismiss()
+                                ShakerActions.shared.connectAgent()
+                            }
+                            .accessibilityIdentifier("settings-connect-agent")
+                            .disabled(!ShakerActions.shared.canConnectAgent)
+                            if !ShakerActions.shared.canConnectAgent {
+                                Text("Return to the project window and finish the current action first.")
+                            }
+                            Text("Choose a Swift file and allow editing in Shaker. Then add Shaker in your agent app’s MCP settings.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("Local agents (MCP)")
+                    } footer: {
+                        Text("For ChatGPT on this Mac, open ChatGPT → Settings → MCP servers → Add server. Choose STDIO and copy the command and argument from Shaker.")
+                    }
+                }
+                #endif
                 if let choice = rendererChoice {
                     Section {
                         LabeledContent("Running with", value: choice.active)
@@ -863,55 +898,6 @@ public struct ShakerSettings: View {
                         } else {
                             Text("Applies the next time you run a project. This choice is independent of the Shaker renderer.")
                         }
-                    }
-                }
-                if hasProjects, ShakerHost.service?.supports("sign-in") == true {
-                    Section {
-                        Button(hasKey ? "Sign in to OpenRouter again" : "Sign in with OpenRouter") {
-                            Task { @MainActor in
-                                do {
-                                    if let key = try await ShakerHost.service?.signIn(), !key.isEmpty {
-                                        OpenRouter.setKey(key)
-                                    }
-                                    hasKey = OpenRouter.hasKey
-                                } catch {
-                                    signInError = "\(error)"
-                                }
-                            }
-                        }
-                        .accessibilityIdentifier("sign-in")
-                        if let signInError { Text(signInError).font(.footnote).foregroundColor(.red) }
-                    } footer: {
-                        Text("Links your OpenRouter account: the agent's usage is billed to it. Or paste a key below.")
-                    }
-                }
-                if showsAgentSettings {
-                    Section {
-                        TextField("OpenRouter API key (sk-or-…)", text: $key)
-                            .plainTextEntry()
-                            .accessibilityIdentifier("api-key")
-                        Button(hasKey ? "Replace key" : "Save key") {
-                            OpenRouter.setKey(key.trimmed)
-                            hasKey = !key.isEmpty
-                            key = ""
-                        }
-                        .disabled(key.trimmed.isEmpty)
-                    } header: {
-                        Text("Agent")
-                    } footer: {
-                        Text(hasKey ? "A key is stored on this device only. Usage is billed to your OpenRouter account." : "Create a key at openrouter.ai/keys. It stays on this device.")
-                    }
-                    Section {
-                        TextField("Model id", text: $model)
-                            .plainTextEntry()
-                            .onSubmit { WebSettings.model = model.trimmed }
-                            .accessibilityIdentifier("model-id")
-                        Button("Use this model") { WebSettings.model = model.trimmed }
-                            .disabled(model.trimmed.isEmpty)
-                    } header: {
-                        Text("Model")
-                    } footer: {
-                        Text("Any OpenRouter model id that supports tools, e.g. anthropic/claude-sonnet-5, openai/gpt-5.2, z-ai/glm-5.")
                     }
                 }
                 if hasProjects, ShakerHost.service?.supports("engines") == true

@@ -51,7 +51,7 @@ struct WebTemplate: Identifiable, Equatable {
         var body: some View {
             VStack(spacing: 12) {
                 Text("Hello, Isomer").font(.title)
-                Text("Describe an app to the agent, or edit this file.").foregroundColor(.secondary)
+                Text("Edit App.swift and run your changes.").foregroundColor(.secondary)
             }
             .padding()
         }
@@ -144,7 +144,6 @@ final class WebProjectStore {
         }
         #endif
         ShakerFiles.moveLegacyFiles()
-        OpenRouter.moveLegacyKey()
         load()
         refreshShippedTemplates()
         #if canImport(ShakerWorkspace)
@@ -293,38 +292,5 @@ final class WebProjectStore {
     func loadChat(_ id: String) -> [ChatMessage] {
         guard let text = ShakerFiles.read("\(id)/chat.json"), let json = parseJSON(text) else { return [] }
         return (json.array ?? []).compactMap(ChatMessage.init(json:))
-    }
-
-    func saveChat(_ messages: [ChatMessage], in id: String) {
-        ShakerFiles.write("\(id)/chat.json", JSONValue.array(messages.map(\.json)).encoded())
-    }
-}
-
-
-extension String {
-    /// The skim Foundation has no CharacterSet trimming; whitespace + newlines.
-    var trimmed: String {
-        var scalars = Substring(self)
-        while let first = scalars.first, first.isWhitespace || first.isNewline { scalars = scalars.dropFirst() }
-        while let last = scalars.last, last.isWhitespace || last.isNewline { scalars = scalars.dropLast() }
-        return String(scalars)
-    }
-
-    var withoutEllipsis: String { filter { $0 != "…" } }
-}
-
-
-/// Settings kept with the projects (`settings.json`; moved over with them).
-enum WebSettings {
-    static let defaultModel = "anthropic/claude-sonnet-5"
-    static var model: String {
-        get {
-            guard let text = ShakerFiles.read("settings.json"), let json = parseJSON(text),
-                  let model = json["model"].string, !model.isEmpty else { return defaultModel }
-            return model
-        }
-        set {
-            ShakerFiles.write("settings.json", JSONValue.object(["model": .string(newValue)]).encoded())
-        }
     }
 }

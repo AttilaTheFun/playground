@@ -121,10 +121,25 @@ struct EditorAgentControls: View {
     let file: URL
     let available: Bool
     let isSource: Bool
+    @Binding var invited: Bool
     private var supportsPreview: Bool { isSource && LiveEditorAgent.worker != nil }
     @State private var confirming = false
     #if os(macOS)
     @State private var instructions = false
+    @State private var invitationBlocked = false
+    #endif
+
+    #if os(macOS)
+    private func presentInvitation() {
+        guard invited else { return }
+        invited = false
+        invitationBlocked = !available && !agent.active
+        if agent.active {
+            instructions = !agent.address.isEmpty
+        } else if available {
+            confirming = true
+        }
+    }
     #endif
 
     var body: some View {
@@ -155,7 +170,16 @@ struct EditorAgentControls: View {
             }
         }
         #if os(macOS)
+        .onAppear { presentInvitation() }
+        .onChange(of: invited) { _ in presentInvitation() }
+        .onChange(of: available) { _, ready in if ready { invitationBlocked = false } }
         .onChange(of: agent.address) { _, address in instructions = !address.isEmpty }
+        #endif
+        #if os(macOS)
+        if invitationBlocked {
+            Text("Finish the build or resolve the file issue, then choose Connect Agent again.")
+                .font(.footnote)
+        }
         #endif
         if confirming && !agent.active {
             Text("Local apps running as you can read and change this Swift file, including unsaved edits. You control Save. Switching files disconnects the agent.")
@@ -234,7 +258,7 @@ private struct AgentSetup: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Connect an Agent").font(.title2.bold())
-            Text("In the ChatGPT Mac app, go to Settings → MCP servers → Add server. Name it Shaker and choose STDIO.")
+            Text("Switch to the ChatGPT Mac app (⌘Tab). In ChatGPT, press ⌘, and choose MCP servers → Add server. Name it Shaker and choose STDIO.")
             if let path = Bundle.main.executableURL?.path {
                 Text("Command").font(.headline)
                 HStack {

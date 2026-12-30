@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
 struct ProjectFileSheet: View {
     let store: WebProjectStore
     var initialFolder: URL? = nil
+    var initialFile: ProjectFile? = nil
+    @Binding var invitingAgent: Bool
     @State private var openedInitialFolder = false
     let select: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -123,7 +125,7 @@ struct ProjectFileSheet: View {
         #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
         EditorAgentControls(agent: agent, draft: $draft, file: file.file,
                             available: !compiling && !conflict && !text.utf8.contains(0),
-                            isSource: file.isPlayerSource)
+                            isSource: file.isPlayerSource, invited: $invitingAgent)
         #endif
     }
 
@@ -354,7 +356,10 @@ struct ProjectFileSheet: View {
         #endif
         .runCover(isPresented: $running)
         .task {
-            if let initialFolder, !openedInitialFolder {
+            if let initialFile, !openedInitialFolder {
+                openedInitialFolder = true
+                edit(initialFile)
+            } else if let initialFolder, !openedInitialFolder {
                 openedInitialFolder = true
                 open(initialFolder)
             }
@@ -387,6 +392,13 @@ struct ProjectFileSheet: View {
 
     @ViewBuilder private var picker: some View {
         #if os(iOS) || os(macOS)
+        #if os(macOS) && canImport(ShakerMCP)
+        if invitingAgent {
+            Label("Connect an Agent", systemImage: "person.2").font(.title2.bold())
+            Text("Create a sample app or open a Swift file. You’ll choose what the agent can do before it connects.")
+            Divider()
+        }
+        #endif
         Text("New Swift App").font(.headline)
         Text("Start with a working counter. Shaker creates a Swift package in a new folder with the name you choose.")
         HStack {

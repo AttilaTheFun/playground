@@ -19,6 +19,15 @@ public final class ShakerActions {
     /// Each command's requests, counted.
     private(set) var newProjectRequests = 0
     #if os(macOS)
+    // Do not present a second editor over an unsaved source sheet.
+    var projectSheetOpen = false
+    var creatingProject = false
+    public var canConnectAgent: Bool { canMakeProjects && !projectSheetOpen && !creatingProject }
+    private(set) var agentRequests = 0
+    public func connectAgent() {
+        if canConnectAgent { agentRequests += 1 }
+    }
+
     private(set) var openPackageRequests = 0
     public func openPackage() { openPackageRequests += 1 }
     #endif

@@ -5,6 +5,11 @@ public enum ProjectCopies {
     /// A share may read only the saved App.swift of this library entry.
     /// Reread it on confirmation, even when the editor is still open.
     public static func savedSource(id: String, in root: URL) throws -> Data {
+        try savedFile(id: id, in: root).original
+    }
+
+    /// The editor and Share use the same checked file in the project library.
+    public static func savedFile(id: String, in root: URL) throws -> ProjectFile {
         guard root.isFileURL, UUID(uuidString: id) != nil else { throw ProjectError.unsafeFile }
         let folder = root.resolvingSymlinksInPath().appendingPathComponent(id, isDirectory: true)
         let source = folder.appendingPathComponent("App.swift", isDirectory: false)
@@ -13,7 +18,7 @@ public enum ProjectCopies {
         else { throw ProjectError.unsafeFile }
         let file = try ProjectFile(opening: source)
         guard file.file.path.utf8.elementsEqual(source.path.utf8) else { throw ProjectError.unsafeFile }
-        return file.original
+        return file
     }
 
     /// Publish the index last. If the app exits between writes, the next launch
