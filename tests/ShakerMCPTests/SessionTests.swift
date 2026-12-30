@@ -1,6 +1,7 @@
 import Foundation
 import ShakerAutomation
 import ShakerMCP
+import ShakerWorkspace
 import Testing
 #if os(Linux)
   import Glibc
@@ -528,3 +529,67 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     #expect(reset.state["other"] == .integer(0))
   }
 #endif
+
+@MainActor private final class DraftHost {
+  var draft = SourceDraft("saved")
+  func connect(_ url: URL) -> EditorConnection {
+    EditorConnection(file: url, read: { self.draft }, write: { self.draft = $0 })
+  }
+  func type(_ value: String) { draft.type(value) }
+  func undo() { draft.undo() }
+  func redo() { draft.redo() }
+}
+
+@Test func editorSharesUnsavedSourceAndRevokesAccess() async throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".swift")
+  try Data("saved".utf8).write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let host = DraftHost()
+  let connection = await host.connect(url)
+  let session = AgentSession(editor: connection)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let list = try await request(session, "tools/list")
+  let tools = try #require((list["result"] as? Object)?["tools"] as? [Object])
+  #expect(tools.compactMap { $0["name"] as? String } == ["inspect", "replace_source"])
+  await host.type("unsaved")
+  let first = try fields(await tool(session, "inspect"))
+  #expect(first["source"] as? String == "unsaved")
+  #expect(first["file"] as? String == url.lastPathComponent)
+  let base = try #require(first["revision"] as? String)
+  await host.type("human")
+  let stale = try await tool(session, "replace_source", ["revision": base, "source": "lost"])
+  #expect(stale["isError"] as? Bool == true)
+  let second = try fields(await tool(session, "inspect"))
+  #expect(second["source"] as? String == "human")
+  let current = try #require(second["revision"] as? String)
+  let badPath = try await request(session, "tools/call", [
+    "name": "replace_source", "arguments": ["revision": current, "source": "bad", "path": "Other.swift"],
+  ])
+  #expect(badPath["error"] != nil)
+  let badNull = try await tool(session, "replace_source", ["revision": current, "source": "a\0b"])
+  #expect(badNull["isError"] as? Bool == true)
+  let edit = try fields(await tool(session, "replace_source", ["revision": current, "source": "agent"]))
+  let edited = try #require(edit["revision"] as? String)
+  #expect(edited != current)
+  #expect(await host.draft.text == "agent")
+  #expect(try Data(contentsOf: url) == Data("saved".utf8))
+  await host.undo()
+  #expect(await host.draft.text == "human")
+  let old = try await tool(session, "replace_source", ["revision": current, "source": "lost"])
+  #expect(old["isError"] as? Bool == true)
+  await host.undo()
+  #expect(await host.draft.text == "saved")
+  await host.redo()
+  await host.redo()
+  #expect(await host.draft.text == "agent")
+  let latest = try fields(await tool(session, "inspect"))
+  let revision = try #require(latest["revision"] as? String)
+  await connection.disconnect()
+  await host.type("private")
+  let denied = try await tool(session, "inspect")
+  #expect(denied["isError"] as? Bool == true)
+  let write = try await tool(session, "replace_source", ["revision": revision, "source": "lost"])
+  #expect(write["isError"] as? Bool == true)
+  #expect(await host.draft.text == "private")
+  #expect(try Data(contentsOf: url) == Data("saved".utf8))
+}

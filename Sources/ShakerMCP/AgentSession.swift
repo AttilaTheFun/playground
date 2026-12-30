@@ -14,14 +14,15 @@ public actor AgentSession {
   public static let maxRequest = 1024 * 1024
   public static let versions = ["2025-11-25", "2025-06-18", "2024-11-05"]
   private typealias Object = [String: Any]
-  private var project: ProjectFile
+  private var project: ProjectFile?
+  private let editor: EditorConnection?
   private var revision = UUID().uuidString
   private var initialized = false
 
-  private let worker: SceneWorker
+  private let worker: SceneWorker?
   private let player: GamePlayer?
   private let linkPlayer: LinkPlayer?
-  private let executable: URL
+  private let executable: URL?
   private var activeRevision: String?
   private var screenPreview: String?
 
@@ -29,12 +30,23 @@ public actor AgentSession {
     url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false,
     linkPlayer: LinkPlayer? = nil
   ) throws {
+    self.editor = nil
     self.linkPlayer = linkPlayer
     self.executable = executable
     let project = try ProjectFile(opening: url)
     self.project = project
     player = games && project.isPlayerSource ? GamePlayer(executable: executable) : nil
     worker = SceneWorker(executable: executable, timeout: timeout)
+  }
+
+  /// A live agent edits the same unsaved source as the human. No CLI worker,
+  /// file selection or implicit save is available through this connection.
+  public init(editor: EditorConnection) {
+    self.editor = editor
+    worker = nil
+    executable = nil
+    player = nil
+    linkPlayer = nil
   }
 
   private var tools: [Object] {
@@ -50,14 +62,17 @@ public actor AgentSession {
       ]
     }
     let string = ["type": "string"]
+    let swift = editor != nil || project?.isSwift == true
     let read = tool(
       "inspect", "Get current revision and Swift source or scene state.",
-      project.isSwift ? [:] : ["path": string])
-    if project.isSwift {
+      swift ? [:] : ["path": string])
+    if swift {
       var list = [
         read,
         tool(
-          "replace_source", "Save UTF-8 Swift source without running it.",
+          "replace_source",
+          editor == nil ? "Save UTF-8 Swift source without running it."
+            : "Update the unsaved editor draft as one undoable change. Does not write to disk.",
           ["revision": string, "source": string], ["revision", "source"]),
       ]
       if player != nil {
@@ -181,11 +196,25 @@ public actor AgentSession {
   }
 
   private func call(_ name: String, _ args: Object) async throws -> Object {
-    if try project.refresh() { revision = UUID().uuidString }
     func text(_ object: Object) throws -> Object {
       let data = try JSONSerialization.data(withJSONObject: object)
       guard data.count <= 4 * Self.maxRequest else { throw ToolError("Result exceeds 4 MiB.") }
       return ["type": "text", "text": String(decoding: data, as: UTF8.self)]
+    }
+    if let editor {
+      if name == "inspect" {
+        let view = try await editor.inspect()
+        return try text(["file": view.file, "source": view.source, "revision": view.revision])
+      }
+      guard name == "replace_source", let source = args["source"] as? String,
+            let base = args["revision"] as? String else { throw ToolError("Unknown editor operation.") }
+      let view = try await editor.replace(source, revision: base)
+      return try text(["file": view.file, "revision": view.revision])
+    }
+    guard var project, let executable, let worker else { throw ToolError("Missing project.") }
+    if try project.refresh() {
+      self.project = project
+      revision = UUID().uuidString
     }
     if name == "inspect" {
       var info: Object = ["file": project.file.lastPathComponent, "revision": revision]
@@ -314,8 +343,8 @@ public actor AgentSession {
       candidate.draft = try editor.document.encoded()
     }
     try candidate.save()
-    project = candidate
+    self.project = candidate
     revision = UUID().uuidString
-    return try text(["revision": revision, "file": project.file.lastPathComponent])
+    return try text(["revision": revision, "file": candidate.file.lastPathComponent])
   }
 }

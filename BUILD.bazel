@@ -222,7 +222,7 @@ swift_test(
     ],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = [":ShakerMCP", ":ShakerAutomation"],
+    deps = [":ShakerMCP", ":ShakerAutomation", ":ShakerWorkspace"],
 )
 
 swift_binary(
