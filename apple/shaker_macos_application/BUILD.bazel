@@ -44,6 +44,8 @@ swift_library(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerMCP",
+        "//:ShakerPreviewWorker",
         "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",

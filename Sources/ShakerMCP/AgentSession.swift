@@ -14,14 +14,16 @@ public actor AgentSession {
   public static let maxRequest = 1024 * 1024
   public static let versions = ["2025-11-25", "2025-06-18", "2024-11-05"]
   private typealias Object = [String: Any]
-  private var project: ProjectFile
+  private var project: ProjectFile?
+  private let editor: EditorConnection?
+  private let editorScreen: EditorScreen?
   private var revision = UUID().uuidString
   private var initialized = false
 
-  private let worker: SceneWorker
+  private let worker: SceneWorker?
   private let player: GamePlayer?
   private let linkPlayer: LinkPlayer?
-  private let executable: URL
+  private let executable: URL?
   private var activeRevision: String?
   private var screenPreview: String?
 
@@ -29,6 +31,8 @@ public actor AgentSession {
     url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false,
     linkPlayer: LinkPlayer? = nil
   ) throws {
+    self.editor = nil
+    editorScreen = nil
     self.linkPlayer = linkPlayer
     self.executable = executable
     let project = try ProjectFile(opening: url)
@@ -37,12 +41,24 @@ public actor AgentSession {
     worker = SceneWorker(executable: executable, timeout: timeout)
   }
 
+  /// A live agent can share the editor's FTLS preview. It receives no
+  /// filesystem selection, implicit save or publishing tools.
+  public init(editor: EditorConnection, screen: EditorScreen? = nil) {
+    self.editor = editor
+    editorScreen = screen
+    worker = nil
+    executable = nil
+    player = nil
+    linkPlayer = nil
+  }
+
   private var tools: [Object] {
     func tool(
       _ name: String, _ summary: String, _ properties: Object = [:], _ required: [String] = []
     ) -> Object {
       [
         "name": name, "description": summary,
+        "annotations": ["readOnlyHint": name == "inspect", "openWorldHint": false],
         "inputSchema": [
           "type": "object", "properties": properties, "additionalProperties": false,
           "required": required,
@@ -50,26 +66,34 @@ public actor AgentSession {
       ]
     }
     let string = ["type": "string"]
+    let swift = editor != nil || project?.isSwift == true
     let read = tool(
-      "inspect", "Get current revision and Swift source or scene state.",
-      project.isSwift ? [:] : ["path": string])
-    if project.isSwift {
+      "inspect", editor == nil ? "Get current revision and Swift source or scene state."
+        : "Read the current draft and preview. Pass nextCursor as cursor for more source.",
+      editor != nil ? ["cursor": string] : (swift ? [:] : ["path": string]))
+    if swift {
       var list = [
         read,
         tool(
-          "replace_source", "Save UTF-8 Swift source without running it.",
-          ["revision": string, "source": string], ["revision", "source"]),
+          "replace_source",
+          editor == nil ? "Save UTF-8 Swift source without running it."
+            : "Replace one unique literal match with source, or omit match for a whole small file. One undoable edit. Returns a fresh revision for run.",
+          editor == nil ? ["revision": string, "source": string]
+            : ["revision": string, "source": string, "match": string], ["revision", "source"]),
       ]
-      if player != nil {
+      if player != nil || editorScreen != nil {
         list.append(
           tool(
             "run",
-            "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview.",
+            editor == nil ? "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview."
+              : "Run the inspected SwiftUI draft in the shared FTLS preview. Preserve state unless reset.",
             ["revision": string, "reset": ["type": "boolean"]], ["revision"]))
         list.append(
           tool(
             "tap", "Tap a visible SwiftUI button by ID using the latest preview token.",
             ["preview": string, "id": string], ["preview", "id"]))
+      }
+      if player != nil {
         list.append(
           tool(
             "step",
@@ -180,12 +204,102 @@ public actor AgentSession {
     return true
   }
 
+  // A chunk ends on a UTF-8 scalar boundary, including for one very long
+  // line. Never assemble chunks from two different editor revisions.
+  private static let pageBytes = 8192
+
+  private func sourcePage(_ view: EditorConnection.Snapshot, cursor: String?) throws -> Object {
+    let bytes = view.source.utf8
+    var start = 0
+    if let cursor {
+      let parts = cursor.split(separator: ":", omittingEmptySubsequences: false)
+      guard parts.count == 2, parts[0] == view.revision, let offset = Int(parts[1]),
+            offset > 0, offset < bytes.count else { throw ToolError("Draft changed or invalid cursor. Inspect again.") }
+      start = offset
+    }
+    let lower = bytes.index(bytes.startIndex, offsetBy: start)
+    guard lower == bytes.endIndex || bytes[lower] & 0xc0 != 0x80 else { throw ToolError("Invalid cursor.") }
+    var end = min(start + Self.pageBytes, bytes.count)
+    var upper = bytes.index(bytes.startIndex, offsetBy: end)
+    while upper < bytes.endIndex && bytes[upper] & 0xc0 == 0x80 {
+      end -= 1
+      upper = bytes.index(before: upper)
+    }
+    var result: Object = ["file": view.file, "revision": view.revision,
+                          "source": String(decoding: bytes[lower..<upper], as: UTF8.self)]
+    if bytes.count > Self.pageBytes { result["requiresMatch"] = true }
+    if upper < bytes.endIndex { result["nextCursor"] = view.revision + ":" + String(end) }
+    return result
+  }
+
   private func call(_ name: String, _ args: Object) async throws -> Object {
-    if try project.refresh() { revision = UUID().uuidString }
     func text(_ object: Object) throws -> Object {
       let data = try JSONSerialization.data(withJSONObject: object)
       guard data.count <= 4 * Self.maxRequest else { throw ToolError("Result exceeds 4 MiB.") }
       return ["type": "text", "text": String(decoding: data, as: UTF8.self)]
+    }
+    func resetOption() throws -> Bool {
+      struct Options: Decodable { var reset: Bool? }
+      guard !(args["reset"] is NSNull),
+        let options = try? JSONDecoder().decode(
+          Options.self, from: JSONSerialization.data(withJSONObject: args))
+      else { throw ToolError("Expected a boolean reset option.") }
+      return options.reset ?? false
+    }
+    if let editor {
+      if let editorScreen {
+        func fields(_ preview: EditorScreen.Preview) throws -> Object {
+          guard let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(preview)) as? Object
+          else { throw ToolError("Invalid preview.") }
+          return value
+        }
+        if name == "inspect" {
+          let (view, active) = try await editorScreen.inspect(editor)
+          var info = try sourcePage(view, cursor: args["cursor"] as? String)
+          if let active, args["cursor"] == nil { info["active"] = try fields(active) }
+          return try text(info)
+        }
+        if name == "run", let base = args["revision"] as? String {
+          let updated = try await editorScreen.run(editor, revision: base, reset: resetOption())
+          return try text(fields(updated))
+        }
+        if name == "tap", let preview = args["preview"] as? String, let id = args["id"] as? String {
+          let updated = try await editorScreen.tap(editor, preview: preview, id: id)
+          return try text(fields(updated))
+        }
+      }
+      if name == "inspect" {
+        let view = try await editor.inspect()
+        return try text(sourcePage(view, cursor: args["cursor"] as? String))
+      }
+      guard name == "replace_source", let source = args["source"] as? String,
+            let base = args["revision"] as? String else { throw ToolError("Unknown editor operation.") }
+      let draft = try await editor.inspect()
+      guard draft.revision == base else { throw EditorConnection.Failure.stale }
+      // A full replacement of a partial inspect result could discard the
+      // unseen suffix. Match bytes exactly, including normalization and CRLF.
+      let replacement: String
+      if let match = args["match"] as? String {
+        let needle = Data(match.utf8)
+        var bytes = Data(draft.source.utf8)
+        guard !needle.isEmpty, let range = bytes.range(of: needle),
+              bytes.range(of: needle, in: (range.lowerBound + 1)..<bytes.endIndex) == nil
+        else { throw ToolError("Match must occur exactly once. Include more context.") }
+        bytes.replaceSubrange(range, with: source.utf8)
+        replacement = String(decoding: bytes, as: UTF8.self)
+      } else {
+        guard draft.source.utf8.count <= Self.pageBytes else {
+          throw ToolError("Large file. Supply a unique match and its replacement source.")
+        }
+        replacement = source
+      }
+      let view = try await editor.replace(replacement, revision: base)
+      return try text(["file": view.file, "revision": view.revision])
+    }
+    guard var project, let executable, let worker else { throw ToolError("Missing project.") }
+    if try project.refresh() {
+      self.project = project
+      revision = UUID().uuidString
     }
     if name == "inspect" {
       var info: Object = ["file": project.file.lastPathComponent, "revision": revision]
@@ -218,12 +332,7 @@ public actor AgentSession {
       if name == "run" {
         guard args["revision"] as? String == revision else { throw ProjectError.conflict }
         if ScreenFrame.recognizes(project.original) {
-          struct Options: Decodable { var reset: Bool? }
-          guard !(args["reset"] is NSNull),
-            let options = try? JSONDecoder().decode(
-              Options.self, from: JSONSerialization.data(withJSONObject: args))
-          else { throw ToolError("Expected a boolean reset option.") }
-          let result = try player.runScreen(source: project.original, reset: options.reset ?? false)
+          let result = try player.runScreen(source: project.original, reset: resetOption())
           activeRevision = revision
           return try screenResult(result)
         }
@@ -314,8 +423,8 @@ public actor AgentSession {
       candidate.draft = try editor.document.encoded()
     }
     try candidate.save()
-    project = candidate
+    self.project = candidate
     revision = UUID().uuidString
-    return try text(["revision": revision, "file": project.file.lastPathComponent])
+    return try text(["revision": revision, "file": candidate.file.lastPathComponent])
   }
 }

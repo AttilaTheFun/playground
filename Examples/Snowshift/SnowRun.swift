@@ -1,5 +1,8 @@
 import Foundation
 import Isomer
+#if os(WASI)
+import IsomerMetalWeb
+#endif
 import Metal
 import Observation
 
@@ -36,6 +39,28 @@ struct HUD: Equatable {
     var hud = HUD(Ride())
     var fault = ""
     var muted = false
+
+    private(set) var deviceLost = false
+
+    func reloadGraphics() {
+        // Remount only the game's MetalView. The project and ride stay in memory.
+        deviceLost = false
+    }
+
+    #if os(WASI)
+    @ObservationIgnored private var observation: WebMetalDeviceObservation?
+
+    private func observe(_ device: any MTLDevice) {
+        observation?.cancel()
+        observation = WebMetalDeviceObservation(device: device) { [weak self] event in
+            // Switching to the source browser also disconnects the old canvas.
+            guard case .deviceLost = event, let self else { return }
+            self.pause()
+            self.gpu = nil
+            self.deviceLost = true
+        }
+    }
+    #endif
 
     func toggle() {
         switch ride.phase {
@@ -83,8 +108,13 @@ struct HUD: Equatable {
     }
 
     func draw(_ frame: MetalViewFrame) throws {
-        guard fault.isEmpty else { return }
+        guard fault.isEmpty, !deviceLost else { return }
         if gpu == nil || gpu?.device !== frame.device || gpu?.format != frame.texture.pixelFormat {
+            #if os(WASI)
+            observe(frame.device)
+            // An already lost device delivers the callback synchronously.
+            guard !deviceLost else { return }
+            #endif
             gpu = try SnowRenderer(frame)
         }
         #if os(WASI)

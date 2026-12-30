@@ -29,7 +29,14 @@ struct MCP: AsyncParsableCommand {
       linkPlayer: try playerURL.map(LinkPlayer.init))
     if daemon {
       #if os(Linux) || os(macOS)
-        try await LoopbackMCP(port: port ?? 8420, session: session).serve()
+        guard let token = ProcessInfo.processInfo.environment["SHAKER_MCP_TOKEN"] else {
+          throw ValidationError("Set SHAKER_MCP_TOKEN to a random private value of 32–256 printable ASCII characters.")
+        }
+        guard port != 0 else { throw ValidationError("Specify a nonzero port.") }
+        try await LoopbackMCP(port: port ?? 8420, session: session).serve(token: token) { actual in
+          try? FileHandle.standardError.write(
+            contentsOf: Data("Shaker MCP at http://127.0.0.1:\(actual)/mcp\n".utf8))
+        }
         return
       #else
         throw ValidationError("Use stdio on this platform.")

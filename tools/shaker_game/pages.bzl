@@ -32,21 +32,19 @@ def _player_pages_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run(
         executable = ctx.executable.builder,
-        inputs = ctx.files.srcs + [
+        inputs = ctx.files.srcs + ctx.files.retained_pins + ctx.files.retained_reactors + [
             ctx.file.reactor,
-            ctx.file.retained_reactor,
-            ctx.file.retained_pin,
             ctx.file.ftls_license,
             ctx.file.manifest,
         ],
         arguments = [
             "--output", out.path,
             "--reactor", ctx.file.reactor.path,
-            "--retained-pin", ctx.file.retained_pin.path,
-            "--retained-reactor", ctx.file.retained_reactor.path,
             "--ftls-license", ctx.file.ftls_license.path,
             "--manifest", ctx.file.manifest.path,
-        ] + [f.path for f in ctx.files.srcs],
+        ] + ["--retained-pin=" + f.path for f in ctx.files.retained_pins] +
+            ["--retained-reactor=" + f.path for f in ctx.files.retained_reactors] +
+            [f.path for f in ctx.files.srcs],
         outputs = [out],
         mnemonic = "ShakerPlayerPages",
         progress_message = "Checking the Shaker player and its pinned compiler",
@@ -61,8 +59,8 @@ player_pages = rule(
         "ftls_license": attr.label(allow_single_file = True, mandatory = True),
         "manifest": attr.label(allow_single_file = True, mandatory = True),
         "reactor": attr.label(allow_single_file = True, mandatory = True),
-        "retained_pin": attr.label(allow_single_file = True, mandatory = True),
-        "retained_reactor": attr.label(allow_single_file = True, mandatory = True),
+        "retained_pins": attr.label_list(allow_files = True, mandatory = True),
+        "retained_reactors": attr.label_list(allow_files = True, mandatory = True),
     },
 )
 

@@ -3,7 +3,9 @@
 
 import SwiftUI
 
+#if !canImport(ShakerPreviewWorker)
 @main
+#endif
 struct ShakerDesktopApp: App {
     init() {
         ShakerHost.service = DesktopHost()

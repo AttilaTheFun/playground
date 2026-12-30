@@ -54,6 +54,7 @@ private func read(_ path: String) throws -> Data {
 private struct Project: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Identify the selected project and enclosing Git checkout.")
     @Argument(help: "Project file or directory.") var path: String = "."
+    @Option(help: "Limit swiftFiles to a product, its local dependencies and Package.swift.") var product: String?
     func run() throws {
         let url = URL(fileURLWithPath: path)
         struct Info: Encodable {
@@ -61,18 +62,28 @@ private struct Project: ParsableCommand {
             var directory: String
             var kind: String
             var repository: String?
+            var product: String? = nil
             var swiftFiles: [String]? = nil
             var manifest: PackageSummary? = nil
             var manifestNotice: String? = nil
         }
         if let package = try SwiftPackageFolder(opening: url) {
+            var paths = package.paths
+            if let product {
+                guard package.summary != nil else { throw ValidationError(SwiftPackageFolder.unsupportedManifest) }
+                guard let matches = package.paths(forProduct: product) else {
+                    throw ValidationError("Unknown package product: " + product)
+                }
+                paths = matches
+            }
             try report(Info(file: package.root.appendingPathComponent("Package.swift").path,
                             directory: package.root.path, kind: "swift-package",
-                            repository: package.repository?.path, swiftFiles: package.paths,
+                            repository: package.repository?.path, product: product, swiftFiles: paths,
                             manifest: package.summary,
                             manifestNotice: package.summary == nil ? SwiftPackageFolder.unsupportedManifest : nil))
             return
         }
+        guard product == nil else { throw ValidationError("--product requires a Swift package directory.") }
         let project = try ProjectFile(opening: url)
         try report(Info(file: project.file.path, directory: project.root.path,
                         kind: project.isSwift ? "swift" : "shaker", repository: project.repository?.path))

@@ -182,9 +182,9 @@ struct BuiltInCodeEditor: View {
 
     #if os(Linux)
     @State private var pageIndex = 0
-    // Remove with the Isomer Linux text input fix. In 0.86.1 a focused
-    // editor copies only the first 1,023 bytes into a C string.
-    private var readOnly: Bool { text.utf8.count > 1000 || text.utf8.contains(0) }
+    // The editor preserves NUL bytes, but drawing and copying omit them.
+    // Keep them visible as ␀ in the read-only view.
+    private var readOnly: Bool { text.utf8.contains(0) }
     #endif
 
     var body: some View {
@@ -201,7 +201,7 @@ struct BuiltInCodeEditor: View {
         if readOnly {
             let page = SourcePage(text, index: pageIndex)
             VStack(alignment: .leading) {
-                Text("Read-only on Linux. This editor can safely edit up to 1,000 bytes without null characters.")
+                Text("Read-only on Linux. This file contains null characters, shown as ␀.")
                     .font(.footnote)
                 if page.count > 1 { SourcePageControls(page: page, index: $pageIndex) }
                 ScrollView {

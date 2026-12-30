@@ -119,6 +119,19 @@ final class WebProjectStore {
     /// fresh install, seeded with every template.
     private(set) var hasIndex = false
 
+    #if canImport(ShakerWorkspace)
+    private(set) var examples: URL?
+    private(set) var examplesError: String?
+
+    func deleteExamples() {
+        do {
+            try ExampleLibrary.delete(in: ShakerFiles.root)
+            examples = nil
+            examplesError = nil
+        } catch { examplesError = error.localizedDescription }
+    }
+    #endif
+
     private(set) var migrationFailed = false
 
     init() {
@@ -135,6 +148,9 @@ final class WebProjectStore {
         load()
         refreshShippedTemplates()
         #if canImport(ShakerWorkspace)
+        do {
+            examples = try ExampleLibrary.install(in: ShakerFiles.root) { StarterPackage.files }
+        } catch { examplesError = error.localizedDescription }
         let missing = ProjectCopies.unindexed(in: ShakerFiles.root, excluding: Set(projects.map(\.id)))
         let recovered = !missing.isEmpty
         for id in missing {

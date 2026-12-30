@@ -18,6 +18,10 @@ public final class ShakerActions {
 
     /// Each command's requests, counted.
     private(set) var newProjectRequests = 0
+    #if os(macOS)
+    private(set) var openPackageRequests = 0
+    public func openPackage() { openPackageRequests += 1 }
+    #endif
     private(set) var runRequests = 0
 
     public func newProject() { newProjectRequests += 1 }

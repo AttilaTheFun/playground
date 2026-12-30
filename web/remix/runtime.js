@@ -241,7 +241,8 @@ export class Player {
     #generation = 0;
     #snapshot;
     #state = Array(8).fill(0);
-    #pending = false;
+    #pending;
+    #building = false;
 
     // Prepare only trusted worker code. No Swift, Wasm or state is sent
     // before Run, and no worker ever hosts two revisions. Keep this one
@@ -264,6 +265,7 @@ export class Player {
     close() {
         this.cancelEdit();
         ++this.#generation;
+        this.#building = false;
         this.#active?.close();
         this.#compiler?.close();
         this.#active = this.#compiler = this.#snapshot = undefined;
@@ -284,8 +286,17 @@ export class Player {
         return this.#initializing;
     }
 
-    async build(source,{reset=false}={}) {
+    async build(source,options) {
         const id = ++this.#generation;
+        this.#building = true;
+        try {
+            return await this.#replace(id,source,options);
+        } finally {
+            if (id === this.#generation) this.#building = false;
+        }
+    }
+
+    async #replace(id,source,{reset=false}={}) {
         if (new TextEncoder().encode(source).length > sourceLimit) throw Error("Swift source exceeds 64 KiB");
         const screen = /^\s*import[ \t]+SwiftUI\b/m.test(source);
         const [renderer] = await Promise.all([
@@ -301,9 +312,12 @@ export class Player {
         this.cancelEdit();
         const candidate = prepared ?? channel(program);
         try {
-            // Isolating the next preview can overlap Swift compilation.
+            // Compile concurrently with an accepted tap or game tick. Sample
+            // only after it has published its state or rolled back. Its caller
+            // still receives any action error independently of the build.
             const [{wasm,ms}] = await Promise.all([
                 this.#compiler.send({source,screen},5000), candidate.ready,
+                this.#pending?.catch(() => {}),
             ]);
             if (id !== this.#generation) {candidate.close();return;}
             const sample = screen
@@ -323,30 +337,30 @@ export class Player {
     }
 
     async tap(snapshot,id,action) {
-        if (!snapshot || snapshot !== this.#snapshot || this.#pending) return;
-        const generation = this.#generation;
-        this.#pending = true;
+        if (!snapshot || snapshot !== this.#snapshot || this.#pending || this.#building) return;
+        const active = this.#active;
         try {
-            const result = await this.#active.send({previous:snapshot,event:{id,action}},1500);
-            if (generation !== this.#generation || snapshot !== this.#snapshot) return;
+            this.#pending = active.send({previous:snapshot,event:{id,action}},1500);
+            const result = await this.#pending;
+            if (active !== this.#active || snapshot !== this.#snapshot) return;
             this.#snapshot = result;
             return result;
         } catch (error) {
-            if (generation === this.#generation) throw error;
-        } finally { this.#pending = false; }
+            if (active === this.#active) throw error;
+        } finally { this.#pending = undefined; }
     }
 
     async tick(dt,x,down) {
         const active = this.#active;
-        if (!active || this.#snapshot || this.#pending) return;
-        this.#pending = true;
+        if (!active || this.#snapshot || this.#pending || this.#building) return;
         try {
-            const result = validateFrame(await active.send({state:this.#state,dt,x,down},1500));
+            this.#pending = active.send({state:this.#state,dt,x,down},1500);
+            const result = validateFrame(await this.#pending);
             if (active !== this.#active) return;
             this.#state = result.state;
             return result;
         } catch (e) {
             if (active === this.#active) throw e;
-        } finally { this.#pending = false; }
+        } finally { this.#pending = undefined; }
     }
 }

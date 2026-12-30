@@ -6,8 +6,8 @@ import Foundation
 struct StagePages: ParsableCommand {
     @Option var output: String
     @Option var reactor: String
-    @Option var retainedPin: String
-    @Option var retainedReactor: String
+    @Option var retainedPin: [String] = []
+    @Option var retainedReactor: [String] = []
     @Option var ftlsLicense: String
     @Option var manifest: String
     @Argument var sources: [String]
@@ -41,7 +41,10 @@ struct StagePages: ParsableCommand {
                 .write(to: folder.appendingPathComponent("ftls.wasm"), options: .withoutOverwriting)
         }
         try stage(reactor, pin: play.appendingPathComponent("ftls.json"))
-        try stage(retainedReactor, pin: URL(fileURLWithPath: retainedPin))
+        guard retainedReactor.count == retainedPin.count else { throw ValidationError("Missing retained compiler") }
+        for (binary, metadata) in zip(retainedReactor, retainedPin) {
+            try stage(binary, pin: URL(fileURLWithPath: metadata))
+        }
 
         try PlayerInventory.check(root, folders: [""], manifest: manifest)
     }

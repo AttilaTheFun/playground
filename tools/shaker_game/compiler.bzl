@@ -17,5 +17,6 @@ def _compiler(ctx):
     # Rebuild the compiler used by existing online exports from its original
     # inputs. A new deployment must not depend on the preceding site being up.
     _archive("shaker_ftls_068", json.decode(ctx.read(Label("//tools/shaker_game:ftls-068.json"))))
+    _archive("shaker_ftls_069", json.decode(ctx.read(Label("//tools/shaker_game:ftls-069.json"))))
 
 compiler = module_extension(implementation = _compiler)

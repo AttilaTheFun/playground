@@ -398,3 +398,70 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
         #expect(try Data(contentsOf: elsewhere.appendingPathComponent("Main.swift")) == main.original)
     }
 }
+
+@Test func productsFilterIndexedSourcesThroughSharedTargetsOnly() throws {
+    try fixture { root, folder in
+        let manifest = folder.appendingPathComponent("Package.swift")
+        let source = """
+        import PackageDescription
+        let package = Package(
+            name: "Examples",
+            products: [
+                .executable(name: "Slalom", targets: ["Player"]),
+                .library(name: "Course", targets: ["Rules"]),
+            ],
+            dependencies: [.package(name: "Shaker", path: "../..")],
+            targets: [
+                .executableTarget(name: "Player", dependencies: ["Rules"], path: "Ski",
+                    exclude: ["Tools"], sources: ["Main.swift", "Tools", "Sources"]),
+                .executableTarget(name: "Coach", dependencies: ["Rules"]),
+                .target(name: "Rules", dependencies: ["Core", .product(name: "Physics", package: "Shaker")]),
+                .target(name: "Core"),
+                .testTarget(name: "GameTests", dependencies: ["Rules"]),
+            ])
+        """
+        let shared = ["Sources/Core/Base.swift", "Sources/Rules/Score.swift"]
+        let player = ["Ski/Main.swift", "Ski/Sources/Run.swift"]
+        let coach = ["Sources/Coach/View.swift"]
+        let other = ["Sources/Core2/Other.swift", "Tests/GameTests/Case.swift", "Ski/Tools/Build.swift", "Ski/Old.swift"]
+        for path in shared + player + coach + other {
+            let url = folder.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: url)
+        }
+        try Data().write(to: root.appendingPathComponent("Outside.swift"))
+        for dependency in [
+            ".package(name: \"Shaker\", path: \"../..\")",
+            ".package(path: \"../Shaker\")",
+            ".package(url: \"https://github.com/AttilaTheFun/shaker.git\", exact: \"0.69.1\")",
+        ] {
+            let text = source.replacingOccurrences(of: ".package(name: \"Shaker\", path: \"../..\")", with: dependency)
+            try Data(text.utf8).write(to: manifest)
+            let folder = try #require(try SwiftPackageFolder(opening: folder))
+            let summary = try #require(folder.summary)
+            #expect(summary.executables == ["Coach", "Slalom"])
+            #expect(summary.executableTargets == ["Coach": "Coach", "Slalom": "Player"])
+            #expect(summary.libraries == ["Course": ["Rules"]])
+            #expect(summary.targets["Rules"]?.productsByPackage == ["Shaker": ["Physics"]])
+            #expect(summary.sourcePaths(for: "Slalom", in: folder.paths) == player + shared)
+            #expect(summary.sourcePaths(for: "Coach", in: folder.paths) == coach + shared)
+            #expect(summary.sourcePaths(for: "Course", in: folder.paths) == shared)
+            #expect(summary.sourcePaths(for: "Player", in: folder.paths).isEmpty)
+            #expect(folder.paths(forProduct: "Slalom") == ["Package.swift"] + player + shared)
+            #expect(folder.paths(forProduct: "Player") == nil)
+            #expect(!folder.paths.contains("Outside.swift"))
+            let data = try JSONEncoder().encode(summary)
+            let json = String(decoding: data, as: UTF8.self)
+            #expect(!json.contains("github.com"))
+            #expect(!json.contains(".."))
+        }
+        for invalid in [
+            source.replacingOccurrences(of: "package: \"Shaker\"", with: "package: \"Missing\""),
+            source.replacingOccurrences(of: "path: \"Ski\"", with: "path: \"../..\""),
+            source.replacingOccurrences(of: "targets: [\"Rules\"]", with: "targets: [\"Missing\"]"),
+        ] {
+            try Data(invalid.utf8).write(to: manifest)
+            #expect(try SwiftPackageFolder(opening: folder)?.summary == nil)
+        }
+    }
+}

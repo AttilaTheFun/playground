@@ -23,6 +23,8 @@ or between Apple's SwiftUI and Isomer's:
 | Where | What | Why it stays |
 | --- | --- | --- |
 | `App.swift`, `ProjectFileSheet.swift` | `canImport(ShakerWorkspace)` | Linux opens an absolute path. Apple platforms use the system file importer and security-scoped access. Both use the same file revision checks. |
+| `ProjectFileSheet.swift`, `Actions.swift`, `ShakerApp.swift` | macOS | File → New or Open Swift Package opens the three-column editor and inspector. The Apple folder picker can create a package on macOS and iOS. |
+| `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker and offer an opt-in loopback MCP session scoped to the open file. The Mac shows the preview beside the source. Linux shows it above the editor. |
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | `canImport(ShakerSourceLinks)` | iOS, macOS and Linux can share a reviewed Swift file. Apple platforms offer the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Read-only Swift on Linux uses pages | Measuring thousands of lines in one Text can block input. Page boundaries preserve UTF-8, and the link or file contains all the saved bytes. |
 | `App.swift`, the sidebar's toolbar | the Settings gear `#if !os(macOS)` | the Mac has Settings in its Settings scene (⌘,), the place a Mac app's are; elsewhere the gear at the top leading edge, as Visor and Shireworks have it |

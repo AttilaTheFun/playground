@@ -10,21 +10,47 @@ import UniformTypeIdentifiers
 /// its own storage identity, never the selected path or a Git credential.
 struct ProjectFileSheet: View {
     let store: WebProjectStore
+    var initialFolder: URL? = nil
+    @State private var openedInitialFolder = false
     let select: (String) -> Void
     let invalidateBuilds: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var project: ProjectFile?
     @State private var package: SwiftPackageFolder?
     @State private var selectedPath = ""
+    #if os(macOS) && canImport(ShakerMCP)
+    @State private var showingSource = true
+    @State private var inspecting = false
+    #endif
     @State private var editID = UUID()
     @State private var filter = ""
+    @State private var product = ""
+    @State private var productFiles: [String]?
     @State private var indexing = false
     @State private var scan: Task<SwiftPackageFolder?, Error>?
     @State private var path = ""
     @State private var scoped: URL?
+    #if os(iOS) || os(macOS)
+    private enum PickerPurpose {
+        case openExisting, createInFolder
+
+        var contentTypes: [UTType] {
+            switch self {
+            case .openExisting: [.swiftSource, .folder]
+            case .createInFolder: [.folder]
+            }
+        }
+    }
+    @State private var pickerPurpose: PickerPurpose = .openExisting
     @State private var picking = false
+    #endif
+    @State private var appName = ""
     @State private var repository: String?
-    @State private var text = ""
+    @State private var draft = SourceDraft()
+    private var text: String { draft.text }
+    #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+    @State private var agent = LiveEditorAgent()
+    #endif
     @State private var status = ""
     @State private var conflict = false
     @State private var saveError: String?
@@ -51,7 +77,203 @@ struct ProjectFileSheet: View {
         unsavedCount > 1 ? "Discard edits to \(unsavedCount) files?" : "Discard your edits?"
     }
 
-    var body: some View {
+    @ViewBuilder private func editor(_ file: ProjectFile) -> some View {
+        if !status.isEmpty { Text(status).font(.footnote) }
+        if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
+        if dirty && (conflict || saveError != nil) {
+            Button("Keep My Edits as a Local Project") { keepCopy() }
+            if let copyError { Text(copyError).font(.footnote) }
+        }
+        #if !os(macOS)
+        connection(file)
+        #endif
+        CodeEditorView(text: Binding(get: { text }, set: { draft.type($0) }),
+                       fileName: file.file.lastPathComponent)
+            .id(file.file.path)
+            .disabled(compiling)
+        HStack {
+            if compiling {
+                ProgressView()
+                Text("Building…")
+            } else {
+                Text(dirty ? "Unsaved edits" : "Saved")
+                    .font(.footnote)
+                Spacer()
+                #if canImport(ShakerSourceLinks)
+                if file.isPlayerSource && SourceLinkSheet.player != nil {
+                    Button(package == nil ? "Share" : "Share File") { showingLink = true }
+                        .disabled(dirty || conflict)
+                        .accessibilityIdentifier("share-project-file")
+                }
+                #endif
+                if package == nil && file.isPlayerSource {
+                    Button("Run") { run() }
+                        .accessibilityIdentifier("run-project-file")
+                }
+                Button("Save") { save() }
+                    .disabled(!dirty || conflict)
+                    .accessibilityIdentifier("save-project-file")
+                    #if os(macOS)
+                    .keyboardShortcut("s", modifiers: .command)
+                    #endif
+            }
+        }
+    }
+
+    @ViewBuilder private func connection(_ file: ProjectFile) -> some View {
+        #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+        EditorAgentControls(agent: agent, draft: $draft, file: file.file,
+                            available: !compiling && !conflict && !text.utf8.contains(0),
+                            isSource: file.isPlayerSource)
+        #endif
+    }
+
+    #if os(macOS) && canImport(ShakerMCP)
+    private var desktopEditor: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Close") {
+                    if unsavedCount > 0 { discard = true } else { disconnectAgent(); dismiss() }
+                }
+                .disabled(compiling)
+                .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
+                    Button("Discard Changes", role: .destructive) { disconnectAgent(); dismiss() }
+                    Button("Keep Editing", role: .cancel) {}
+                }
+                Spacer()
+                Text(verbatim: package?.summary?.name ?? package?.root.lastPathComponent ?? project?.file.lastPathComponent ?? "")
+                    .font(.headline).lineLimit(1)
+                Spacer()
+                Button {
+                    showingSource.toggle()
+                } label: { Label("Toggle Source", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    .help("Toggle Source")
+                Button { inspecting.toggle() } label: {
+                    Label("Inspector", systemImage: "sidebar.right")
+                }.help("Inspector")
+            }
+            .labelStyle(.iconOnly)
+            .padding(10)
+            Divider()
+            if let file = project {
+                VStack(alignment: .leading, spacing: 6) {
+                    connection(file).id(file.file)
+                }
+                .padding(10)
+                Divider()
+            }
+            // A sheet with an embedded split view cannot grow a fourth
+            // AppKit split column reliably. Reserve inspector space here.
+            HStack(spacing: 0) {
+                if showingSource { desktopColumns } else { desktopPreview }
+                if inspecting {
+                    Divider()
+                    EditorInspector(agent: agent).frame(width: 218)
+                }
+            }
+        }
+    }
+
+    private var desktopColumns: some View {
+        NavigationSplitView {
+            if let folder = package {
+                desktopFiles(folder)
+            } else if let file = project {
+                List {
+                    Label(file.file.lastPathComponent, systemImage: "swift")
+                }
+            }
+        } content: {
+            if let file = project {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: package == nil ? file.file.path : selectedPath)
+                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                    editor(file)
+                }
+                .padding(10)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 460)
+            } else {
+                ContentUnavailableView("Select a Swift file", systemImage: "doc.text")
+            }
+        } detail: {
+            desktopPreview
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private var desktopPreview: some View {
+        EditorPreview(agent: agent, revision: draft.revision)
+            .frame(minWidth: 210, maxWidth: .infinity, maxHeight: .infinity)
+            .padding()
+    }
+
+    private func desktopFiles(_ folder: SwiftPackageFolder) -> some View {
+        let missing = folder.missingDrafts
+        let paths = (missing.sorted() + (productFiles ?? folder.paths)).filter {
+            filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
+        }
+        return VStack(alignment: .leading) {
+            if let summary = folder.summary {
+                productPicker(summary, folder: folder).labelsHidden()
+            } else {
+                Text(SwiftPackageFolder.unsupportedManifest).font(.caption)
+            }
+            HStack {
+                TextField("Filter Swift files", text: $filter)
+                Button {
+                    if project != nil { returnToFiles() }
+                    if project == nil { open(folder.root) }
+                } label: { Label("Refresh Files", systemImage: "arrow.clockwise") }
+                    .labelStyle(.iconOnly).disabled(indexing || compiling)
+                    .help("Reindex files and disconnect the agent")
+            }
+            if let repository { Label("Git · " + repository, systemImage: "folder").font(.caption) }
+            if project == nil && !status.isEmpty { Text(status).font(.footnote) }
+            if indexing { ProgressView() }
+            List(selection: Binding<String?>(get: { project == nil ? nil : selectedPath }, set: { path in
+                if let path { choose(path) }
+            })) {
+                ForEach(paths, id: \.self) { name in
+                    let components = name.split(separator: "/")
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: String(components.last ?? "")).lineLimit(1)
+                            if components.count > 1 {
+                                Text(verbatim: components.dropLast().joined(separator: "/"))
+                                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
+                            }
+                        }
+                        Spacer()
+                        if missing.contains(name) {
+                            Image(systemName: "exclamationmark.triangle").accessibilityLabel("Missing")
+                        } else if folder.hasDraft(name) || (selectedPath == name && dirty) {
+                            Image(systemName: "circle.fill").font(.caption2).accessibilityLabel("Unsaved")
+                        }
+                    }
+                    .tag(name)
+                    .help(name)
+                }
+            }.listStyle(.sidebar)
+        }
+        .padding(8)
+        .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 340)
+    }
+    #endif
+
+    private func productPicker(_ summary: PackageSummary, folder: SwiftPackageFolder) -> some View {
+        Picker("Product", selection: Binding(get: { product }, set: { showProduct($0, in: folder) })) {
+            Text("All files").tag("")
+            ForEach(summary.executables, id: \.self) { name in
+                Text(verbatim: name).tag(name)
+            }
+            ForEach(summary.libraries.keys.sorted(), id: \.self) { name in
+                Text(verbatim: name + " (library)").tag(name)
+            }
+        }
+        .accessibilityIdentifier("package-product")
+    }
+
+    private var compactEditor: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
                 if let file = project {
@@ -67,39 +289,7 @@ struct ProjectFileSheet: View {
                     } else {
                         Text(file.file.path).font(.caption).lineLimit(2)
                     }
-                    if !status.isEmpty { Text(status).font(.footnote) }
-                    if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
-                    if dirty && (conflict || saveError != nil) {
-                        Button("Keep My Edits as a Local Project") { keepCopy() }
-                        if let copyError { Text(copyError).font(.footnote) }
-                    }
-                    CodeEditorView(text: $text, fileName: file.file.lastPathComponent)
-                        .id(file.file.path)
-                        .disabled(compiling)
-                    HStack {
-                        if compiling {
-                            ProgressView()
-                            Text("Building…")
-                        } else {
-                            Text(dirty ? "Unsaved edits" : "Saved")
-                                .font(.footnote)
-                            Spacer()
-                            #if canImport(ShakerSourceLinks)
-                            if file.isPlayerSource && SourceLinkSheet.player != nil {
-                                Button(package == nil ? "Share" : "Share File") { showingLink = true }
-                                    .disabled(dirty || conflict)
-                                    .accessibilityIdentifier("share-project-file")
-                            }
-                            #endif
-                            if package == nil && file.isPlayerSource {
-                                Button("Run") { run() }
-                                    .accessibilityIdentifier("run-project-file")
-                            }
-                            Button("Save") { save() }
-                                .disabled(!dirty || conflict)
-                                .accessibilityIdentifier("save-project-file")
-                        }
-                    }
+                    editor(file)
                 } else if indexing {
                     ProgressView()
                     Text("Reading package files…")
@@ -118,16 +308,37 @@ struct ProjectFileSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") {
-                        if unsavedCount > 0 { discard = true } else { dismiss() }
+                        if unsavedCount > 0 { discard = true } else { disconnectAgent(); dismiss() }
                     }.disabled(compiling)
                 }
             }
             .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
+                Button("Discard Changes", role: .destructive) { disconnectAgent(); dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
         }
+    }
+
+    @ViewBuilder private var content: some View {
+        #if os(macOS) && canImport(ShakerMCP)
+        if package != nil || project != nil {
+            desktopEditor
+        } else {
+            compactEditor
+        }
+        #else
+        compactEditor
+        #endif
+    }
+
+    var body: some View {
+        content
+        #if os(macOS) && canImport(ShakerMCP)
+        // Give the picker and editor the same minimum before the sheet opens.
+        .frame(minWidth: 1020, idealWidth: 1120, minHeight: 560, idealHeight: 660)
+        #else
         .windowSheetFrame(minWidth: 720, minHeight: 560)
+        #endif
         .interactiveDismissDisabled(unsavedCount > 0 || compiling)
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
             BuildDiagnosticsSheet(diagnostics: diagnostics ?? "")
@@ -144,34 +355,79 @@ struct ProjectFileSheet: View {
         #endif
         .runCover(isPresented: $running)
         .task {
+            if let initialFolder, !openedInitialFolder {
+                openedInitialFolder = true
+                open(initialFolder)
+            }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 if !compiling && !running { await refresh() }
             }
         }
         #if os(iOS) || os(macOS)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.swiftSource, .folder]) { result in
-            do { open(try result.get()) } catch { status = error.localizedDescription }
+        .fileImporter(isPresented: $picking, allowedContentTypes: pickerPurpose.contentTypes) { result in
+            do {
+                let url = try result.get()
+                switch pickerPurpose {
+                case .openExisting: open(url)
+                case .createInFolder: createApp(in: url)
+                }
+            } catch { status = error.localizedDescription }
         }
         #endif
         .onDisappear {
             #if canImport(ShakerSourceLinks)
             if showingLink { return }
             #endif
+            disconnectAgent()
             scan?.cancel()
             if !running { releaseScope() }
         }
     }
 
     @ViewBuilder private var picker: some View {
+        #if os(iOS) || os(macOS)
+        Text("New Swift App").font(.headline)
+        Text("Start with a working counter. Shaker creates a Swift package in a new folder with the name you choose.")
+        HStack {
+            TextField("App name", text: $appName)
+                .accessibilityIdentifier("new-package-name")
+            Button("Choose Location…") {
+                pickerPurpose = .createInFolder
+                picking = true
+            }
+                .disabled(appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("new-package-location")
+        }
+        Divider()
+        Text("Open Existing").font(.headline)
+        #endif
         Text("Open a Swift file, a Main.swift folder or a Swift package. Saving writes directly to the selected file.")
         #if os(iOS) || os(macOS)
-        Button("Choose File or Folder…") { picking = true }
+        Button("Choose File or Folder…") {
+            pickerPurpose = .openExisting
+            picking = true
+        }
         #else
         TextField("Full path to a Swift file or folder", text: $path).plainTextEntry()
         Button("Open") { open(URL(fileURLWithPath: path)) }.disabled(!path.hasPrefix("/"))
         #endif
     }
+
+    #if os(iOS) || os(macOS)
+    private func createApp(in parent: URL) {
+        guard !indexing, package == nil, project == nil else { return }
+        if parent.startAccessingSecurityScopedResource() { scoped = parent }
+        do {
+            let folder = try StarterApp.create(named: appName, in: parent,
+                                               counter: TemplateSources.byName["Counter.swift"] ?? "")
+            open(folder, created: true)
+        } catch {
+            releaseScope()
+            status = String(describing: error)
+        }
+    }
+    #endif
 
     private func releaseScope() {
         #if os(iOS) || os(macOS)
@@ -180,11 +436,11 @@ struct ProjectFileSheet: View {
         #endif
     }
 
-    private func open(_ url: URL) {
+    private func open(_ url: URL, created: Bool = false) {
         guard !indexing else { return }
         let existing = package
         #if os(iOS) || os(macOS)
-        if existing == nil, url.startAccessingSecurityScopedResource() { scoped = url }
+        if !created, existing == nil, url.startAccessingSecurityScopedResource() { scoped = url }
         #endif
         indexing = true
         let task = Task.detached(priority: .userInitiated) { () throws -> SwiftPackageFolder? in
@@ -202,8 +458,19 @@ struct ProjectFileSheet: View {
                 guard !task.isCancelled else { return }
                 if let folder {
                     package = folder
+                    showProduct(product, in: folder)
                     repository = folder.repository?.lastPathComponent
                     status = ""
+                    if created {
+                        do {
+                            let entry = try folder.open(StarterApp.entry)
+                            selectedPath = StarterApp.entry
+                            edit(entry)
+                            #if canImport(ShakerMCP) && os(macOS)
+                            agent.run(file: entry.file, draft: $draft)
+                            #endif
+                        } catch { status = String(describing: error) }
+                    }
                     return
                 }
                 let file = try ProjectFile(opening: url)
@@ -225,16 +492,24 @@ struct ProjectFileSheet: View {
         }
     }
 
+    private func showProduct(_ name: String, in folder: SwiftPackageFolder) {
+        let paths = folder.paths(forProduct: name)
+        product = paths == nil ? "" : name
+        productFiles = paths
+    }
+
     private func packageBrowser(_ folder: SwiftPackageFolder) -> some View {
         let missing = folder.missingDrafts
-        let matches = (missing.sorted() + folder.paths).filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
+        let matches = (missing.sorted() + (productFiles ?? folder.paths)).filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
         return VStack(alignment: .leading, spacing: 8) {
             if let repository { Label("Git · " + repository, systemImage: "folder").font(.caption) }
             if let summary = folder.summary {
-                Text(verbatim: summary.name).font(.headline)
-                if !summary.executables.isEmpty {
-                    Text(verbatim: "Executables at last scan · " + summary.executables.joined(separator: ", "))
-                        .font(.caption).lineLimit(2)
+                HStack {
+                    Text(verbatim: summary.name).font(.headline)
+                    Spacer()
+                    if !summary.executables.isEmpty || !summary.libraries.isEmpty {
+                        productPicker(summary, folder: folder)
+                    }
                 }
             } else {
                 Text(SwiftPackageFolder.unsupportedManifest).font(.footnote)
@@ -254,15 +529,7 @@ struct ProjectFileSheet: View {
             List {
                 ForEach(matches, id: \.self) { name in
                     Button {
-                        do {
-                            guard !indexing, project == nil, let file = try package?.beginEditing(name) else { return }
-                            selectedPath = name
-                            edit(file)
-                            if missing.contains(name) {
-                                conflict = true
-                                status = "This file is no longer in the package. Keep a local copy to recover your edits."
-                            }
-                        } catch { status = String(describing: error) }
+                        choose(name)
                     } label: {
                         HStack {
                             Text(verbatim: name).font(.system(size: 13, design: .monospaced))
@@ -277,10 +544,39 @@ struct ProjectFileSheet: View {
         }
     }
 
+    private func choose(_ name: String) {
+        guard !indexing, !compiling, var folder = package,
+              project == nil || name != selectedPath else { return }
+        do {
+            // Only move ownership after both operations succeed. A missing or
+            // replaced target must leave the visible draft and its agent intact.
+            if var previous = project {
+                previous.draft = Data(text.utf8)
+                try folder.storeDraft(previous, at: selectedPath)
+            }
+            let missing = folder.missingDrafts.contains(name)
+            let file = try folder.beginEditing(name)
+            package = folder
+            selectedPath = name
+            edit(file)
+            if missing {
+                conflict = true
+                status = "This file is no longer in the package. Keep a local copy to recover your edits."
+            }
+        } catch { status = String(describing: error) }
+    }
+
+    private func disconnectAgent() {
+        #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+        agent.stop()
+        #endif
+    }
+
     private func edit(_ file: ProjectFile) {
+        disconnectAgent()
         editID = UUID()
         project = file
-        text = String(decoding: file.draft, as: UTF8.self)
+        draft = SourceDraft(String(decoding: file.draft, as: UTF8.self))
         status = ""
         conflict = false
         saveError = nil
@@ -299,9 +595,10 @@ struct ProjectFileSheet: View {
     }
 
     private func clearEditor() {
+        disconnectAgent()
         editID = UUID()
         project = nil
-        text = ""
+        draft = SourceDraft()
         status = ""
     }
 
@@ -327,13 +624,15 @@ struct ProjectFileSheet: View {
             if file.original != opened.original {
                 guard !dirty || text.utf8.elementsEqual(file.original) else { throw ProjectError.conflict }
                 project = file
-                text = String(decoding: file.original, as: UTF8.self)
+                disconnectAgent()
+                draft = SourceDraft(String(decoding: file.original, as: UTF8.self))
                 status = "Updated from disk."
                 saveError = nil
                 copyError = nil
             } else if conflict { status = "" }
             conflict = false
         } catch {
+            disconnectAgent()
             conflict = true
             status = "Your text is still here. " + String(describing: error)
         }
@@ -344,6 +643,7 @@ struct ProjectFileSheet: View {
         file.draft = Data(text.utf8)
         do {
             try file.save()
+            draft.endTyping()
             editID = UUID()
             project = file
             status = ""
@@ -351,6 +651,7 @@ struct ProjectFileSheet: View {
             copyError = nil
             conflict = false
         } catch ProjectError.conflict {
+            disconnectAgent()
             conflict = true
             status = ProjectError.conflict.description
         } catch ProjectError.busy {
@@ -396,6 +697,7 @@ struct ProjectFileSheet: View {
             defer { compiling = false }
             do {
                 let errors = try await host.compile(source: source)
+                guard text.utf8.elementsEqual(source.utf8) else { status = "Source changed during build. Run again."; return }
                 guard errors.isEmpty else { diagnostics = errors; return }
                 _ = try await host.run(project: runID)
                 if let present = ShakerSurfaces.presentRun { present() }

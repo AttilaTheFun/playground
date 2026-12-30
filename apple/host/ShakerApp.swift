@@ -12,7 +12,9 @@ import ShakerStudio
 #endif
 #endif
 
+#if !canImport(ShakerPreviewWorker)
 @main
+#endif
 struct ShakerApp: App {
     /// What the menu commands ask of the shell, and whether they can.
     @State private var actions = ShakerActions.shared
@@ -82,6 +84,13 @@ struct ShakerApp: App {
             // File › New Project (⌘N), in place of New Window: one window
             // holds every project.
             CommandGroup(replacing: .newItem) {
+                #if os(macOS) && canImport(ShakerWorkspace)
+                if AppleHost.shellRenderer != "metal" {
+                    Button("New or Open Swift Package…") { actions.openPackage() }
+                        .keyboardShortcut("o")
+                        .disabled(!actions.canMakeProjects)
+                }
+                #endif
                 Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
                     .keyboardShortcut("n")
                     .disabled(!actions.canMakeProjects)

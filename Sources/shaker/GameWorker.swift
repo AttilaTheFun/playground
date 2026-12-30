@@ -139,3 +139,10 @@ struct GameWorker: ParsableCommand {
     func run() throws { throw ValidationError("Build the Shaker CLI with Bazel to enable FTLS.") }
   #endif
 }
+
+#if !SWIFT_PACKAGE
+  /// Called only for a worker child before the desktop app initializes.
+  public func runShakerPreviewWorker() throws {
+    try GameWorker().run()
+  }
+#endif

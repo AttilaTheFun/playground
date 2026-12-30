@@ -9,7 +9,16 @@ swift_library(
 
 swift_library(
     name = "FTLS",
-    srcs = glob(["Sources/FTLS/*.swift"]),
+    # The standalone modifier decoder uses InlineArray (macOS 26).
+    # Shaker's preview only uses the compiler. Keep the Mac app on 15
+    # and keep all original sources in the WASI build below.
+    srcs = select({
+        "@platforms//os:macos": glob(
+            ["Sources/FTLS/*.swift"],
+            exclude = ["Sources/FTLS/WasmModifierDecoding.swift"],
+        ),
+        "//conditions:default": glob(["Sources/FTLS/*.swift"]),
+    }),
     features = ["swift.enable_v6"],
     visibility = ["//visibility:public"],
     deps = [":FTLSCore"],

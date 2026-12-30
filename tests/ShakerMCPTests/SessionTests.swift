@@ -1,6 +1,7 @@
 import Foundation
 import ShakerAutomation
 import ShakerMCP
+import ShakerWorkspace
 import Testing
 #if os(Linux)
   import Glibc
@@ -312,33 +313,20 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
 #if os(Linux) || os(macOS)
   // Only the test worker signals itself. It records its PID so the parent
   // can check that the timeout has already reaped it before returning.
-  @Test(arguments: ["kill -STOP $$", "trap '' TERM"])
+  @Test(arguments: ["stop", "ignore"])
   func unresponsivePreview(_ fault: String) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let worker = folder.appendingPathComponent("worker")
+    let worker = folder.appendingPathComponent(fault)
     let frame = try GameFrame(
       state: [1, 3, 180, 0, 0, 0, 0, 0], marks: [], compileMS: 0, reusedFunctions: 0, wasmBytes: 1)
     let reply = String(decoding: try JSONEncoder().encode(GameReply.frame(frame)), as: UTF8.self)
-    let script = """
-      #!/bin/sh
-      if [ "$1" = game-worker ]; then
-        IFS= read -r request || exit 1
-        if [ -f "$0.pid" ]; then
-          printf '%s\\n' "$request" > "$0.restored"
-          echo '\(reply)'
-          exit 0
-        fi
-        echo '\(reply)'
-        IFS= read -r request || exit 1
-      fi
-      echo $$ > "$0.pid"
-      \(fault)
-      exec /bin/sleep 15
-      """
-    try Data(script.utf8).write(to: worker)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: worker.path)
+    // Executing a freshly written script races other tests spawning
+    // processes on Linux (ETXTBSY). Only the input changes per case.
+    let fixture = URL(fileURLWithPath: "tests/fixtures/unresponsive-worker.sh")
+    try FileManager.default.createSymbolicLink(at: worker, withDestinationURL: fixture)
+    try Data((reply + "\n").utf8).write(to: worker.appendingPathExtension("reply"))
     func checkReaped() throws {
       let text = try String(contentsOf: worker.appendingPathExtension("pid"), encoding: .utf8)
       let pid = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -528,3 +516,151 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     #expect(reset.state["other"] == .integer(0))
   }
 #endif
+
+@MainActor private final class DraftHost {
+  var draft = SourceDraft("saved")
+  func connect(_ url: URL) -> EditorConnection {
+    EditorConnection(file: url, read: { self.draft }, write: { self.draft = $0 })
+  }
+  func type(_ value: String) { draft.type(value) }
+  func undo() { draft.undo() }
+  func redo() { draft.redo() }
+}
+
+@Test func editorSharesUnsavedSourceAndRevokesAccess() async throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".swift")
+  try Data("saved".utf8).write(to: url)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let host = DraftHost()
+  let connection = await host.connect(url)
+  let session = AgentSession(editor: connection)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let list = try await request(session, "tools/list")
+  let tools = try #require((list["result"] as? Object)?["tools"] as? [Object])
+  #expect(tools.compactMap { $0["name"] as? String } == ["inspect", "replace_source"])
+  await host.type("unsaved")
+  let first = try fields(await tool(session, "inspect"))
+  #expect(first["source"] as? String == "unsaved")
+  #expect(first["file"] as? String == url.lastPathComponent)
+  let base = try #require(first["revision"] as? String)
+  await host.type("human")
+  let stale = try await tool(session, "replace_source", ["revision": base, "source": "lost"])
+  #expect(stale["isError"] as? Bool == true)
+  let second = try fields(await tool(session, "inspect"))
+  #expect(second["source"] as? String == "human")
+  let current = try #require(second["revision"] as? String)
+  let badPath = try await request(session, "tools/call", [
+    "name": "replace_source", "arguments": ["revision": current, "source": "bad", "path": "Other.swift"],
+  ])
+  #expect(badPath["error"] != nil)
+  let badNull = try await tool(session, "replace_source", ["revision": current, "source": "a\0b"])
+  #expect(badNull["isError"] as? Bool == true)
+  let edit = try fields(await tool(session, "replace_source", ["revision": current, "source": "agent"]))
+  let edited = try #require(edit["revision"] as? String)
+  #expect(edited != current)
+  #expect(await host.draft.text == "agent")
+  #expect(try Data(contentsOf: url) == Data("saved".utf8))
+  await host.undo()
+  #expect(await host.draft.text == "human")
+  let old = try await tool(session, "replace_source", ["revision": current, "source": "lost"])
+  #expect(old["isError"] as? Bool == true)
+  await host.undo()
+  #expect(await host.draft.text == "saved")
+  await host.redo()
+  await host.redo()
+  #expect(await host.draft.text == "agent")
+  let latest = try fields(await tool(session, "inspect"))
+  let revision = try #require(latest["revision"] as? String)
+  await connection.disconnect()
+  await host.type("private")
+  let denied = try await tool(session, "inspect")
+  #expect(denied["isError"] as? Bool == true)
+  let write = try await tool(session, "replace_source", ["revision": revision, "source": "lost"])
+  #expect(write["isError"] as? Bool == true)
+  #expect(await host.draft.text == "private")
+  #expect(try Data(contentsOf: url) == Data("saved".utf8))
+}
+
+#if !SWIFT_PACKAGE
+  @Test func editorAndMCPOperateOneRunningScreen() async throws {
+    let source = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+    let host = DraftHost()
+    await host.type(source)
+    let connection = await host.connect(URL(fileURLWithPath: "/never-read/Counter.swift"))
+    let preview = await EditorScreen(executable: shakerBinary) { _ in }
+    let session = AgentSession(editor: connection, screen: preview)
+    _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+    let first = try await counterRevision(session)
+    let zero = try fields(await tool(session, "run", ["revision": first]))
+    let tap = try verifyCounter(zero, 0)
+    let token = try #require(tap["preview"] as? String)
+    let button = try #require(tap["id"] as? String)
+    let human = try await preview.tap(connection, preview: token, id: button)
+    #expect(human.screen.state["count"] == .integer(1))
+    let stale = try await tool(session, "tap", tap)
+    #expect(stale["isError"] as? Bool == true)
+    let inspected = try fields(await tool(session, "inspect"))
+    let active = try #require(inspected["active"] as? Object)
+    let one = try verifyCounter(active, 1)
+    #expect(one["preview"] as? String == human.preview)
+    let two = try fields(await tool(session, "tap", one))
+    _ = try verifyCounter(two, 2)
+    #expect(await preview.current?.screen.state["count"] == .integer(2))
+    let changed = source.replacingOccurrences(of: "+= 1", with: "+= 3")
+    _ = try fields(await tool(session, "replace_source", ["revision": first, "source": changed]))
+    let rejected = try await tool(session, "run", ["revision": first])
+    #expect(rejected["isError"] as? Bool == true)
+    let second = try await counterRevision(session)
+    let next = try await preview.run(connection, revision: second)
+    #expect(next.screen.state["count"] == .integer(2))
+    await host.type("import SwiftUI\nfunc broken(")
+    let broken = try await counterRevision(session)
+    let failure = try await tool(session, "run", ["revision": broken])
+    #expect(failure["isError"] as? Bool == true)
+    let again = try #require(next.screen.buttons.first?.id)
+    let five = try fields(await tool(session, "tap", ["preview": next.preview, "id": again]))
+    _ = try verifyCounter(five, 5)
+    #expect(five["revision"] as? String == second)
+    await connection.disconnect()
+    let refused = try await tool(session, "run", ["revision": broken])
+    #expect(refused["isError"] as? Bool == true)
+    #expect(await preview.current?.screen.state["count"] == .integer(5))
+  }
+#endif
+
+@Test func desktopEditsAreSmallExactAndUndoableAcrossSourcePages() async throws {
+  let host = DraftHost()
+  let connection = await host.connect(URL(fileURLWithPath: "/not-read/Counter.swift"))
+  let session = AgentSession(editor: connection)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let prefix = String(repeating: "x", count: 8191)
+  let suffix = "🧊\r\n// é e\u{301} aaa\r\ncount += 1\r\n"
+  let original = prefix + suffix
+  await host.type(original)
+  let first = try fields(await tool(session, "inspect"))
+  #expect(first["source"] as? String == prefix)
+  #expect(first["requiresMatch"] as? Bool == true)
+  let base = try #require(first["revision"] as? String)
+  let cursor = try #require(first["nextCursor"] as? String)
+  let rest = try fields(await tool(session, "inspect", ["cursor": cursor]))
+  #expect(rest["source"] as? String == suffix)
+  #expect(rest["nextCursor"] == nil)
+  let partial = try await tool(session, "replace_source", ["revision": base, "source": prefix])
+  #expect(partial["isError"] as? Bool == true)
+  for invalid in ["", "nothing", "aa", "x"] {
+    let rejected = try await tool(session, "replace_source", ["revision": base, "match": invalid, "source": "lost"])
+    #expect(rejected["isError"] as? Bool == true)
+  }
+  let edited = try fields(await tool(session, "replace_source", [
+    "revision": base, "match": "count += 1", "source": "count += 3",
+  ]))
+  let expected = original.replacingOccurrences(of: "count += 1", with: "count += 3")
+  #expect(await host.draft.text.utf8.elementsEqual(expected.utf8))
+  #expect(edited["source"] == nil)
+  let stale = try await tool(session, "inspect", ["cursor": cursor])
+  #expect(stale["isError"] as? Bool == true)
+  await host.undo()
+  #expect(await host.draft.text.utf8.elementsEqual(original.utf8))
+  let inspectAfterUndo = try await tool(session, "inspect", ["cursor": cursor])
+  #expect(inspectAfterUndo["isError"] as? Bool == true)
+}

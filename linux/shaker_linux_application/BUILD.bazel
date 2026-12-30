@@ -32,6 +32,8 @@ swift_binary(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerMCP",
+        "//:ShakerPreviewWorker",
         "@isomer//linux/libraries/swift_ui",
         "@isomer//linux/libraries/swift_ui:isomer",
         "@isomer//shared/platform_services",

@@ -76,6 +76,17 @@ review it and tap **Run**. Tap the button, change `count += 1` to
 count. A new link shares the source, so recipients start at the initial
 value. Set `COUNTER` to the generated file path for the Chromium test.
 
+If you press **Run** while a tap or Slalom frame is still being processed,
+the old Swift finishes that action while the edit compiles. The replacement
+uses the last valid result. If the action traps, its partial changes are
+discarded. If compilation fails, you can close the editor and keep playing
+with the previous build, including the last successful tap.
+
+The host gives each tap or frame 1.5 seconds to reply. If the old worker
+stops responding, the host closes it. **Run** can still install a valid
+edit using the last confirmed state. The interrupted action is never
+replayed against the new Swift.
+
 An explicit `import SwiftUI` line selects FTLS snapshot mode. This
 renderer supports the FTV3.0 and 3.1 subset with Int and Bool state,
 text, buttons, conditions, stacks, navigation titles, colors and basic
@@ -152,7 +163,7 @@ the runtime directory name matches the actual compiler digest. The
 directory contains exactly the overlay for the existing site, with no
 deployment step. Review file changes before updating the manifest.
 
-The player uses FTLS `a848851a` and retains `b65b2b53` for older exports.
+The player uses FTLS `31f0cdbf` and retains `a848851a` and `b65b2b53` for older exports.
 Both use the Swift 6.4.2 Linux ARM64 toolchain. BuildReactor.swift
 compiles Bridge.swift to the relative filename Bridge.o
 before linking. The original combined invocation puts a temporary path

@@ -79,15 +79,26 @@ the path to Package.swift and the sorted Swift files relative to that folder.
 It reads the directory without running the manifest or fetching dependencies.
 A file selection grants access to that file alone.
 
-The optional `manifest` summary lists the package name and executable
-products at the last scan. See [Slalom](../Examples/Slalom/Package.swift)
-for the supported form. Use a single `import PackageDescription` and a
-literal `let package = Package(...)` of up to 64 KiB. Names use ASCII
-letters, digits, underscores or hyphens. The reader recognizes optional
-iOS and macOS platforms, executable and library products, an empty package
-dependency list, and local `target`, `executableTarget` and `testTarget`
-declarations. Targets may list local dependencies by name and literal
-relative paths in `path`, `exclude` and `sources`. Line comments are fine.
+The optional `manifest` summary lists the package name, executable and
+library products, and targets at the last scan. For example, a product
+called Play can map to an App target in `executableTargets`. Select Play
+in the app’s product picker to see the manifest, App’s sources and its
+local dependencies. Choose **All files** to see tests and other products.
+Refresh Files reads the saved manifest again. The CLI applies the same
+filter with `shaker project Examples --product Slalom`. An unknown product
+returns an error so an agent cannot silently select the entire package.
+
+See [Slalom](../Examples/Slalom/Package.swift) and
+[Reading Room](../Examples/ReadingRoom/Package.swift) for supported forms.
+Use a single `import PackageDescription` and a literal
+`let package = Package(...)` of up to 64 KiB. Names use ASCII letters,
+digits, underscores or hyphens. The reader recognizes iOS and macOS
+platforms, executable and library products, local package dependencies
+and HTTPS dependencies with `from` or `exact`. A `target`, `executableTarget`
+or `testTarget` may reference local targets by name and external products
+by `.product(name:package:)`. Browsing uses conventional `Sources/Target`
+directories or literal relative paths in `path`, `exclude` and `sources`.
+Dependency locations are discarded. Line comments are fine.
 
 For unsupported syntax such as computed declarations or plugins, the
 CLI returns `manifestNotice` and the app still shows the files. The
@@ -101,6 +112,10 @@ Use the path to a self-contained Swift source inside the package for
 `shaker run`, `shaker link` or `shaker mcp`. Directory selection skips
 `Package.swift` and versioned SwiftPM manifests. If you explicitly open a
 manifest with MCP, only inspection and revision-checked editing are available.
+
+The Linux app shows files containing null characters as read-only and
+marks each null with ␀. This keeps hidden characters visible when reviewing
+a file. Other UTF-8 files can be edited past the old 1,000-byte limit.
 
 Other directories can contain Main.swift or Scene.shaker, or a single visible
 Swift or Shaker file with a different name. Select a file explicitly if the
@@ -149,8 +164,8 @@ separate local project before reopening the remote version. This returns
 you to the file list and keeps your other drafts and your selected
 library project in place. Closing the sheet asks
 before discarding any unsaved files. The app skips hidden
-folders, generated output and symlinks. Package files are available for
-editing only. The app does not run a package or treat its manifest as an app.
+folders, generated output and symlinks. The Linux FTLS preview can run
+an individual self-contained screen. Opening a package never runs its manifest.
 
 A regular folder containing Main.swift opens that file. If it also
 contains Scene.shaker, select the Swift file explicitly. Shaker shows the
@@ -174,6 +189,55 @@ file but refuse to replace it. If Save fails, choose **Keep My Edits as
 a Local Project** before closing. Open the containing folder instead,
 compare the current file with your local copy and reapply your changes.
 Shaker keeps the atomic save and never retries by truncating the original.
+
+## Edit together in a desktop window
+
+In the Mac or Linux file editor, open a Swift file and choose **Connect
+Agent**. Review the file before choosing **Allow Editing**. Anyone on this
+machine with the token can inspect the entire visible file, including
+unsaved work, and replace its text.
+
+For a desktop client with stdio, use the application executable as the
+command and `--mcp` as its only argument. See the [Mac setup guide](mac-agent.md).
+The command connects to the approved editor on this computer. It reads
+the active endpoint and token from a private file in the current user's
+application support directory. A stale process cannot follow you to the
+next file. Restart the connection after approving a different file.
+
+For Streamable HTTP, use **Copy URL** for the endpoint and **Copy Token**
+for its bearer token. On Mac these controls are in **Agent Setup**. Keep the token out of chat, source, logs and
+URLs. Copying puts it on the system clipboard. Select **Disconnect** when
+finished. Every new session uses a fresh token.
+
+- `inspect` reads up to 8 KiB of the open draft and returns its revision.
+  If the response has a `nextCursor`, pass it as `cursor` for the next
+  chunk. An intervening edit invalidates the cursor.
+- `replace_source` takes that revision, a unique literal `match` and the
+  replacement `source`. For example, send `"match": "count += 1"` and
+  `"source": "count += 3"`. Omit `match` to replace a whole file that fits
+  on one page. A stale revision or an ambiguous match leaves the text alone.
+  Use the returned revision to run the edit. Files over the 8 MiB undo
+  budget are read-only for live agents.
+- **Undo** in the editor reverses an agent edit in one step. Only **Save**
+  writes the file. **Allow Editing** grants no run or publishing tools.
+- Closing the editor, returning to the file list or detecting an external
+  file change revokes the connection.
+
+On desktop, choose **FTLS Preview** to exercise a single SwiftUI screen
+such as Counter. **Allow Editing & Preview** lets the client run it in
+that same preview. The worker compiles locally with FTLS, with a 64 KiB
+source limit. It shows labels and buttons without reproducing the full
+layout or styling. A SwiftPM manifest cannot be previewed.
+
+With preview access, call `run` with the inspected revision. Use `tap`
+with the returned preview token and button ID. After a person presses
+a button, get the latest token and screen from `inspect` under `active`.
+A failed edit leaves the previous build interactive. Its revision can
+differ from the open draft. Use `reset: true` on a run to reset the state.
+The editor's separate **Run** action still uses the SwiftUI app compiler.
+
+For longer jobs in another checkout, use the CLI below and exchange Git
+commits.
 
 ## Connect an agent in a local checkout
 

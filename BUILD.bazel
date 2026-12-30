@@ -208,6 +208,7 @@ swift_library(
     srcs = glob(["Sources/ShakerMCP/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerMCP",
+    visibility = ["//apple/shaker_macos_application:__pkg__", "//linux/shaker_linux_application:__pkg__"],
     deps = [":ShakerAutomation", ":ShakerGLTF", ":ShakerDocument", ":ShakerOffline", ":ShakerWorkspace", ":ShakerSourceLinks"],
 )
 
@@ -215,6 +216,7 @@ swift_test(
     name = "ShakerMCPTests",
     data = [
         ":shaker",
+        "tests/fixtures/unresponsive-worker.sh",
         "tests/remix/Refusals.json",
         "tests/remix/Templates.json",
         "//web/shaker_web_application:templates",
@@ -222,14 +224,35 @@ swift_test(
     ],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = [":ShakerMCP", ":ShakerAutomation"],
+    deps = [":ShakerMCP", ":ShakerAutomation", ":ShakerWorkspace"],
+)
+
+# Desktop apps re-enter their own executable before SwiftUI starts.
+# Compile exactly the same worker sources used by the CLI.
+swift_library(
+    name = "ShakerPreviewWorker",
+    srcs = [
+        "Sources/shaker/GameWorker.swift",
+        "Sources/shaker/ScreenModule.swift",
+        "Sources/shaker/ScreenPlan.swift",
+        "Sources/shaker/ScreenWorker.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerPreviewWorker",
+    visibility = ["//apple/shaker_macos_application:__pkg__", "//linux/shaker_linux_application:__pkg__"],
+    deps = [
+        ":ShakerMCP",
+        "@isomer//shared/wasm_host:wasmkit",
+        "@shaker_ftls//:FTLS",
+        "@swiftpkg_swift_argument_parser//:ArgumentParser",
+    ],
 )
 
 swift_binary(
     name = "shaker",
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = ["@shaker_ftls//:FTLS", "@shaker_wasmkit//:WasmKit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+    deps = ["@shaker_ftls//:FTLS", "@isomer//shared/wasm_host:wasmkit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
 )
 
 swift_library(
@@ -347,4 +370,10 @@ swift_test(
         "tests/SnowshiftTests/RideTests.swift",
     ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+)
+
+filegroup(
+    name = "starter_sources",
+    srcs = ["Examples/Package.swift"] + glob(["Examples/ReadingRoom/Sources/ReadingRoom/*.swift"]),
+    visibility = ["//shared/app:__pkg__"],
 )
