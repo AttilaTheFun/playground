@@ -39,6 +39,7 @@ let runningSource, remix = false, playing = false, ready = false;
 let pointer = 180, down = 0, starting = false, key = 0, last = 0, phase = 0;
 let busy = false;
 let nextFrame;
+let shareGeneration = 0;
 
 async function readLimited(stream, limit) {
     const reader = stream.getReader();
@@ -231,6 +232,8 @@ window.addEventListener("keydown",e => {
 window.addEventListener("keyup",e => { if (e.key==="ArrowLeft" || e.key==="ArrowRight") key=0; });
 
 function editor(show) {
+    // Opening another file or returning to the editor cancels pending link preparation.
+    shareGeneration++;
     el("editor").hidden = !show;
     code.readOnly = busy || !remix;
     if (!show) { player.cancelEdit(); cancelReview(); }
@@ -320,6 +323,7 @@ el("remix").onclick = () => {
     code.scrollTop = 0;
 };
 code.oninput = () => {
+    shareGeneration++;
     trackEdits();
     const changed = code.value !== runningSource;
     el("share").disabled = !!pendingFile || changed;
@@ -373,12 +377,22 @@ el("run").onclick = () => build();
 el("reset").onclick = () => build(true);
 
 el("share").onclick = async () => {
+    const generation = ++shareGeneration;
+    const source = runningSource;
+    const current = () => generation === shareGeneration && ready && !busy &&
+        !pendingFile && source === runningSource && source === code.value;
+    if (!current()) return;
     try {
-        const data = bytes(runningSource);
+        const data = bytes(source);
         const stream = new Blob([data]).stream().pipeThrough(new CompressionStream("gzip"));
         const zipped = new Uint8Array(await new Response(stream).arrayBuffer());
-        const slug = btoa(String.fromCharCode(...zipped)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+        if (!current()) return;
         if (!offline) {
+            // Avoid passing a near-limit file as 65,536 arguments on mobile.
+            let binary = "";
+            for (let i=0;i<zipped.length;i+=8192)
+                binary += String.fromCharCode(...zipped.subarray(i,i+8192));
+            const slug = btoa(binary).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
             const url = new URL(location.pathname,location.origin);
             url.hash = "swift="+slug;
             el("link").value = url.href;
@@ -386,7 +400,7 @@ el("share").onclick = async () => {
             el("privacy").textContent="Anyone with the file can see and remix the Swift. Check for private information before sharing.";
         }
         el("summary").textContent = "Main.swift · "+data.length+" bytes · "+zipped.length+" compressed. No external assets.";
-        el("preview").textContent = runningSource;
+        el("preview").textContent = source;
         el("link").hidden = true;
         el("copy").hidden = offline;
         el("send").hidden = offline || !navigator.share;
@@ -395,24 +409,31 @@ el("share").onclick = async () => {
         el("credit").textContent = el("author").textContent;
         updateDownload();
         el("sharing").showModal();
-    } catch (e) { error(e.message); }
+    } catch (e) { if (current()) error(e.message); }
 };
+function reviewing(generation) {
+    return generation === shareGeneration && el("sharing").open;
+}
 el("send").onclick = async () => {
+    const generation = shareGeneration;
     try {
         await navigator.share({url:el("link").value});
-        el("sharing").close();
+        if (reviewing(generation)) el("sharing").close();
     } catch (e) {
-        if (e.name !== "AbortError") el("link").hidden = false;
+        if (reviewing(generation) && e.name !== "AbortError") el("link").hidden = false;
     }
 };
 el("cancel").onclick = () => el("sharing").close();
 el("copy").onclick = async () => {
+    const generation = shareGeneration;
     try {
         await navigator.clipboard.writeText(el("link").value);
+        if (!reviewing(generation)) return;
         el("sharing").close();
         el("share").textContent = "Copied";
         setTimeout(()=>el("share").textContent="Share",1500);
     } catch {
+        if (!reviewing(generation)) return;
         el("link").hidden = false;
         el("link").select();
     }
@@ -424,8 +445,12 @@ try {
 } catch (e) { error(e.message); }
 finally { el("open").disabled = false; }
 
-let shareGeneration = 0;
-el("sharing").addEventListener("close", () => shareGeneration++);
+el("sharing").addEventListener("close", () => {
+    if (el("sharing").open) return;
+    shareGeneration++;
+    el("link").value = "";
+    el("preview").textContent = "";
+});
 el("download").onclick = () => download("local");
 el("offline").onclick = () => download("offline");
 async function download(mode) {
@@ -439,7 +464,7 @@ async function download(mode) {
     try {
         const {website} = await import("./site.js");
         const file = await website(source, mode, project);
-        if (generation !== shareGeneration || !el("sharing").open || runningSource !== source) return;
+        if (!reviewing(generation) || runningSource !== source) return;
         const url = URL.createObjectURL(file);
         const anchor = document.createElement("a");
         anchor.href = url;
