@@ -20,9 +20,11 @@ private let retained = "6593467c2f2bd7cdb60643c64027a991a9aa469c153aed1712759ea9
     }
     let active = try digest(play.appendingPathComponent("ftls.json"))
     #expect(try digest(pages.deletingLastPathComponent().appendingPathComponent("ftls-068.json")) == retained)
-    #expect(active != retained)
-    #expect(try files.contentsOfDirectory(atPath: runtime.path).sorted() == [active, retained].sorted())
-    for hash in [active, retained] {
+    let previous = try digest(pages.deletingLastPathComponent().appendingPathComponent("ftls-069.json"))
+    #expect(previous == "411de4678acab937e9310973a4e85674cbffb688d0a1f4ddb19d3b736c8c0096")
+    #expect(Set([active, retained, previous]).count == 3)
+    #expect(try files.contentsOfDirectory(atPath: runtime.path).sorted() == [active, retained, previous].sorted())
+    for hash in [active, retained, previous] {
         let bytes = try Data(contentsOf: runtime.appendingPathComponent(hash + "/ftls.wasm"))
         #expect(bytes.starts(with: [0, 97, 115, 109, 1, 0, 0, 0]))
     }

@@ -18,7 +18,7 @@ enum PlayerInventory {
                 return folder.isEmpty ? child : folder + "/" + child
             }
         }.sorted()
-        guard paths.count == 15 else { throw ValidationError("Expected 13 player files and two compilers.") }
+        guard paths.count == 16 else { throw ValidationError("Expected 13 player files and three compilers.") }
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sha256sum")
@@ -32,7 +32,7 @@ enum PlayerInventory {
         let metadata = root.appendingPathComponent("play/ftls.json")
         let digest = try JSONDecoder().decode(PlayerInventory.Pin.self, from: Data(contentsOf: metadata)).reactorSHA256
         let runtimes = paths.filter { $0.hasPrefix("runtime/ftls/") }
-        guard process.terminationStatus == 0, actual == expected, runtimes.count == 2,
+        guard process.terminationStatus == 0, actual == expected, runtimes.count == 3,
               runtimes.contains("runtime/ftls/\(digest)/ftls.wasm"),
               runtimes.allSatisfy({ path in
                   let parts = path.split(separator: "/")

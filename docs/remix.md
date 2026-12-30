@@ -163,7 +163,7 @@ the runtime directory name matches the actual compiler digest. The
 directory contains exactly the overlay for the existing site, with no
 deployment step. Review file changes before updating the manifest.
 
-The player uses FTLS `a848851a` and retains `b65b2b53` for older exports.
+The player uses FTLS `31f0cdbf` and retains `a848851a` and `b65b2b53` for older exports.
 Both use the Swift 6.4.2 Linux ARM64 toolchain. BuildReactor.swift
 compiles Bridge.swift to the relative filename Bridge.o
 before linking. The original combined invocation puts a temporary path

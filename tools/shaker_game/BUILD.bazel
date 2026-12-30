@@ -1,7 +1,7 @@
 load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 load(":pages.bzl", "browser_reactor", "player_pages")
 
-exports_files(["BUILD.ftls.bazel", "ftls-068.json"])
+exports_files(["BUILD.ftls.bazel", "ftls-068.json", "ftls-069.json"])
 exports_files(["pages.sha256"], visibility = ["//web/splash_web_application:__pkg__"])
 
 swift_binary(
@@ -35,6 +35,14 @@ browser_reactor(
     toolchain = "//shared/compiler:wasm_sdk_files",
 )
 
+browser_reactor(
+    name = "browser_compiler_069",
+    builder = ":build_reactor",
+    srcs = ["@shaker_ftls_069//:browser_sources"],
+    target_compatible_with = ["@platforms//os:linux"],
+    toolchain = "//shared/compiler:wasm_sdk_files",
+)
+
 swift_binary(
     name = "stage_pages",
     srcs = ["StagePages.swift", "PlayerInventory.swift"],
@@ -49,8 +57,8 @@ player_pages(
     ftls_license = "@shaker_ftls//:LICENSE",
     manifest = "pages.sha256",
     reactor = ":browser_compiler",
-    retained_pin = "ftls-068.json",
-    retained_reactor = ":browser_compiler_068",
+    retained_pins = ["ftls-068.json", "ftls-069.json"],
+    retained_reactors = [":browser_compiler_068", ":browser_compiler_069"],
     visibility = ["//web/splash_web_application:__pkg__"],
     target_compatible_with = ["@platforms//os:linux"],
 )
@@ -59,7 +67,7 @@ player_pages(
 swift_test(
     name = "pages_test",
     srcs = ["PagesTests.swift"],
-    data = [":combine_player", ":pages", "ftls-068.json", "pages.sha256"],
+    data = [":combine_player", ":pages", "ftls-068.json", "ftls-069.json", "pages.sha256"],
     features = ["swift.enable_v6"],
     target_compatible_with = ["@platforms//os:linux"],
 )
