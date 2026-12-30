@@ -18,6 +18,8 @@ struct ProjectFileSheet: View {
     @State private var selectedPath = ""
     @State private var editID = UUID()
     @State private var filter = ""
+    @State private var product = ""
+    @State private var productFiles: [String]?
     @State private var indexing = false
     @State private var scan: Task<SwiftPackageFolder?, Error>?
     @State private var path = ""
@@ -202,6 +204,7 @@ struct ProjectFileSheet: View {
                 guard !task.isCancelled else { return }
                 if let folder {
                     package = folder
+                    showProduct(product, in: folder)
                     repository = folder.repository?.lastPathComponent
                     status = ""
                     return
@@ -225,16 +228,38 @@ struct ProjectFileSheet: View {
         }
     }
 
+    private func showProduct(_ name: String, in folder: SwiftPackageFolder) {
+        guard let summary = folder.summary,
+              summary.executableTargets[name] != nil || summary.libraries[name] != nil else {
+            product = ""
+            productFiles = nil
+            return
+        }
+        product = name
+        productFiles = ["Package.swift"] + summary.sourcePaths(for: name, in: folder.paths)
+    }
+
     private func packageBrowser(_ folder: SwiftPackageFolder) -> some View {
         let missing = folder.missingDrafts
-        let matches = (missing.sorted() + folder.paths).filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
+        let matches = (missing.sorted() + (productFiles ?? folder.paths)).filter { filter.isEmpty || $0.localizedCaseInsensitiveContains(filter) }
         return VStack(alignment: .leading, spacing: 8) {
             if let repository { Label("Git · " + repository, systemImage: "folder").font(.caption) }
             if let summary = folder.summary {
-                Text(verbatim: summary.name).font(.headline)
-                if !summary.executables.isEmpty {
-                    Text(verbatim: "Executables at last scan · " + summary.executables.joined(separator: ", "))
-                        .font(.caption).lineLimit(2)
+                HStack {
+                    Text(verbatim: summary.name).font(.headline)
+                    Spacer()
+                    if !summary.executables.isEmpty || !summary.libraries.isEmpty {
+                        Picker("Product", selection: Binding(get: { product }, set: { showProduct($0, in: folder) })) {
+                            Text("All files").tag("")
+                            ForEach(summary.executables, id: \.self) { name in
+                                Text(verbatim: name).tag(name)
+                            }
+                            ForEach(summary.libraries.keys.sorted(), id: \.self) { name in
+                                Text(verbatim: name + " (library)").tag(name)
+                            }
+                        }
+                        .accessibilityIdentifier("package-product")
+                    }
                 }
             } else {
                 Text(SwiftPackageFolder.unsupportedManifest).font(.footnote)

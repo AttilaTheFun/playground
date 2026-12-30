@@ -79,15 +79,24 @@ the path to Package.swift and the sorted Swift files relative to that folder.
 It reads the directory without running the manifest or fetching dependencies.
 A file selection grants access to that file alone.
 
-The optional `manifest` summary lists the package name and executable
-products at the last scan. See [Slalom](../Examples/Slalom/Package.swift)
-for the supported form. Use a single `import PackageDescription` and a
-literal `let package = Package(...)` of up to 64 KiB. Names use ASCII
-letters, digits, underscores or hyphens. The reader recognizes optional
-iOS and macOS platforms, executable and library products, an empty package
-dependency list, and local `target`, `executableTarget` and `testTarget`
-declarations. Targets may list local dependencies by name and literal
-relative paths in `path`, `exclude` and `sources`. Line comments are fine.
+The optional `manifest` summary lists the package name, executable and
+library products, and targets at the last scan. For example, a product
+called Play can map to an App target in `executableTargets`. Select Play
+in the app’s product picker to see the manifest, App’s sources and its
+local dependencies. Choose **All files** to see tests and other products.
+Refresh Files reads the saved manifest again.
+
+See [Slalom](../Examples/Slalom/Package.swift) and
+[Reading Room](../Examples/ReadingRoom/Package.swift) for supported forms.
+Use a single `import PackageDescription` and a literal
+`let package = Package(...)` of up to 64 KiB. Names use ASCII letters,
+digits, underscores or hyphens. The reader recognizes iOS and macOS
+platforms, executable and library products, local package dependencies
+and HTTPS dependencies with `from` or `exact`. A `target`, `executableTarget`
+or `testTarget` may reference local targets by name and external products
+by `.product(name:package:)`. Browsing uses conventional `Sources/Target`
+directories or literal relative paths in `path`, `exclude` and `sources`.
+Dependency locations are discarded. Line comments are fine.
 
 For unsupported syntax such as computed declarations or plugins, the
 CLI returns `manifestNotice` and the app still shows the files. The
