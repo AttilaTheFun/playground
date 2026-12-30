@@ -109,8 +109,9 @@ def exercise(home, ui, child):
         ui.click(981, 112)  # Counter pencil
         ui.click(455, 285)
         ui.type("z")
-        ui.click(842, 144)
+        ui.click(842, 751)  # Save in the shared editor
         check(counter, source)
+        ui.click(340, 145)  # Close
 
     # The native folder picker opens the only Swift file in this folder.
     folder = home / "swift_example"

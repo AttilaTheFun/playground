@@ -45,6 +45,40 @@ def exercise(home, ui, child):
             raise AssertionError("Opening a document did not attach it")
         return json.loads(reply["content"][0]["text"])
 
+    def edit_saved_project():
+        projects = home / ".local/share/shaker"
+        entries = json.loads((projects / "projects.json").read_text())["projects"]
+        counter = projects / next(p["id"] for p in entries if p["name"] == "Counter") / "App.swift"
+        before = counter.read_text()
+        ui.click(981, 112)  # Edit Source on a saved Counter
+        time.sleep(.55)
+        def inspect():
+            result = client.rpc("tools/call", {"name": "inspect"})
+            if result.get("isError"):
+                raise AssertionError("The saved project did not attach")
+            return json.loads(result["content"][0]["text"])
+
+        current = inspect()
+        if current["file"] != "App.swift" or current["source"] != before:
+            raise AssertionError("A different file was attached")
+        after = "// via Edit Source\n" + before
+        replacement = {"revision": current["revision"], "source": after}
+        reply = client.rpc("tools/call", {"name": "replace_source", "arguments": replacement})
+        if reply.get("isError") or inspect()["source"] != after or counter.read_text() != before:
+            raise AssertionError("The edit was not confined to the live draft")
+        ui.click(334, 215)  # Undo
+        if inspect()["source"] != before:
+            raise AssertionError("Undo did not revert the agent edit")
+        ui.click(390, 215)  # Redo
+        ui.click(843, 752)  # Save
+        if counter.read_text() != after:
+            raise AssertionError("Save did not write the selected project's App.swift")
+        ui.click(340, 145)  # Close
+        time.sleep(.4)
+        if not client.rpc("tools/call", {"name": "inspect"}).get("isError"):
+            raise AssertionError("Closed project is still attached")
+        print("Saved Counter shared the live agent draft, Undo, Redo and Save")
+
     try:
         ready(child)
         client.expect_disabled()
@@ -55,6 +89,7 @@ def exercise(home, ui, child):
         time.sleep(.6)
         connect_idle()
         ui.click(165, 112)  # Done
+        edit_saved_project()
         old = open_file()
         if old["source"] != swift.read_text():
             raise AssertionError("Settings did not authorize the selected document")

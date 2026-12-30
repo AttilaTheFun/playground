@@ -64,6 +64,15 @@ struct ProjectFileSheet: View {
     #endif
     @State private var runID = UUID().uuidString
 
+    private func fileLabel(_ file: ProjectFile) -> String {
+        if package != nil { return selectedPath }
+        if let savedProjectID, runID == savedProjectID,
+           let entry = store.projects.first(where: { $0.id == savedProjectID }) {
+            return entry.name + " / " + file.file.lastPathComponent
+        }
+        return file.file.path
+    }
+
     private var dirty: Bool {
         guard let project else { return false }
         return !text.utf8.elementsEqual(project.original)
@@ -186,7 +195,7 @@ struct ProjectFileSheet: View {
         } content: {
             if let file = project {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: package == nil ? file.file.path : selectedPath)
+                    Text(verbatim: fileLabel(file))
                         .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     editor(file)
                 }
@@ -287,7 +296,7 @@ struct ProjectFileSheet: View {
                             Text(verbatim: selectedPath).font(.caption).lineLimit(2)
                         }
                     } else {
-                        Text(file.file.path).font(.caption).lineLimit(2)
+                        Text(verbatim: fileLabel(file)).font(.caption).lineLimit(2)
                     }
                     editor(file)
                 } else if indexing {
