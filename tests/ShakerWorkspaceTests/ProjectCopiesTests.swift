@@ -1,0 +1,71 @@
+import Foundation
+import ShakerWorkspace
+import Testing
+
+private func library(_ test: (URL) throws -> Void) throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    try test(root)
+}
+
+@Test func failedIndexWriteLeavesTheExistingLibraryAndAllowsRetry() throws {
+    try library { root in
+        let files = FileManager.default
+        let index = root.appendingPathComponent("projects.json")
+        let edits = Data("// Local edits".utf8)
+        try files.createDirectory(at: index, withIntermediateDirectories: false)
+        func keepCopy() throws -> String {
+            try ProjectCopies.save(edits, in: root) { id in
+                try Data(id.utf8).write(to: index, options: .atomic)
+            }
+        }
+        #expect(throws: (any Error).self) { try keepCopy() }
+        #expect(try files.contentsOfDirectory(atPath: root.path) == ["projects.json"])
+        try files.removeItem(at: index)
+        let id = try keepCopy()
+        #expect(try Data(contentsOf: root.appendingPathComponent(id + "/App.swift")) == edits)
+        #expect(try Data(contentsOf: index) == Data(id.utf8))
+    }
+}
+
+#if os(Linux)
+@Test func outOfSpaceDuringRegistrationDoesNotReportSuccess() throws {
+    try library { root in
+        let full = try FileHandle(forWritingTo: URL(fileURLWithPath: "/dev/full"))
+        defer { try? full.close() }
+        var attempted = false
+        #expect(throws: (any Error).self) {
+            try ProjectCopies.save(Data("// unsaved".utf8), in: root) { id in
+                attempted = true
+                try full.write(contentsOf: Data(id.utf8))
+            }
+        }
+        #expect(attempted)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+    }
+}
+#endif
+
+@Test func discoverOnlyMissingLocalSources() throws {
+    try library { root in
+        let files = FileManager.default
+        let source = Data("// saved before a crash".utf8)
+        let known = try ProjectCopies.save(source, in: root) { _ in }
+        let lost = try ProjectCopies.save(source, in: root) { _ in }
+        let target = root.appendingPathComponent(lost)
+        func folder() throws -> URL {
+            let url = root.appendingPathComponent(UUID().uuidString)
+            try files.createDirectory(at: url, withIntermediateDirectories: false)
+            return url
+        }
+        _ = try folder()
+        try files.createSymbolicLink(at: root.appendingPathComponent(UUID().uuidString), withDestinationURL: target)
+        try files.createSymbolicLink(at: folder().appendingPathComponent("App.swift"),
+                                     withDestinationURL: target.appendingPathComponent("App.swift"))
+        try files.copyItem(at: target, to: root.appendingPathComponent("unrelated"))
+        #expect(ProjectCopies.unindexed(in: root, excluding: [known]) == [lost])
+        #expect(ProjectCopies.unindexed(in: root, excluding: [known, lost]).isEmpty)
+    }
+}

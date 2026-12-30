@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 /// its own storage identity, never the selected path or a Git credential.
 struct ProjectFileSheet: View {
     let store: WebProjectStore
+    let select: (String) -> Void
     let invalidateBuilds: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var project: ProjectFile?
@@ -21,6 +22,7 @@ struct ProjectFileSheet: View {
     @State private var status = ""
     @State private var conflict = false
     @State private var saveError: String?
+    @State private var copyError: String?
     @State private var discard = false
     @State private var diagnostics: String?
     @State private var compiling = false
@@ -45,6 +47,7 @@ struct ProjectFileSheet: View {
                     if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
                     if dirty && (conflict || saveError != nil) {
                         Button("Keep My Edits as a Local Project") { keepCopy() }
+                        if let copyError { Text(copyError).font(.footnote) }
                     }
                     CodeEditorView(text: $text, fileName: file.file.lastPathComponent)
                         .disabled(compiling)
@@ -164,6 +167,7 @@ struct ProjectFileSheet: View {
                 text = String(decoding: file.original, as: UTF8.self)
                 status = "Updated from disk."
                 saveError = nil
+                copyError = nil
             } else if conflict { status = "" }
             conflict = false
         } catch {
@@ -180,6 +184,7 @@ struct ProjectFileSheet: View {
             project = file
             status = ""
             saveError = nil
+            copyError = nil
             conflict = false
         } catch ProjectError.conflict {
             conflict = true
@@ -201,11 +206,11 @@ struct ProjectFileSheet: View {
     private func keepCopy() {
         guard let project else { return }
         let title = project.file.deletingPathExtension().lastPathComponent + " (local edits)"
-        let local = store.create(named: store.uniqueName(for: title), template: .blank, select: false)
-        store.write(local.id, source: text)
-        guard store.source(local.id).utf8.elementsEqual(text.utf8) else {
-            store.delete(local.id)
-            status = "Unable to save a local copy. Your text is still here."
+        do {
+            let local = try store.saveCopy(named: title, source: Data(text.utf8))
+            select(local.id)
+        } catch {
+            copyError = "Couldn’t save the local project. Your edits are still here. Check storage and try again."
             return
         }
         dismiss()
