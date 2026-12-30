@@ -172,7 +172,7 @@ struct Footer: View {
     @ViewBuilder var features: some View {
         feature(
             "projects", "Build a SwiftUI app",
-            "Open a project and change the Swift yourself, or connect a coding agent and describe the change. Press Run to try the result.",
+            "Edit Swift and press Run to try your changes. On Mac, connect a local coding agent to the same editor and preview.",
             "Try Counter", "examples/counter/")
         feature(
             "studio", "Model a scene",

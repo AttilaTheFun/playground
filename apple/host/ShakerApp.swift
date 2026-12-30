@@ -69,13 +69,13 @@ struct ShakerApp: App {
                 .onAppear(perform: Self.keepAwakeForTests)
                 #endif
                 #if os(macOS)
-                // The sidebar at its narrowest beside a project's chat and
+                // The sidebar at its narrowest beside a project's source and
                 // its bar's three buttons.
                 .frame(minWidth: 720, minHeight: 480)
                 #endif
         }
         #if os(macOS)
-            // The sidebar at its default width beside a chat as wide as
+            // The sidebar at its default width beside a source view as wide as
             // Visor's.
             .defaultSize(width: 1280, height: 820)
             .windowResizability(.contentMinSize)
@@ -97,6 +97,13 @@ struct ShakerApp: App {
             }
             // Project › Run (⌘R): the project open, as its bar's Run.
             CommandMenu("Project") {
+                #if os(macOS) && canImport(ShakerMCP)
+                if AppleHost.shellRenderer != "metal" {
+                    Button("Connect Agent…") { actions.connectAgent() }
+                        .disabled(!actions.canConnectAgent)
+                    Divider()
+                }
+                #endif
                 Button("Run") { (ShellBridge.run ?? actions.run)() }
                     .keyboardShortcut("r")
                     .disabled(!actions.projectOpen)

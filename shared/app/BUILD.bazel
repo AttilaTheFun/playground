@@ -4,9 +4,8 @@
 # Linux and Windows. What is platform-bound is the host's
 # (ShakerHostService, Services.swift) or injected (ShakerSurfaces:
 # the run surface, the code editor). An app compiles :srcs with its own
-# @main and depends on :deps' libraries for its platform. The agent chat
-# page itself (transcript + composer) is AgentUI's AgentView, from the
-# agent_ui SwiftPM package (@swiftpkg_agent_ui//:AgentUI).
+# @main and depends on :deps' libraries for its platform. AgentUI displays saved
+# transcripts from earlier versions, without a composer.
 
 package(default_visibility = ["//visibility:public"])
 

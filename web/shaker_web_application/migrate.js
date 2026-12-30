@@ -72,13 +72,7 @@ export async function migrateProjects() {
     ["isomer.playground.project-keychain:", "isomer.shaker.project-keychain:"],
     [oldApp + ".graphics.", newApp + ".graphics."],
   ];
-  const items = new Map([
-    ["isomer.playground.openrouter-key", "isomer.shaker.openrouter-key"],
-    ["isomer-secure-store:com.LoganShire.Playground\u001fopenRouter",
-     "isomer-secure-store:com.LoganShire.Shaker\u001fopenRouter"],
-    ["isomer-secure-store:dev.isomer.playground\u001fopenRouter",
-     "isomer-secure-store:com.LoganShire.Shaker\u001fopenRouter"],
-  ]);
+  const items = new Map();
   for (const key of Object.keys(storage)) {
     for (const [prefix, next] of names) {
       if (key.startsWith(prefix)) items.set(key, next + key.slice(prefix.length));

@@ -48,9 +48,21 @@ async function check() {
           selection: "A",
           seenTemplates: [],
         });
-        const sources = { "projects.json": seed, "A/App.swift": "import SwiftUI\n// handwritten 🐆\n" };
+        const sources = {
+          "projects.json": seed,
+          "A/App.swift": "import SwiftUI\n// handwritten 🐆\n",
+          "A/chat.json": JSON.stringify([
+            { id:"1", role:"user", text:"Saved before the update" },
+            { id:"2", role:"assistant", text:"An older reply", toolCalls:[{id:"a",name:"build",arguments:{}}] },
+            { id:"3", role:"tool", text:"ok", toolCallID:"a", toolName:"build" },
+            { id:"4", role:"assistant", text:"This history is read only." },
+          ], null, 2),
+        };
         localStorage.setItem('isomer.playground.project-keychain:["A","foo"]', "T0s=");
         localStorage.setItem("isomer-secure-store:com.LoganShire.Playground\u001fopenRouter", "ZmFrZQ==");
+        localStorage.setItem("isomer.playground.openrouter-key", "unused");
+        if (mode === "existing")
+          localStorage.setItem("isomer-secure-store:com.LoganShire.Shaker\u001fopenRouter", "existing");
         if (mode === "legacy") {
           for (const [key, text] of Object.entries(sources))
             localStorage.setItem(
@@ -85,6 +97,19 @@ async function check() {
         });
         db.close();
       }, mode);
+      // Migration should neither consume nor duplicate old credentials.
+      await p.addInitScript(() => {
+        const get = Storage.prototype.getItem;
+        window.credentialAccess = [];
+        for (const method of ["getItem", "setItem", "removeItem"]) {
+          const original = Storage.prototype[method];
+          Storage.prototype[method] = function(key, ...args) {
+            if (/openrouter/i.test(key)) window.credentialAccess.push(method);
+            return original.call(this, key, ...args);
+          };
+        }
+        window.testItem = key => get.call(localStorage, key);
+      });
       await p.goto(base + "app/", { waitUntil: "domcontentloaded" });
       let want = mode === "empty" ? "Counter" : mode === "existing" ? "Current project" : "Hand edited";
       try {
@@ -98,23 +123,44 @@ async function check() {
       console.log(mode, await p.title());
       assert.equal(await p.title(), "Shaker");
       if (mode !== "empty") {
-        const names = [
-          'isomer.shaker.project-keychain:["A","foo"]',
-          "isomer-secure-store:com.LoganShire.Shaker\u001fopenRouter",
-        ];
-        assert.deepEqual(await p.evaluate((keys) => keys.map((x) => localStorage.getItem(x)), names), [
-          "T0s=",
-          "ZmFrZQ==",
-        ]);
-        await p.evaluate((keys) => {
-          for (const k of keys) localStorage.removeItem(k);
-        }, names);
+        const checkKeys = async () => assert.deepEqual(await p.evaluate(() => [
+          window.credentialAccess,
+          window.testItem("isomer-secure-store:com.LoganShire.Playground\u001fopenRouter"),
+          window.testItem("isomer-secure-store:com.LoganShire.Shaker\u001fopenRouter"),
+          window.testItem("isomer.playground.openrouter-key"),
+          window.testItem("isomer.shaker.openrouter-key"),
+        ]), [[], "ZmFrZQ==", mode === "existing" ? "existing" : null, "unused", null]);
+        await p.getByText("History", { exact: true }).click();
+        await p.getByText("Saved before the update", { exact: true }).waitFor();
+        await p.getByText("This history is read only.", { exact: true }).waitFor();
+        await p.getByText("Source", { exact: true }).click();
+        await p.getByText(/handwritten 🐆/).waitFor();
+        const chatBytes = () => p.evaluate(async () => {
+          const { openAppFiles } = await import("./runtime/file_system.js");
+          const fs = await openAppFiles("dev.isomer.shaker");
+          return Array.from(fs.read("/home/app/Library/Application Support/shaker/A/chat.json"));
+        });
+        const prior = await chatBytes();
+        assert(prior.length > 50);
+        await p.getByText("Edit source", { exact: true }).click();
+        const code = p.getByLabel("Code", { exact: true });
+        const expectedSource = "import SwiftUI\n// handwritten 🐆\n";
+        await p.waitForFunction(text => document.querySelector('textarea[aria-label="Code"]')?.value === text,
+          expectedSource);
+        await code.fill(expectedSource + "// another edit\n");
+        await p.getByText("Save", { exact: true }).click();
+        await code.waitFor({ state: "hidden" });
+        await p.getByText(/another edit/).waitFor();
+        await checkKeys();
+        const login = 'isomer.shaker.project-keychain:["A","foo"]';
+        assert.equal(await p.evaluate(key => localStorage.getItem(key), login), "T0s=");
+        await p.evaluate(key => localStorage.removeItem(key), login);
         await p.reload();
         await p.getByText(want, { exact: true }).first().waitFor({ timeout: 16000 });
-        assert.deepEqual(await p.evaluate((keys) => keys.map((x) => localStorage.getItem(x)), names), [
-          null,
-          null,
-        ]);
+        await p.getByText(/another edit/).waitFor();
+        await checkKeys();
+        assert.equal(await p.evaluate(key => localStorage.getItem(key), login), null);
+        assert.deepEqual(await chatBytes(), prior);
         if (mode === "blocks" || mode === "existing") {
           const values = await p.evaluate(async () => {
             const { openAppFiles } = await import("./runtime/file_system.js");
@@ -126,7 +172,7 @@ async function check() {
               await read("dev.isomer.shaker.run.A", "Documents/Example"),
             ];
           });
-          assert.equal(values[0], values[1]);
+          assert.equal(values[0] + "// another edit\n", values[1]);
           assert.equal(values[2], "Saved run");
         }
       }

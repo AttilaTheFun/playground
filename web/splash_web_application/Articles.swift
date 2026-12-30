@@ -92,7 +92,7 @@ struct Article: View {
             template("Counter")
             heading("Work with an agent")
             paragraph(
-                "Connect a provider in Settings, then describe a change in the project chat. Try asking for a reset button beside the counter. Review the changed Swift before running it. Use the editor directly to work without an agent."
+                "On Mac, choose Project → Connect Agent in Shaker. Open a Swift file and allow editing. In the ChatGPT Mac app, open Settings → MCP servers → Add server. Choose STDIO, copy the command and argument from Shaker, then save and restart the connection. Try asking for a reset button beside the counter."
             )
             heading("Keep your work")
             paragraph(

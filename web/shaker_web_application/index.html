@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="isomer-version" content="0.71.0">
+  <meta name="isomer-version" content="0.72.0">
   <title>Shaker</title>
   <link rel="icon" type="image/png" href="./assets/Shaker-1024.png">
   <link rel="apple-touch-icon" href="./assets/Shaker-1024.png">
@@ -128,7 +128,7 @@
       deviceMotion: Dependencies.deviceMotionService(() => deviceMotion),
     };
 
-    // --- The Shaker host service: compile (worker), run (overlay), chat ----
+    // --- The Shaker host service: compile (worker), run (overlay) ----
     // The saved project choice is independent of the shell. A URL can
     // override it for this page without changing the saved preference.
     let projectRenderer = "component";
@@ -183,13 +183,11 @@
     let lastBuild = null;
     let toolchainStatus = "probing…";
     if (!useFTLS) ask({ probe: true }).then((r) => { toolchainStatus = r.status; release(); });
-    const keyName = sandbox + "openrouter-key";
     const host = {
       // The page compiles.
       capabilities() {
         return "projects,web-project,project-renderer" + (navigator.gpu ? "" : ",web-project-dom-only");
       },
-      async signIn() { throw new Error("paste a key in Settings"); },
       async compile(source) {
         if (useFTLS) {
           const edit = ++lastEdit;
@@ -232,10 +230,6 @@
       async typeText(target, text) { return runner.drive("type", target, text); },
       async submit(target) { return runner.drive("submit", target); },
       async swipe(target, dx, dy) { return runner.drive("swipe", target, [dx, dy]); },
-      // The OpenRouter key as the page kept it before the app kept its own
-      // (SecureStore): read once, when the app's store has none.
-      legacyKey() { return localStorage.getItem(keyName) || ""; },
-      forgetLegacyKey() { localStorage.removeItem(keyName); },
       // The projects as the page kept them before 0.31 (its file service, in
       // localStorage): path -> base64, read once by the app's store. Left in
       // place, in case a 0.30 page is opened again.

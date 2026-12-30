@@ -57,7 +57,12 @@ private func library(_ test: (URL) throws -> Void) throws {
         let updated = Data("// second".utf8)
         let source = folder.appendingPathComponent("App.swift")
         #expect(try ProjectCopies.savedSource(id: id, in: root) == original)
+        var editor = try ProjectCopies.savedFile(id: id, in: root)
+        #expect(editor.original == original)
+        editor.draft = Data("// local draft".utf8)
         try updated.write(to: source, options: .atomic)
+        #expect(throws: ProjectError.conflict) { try editor.save() }
+        #expect(editor.draft == Data("// local draft".utf8))
         #expect(try ProjectCopies.savedSource(id: id, in: root) == updated)
         #expect(throws: ProjectError.self) { try ProjectCopies.savedSource(id: "../" + id, in: root) }
         let alias = UUID().uuidString

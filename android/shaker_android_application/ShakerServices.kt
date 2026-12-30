@@ -54,7 +54,7 @@ object ShakerAndroidServices {
                 .edit().clear().commit()
             if (cleared) preferences.edit().putBoolean("cleared_shared_run_logins", true).commit()
         }
-        SwiftUIBridge.installShakerHost(host = AndroidShakerHost(context, preferences))
+        SwiftUIBridge.installShakerHost(host = AndroidShakerHost(context))
         ShakerRun.listen(context)
         AppHostViews.factories["surface"] = { _, modifier, edit -> RunSurfaceView(modifier, edit) }
     }
@@ -181,7 +181,7 @@ object ShakerRun {
     }
 }
 
-class AndroidShakerHost(private val context: Context, private val preferences: android.content.SharedPreferences) : ShakerHostService {
+class AndroidShakerHost(private val context: Context) : ShakerHostService {
     private val toolchain = Toolchain(context)
     private val webSite = WebRunSite(context)
     private val work = File(context.filesDir, "work")
@@ -332,8 +332,6 @@ class AndroidShakerHost(private val context: Context, private val preferences: a
     // The app compiles (with the toolchain staged).
     override fun capabilities(): String = if (webSite.packaged) "projects,web-run" else "projects"
 
-    override suspend fun signIn(): String = throw UnsupportedOperationException("paste a key in Settings")
-
     override fun stop() {
         Handler(Looper.getMainLooper()).post {
             ShakerRun.running = false
@@ -352,10 +350,6 @@ class AndroidShakerHost(private val context: Context, private val preferences: a
     override fun webRunSite(): String = webSite.directory()
     override fun lastBuildPath(): String = lastBuild?.path ?: ""
 
-    /** The OpenRouter key as this app kept it before the shared app kept its
-     *  own (in SecureStore), and its deletion once the app's store has it. */
-    override fun legacyKey(): String = preferences.getString("openrouter-key", null) ?: ""
-    override fun forgetLegacyKey() { preferences.edit().remove("openrouter-key").apply() }
     override fun toolchainStatus(): String = status
 
     /** The projects as the app kept them before 0.31 (its file service's

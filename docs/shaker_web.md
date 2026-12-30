@@ -3,7 +3,7 @@
 `web/shaker_web_application` builds the Shaker shell from SwiftUI
 sources compiled to WebAssembly. The shell uses the DOM by default and
 can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
-edit its code or chat with its agent, then choose Run to compile `App.swift`
+edit its code and choose Run to compile `App.swift`
 and open the result full screen on the same page.
 
 ## Upgrading a browser library
@@ -183,24 +183,13 @@ can find Run. Set `--test_env=ISO_PROBE_RENDERER=metal` (also accepts
 saved project choice. Check the host log for the project renderer after
 launch. Neither override changes the saved settings.
 
-## One Shaker (2026-09-10)
+## One Shaker
 
-Both Shaker apps compile the SAME screens — `shared/shaker_ui`
-(a `srcs` filegroup, compiled by the iOS app against Apple's SwiftUI and by
-the web app against Isomer's): the transcript (`TranscriptView`:
-bubbles, tool activity rows, streaming reply, empty state; each app maps
-its chat model to `TranscriptMessage`), the editor sheet
-(`ProjectEditorSheet` — Cancel confirms unsaved edits, Save; the editor
-VIEW is injected: the iOS `CodeEditor`, and the web's own `CodeEditor` —
-a `codeeditor` host view the React renderer draws as a transparent
-textarea over a syntax-highlighted `<pre>` underlay, Swift tokenized by
-a small regex highlighter, Tab inserting spaces), the
-run cover shell (`ShakeToLeave`: the surface is injected — `WasmView` on
-iOS, the page's run surface on the web — and, off the web, a shake asks
-"Leave the app?"), and New Project (`NewProjectSheet` over the app's templates). The chat screen has the iOS shape everywhere: Edit and
-Run are navigation-bar items that open modals; there is no Chat/Code
-toggle. Platform-bound pieces stay in the apps: the agent session, the
-composer (iOS has attachments + model/effort pills), settings, the store.
+The web app and native shells share the SwiftUI project sidebar, editor,
+Settings, build diagnostics and run controls. The browser editor
+uses a text area over highlighted Swift. Earlier projects can have a saved
+conversation. Choose **History** to read it. Editing and saving Swift leave
+that history intact. The browser never starts an MCP listener.
 
 The **run cover** on the web hosts a `RunSurface` in a `fullScreenCover`.
 The DOM and MetalRenderer hosts pass its element to `window.isoSurfaceMount`.
@@ -238,7 +227,7 @@ degrade: the editor becomes a `TextEditor`, runs fall back to the runner's
 own overlay). iOS: `WasmView(renderer: .gpu)` draws the user's next run
 with `GPUTreeView` (`apple/libraries/gpu_tree_view`: SwiftGPU over Metal
 in a UIView, one live instance at a time since the core's `Runtime.shared`
-is a process singleton); the agent's offscreen runs stay on SwiftUI. A
+is a process singleton). A
 self-drawing host must tell the reactor before it starts —
 `iso_hot_configure("navigation", "drawn")`, which `WasmFeatureRuntime`
 sends when `drawnNavigation` is set — so it emits pre-expanded drawn chrome
@@ -271,24 +260,12 @@ above it) and alert actions sit side by side.
 
 ## Pieces
 
-- **The app** (`App.swift`, `Store.swift`, `Agent.swift` + the shared
-  screens): our SwiftUI dialect, no Foundation beyond the skim (UUID/Date);
-  projects live in the page's file service (localStorage) under
-  `shaker/<id>/`; the sample templates are the iOS Shaker's
-  `shaker_sample` outputs served as site assets. The agent is the iOS
-  tool loop over OpenRouter chat completions
-  (`list_files/read_file/write_file/build/run/logs/close_run`),
-  non-streaming.
-- **The host service** (`Services.swift` → `Dependencies.shakerHostService`
-  in `index.html`): `compile(source)` (a Web Worker), `run()`/`stop()`/`logs()`
-  (the overlay), `toolchainStatus()`. The agent's OpenRouter request and its
-  key are the shared app's on every platform (`OpenRouter.swift`: URLSession
-  and Isomer's `SecureStore`, the origin's storage on the web); the page only
-  hands over a key it kept before (`legacyKey()`), and deletes its copy once
-  the app's store has it (`forgetLegacyKey()`). On the web that store is the
-  origin's `localStorage`, as the page's own copy was: any script running on
-  Shaker's origin can read the key. A browser offers a page nothing
-  more secure; sign out (clear the key in Settings) on a shared browser.
+- **The app** uses the shared SwiftUI shell and the page’s local file
+  service. A project keeps its Swift source alongside any old history.
+  Its bundled examples come from the same files as the iOS app.
+- **The host service** compiles in a Web Worker and starts, stops and
+  inspects a running app. It reports the local compiler status to Settings.
+  It does not manage model accounts or read stored provider credentials.
 - **Compile worker** (`compiler_worker.js`): backend 1 is the in-browser
   toolchain — `toolchain/manifest.json` + `swift-frontend.wasm` +
   `wasm-ld.wasm` + resource dir + SDK archives (tools/browser_toolchain; the
@@ -302,7 +279,7 @@ above it) and alert actions sit side by side.
 - **Run surface** (`hot_runner.js`): `hot_host.js` — the generic `iso_hot`
   browser host, shipped at the site root beside the ffi runtime it imports —
   mounts the reactor into the app's run cover (or its own overlay with a
-  Stop bar when none is up) and keeps a log for the agent. One run loads at
+  Stop bar when none is up) and records the run log. One run loads at
   a time, and each has its project's own keychain (`run_services.js`),
   fixed as it starts.
 
@@ -460,9 +437,11 @@ source set to "GitHub Actions", and a tag rule (`v*`) on the `github-pages`
 environment: a release's run is on its tag, and the environment's default
 rule lets only `main` deploy.
 
-What the Shaker keeps in the browser (projects, settings, the key) is
-under its bundle identifier, `dev.isomer.shaker`, or a fixed name, never
-its address, so moving it loses nothing but its caches. Keep that so.
+The browser keeps projects and preferences locally for the current
+origin. Shaker preserves older conversations when it updates projects.
+It leaves [earlier provider keys](shaker.md#upgrading-from-a-version-with-built-in-chat)
+untouched. Changing domains or clearing site data can make local
+projects unavailable.
 
 Every URL in the site is relative, so it runs under Pages' `/shaker/`
 prefix (or any other: it was `/isomer/` until 0.47). Verified 2026-10-19 by serving the unpacked archive
@@ -506,15 +485,3 @@ makes later loads instant), the Counter compiles in ~1 s and re-compiles in
 "Tapped 1 times" back — with no compile server involved. User code's
 Foundation is Isomer's, from the Shaker SDK; since 2026-10-12 macros
 compile too (`@Observable`: tools/browser_toolchain/README.md "Macros").
-
-## Gaps to close
-
-- Streaming chat, image attachments, web_search/fetch_url — carried over
-  from iOS as needed. Done: the model setting, and the driving tools
-  (`ui_tree`/`tap`/`type_text`/`submit`/`swipe` — `hot_runner.js` reads the
-  hot host's retained tree and sends node events; verified with
-  `tools/shaker/cdp_eval.js` against `window.__shakerHost`).
-- The SwiftUI site with guides, examples, an API reference and links into Shaker.
-- Sharing more of Shaker: the agent session + LLM client (iOS
-  streams SSE over URLSession, the web goes through the host's `chat`),
-  the composer with attachments, Settings.

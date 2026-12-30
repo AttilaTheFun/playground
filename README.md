@@ -8,12 +8,14 @@ On iPhone, iPad, Mac or in a desktop browser, choose [3D Studio](docs/studio.md)
 [Headless tools](docs/automation.md) can inspect, edit, simulate, render and export these scenes.
 Try [import Furniture](docs/furniture.md) to build a living room in Swift, or explore the gears in [Meridian](docs/meridian.md), an animated pocket watch.
 
-Write SwiftUI on your device, build it there, and run it there: one SwiftUI
-app on iOS, macOS, Android, the web, Linux and Windows, built on
-[Isomer](https://github.com/AttilaTheFun/isomer). A project is a `.swift` file; Run compiles it to
-WebAssembly with a Swift compiler the app carries, and shows the result on
-Isomer's SwiftUI. An agent page (AgentUI) can write and fix the project for
-you. New projects start from the canned examples: Counter,
+Shaker runs on iOS, macOS, Android, the web, Linux and Windows with
+[Isomer](https://github.com/AttilaTheFun/isomer). Write and run SwiftUI
+locally without signing in. On Mac or Linux you can invite a
+[desktop agent](docs/mac-agent.md) to edit the same draft and use the
+same preview. You control Undo and Save. You can also use the [CLI](docs/automation.md)
+in a separate checkout.
+
+Start with a bundled app such as Counter,
 [Living Typography](docs/shaker_web.md#living-typography), 2048,
 Hacker News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and
 "This website".
@@ -31,8 +33,7 @@ The six apps share one shell (`shared/app`) and the canned examples
 (`shared/sample_sources`). Isomer's SwiftUI API is shown and proven by the
 Storybook (isomer's `examples/`).
 
-Also here, because it exercises the same agent page (AgentUI on Isomer): the
-transcript stress apps, `//web/transcript_stress_web_application` and
+The transcript stress apps use AgentUI on Isomer. Their targets are `//web/transcript_stress_web_application` and
 `//android/transcript_stress_android_application` (source in
 `shared/transcript_stress_application`): a long agent conversation, to see
 how a large transcript scrolls and streams. The web app is published with a

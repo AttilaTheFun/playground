@@ -62,13 +62,9 @@ final class DesktopHost: ShakerHostService, @unchecked Sendable {
     func stop() { MainActor.assumeIsolated { DesktopRun.shared.stop() } }
     func logs() -> String { MainActor.assumeIsolated { DesktopRun.shared.log } }
 
-    // What the desktop doesn't do yet (no agent).
-    func signIn() async throws -> String { throw HostError("no sign-in here") }
     func webRunSite() -> String { "" }
     func lastBuildPath() -> String { "" }
     func legacyFiles() -> String { "{}" }
-    func legacyKey() -> String { "" }
-    func forgetLegacyKey() {}
     func uiTree() -> String { "the run is in its own window" }
     func tap(target: String) async throws -> String { "the run is in its own window" }
     func typeText(target: String, text: String) async throws -> String { "the run is in its own window" }
@@ -110,7 +106,7 @@ enum DesktopFiles {
     /// is packaged), else the version this source was committed at.
     static var version: String {
         resource("version.txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.71.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.72.0"
     }
 }
 

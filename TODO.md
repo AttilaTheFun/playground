@@ -37,26 +37,21 @@ isomer's docs/open_items.md is the framework's list).
   bundle must match the framework revision of the Shaker it targets
   (today: Shaker's SDK stamp); the kit should carry that revision.
 
-## Shaker unification
+## Shaker projects
 
-Done in 0.38: one shell, `shared/app`, on all six platforms (the agent
-session, transcript, composer, editor, run cover, settings and project
-store shared; the host's `ShakerHostService` does the platform's part).
-What the iPhone app had before and the shared agent doesn't yet:
+- Keep the desktop agent connected to the same document, revision and Undo
+  history as the person editing. Use the CLI and ordinary Git for work in
+  a separate checkout.
+- Make package sources, executable products, libraries and resources
+  browsable in a single workspace.
 
-- Anthropic keys used directly (it speaks OpenRouter only now).
-- Streamed replies (the host's `chat` answers whole).
-- Images in a message, and multi-file projects.
-- The agent's screenshot, crash-log and web-search tools.
-- The model catalog sheet.
-
-## Shaker agent
+## Runtime services
 
 - More injected services beyond those in isomer's `shared/platform_services`
   (keychain, OAuth, timers, analytics, configuration, the image picker,
   device motion; the network and files are Foundation's since 0.31):
   location, camera/photos, notifications — each a swift_ffi interface
-  implemented by every host and described to the agent in the system prompt.
+  implemented by every supporting host.
 - swift_ffi: async interface methods on Swift-OWNED instances are callable
   from wasm/TS consumers only (they complete through `async_complete`);
   Kotlin/Swift-host callers and C++/Rust consumers still get a runtime

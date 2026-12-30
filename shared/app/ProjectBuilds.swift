@@ -30,52 +30,23 @@ final class ProjectBuilds {
         else { waiting.removeFirst().resume() }
     }
 
-    private func matches(_ project: String, _ source: String) -> Bool {
-        installed?.project == project && installed?.source.utf8.elementsEqual(source.utf8) == true
-    }
-
-    private func install(_ project: String, _ source: String) async throws {
-        guard let host = ShakerHost.service else { throw Problem(description: "No compiler available.") }
-        // Some hosts reuse the linker output path, even on failure.
-        installed = nil
-        let diagnostics = try await host.compile(source: source)
-        guard diagnostics.isEmpty else { throw Problem(description: diagnostics) }
-        installed = (project, source)
-    }
-
     func run(project: String, source: String, onWeb: Bool = false,
              current: () -> Bool) async throws -> URL? {
         await acquire()
         defer { release() }
         guard let host = ShakerHost.service else { throw Problem(description: "No compiler available.") }
         try validate(current)
-        if !matches(project, source) {
-            try await install(project, source)
+        if installed?.project != project || installed?.source.utf8.elementsEqual(source.utf8) != true {
+            // Some hosts reuse the linker output path, even on failure.
+            installed = nil
+            let diagnostics = try await host.compile(source: source)
+            guard diagnostics.isEmpty else { throw Problem(description: diagnostics) }
+            installed = (project, source)
             try validate(current)
         }
         if onWeb { return try host.publishWebRun() }
         _ = try await host.run(project: project)
         return nil
-    }
-
-    // The agent has separate build and launch tools. An intervening
-    // build from another window or project invalidates its permission.
-    func build(project: String, source: String, current: () -> Bool) async throws {
-        await acquire()
-        defer { release() }
-        try validate(current)
-        try await install(project, source)
-        try validate(current)
-    }
-
-    func launch(project: String, source: String, current: () -> Bool) async throws -> String {
-        await acquire()
-        defer { release() }
-        try validate(current)
-        guard matches(project, source), let host = ShakerHost.service else {
-            throw Problem(description: "No matching build for this project. Call build first.")
-        }
-        return try await host.run(project: project)
     }
 
     private func validate(_ current: () -> Bool) throws {

@@ -26,7 +26,7 @@ async function check() {
       }
     });
     const item = name => page.getByText(name, { exact: true }).first();
-    // The default editor keeps the agent and loads the Studio bridge.
+    // The default editor shows saved Swift and loads the Studio bridge.
     // The explicit opt-out must ignore even a preview URL.
     const disabled = process.argv.includes("--without-studio");
     const studioRequests = [];
@@ -38,10 +38,11 @@ async function check() {
     const label = name => page.getByLabel(name, { exact: true });
     const checkEditor = async () => {
       await item("Counter").waitFor();
-      await item("What should we build?").waitFor();
-      await page.getByPlaceholder("Describe the app…").waitFor();
+      await item("App.swift").waitFor();
+      await item("Edit source").waitFor();
+      assert.equal(await page.getByPlaceholder("Describe the app…").count(), 0);
       assert.equal(await item("3D Studio").count(), disabled ? 0 : 1);
-      assert.equal(await item("Run project").count(), 0);
+      assert.equal(await item("Run project").count(), 1);
     };
     await page.goto(base + "app/" + (disabled ? "?scenes=swift&compiler=swift" : ""));
     await checkEditor();
@@ -63,9 +64,11 @@ async function check() {
       return;
     }
     await label("Settings").click();
-    await page.getByPlaceholder(/OpenRouter API key/).waitFor();
+    await item("Version").waitFor();
+    assert.doesNotMatch(await page.locator("body").innerText(), /openrouter|use this model/i);
+    assert.equal(await page.getByPlaceholder(/API key|Model id/i).count(), 0);
     await item("Done").click();
-    await label("Edit").click();
+    await item("Edit source").click();
     const code = label("Code");
     const original = await code.inputValue();
     assert(original.includes("Hello from Isomer!"));
@@ -73,6 +76,7 @@ async function check() {
     await code.fill(edited);
     await item("Save").click();
     await code.waitFor({ state: "hidden" });
+    await page.getByText(/Saved Counter/).waitFor();
     await page.reload();
     await checkEditor();
     await label("Run").click();
@@ -82,7 +86,7 @@ async function check() {
     await page.evaluate(() => window.__shakerHost.stop());
     if (disabled) assert.deepEqual(studioRequests, []);
     assert.deepEqual(errors, []);
-    console.log("Standard editor retained chat, settings, search, saved Swift and Counter interaction");
+    console.log("Source, provider-free settings, search, saved Swift and Counter interaction passed");
   } finally {
     await browser.close();
   }

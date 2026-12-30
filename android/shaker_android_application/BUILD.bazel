@@ -9,7 +9,7 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 # for Android arm64 (tools/shaker_toolchain's Android phases), shipped in
 # the APK's native library directory and run as processes — a compile of the
 # Counter takes seconds on a Pixel 3a; the build runs on WasmKit in a
-# WasmView, in a process of its own (RunActivity); chat goes to OpenRouter.
+# WasmView, in a process of its own (RunActivity).
 #
 #   android/shaker_android_application/stage_toolchain.sh   # once: toolchain/
 #   bazel run //android/shaker_android_application
@@ -115,8 +115,8 @@ isomer_android_app(
     url_scheme = "shaker",
     # A project may fetch over plain HTTP (a dev server on the LAN).
     uses_cleartext_traffic = True,
-    version_code = 71000,
-    version_name = "0.71.0",
+    version_code = 72000,
+    version_name = "0.72.0",
 )
 
 # The host, with the WasmView the run surface embeds (the wasm_view Kotlin

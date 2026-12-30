@@ -483,14 +483,11 @@ def ios():
         app = sh("find /tmp/shaker-e2e-app/Payload -maxdepth 1 -name '*.app' | head -1").stdout.strip()
         sh(["xcrun", "simctl", "uninstall", udid, IOS_BUNDLE], check_status=False)
         sh(["xcrun", "simctl", "install", udid, app])
-        # Past the sign-in screen (the key is never used: nothing here asks
-        # the agent anything), with the host's toolchain for a build without
-        # the embedded compiler.
+        # Use the host toolchain when the build has no embedded compiler.
         output_base = sh("bazel info output_base").stdout.strip()
         toolchain = f"{output_base}/external/rules_swift++swift+swift_toolchain_xcode/usr/bin"
         slice_dir = sh(f"find '{output_base}/external/rules_swift++swift+swift_toolchain_wasm_sdk_xcode' -maxdepth 3 -name wasm32-unknown-wasip1 -type d | head -1").stdout.strip()
         environment = dict(os.environ,
-                           SIMCTL_CHILD_ISO_SHAKER_OPENROUTER_KEY="sk-or-e2e-not-a-key",
                            SIMCTL_CHILD_ISO_SHAKER_TOOLCHAIN_BIN=toolchain,
                            SIMCTL_CHILD_ISO_SHAKER_WASI_SDK=f"{slice_dir}/WASI.sdk",
                            SIMCTL_CHILD_ISO_SHAKER_SWIFT_STATIC=f"{slice_dir}/swift.xctoolchain/usr/lib/swift_static")
