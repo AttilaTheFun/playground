@@ -559,6 +559,28 @@ function run(argv) {
 """
 
 
+def capture_mac_window(window, path):
+    # After a boot the window can be listed before it can be pictured.
+    # Give that specific refusal another 20 seconds, looking up the ID anew.
+    for attempt in range(11):
+        if attempt:
+            time.sleep(2)
+        number = window()
+        log(f"macos {os.path.basename(path)}: capture {attempt + 1}/11, window {number or 'missing'}")
+        if not number:
+            if 0 < attempt < 10:
+                continue
+            raise RuntimeError(f"no window of {APP['name']} on the screen")
+        command = ["screencapture", "-x", "-o", "-l", number, path]
+        result = sh(command, check=False)
+        if result.returncode == 0:
+            return
+        message = (result.stdout + result.stderr).strip()
+        if message != "could not create image from window" or attempt == 10:
+            raise failed(command, result)
+        log(f"macos {os.path.basename(path)}: {message}, looking up the window again")
+
+
 def macos_here(review, archive):
     """--here: this Mac's own screen (GitHub's `xcode-27` runner, its screen
     made Shireworks' slots' 1920 by 1200 by tools/ci/proof.sh): the app
@@ -594,17 +616,17 @@ def macos_here(review, archive):
         return sh(["osascript", "-l", "JavaScript", script, str(pid)], check=False).stdout.strip() if pid else ""
 
     def shoot(path):
-        # A flat capture is taken again, as on a slot.
-        for attempt in range(3):
-            number = window()
-            if not number:
-                raise RuntimeError(f"no window of {APP['name']} on the screen")
-            sh(["screencapture", "-x", "-o", "-l", number, path])
-            if not flat(path):
-                break
-            log(f"macos {os.path.basename(path)}: a flat capture (try {attempt + 1} of 3)")
-            time.sleep(2)
-        cut_corners(path)
+        # Publish only a completed shot. Review.cell counts files by name.
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(path)) as folder:
+            candidate = os.path.join(folder, os.path.basename(path))
+            for attempt in range(3):
+                capture_mac_window(window, candidate)
+                if not flat(candidate):
+                    break
+                log(f"macos {os.path.basename(path)}: a flat capture (try {attempt + 1} of 3)")
+                time.sleep(2)
+            cut_corners(candidate)
+            os.replace(candidate, path)
 
     def launcher(environment, wait, path):
         stop()
