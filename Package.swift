@@ -5,6 +5,7 @@ let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "ShakerWorld", targets: ["ShakerWorld"]),
         .library(name: "ShakerWorkspace", targets: ["ShakerWorkspace"]),
         .library(name: "Furniture", targets: ["Furniture"]),
         .library(name: "ShakerModifiers", targets: ["ShakerModifiers"]),
@@ -27,6 +28,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     ],
     targets: [
+        .target(name: "ShakerWorld"),
+        .testTarget(name: "ShakerWorldTests", dependencies: ["ShakerWorld"], path: "tests/ShakerWorldTests"),
         .systemLibrary(name: "CShakerZlib", providers: [.apt(["zlib1g-dev"])]),
         .target(name: "ShakerSourceLinks", dependencies: ["CShakerZlib"]),
         .testTarget(name: "ShakerSourceLinksTests", dependencies: ["ShakerSourceLinks"], path: "tests/ShakerSourceLinksTests"),
