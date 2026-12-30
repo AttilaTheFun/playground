@@ -8,20 +8,23 @@ import SwiftUI
 
 public struct ProjectEditorSheet<Editor: View, Extra: View>: View {
     let fileName: String
-    let load: () -> String
     let save: (String) -> Void
     let editor: (Binding<String>) -> Editor
     let extraItems: () -> Extra
     @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var original = ""
+    @State private var text: String
+    @State private var original: String
     @State private var confirmDiscard = false
 
     public init(fileName: String, load: @escaping () -> String, save: @escaping (String) -> Void,
                 @ViewBuilder editor: @escaping (Binding<String>) -> Editor,
                 @ViewBuilder extraItems: @escaping () -> Extra) {
         self.fileName = fileName
-        self.load = load
+        // Seed the binding before the editor becomes interactive. A later
+        // appearance must never overwrite an edit that is already visible.
+        let source = load()
+        _text = State(initialValue: source)
+        _original = State(initialValue: source)
         self.save = save
         self.editor = editor
         self.extraItems = extraItems
@@ -60,11 +63,6 @@ public struct ProjectEditorSheet<Editor: View, Extra: View>: View {
         // height of its own: without a least size the sheet is its bar alone.
         .windowSheetFrame(minWidth: 720, minHeight: 560)
         .interactiveDismissDisabled(dirty)
-        .onAppear {
-            let current = load()
-            text = current
-            original = current
-        }
     }
 }
 

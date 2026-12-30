@@ -8,13 +8,10 @@ import SwiftUI
 
 @MainActor @Observable
 final class LiveEditorAgent {
-    private(set) var address = ""
-    private(set) var message = ""
-    private(set) var active = false
-    @ObservationIgnored private var connection: EditorConnection?
-    @ObservationIgnored private var serving: Task<Void, Never>?
-    @ObservationIgnored private var bridge: DesktopBridge?
-    @ObservationIgnored private var token = ""
+    private(set) var document = UUID()
+    @ObservationIgnored private var attachment: UUID?
+    @ObservationIgnored private var owner: UUID?
+    @ObservationIgnored private var focusedFile: URL?
 
     // Re-enter this exact app before SwiftUI starts. Never launch a worker
     // from the user's project or a path supplied by an agent.
@@ -56,62 +53,38 @@ final class LiveEditorAgent {
         }
     }
 
-    func start(file: URL, draft: Binding<SourceDraft>, preview: Bool) {
-        disconnect()
-        if preview { prepare(file: file, draft: draft) }
-        let access = EditorConnection(file: file, read: { draft.wrappedValue }, write: { draft.wrappedValue = $0 })
-        let secret = UUID().uuidString + UUID().uuidString
-        let server = LoopbackMCP(port: 0, session: AgentSession(editor: access, screen: preview ? screen : nil))
-        token = secret
-        connection = access
-        active = true
-        serving = Task { [weak self] in
-            do {
-                try await server.serve(token: secret) { [weak self] port in
-                    await self?.listening(port, for: access)
-                }
-            } catch {
-                guard let self, self.connection === access else { return }
-                self.disconnect()
-                self.message = "Couldn’t start local MCP. Try connecting again."
-            }
-        }
+    func focus(_ id: UUID, file: URL, draft: Binding<SourceDraft>, isSource: Bool) {
+        let access = DesktopAgentAccess.shared
+        guard access.enabled else { return }
+        // Repeated view appearances must not invalidate an agent's in-flight
+        // revision. A file switch or a new grant always gets a fresh attachment.
+        if owner == id, focusedFile == file, let attachment, access.isAttached(attachment) { return }
+        // The endpoint treats another attachment of the same connection as
+        // a refocus. Resolve the optional preview before creating the grant.
+        // Changing permissions starts a new listener and a new connection.
+        if access.allowsPreview && isSource { prepare(file: file, draft: draft) }
+        let editor = EditorConnection(file: file, read: { draft.wrappedValue }, write: { draft.wrappedValue = $0 })
+        attachment = access.attach(editor, file: file, screen: isSource ? screen : nil)
+        owner = id
+        focusedFile = file
     }
 
-    private func listening(_ port: UInt16, for access: EditorConnection) {
-        guard connection === access else { return }
-        do { bridge = try DesktopBridge(port: port, token: token) }
-        catch { message = "Couldn’t enable the desktop command. Check for another active Shaker window." }
-        address = "http://127.0.0.1:\(port)/mcp"
-    }
-
-    var hasDesktopClient: Bool { bridge?.hasClient == true }
-
-    func copyToken() {
-        guard active && !address.isEmpty else { return }
-        Clipboard.string = token
-        message = "Token copied. Keep it private."
+    func blur(_ id: UUID) {
+        guard owner == id else { return }
+        if let attachment { DesktopAgentAccess.shared.detach(attachment) }
+        attachment = nil
+        owner = nil
+        focusedFile = nil
     }
 
     func stop() {
-        disconnect()
+        if let owner { blur(owner) }
         human?.disconnect()
         human = nil
         screen = nil
         current = nil
         diagnostic = ""
-    }
-
-    func disconnect() {
-        connection?.disconnect()
-        connection = nil
-        serving?.cancel()
-        serving = nil
-        bridge = nil
-        token = ""
-        address = ""
-        message = ""
-        active = false
+        document = UUID()
     }
 }
 
@@ -121,26 +94,20 @@ struct EditorAgentControls: View {
     let file: URL
     let available: Bool
     let isSource: Bool
-    @Binding var invited: Bool
+    private let access = DesktopAgentAccess.shared
     private var supportsPreview: Bool { isSource && LiveEditorAgent.worker != nil }
+    @State private var owner = UUID()
+    #if os(Linux)
     @State private var confirming = false
-    #if os(macOS)
-    @State private var instructions = false
-    @State private var invitationBlocked = false
     #endif
 
-    #if os(macOS)
-    private func presentInvitation() {
-        guard invited else { return }
-        invited = false
-        invitationBlocked = !available && !agent.active
-        if agent.active {
-            instructions = !agent.address.isEmpty
-        } else if available {
-            confirming = true
+    private func sync() {
+        if available && access.enabled {
+            agent.focus(owner, file: file, draft: $draft, isSource: isSource)
+        } else {
+            agent.blur(owner)
         }
     }
-    #endif
 
     var body: some View {
         HStack {
@@ -150,60 +117,57 @@ struct EditorAgentControls: View {
                 Button("FTLS Preview") { agent.run(file: file, draft: $draft) }.disabled(!available)
             }
             Spacer()
-            if agent.active {
-                if !agent.address.isEmpty {
-                    #if os(macOS)
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        Text(agent.hasDesktopClient ? "Desktop connected" : "Waiting for desktop")
-                            .foregroundStyle(.secondary)
-                    }
-                    Button("Agent Setup") { instructions = true }
-                        .sheet(isPresented: $instructions) { AgentSetup(agent: agent) }
-                    #else
-                    Button("Copy URL") { Clipboard.string = agent.address }
-                    Button("Copy Token") { agent.copyToken() }
-                    #endif
+            #if os(macOS)
+            if access.enabled {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    Text(access.fileName == nil ? "MCP paused" :
+                         (access.hasDesktopClient ? "Desktop connected" : "MCP on"))
+                        .foregroundStyle(.secondary)
                 }
-                Button("Disconnect") { agent.disconnect() }
+            }
+            MCPSettingsButton()
+            #else
+            if access.enabled {
+                Button("Copy URL") { Clipboard.string = access.address }.disabled(access.address.isEmpty)
+                Button("Copy Token") { access.copyToken() }.disabled(access.address.isEmpty)
             } else {
-                Button("Connect Agent") { confirming = true }.disabled(!available)
+                Button("MCP Setup") { confirming = true }
+            }
+            #endif
+            if access.enabled {
+                Button("Disconnect") { access.disconnect() }
+                    .accessibilityIdentifier("mcp-disconnect")
             }
         }
-        #if os(macOS)
-        .onAppear { presentInvitation() }
-        .onChange(of: invited) { _ in presentInvitation() }
-        .onChange(of: available) { _, ready in if ready { invitationBlocked = false } }
-        .onChange(of: agent.address) { _, address in instructions = !address.isEmpty }
-        #endif
-        #if os(macOS)
-        if invitationBlocked {
-            Text("Finish the build or resolve the file issue, then choose Connect Agent again.")
-                .font(.footnote)
-        }
-        #endif
-        if confirming && !agent.active {
-            Text("Local apps running as you can read and change this Swift file, including unsaved edits. You control Save. Switching files disconnects the agent.")
+        .onAppear { sync() }
+        .onChange(of: access.generation) { _ in sync() }
+        .onChange(of: available) { _ in sync() }
+        .onChange(of: agent.document) { _ in sync() }
+        .onDisappear { agent.blur(owner) }
+        #if os(Linux)
+        if confirming && !access.enabled {
+            Text("Local apps running as you can read and edit the active Swift file, including unsaved changes. Access follows file switches and stays on across launches until you disconnect. You control Save.")
                 .font(.footnote)
             HStack {
                 Button("Cancel") { confirming = false }
                 Button("Allow Editing") {
                     confirming = false
-                    agent.start(file: file, draft: $draft, preview: false)
-                }.disabled(!available)
-                if supportsPreview {
+                    access.enable(preview: false)
+                }
+                if LiveEditorAgent.worker != nil {
                     Button("Allow Editing & Preview") {
                         confirming = false
-                        agent.start(file: file, draft: $draft, preview: true)
-                    }.disabled(!available)
+                        access.enable(preview: true)
+                    }
                 }
             }
         }
-        #if os(Linux)
-        if agent.active {
-            Text(verbatim: agent.address.isEmpty ? "Starting local MCP…" : "MCP · " + agent.address).font(.footnote)
+        if access.enabled {
+            Text(verbatim: access.address.isEmpty ? "Starting local MCP…" :
+                 (access.fileName == nil ? "MCP paused · " : "MCP on · ") + access.address).font(.footnote)
         }
+        if !access.message.isEmpty { Text(verbatim: access.message).font(.footnote) }
         #endif
-        if !agent.message.isEmpty { Text(verbatim: agent.message).font(.footnote) }
         if !agent.diagnostic.isEmpty {
             Text(verbatim: agent.diagnostic).font(.footnote).lineLimit(2)
         }
@@ -251,50 +215,6 @@ struct EditorPreview: View {
 }
 
 #if os(macOS)
-private struct AgentSetup: View {
-    let agent: LiveEditorAgent
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Connect an Agent").font(.title2.bold())
-            Text("Switch to the ChatGPT Mac app (⌘Tab). In ChatGPT, press ⌘, and choose MCP servers → Add server. Name it Shaker and choose STDIO.")
-            if let path = Bundle.main.executableURL?.path {
-                Text("Command").font(.headline)
-                HStack {
-                    Text(verbatim: path).font(.body.monospaced()).textSelection(.enabled)
-                    Spacer()
-                    Button("Copy Command") { Clipboard.string = path }
-                }
-                Text("Argument").font(.headline)
-                HStack {
-                    Text(verbatim: "--mcp").font(.body.monospaced()).textSelection(.enabled)
-                    Spacer()
-                    Button("Copy Argument") { Clipboard.string = "--mcp" }
-                }
-                Text("If there’s only one command field, add a space and --mcp after the command. Save, then select Restart. Type /mcp in ChatGPT to check the connection.")
-            }
-            DisclosureGroup("Other apps using local HTTP") {
-                HStack {
-                    Text(verbatim: agent.address).textSelection(.enabled)
-                    Button("Copy URL") { Clipboard.string = agent.address }
-                    Button("Copy Token") { agent.copyToken() }
-                }
-                Text("Use the token only in a trusted client’s bearer token field. Keep it out of chat.")
-                if !agent.message.isEmpty { Text(verbatim: agent.message) }
-            }
-            HStack {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(agent.hasDesktopClient ? "Desktop connected" : "Waiting for desktop")
-                }
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(24).frame(width: 510)
-    }
-}
-
 struct EditorInspector: View {
     let agent: LiveEditorAgent
 

@@ -68,8 +68,7 @@ public struct ShakerRoot: View {
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
     @State private var initialFolder: URL?
-    @State private var invitingAgent = false
-    @State private var initialFile: ProjectFile?
+    @State private var savedProjectID: String?
     @State private var deletingExamples = false
     #endif
     @State private var showSettings = false
@@ -122,6 +121,12 @@ public struct ShakerRoot: View {
             } else {
                 workspace
             }
+            #elseif os(Linux)
+            if showSettings {
+                ShakerSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer, onDone: { showSettings = false })
+            } else {
+                workspace
+            }
             #else
             workspace
             #endif
@@ -145,8 +150,7 @@ public struct ShakerRoot: View {
         .navigationSplitViewStyle(.balanced)
         #if canImport(ShakerWorkspace)
         .sheet(isPresented: $showProjectFile) {
-            ProjectFileSheet(store: store, initialFolder: initialFolder, initialFile: initialFile,
-                             invitingAgent: $invitingAgent,
+            ProjectFileSheet(store: store, initialFolder: initialFolder, savedProjectID: savedProjectID,
                              select: { selection = $0 })
         }
         #endif
@@ -160,10 +164,23 @@ public struct ShakerRoot: View {
         }
         .platformCommand("nextRenderer", nextRenderer ?? "")
         .platformCommand("projectRenderer", projectRenderer, on: .wasm)
+        #if os(WASI)
+        // A regular-width sheet can size itself to the short list of
+        // panes. Keep the detail form and Done reachable at every width.
+        .fullScreenCover(isPresented: $showSettings) {
+            ShakerSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer)
+        }
+        #elseif !os(Linux)
         .sheet(isPresented: $showSettings) {
             ShakerSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer)
         }
+        #endif
         .onAppear {
+            #if canImport(ShakerMCP) && (os(Linux) || os(macOS))
+            if ShakerHost.service?.supports("shell-metal") != true {
+                DesktopAgentAccess.shared.restore()
+            }
+            #endif
             actions.canMakeProjects = hasProjects
             updateProjectCommands(selection)
             openFirstPageIfWide()
@@ -176,34 +193,27 @@ public struct ShakerRoot: View {
         .onChange(of: actions.newProjectRequests) { _ in
             if hasProjects { showNewProject = true }
         }
-        #if os(macOS) && canImport(ShakerWorkspace)
-        #if canImport(ShakerMCP)
-        .onChange(of: showNewProject) { _, showing in actions.creatingProject = showing }
-        .onChange(of: actions.agentRequests) { _ in
-            guard hasProjects && actions.canConnectAgent else { return }
+        #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
+        .onChange(of: showNewProject) { showing in actions.creatingProject = showing }
+        .onChange(of: actions.editSourceRequests) { _ in
+            guard hasProjects && actions.canEditSource else { return }
             if !showProjectFile {
                 initialFolder = nil
-                initialFile = nil
-                if let id = selection, store.projects.contains(where: { $0.id == id }),
-                   let file = try? ProjectCopies.savedFile(id: id, in: ShakerFiles.root) {
-                    initialFile = file
-                }
+                savedProjectID = store.projects.first { $0.id == selection }?.id
                 showProjectFile = true
             }
-            // Show the editor's permission prompt. Opening the editor alone
-            // never enables access or starts a listener.
-            invitingAgent = true
         }
         .onChange(of: showProjectFile) { showing in
             if !showing {
-                invitingAgent = false
-                initialFile = nil
-                if let id = selection { sessions[id]?.invalidate() }
+                if let id = savedProjectID { sessions[id]?.invalidate() }
+                savedProjectID = nil
             }
         }
         #endif
+        #if os(macOS) && canImport(ShakerWorkspace)
         .onChange(of: actions.openPackageRequests) { _ in
             if hasProjects && !showProjectFile {
+                savedProjectID = nil
                 initialFolder = nil
                 showProjectFile = true
             }
@@ -327,7 +337,7 @@ public struct ShakerRoot: View {
             #if canImport(ShakerWorkspace)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { initialFolder = nil; showProjectFile = true } label: { Image(systemName: "folder") }
+                    Button { savedProjectID = nil; initialFolder = nil; showProjectFile = true } label: { Image(systemName: "folder") }
                         .accessibilityLabel("Open Swift File or Folder")
                         .accessibilityIdentifier("open-project-file")
                         .help("Open Swift File or Folder")
@@ -341,6 +351,13 @@ public struct ShakerRoot: View {
     /// The projects, those the search names.
     private var projectList: some View {
         List(selection: $selection) {
+            #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+            if DesktopAgentAccess.shared.enabled {
+                Button("MCP On · Disconnect") { DesktopAgentAccess.shared.disconnect() }
+                    .accessibilityIdentifier("mcp-stop")
+                    .help("Turn off agent access in Shaker")
+            }
+            #endif
             #if canImport(ShakerStudio)
             #if os(iOS) || os(macOS)
             if search.isEmpty {
@@ -365,6 +382,7 @@ public struct ShakerRoot: View {
                     #if canImport(ShakerWorkspace)
                     if let examples = store.examples, matchesExamples {
                         Button {
+                            savedProjectID = nil
                             initialFolder = examples
                             showProjectFile = true
                         } label: {
@@ -564,6 +582,14 @@ struct ProjectView: View {
     }
     #endif
 
+    private func editSource() {
+        #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
+        ShakerActions.shared.editSource()
+        #else
+        showEditor = true
+        #endif
+    }
+
     private var projectContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -573,10 +599,6 @@ struct ProjectView: View {
                     Button(showHistory ? "Source" : "History") { showHistory.toggle() }
                         .accessibilityIdentifier("project-history")
                 }
-                #if os(macOS) && canImport(ShakerMCP)
-                Button("Connect Agent…") { ShakerActions.shared.connectAgent() }
-                    .accessibilityIdentifier("connect-project-agent")
-                #endif
             }
             if showHistory {
                 TranscriptView(messages: session.messages.map(TranscriptMessage.init), emptyBody: "")
@@ -591,7 +613,7 @@ struct ProjectView: View {
                 .background(Color.gray.opacity(0.08)).cornerRadius(10)
             }
             HStack {
-                Button("Edit source") { showEditor = true }
+                Button("Edit source") { editSource() }
                 Spacer()
                 Button("Run project") { run() }.buttonStyle(.borderedProminent)
             }
@@ -607,7 +629,7 @@ struct ProjectView: View {
         projectContent
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { showEditor = true } label: { Image(systemName: "pencil") }
+                Button { editSource() } label: { Image(systemName: "pencil") }
                     .accessibilityLabel("Edit")
                     .accessibilityIdentifier("edit")
                     .help("Edit App.swift")
@@ -788,155 +810,5 @@ extension TranscriptMessage {
             id: message.id, role: role, text: message.text,
             activities: message.activities,
             toolName: message.toolName)
-    }
-}
-
-/// Settings: a sheet from the sidebar's gear, or the Mac's Settings window
-/// (⌘,), which has no Done.
-public struct ShakerSettings: View {
-    let hasProjects: Bool
-    /// In the Mac's Settings window, not a sheet.
-    let inWindow: Bool
-    @Environment(\.dismiss) private var dismiss
-
-    /// The Mac settings window uses the capabilities of the active host.
-    public init() {
-        self.init(hasProjects: ShakerHost.service?.supportsProjects() ?? false, inWindow: true)
-    }
-
-    @Binding private var nextRenderer: String?
-    @AppStorage("dev.isomer.shaker.graphics.nextRenderer") private var savedShellRenderer = "component"
-    @AppStorage("dev.isomer.shaker.graphics.projectRenderer") private var projectRenderer = "component"
-
-    init(hasProjects: Bool, inWindow: Bool = false, nextRenderer: Binding<String?> = .constant(nil)) {
-        _nextRenderer = nextRenderer
-        self.hasProjects = hasProjects
-        self.inWindow = inWindow
-    }
-
-    // A linked shell and the Settings window share the same preferences
-    // domain. Browser and Android choices go through the host command.
-    private var rendererChoice: (component: String, active: String, next: Binding<String>)? {
-        if let host = ShakerHost.service, host.supports("shell-renderer") {
-            let active = host.supports("shell-metal") ? "MetalRenderer" : "SwiftUI"
-            return ("SwiftUI", active, $savedShellRenderer)
-        }
-        let environment = ProcessInfo.processInfo.environment
-        guard let component = environment["ISOMER_COMPONENT_RENDERER"],
-              let active = environment["ISOMER_RENDERER_ACTIVE"] else { return nil }
-        let saved = environment["ISOMER_RENDERER_NEXT"] == "MetalRenderer" ? "metal" : "component"
-        return (component, active, Binding(
-            get: { nextRenderer ?? saved },
-            set: { nextRenderer = $0 }
-        ))
-    }
-
-    /// What runs a build in the app (a host with the "engines" capability:
-    /// the iPhone's AppleRun.Engine reads it).
-    @AppStorage("shaker.engine") private var engine = "wasmKit"
-    /// Whether a run shows its engine's timings over it (a host with the
-    /// "timings" capability). Off by default.
-    @AppStorage("shaker.showTimings") private var showTimings = false
-
-    public var body: some View {
-        NavigationStack {
-            Form {
-                #if os(macOS) && canImport(ShakerMCP)
-                if hasProjects {
-                    Section {
-                        if ShakerHost.service?.supports("shell-metal") == true {
-                            Text("Choose SwiftUI below and reopen Shaker to use the Swift editor with an agent.")
-                        } else {
-                            Button("Connect Agent…") {
-                                dismiss()
-                                ShakerActions.shared.connectAgent()
-                            }
-                            .accessibilityIdentifier("settings-connect-agent")
-                            .disabled(!ShakerActions.shared.canConnectAgent)
-                            if !ShakerActions.shared.canConnectAgent {
-                                Text("Return to the project window and finish the current action first.")
-                            }
-                            Text("Choose a Swift file and allow editing in Shaker. Then add Shaker in your agent app’s MCP settings.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                    } header: {
-                        Text("Local agents (MCP)")
-                    } footer: {
-                        Text("For ChatGPT on this Mac, open ChatGPT → Settings → MCP servers → Add server. Choose STDIO and copy the command and argument from Shaker.")
-                    }
-                }
-                #endif
-                if let choice = rendererChoice {
-                    Section {
-                        LabeledContent("Running with", value: choice.active)
-                        Picker("Next launch", selection: choice.next) {
-                            Text(choice.component).tag("component")
-                            Text("MetalRenderer").tag("metal")
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("shaker-renderer")
-                    } header: {
-                        Text("Shaker renderer")
-                    } footer: {
-                        Text("Reload the page or quit and reopen Shaker to apply your choice.")
-                    }
-                }
-                if ShakerHost.service?.supports("project-renderer") == true {
-                    Section {
-                        Picker("Project renderer", selection: $projectRenderer) {
-                            Text(ShakerHost.service?.supports("web-project") == true ? "DOM" : "SwiftUI")
-                                .tag("component")
-                            Text("MetalRenderer").tag("metal")
-                        }
-                        .pickerStyle(.segmented)
-                        .accessibilityIdentifier("project-renderer")
-                    } header: {
-                        Text("Project renderer")
-                    } footer: {
-                        if ShakerHost.service?.supports("web-project-dom-only") == true {
-                            Text("WebGPU is unavailable in this browser. Projects will run with DOM.")
-                        } else {
-                            Text("Applies the next time you run a project. This choice is independent of the Shaker renderer.")
-                        }
-                    }
-                }
-                if hasProjects, ShakerHost.service?.supports("engines") == true
-                    || ShakerHost.service?.supports("timings") == true {
-                    Section {
-                        if ShakerHost.service?.supports("engines") == true {
-                            Picker("Engine", selection: $engine) {
-                                Text("WasmKit (interpreter)").tag("wasmKit")
-                                Text("Web view (JIT)").tag("webView")
-                            }
-                            .accessibilityIdentifier("run-engine")
-                        }
-                        if ShakerHost.service?.supports("timings") == true {
-                            Toggle("Show timings", isOn: $showTimings)
-                                .accessibilityIdentifier("show-timings")
-                        }
-                    } header: {
-                        Text("Run")
-                    } footer: {
-                        Text(ShakerHost.service?.supports("engines") == true
-                            ? "What runs a build in the app; the app draws it either way. The web view runs it with WebKit's JIT, out of sight. Run on the web draws it as a web page instead. The next run takes the change. Show timings puts the engine's first frame and event-to-frame times under a run."
-                            : "Show timings puts the engine's first frame and event-to-frame times under a run.")
-                    }
-                }
-                if hasProjects {
-                    Section("Compiler") {
-                        Text(ShakerHost.service?.toolchainStatus() ?? "no host").font(.footnote)
-                    }
-                }
-                Section("About") {
-                    LabeledContent("Version", value: AppInfo.version)
-                }
-            }
-            .navigationTitle("Settings")
-            .toolbar {
-                if !inWindow {
-                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                }
-            }
-        }
     }
 }

@@ -4,7 +4,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testDetailArtwork() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Pokédex"
+        app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "Pokédex"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -33,11 +33,11 @@ final class PokedexDetailProbe: XCTestCase {
         try? ("pushed via: " + how + "\n" + app.debugDescription).write(toFile: outDir + "/detail_tree.txt", atomically: true, encoding: .utf8)
     }
 
-    /// The chat page's modal flow: play (build → full-screen run), edit
-    /// (sheet with Cancel/Save/Share), web (build → Safari sheet).
+    /// Open a saved source, run it, visit the editor and try the web run.
     @MainActor
-    func testChatFlow() throws {
+    func testProjectFlow() throws {
         let app = XCUIApplication()
+        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Pokédex"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -47,7 +47,7 @@ final class PokedexDetailProbe: XCTestCase {
         let play = app.buttons["Run"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 30), "no play button")
         play.tap()
-        _ = app.staticTexts["Compiling…"].firstMatch.waitForExistence(timeout: 5)
+        _ = app.staticTexts["Building…"].firstMatch.waitForExistence(timeout: 5)
         let row = app.staticTexts["Bulbasaur"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 180), "native run never showed the list")
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -73,67 +73,39 @@ final class PokedexDetailProbe: XCTestCase {
         dump("flow_web")
     }
 
-    /// Opens `name`'s chat page: from another project's page, back to the
-    /// list and tap it (the agent autorun selects its own new project; a
-    /// previous test's selection persists across launches).
+    /// The compact sheet opens on the panes list. There is no phone listener.
     @MainActor
-    private func openProject(_ app: XCUIApplication, _ name: String) {
-        if app.navigationBars[name].firstMatch.waitForExistence(timeout: 5) { return }
-        app.navigationBars.firstMatch.buttons.firstMatch.tap()
-        let row = app.staticTexts[name].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "no \(name) in the project list")
-        row.tap()
-        XCTAssertTrue(app.navigationBars[name].firstMatch.waitForExistence(timeout: 10), "\(name) did not open")
-    }
-
-    /// Two runtimes at once: the user's full-screen run of the selected
-    /// project while the (mock) agent builds and runs its own project
-    /// offscreen. The list must stay up throughout; the agent's completion
-    /// is checked in the simulator log afterwards.
-    @MainActor
-    func testCoexistingRuns() throws {
-        let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_AUTORUN"] = "agent"
-        app.launchEnvironment["ISO_SHAKER_AGENT_MOCK"] = "1"
-        app.launchEnvironment["ISO_SHAKER_MOCK_KEEP_RUN"] = "1"  // both runtimes stay up together
-        app.launch()
-        sleep(3)  // the autorun creates + selects its own project
-        openProject(app, "Pokédex")
-        let play = app.buttons["Run"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 30), "no play button")
-        play.tap()
-        let row = app.staticTexts["Bulbasaur"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 180), "native run never showed the list")
-        // The agent's compile + offscreen run happen meanwhile.
-        sleep(75)
-        XCTAssertTrue(row.exists, "the user's run went away while the agent ran")
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["Grass"].firstMatch.waitForExistence(timeout: 15), "detail never pushed after the agent's run")
-    }
-
-    /// Crash attribution: kill the Shaker while the user's full-screen
-    /// run is up; the next launch must note the crash in that project's
-    /// transcript (the agent's `crash_report` reads the same record).
-    @MainActor
-    func testCrashAttribution() throws {
+    func testSettingsNavigation() throws {
         let app = XCUIApplication()
         app.launch()
-        openProject(app, "Pokédex")
-        let play = app.buttons["Run"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 30), "no play button")
-        play.tap()
-        let shown = app.staticTexts["Bulbasaur"].firstMatch.waitForExistence(timeout: 180)
-        try? FileManager.default.createDirectory(atPath: "/private/tmp/iso_ui_probe", withIntermediateDirectories: true)
-        try? app.debugDescription.write(toFile: "/private/tmp/iso_ui_probe/crash_run.txt", atomically: true, encoding: .utf8)
-        XCTAssertTrue(shown, "native run never showed the list")
-        sleep(2)
-        app.terminate()  // SIGKILL: the run's marker stays behind
+        let settings = app.buttons["settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 20))
+        settings.tap()
+        let setup = app.descendants(matching: .any)["settings-mcp"].firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 8))
+        setup.tap()
+        let explanation = app.staticTexts.containing(NSPredicate(
+            format: "label CONTAINS 'Open Shaker on Mac or Linux'")).firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["mcp-enable"].exists)
+        XCTAssertFalse(app.buttons["Sign in with OpenRouter"].exists)
+    }
+
+    /// Interrupt a full-screen run, then reopen its source without launching it.
+    @MainActor
+    func testReopenSourceAfterInterruptedRun() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "Pokédex"
         app.launch()
-        XCTAssertTrue(play.waitForExistence(timeout: 30))
-        openProject(app, "Pokédex")
-        let note = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'crashed'")).firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 10), "no crash note in the transcript after relaunch")
-        try? app.debugDescription.write(toFile: "/private/tmp/iso_ui_probe/crash_note.txt", atomically: true, encoding: .utf8)
+        XCTAssertTrue(app.staticTexts["Bulbasaur"].firstMatch.waitForExistence(timeout: 180))
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "ISO_SHAKER_RUN_PROJECT")
+        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Pokédex"
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Pokédex"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["App.swift"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Run project"].exists)
+        XCTAssertFalse(app.staticTexts["Bulbasaur"].exists)
     }
 
     /// Keyboard avoidance in a full-screen run: the Counter project's source
@@ -144,11 +116,8 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testKeyboardAvoidance() throws {
         let app = XCUIApplication()
+        app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "Counter"
         app.launch()
-        openProject(app, "Counter")
-        let play = app.buttons["Run"].firstMatch
-        XCTAssertTrue(play.waitForExistence(timeout: 30), "no play button")
-        play.tap()
         XCTAssertTrue(app.staticTexts["Snapchat"].firstMatch.waitForExistence(timeout: 180), "the mock never showed")
         let row = app.staticTexts["Hao 👻"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "no Hao row")
@@ -164,52 +133,6 @@ final class PokedexDetailProbe: XCTestCase {
         try? app.debugDescription.write(toFile: "/private/tmp/iso_ui_probe/keyboard.txt", atomically: true, encoding: .utf8)
         XCTAssertTrue(app.keyboards.count > 0, "keyboard did not appear")
         XCTAssertTrue(after.minY < before.minY - 100, "field did not rise above the keyboard (before y=\(before.minY), after y=\(after.minY))")
-    }
-
-    /// Hot reloader end to end against a local static site (the shell serves
-    /// /private/tmp/iso_hot on :8787 with version 1 published): create the
-    /// reloader through the UI, open it (intro alert → the app), publish
-    /// version 2 by rewriting versions.json from this host process, expect
-    /// the new-version alert, Reload, and see the second app.
-    @MainActor
-    func testHotReloader() throws {
-        let site = "/private/tmp/iso_hot"
-        let app = XCUIApplication()
-        app.launch()
-        // Back to the project list (the chat of the selected project opens).
-        if !app.buttons["new-hot-reloader"].firstMatch.waitForExistence(timeout: 5) {
-            app.navigationBars.firstMatch.buttons.firstMatch.tap()
-        }
-        let newRow = app.buttons["new-hot-reloader"].firstMatch
-        XCTAssertTrue(newRow.waitForExistence(timeout: 10), "no New Hot Reloader row")
-        XCTAssertTrue(app.buttons["new-project"].firstMatch.exists, "no New Project row")
-        newRow.tap()
-        let name = app.textFields["hot-name"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 10), "no hot reloader sheet")
-        name.tap(); name.typeText("Probe App")
-        let url = app.textFields["hot-url"].firstMatch
-        url.tap(); url.typeText("http://localhost:8787/versions.json")
-        app.buttons["Create"].firstMatch.tap()
-        let row = app.buttons["hot-reloader-Probe App"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "reloader row missing")
-        row.tap()
-        let intro = app.alerts.firstMatch
-        XCTAssertTrue(intro.waitForExistence(timeout: 60), "no intro alert")
-        XCTAssertTrue(intro.staticTexts.element(boundBy: 0).label.contains("Running v1"), "intro names the wrong version: \(intro.staticTexts.element(boundBy: 0).label)")
-        intro.buttons["OK"].tap()
-        XCTAssertTrue(app.staticTexts["Tap me"].firstMatch.waitForExistence(timeout: 60), "version 1 (tap counter) never showed")
-        // Publish version 2 (the hot demo) — newest first.
-        let json = """
-        [{"version": "v2", "url": "hot_demo.wasm"}, {"version": "v1", "url": "tap_counter.wasm"}]
-        """
-        try json.write(toFile: site + "/versions.json", atomically: true, encoding: .utf8)
-        let update = app.alerts["New version available"].firstMatch
-        XCTAssertTrue(update.waitForExistence(timeout: 40), "no new-version alert after publishing v2")
-        update.buttons["Reload"].tap()
-        sleep(4)
-        try? FileManager.default.createDirectory(atPath: "/private/tmp/iso_ui_probe", withIntermediateDirectories: true)
-        try? app.debugDescription.write(toFile: "/private/tmp/iso_ui_probe/hot_after_reload.txt", atomically: true, encoding: .utf8)
-        XCTAssertTrue(app.staticTexts["Hot reload works."].firstMatch.waitForExistence(timeout: 30), "version 2 (hot demo) never showed after Reload")
     }
 
     /// The published web Shaker in iOS Safari: open it, tap Run on the
@@ -230,7 +153,7 @@ final class PokedexDetailProbe: XCTestCase {
         XCTAssertTrue(counter.waitForExistence(timeout: 90), "Shaker did not render (no 2048 row)")
         sleep(2)
         counter.tap()
-        let run = safari.staticTexts["Run"].firstMatch
+        let run = safari.buttons["Run project"].firstMatch
         XCTAssertTrue(run.waitForExistence(timeout: 30), "project page did not show Run")
         sleep(2)
         run.tap()
@@ -241,7 +164,7 @@ final class PokedexDetailProbe: XCTestCase {
         try? safari.debugDescription.write(toFile: outDir + "/safari_run.txt", atomically: true, encoding: .utf8)
     }
 
-    /// Play the SELECTED project from the chat page and dump what rendered.
+    /// Run the selected project from its source page and record what rendered.
     @MainActor
     func testPlaySelected() throws {
         let app = XCUIApplication()
@@ -275,7 +198,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testSwipe2048() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "2048"
+        app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "2048"
         app.launch()
         XCTAssertTrue(app.staticTexts["SCORE"].firstMatch.waitForExistence(timeout: 180), "game never showed")
         sleep(2)
@@ -296,51 +219,26 @@ final class PokedexDetailProbe: XCTestCase {
         try? app.debugDescription.write(toFile: outDir + "/swipe_2048.txt", atomically: true, encoding: .utf8)
     }
 
-    /// The composer's model pill → Model sheet (Effort row pushes the list),
-    /// then the web run (2048 in the shared web-run sheet's WKWebView).
+    /// The saved Swift opens directly. A fresh project has no chat composer.
     @MainActor
-    func testModelSheet() throws {
+    func testSourcePage() throws {
         let app = XCUIApplication()
-        // No OPEN_PROJECT (that runs the project full screen); the Pokédex chat opens.
+        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Counter"
         app.launch()
-        let outDir = "/private/tmp/iso_ui_probe"
-        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
-        func dump(_ name: String) {
-            try? app.debugDescription.write(toFile: outDir + "/\(name).txt", atomically: true, encoding: .utf8)
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: outDir + "/\(name).png"))
-        }
-        XCTAssertTrue(app.buttons["Run"].firstMatch.waitForExistence(timeout: 30), "no play button")
-        sleep(2)
-        dump("composer")
-        app.buttons["Model"].firstMatch.tap()
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "no model sheet")
-        sleep(8)
-        dump("model_sheet")
-        app.buttons["Sort and filter"].firstMatch.tap()
-        sleep(3)
-        dump("model_filters")
-        // Dismiss the menu by tapping the sheet's title area.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-        sleep(1)
-        app.buttons["Done"].firstMatch.tap()
-        sleep(1)
-        app.buttons["Effort"].firstMatch.tap()
-        let high = app.buttons["High"].firstMatch
-        XCTAssertTrue(high.waitForExistence(timeout: 10), "no effort sheet")
-        sleep(2)
-        dump("effort")
-        high.tap()
-        XCTAssertTrue(app.staticTexts["High"].firstMatch.waitForExistence(timeout: 10), "effort pill did not update")
-        sleep(2)
-        dump("composer_high")
-        app.buttons["Run on the web"].firstMatch.tap()
-        _ = app.staticTexts["Bulbasaur"].firstMatch.waitForExistence(timeout: 150)
-        sleep(4)
-        dump("web_run")
+        XCTAssertTrue(app.staticTexts["App.swift"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Run project"].exists)
+        XCTAssertFalse(app.buttons["Model"].exists)
+        XCTAssertFalse(app.buttons["Attach"].exists)
+        let edit = app.buttons["Edit source"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
     }
 
-    /// New Project: the sidebar's + opens the name + template sheet; picking
-    /// the Counter template creates a project that opens in the chat.
+    /// Create a Counter from the template picker and open its source.
     @MainActor
     func testNewProjectTemplate() throws {
         let app = XCUIApplication()
@@ -351,10 +249,10 @@ final class PokedexDetailProbe: XCTestCase {
             try? app.debugDescription.write(toFile: outDir + "/\(name).txt", atomically: true, encoding: .utf8)
             try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: outDir + "/\(name).png"))
         }
-        XCTAssertTrue(app.buttons["Run"].firstMatch.waitForExistence(timeout: 30), "no chat page")
-        app.buttons["Shaker"].firstMatch.tap()
-        // The + moved into the Projects section as its first row.
         let plus = app.buttons["new-project"].firstMatch
+        if !plus.waitForExistence(timeout: 5) {
+            app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        }
         XCTAssertTrue(plus.waitForExistence(timeout: 10), "no New Project row in the sidebar")
         plus.tap()
         let counter = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Counter'")).firstMatch
@@ -374,7 +272,7 @@ final class PokedexDetailProbe: XCTestCase {
     @MainActor
     func testMemePicker() throws {
         let app = XCUIApplication()
-        app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Meme Creator"
+        app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "Meme Creator"
         app.launch()
         let outDir = "/private/tmp/iso_ui_probe"
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -406,37 +304,4 @@ final class PokedexDetailProbe: XCTestCase {
         sleep(2)
         dump("meme_after")
     }
-
-    /// The composer's + menu → "Import photos into project": the picked photo
-    /// lands in the sandbox's imported/ folder and the transcript notes it.
-    @MainActor
-    func testImportPhoto() throws {
-        let app = XCUIApplication()
-        app.launch()
-        let outDir = "/private/tmp/iso_ui_probe"
-        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
-        func dump(_ name: String) {
-            try? app.debugDescription.write(toFile: outDir + "/\(name).txt", atomically: true, encoding: .utf8)
-            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: outDir + "/\(name).png"))
-        }
-        XCTAssertTrue(app.buttons["Run"].firstMatch.waitForExistence(timeout: 30), "no chat page")
-        app.buttons["Attach"].firstMatch.tap()
-        let importPhotos = app.buttons["Import photos into project"].firstMatch
-        XCTAssertTrue(importPhotos.waitForExistence(timeout: 10), "no attach menu")
-        sleep(1)
-        dump("import_menu")
-        importPhotos.tap()
-        let photos = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 20), "the photo picker did not show photos")
-        sleep(2)
-        if let photo = photos.allElementsBoundByIndex.first(where: { $0.isHittable }) { photo.tap() } else { photos.element(boundBy: 1).tap() }
-        // Multi-selection pickers confirm with Add/Done.
-        let add = app.buttons["Add"].firstMatch
-        if add.waitForExistence(timeout: 5) { add.tap() }
-        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Imported into'")).firstMatch
-        XCTAssertTrue(note.waitForExistence(timeout: 30), "no import note in the transcript")
-        sleep(1)
-        dump("import_done")
-    }
-
 }

@@ -11,8 +11,7 @@ import UniformTypeIdentifiers
 struct ProjectFileSheet: View {
     let store: WebProjectStore
     var initialFolder: URL? = nil
-    var initialFile: ProjectFile? = nil
-    @Binding var invitingAgent: Bool
+    var savedProjectID: String? = nil
     @State private var openedInitialFolder = false
     let select: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -64,6 +63,15 @@ struct ProjectFileSheet: View {
     @State private var showingLink = false
     #endif
     @State private var runID = UUID().uuidString
+
+    private func fileLabel(_ file: ProjectFile) -> String {
+        if package != nil { return selectedPath }
+        if let savedProjectID, runID == savedProjectID,
+           let entry = store.projects.first(where: { $0.id == savedProjectID }) {
+            return entry.name + " / " + file.file.lastPathComponent
+        }
+        return file.file.path
+    }
 
     private var dirty: Bool {
         guard let project else { return false }
@@ -124,8 +132,8 @@ struct ProjectFileSheet: View {
     @ViewBuilder private func connection(_ file: ProjectFile) -> some View {
         #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
         EditorAgentControls(agent: agent, draft: $draft, file: file.file,
-                            available: !compiling && !conflict && !text.utf8.contains(0),
-                            isSource: file.isPlayerSource, invited: $invitingAgent)
+                            available: file.isSwift && !compiling && !conflict && !text.utf8.contains(0),
+                            isSource: file.isPlayerSource)
         #endif
     }
 
@@ -187,7 +195,7 @@ struct ProjectFileSheet: View {
         } content: {
             if let file = project {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(verbatim: package == nil ? file.file.path : selectedPath)
+                    Text(verbatim: fileLabel(file))
                         .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     editor(file)
                 }
@@ -226,7 +234,7 @@ struct ProjectFileSheet: View {
                     if project == nil { open(folder.root) }
                 } label: { Label("Refresh Files", systemImage: "arrow.clockwise") }
                     .labelStyle(.iconOnly).disabled(indexing || compiling)
-                    .help("Reindex files and disconnect the agent")
+                    .help("Refresh the package’s file list")
             }
             if let repository { Label("Git · " + repository, systemImage: "folder").font(.caption) }
             if project == nil && !status.isEmpty { Text(status).font(.footnote) }
@@ -288,7 +296,7 @@ struct ProjectFileSheet: View {
                             Text(verbatim: selectedPath).font(.caption).lineLimit(2)
                         }
                     } else {
-                        Text(file.file.path).font(.caption).lineLimit(2)
+                        Text(verbatim: fileLabel(file)).font(.caption).lineLimit(2)
                     }
                     editor(file)
                 } else if indexing {
@@ -356,9 +364,14 @@ struct ProjectFileSheet: View {
         #endif
         .runCover(isPresented: $running)
         .task {
-            if let initialFile, !openedInitialFolder {
+            if let savedProjectID, !openedInitialFolder {
                 openedInitialFolder = true
-                edit(initialFile)
+                do {
+                    let file = try ProjectCopies.savedFile(id: savedProjectID, in: ShakerFiles.root)
+                    edit(file, savedID: savedProjectID)
+                } catch {
+                    status = "Couldn’t open this project’s App.swift. " + String(describing: error)
+                }
             } else if let initialFolder, !openedInitialFolder {
                 openedInitialFolder = true
                 open(initialFolder)
@@ -392,13 +405,6 @@ struct ProjectFileSheet: View {
 
     @ViewBuilder private var picker: some View {
         #if os(iOS) || os(macOS)
-        #if os(macOS) && canImport(ShakerMCP)
-        if invitingAgent {
-            Label("Connect an Agent", systemImage: "person.2").font(.title2.bold())
-            Text("Create a sample app or open a Swift file. You’ll choose what the agent can do before it connects.")
-            Divider()
-        }
-        #endif
         Text("New Swift App").font(.headline)
         Text("Start with a working counter. Shaker creates a Swift package in a new folder with the name you choose.")
         HStack {
@@ -584,9 +590,12 @@ struct ProjectFileSheet: View {
         #endif
     }
 
-    private func edit(_ file: ProjectFile) {
+    private func edit(_ file: ProjectFile, savedID: String? = nil) {
         disconnectAgent()
         editID = UUID()
+        // Run and Edit Source → Run refer to one saved app. An unrelated
+        // file opened through the picker never inherits its storage.
+        runID = savedID ?? UUID().uuidString
         project = file
         draft = SourceDraft(String(decoding: file.draft, as: UTF8.self))
         status = ""

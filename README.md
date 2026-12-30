@@ -10,9 +10,9 @@ Try [import Furniture](docs/furniture.md) to build a living room in Swift, or ex
 
 Shaker runs on iOS, macOS, Android, the web, Linux and Windows with
 [Isomer](https://github.com/AttilaTheFun/isomer). Write and run SwiftUI
-locally without signing in. On Mac or Linux you can invite a
-[desktop agent](docs/mac-agent.md) to edit the same draft and use the
-same preview. You control Undo and Save. You can also use the [CLI](docs/automation.md)
+locally without signing in. On Mac or Linux, **Settings → MCP Setup** lets
+a [desktop agent](docs/mac-agent.md) edit the same draft and use the same
+preview. You control Undo and Save. You can also use the [CLI](docs/automation.md)
 in a separate checkout.
 
 Start with a bundled app such as Counter,

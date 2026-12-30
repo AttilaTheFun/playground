@@ -67,6 +67,13 @@ async function check() {
     await item("Version").waitFor();
     assert.doesNotMatch(await page.locator("body").innerText(), /openrouter|use this model/i);
     assert.equal(await page.getByPlaceholder(/API key|Model id/i).count(), 0);
+    await item("MCP Setup").click();
+    await item("Desktop editing").waitFor();
+    assert.equal(await item("Allow Editing").count(), 0);
+    await item("Rendering").click();
+    await item("Project renderer").waitFor();
+    await item("General").click();
+    await item("Version").waitFor();
     await item("Done").click();
     await item("Edit source").click();
     const code = label("Code");
@@ -85,6 +92,20 @@ async function check() {
     await page.waitForFunction(() => window.__shakerHost.uiTree().includes("Tapped 1 times"));
     await page.evaluate(() => window.__shakerHost.stop());
     if (disabled) assert.deepEqual(studioRequests, []);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await label("Settings").click();
+    await item("MCP Setup").waitFor();
+    assert.equal(await item("Version").count(), 0);
+    for (const [pane, content] of [["MCP Setup", "Desktop editing"], ["Rendering", "Project renderer"],
+                                   ["General", "Version"]]) {
+      await item(pane).click();
+      await item(content).waitFor();
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await item("Done").waitFor();
+    }
+    await item("Done").click();
+    await item("Counter").waitFor();
     assert.deepEqual(errors, []);
     console.log("Source, provider-free settings, search, saved Swift and Counter interaction passed");
   } finally {
