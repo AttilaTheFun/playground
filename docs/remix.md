@@ -76,6 +76,12 @@ review it and tap **Run**. Tap the button, change `count += 1` to
 count. A new link shares the source, so recipients start at the initial
 value. Set `COUNTER` to the generated file path for the Chromium test.
 
+If you press **Run** while a tap or Slalom frame is still being processed,
+the old Swift finishes that action while the edit compiles. The replacement
+uses the last valid result. If the action traps, its partial changes are
+discarded. If compilation fails, you can close the editor and keep playing
+with the previous build, including the last successful tap.
+
 An explicit `import SwiftUI` line selects FTLS snapshot mode. This
 renderer supports the FTV3.0 and 3.1 subset with Int and Bool state,
 text, buttons, conditions, stacks, navigation titles, colors and basic

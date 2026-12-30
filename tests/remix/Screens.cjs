@@ -142,6 +142,37 @@ struct Meter: View {
         }
     }
 }`;
+    // Submit the edit in the same browser task as the tap. The worker
+    // cannot have delivered its result yet. A reload or diagnostic must
+    // preserve the action once, under the rules of the original Swift.
+    const racing = await open(link(probe));
+    async function tapAndRun(source) {
+        await racing.evaluate(text => {
+            document.querySelector("#screen button").click();
+            document.querySelector("#remix").click();
+            const field = document.querySelector("#code");
+            field.value = text;
+            field.dispatchEvent(new Event("input",{bubbles:true}));
+            document.querySelector("#run").click();
+        },source);
+        await racing.waitForFunction(()=>!document.querySelector("#run").disabled);
+    }
+    const triple = probe.replace("+= 1","+= 3");
+    await tapAndRun(triple);
+    await racing.getByText("Score 1 yes",{exact:true}).waitFor();
+    assert(await racing.isHidden("#error"));
+    await tapAndRun("import SwiftUI\nfunc broken(");
+    await racing.waitForSelector("#error:visible");
+    assert.match(await racing.innerText("#build"),/retained/);
+    await racing.tap("#close");
+    await racing.getByText("Score 4 no",{exact:true}).waitFor();
+    await tapAndRun(probe);
+    await racing.getByText("Score 7 yes",{exact:true}).waitFor();
+    await racing.tap("#screen button");
+    await racing.getByText("Score 8 no",{exact:true}).waitFor();
+    assert.equal(await racing.locator("iframe").count(),2);
+    await racing.close();
+
     const page = await open(link(probe));
     await require("./SnapshotCases.cjs")(page);
     await require("./Lists.cjs")(page);

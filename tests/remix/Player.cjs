@@ -98,6 +98,30 @@ async function exercise() {
             "Incomplete module","Invalid coordinate","Invalid radius","Invalid shape","Invalid shape",
             "Invalid shape","Invalid coordinate",...Array(6).fill("Invalid game frame")]);
 
+        // A frame already sent to the game belongs to the previous Swift.
+        // The new program starts from that frame, even if compilation wins.
+        const duringRun = await page.evaluate(async source => {
+            const {Player} = await import("./runtime.js");
+            const session = new Player();
+            try {
+                await session.build(source);
+                await session.tick(0,180,2);
+                const [frame,edited] = await Promise.all([
+                    session.tick(1/60,180,1),
+                    session.build(source.replace("return 92","return 240"))
+                ]);
+                const failed = session.build("func broken(").then(()=>false,()=>true);
+                const blocked = await session.tick(1/60,180,1);
+                const rejected = await failed;
+                const resumed = await session.tick(1/60,180,1);
+                return {frame:frame.state, edited:edited.state, blocked:blocked===undefined,
+                    rejected, resumed:resumed.state};
+            } finally { session.close(); }
+        },original);
+        assert.deepEqual(duringRun.edited,duringRun.frame);
+        assert(duringRun.blocked && duringRun.rejected);
+        assert(duringRun.resumed[4] > duringRun.edited[4]);
+
         // Compare logical drawing commands before the different rasterizers run.
         if (process.env.SHAKER_CLI) {
             const {execFileSync} = require("node:child_process");
