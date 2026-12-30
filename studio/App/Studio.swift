@@ -169,9 +169,7 @@ struct Workspace: View {
                     }
                     Action("Scene", active: showNavigator) { showNavigator.toggle() }
                 }
-                if session.hasProfile || session.hasScript {
-                    Action("Swift", active: session.showingCode) { session.showingCode.toggle() }
-                }
+                Action("Swift", active: session.showingCode) { session.showingCode.toggle() }
                 if regular { Action("Inspector", active: showInspector) { showInspector.toggle() } }
                 Action("↶") { session.undo() }.disabled(!session.editor.canUndo)
                 Action("↷") { session.undo(true) }.disabled(!session.editor.canRedo)
@@ -181,10 +179,8 @@ struct Workspace: View {
                 if wide && showNavigator { Hierarchy(session: session).frame(width: 214) }
                 VStack(spacing: 1) {
                     Viewport(session: session, showHandles: !showLibrary && !showVersions && !showExport)
-                    if session.showingCode && session.hasScript {
-                        ScriptPanel(session: session).frame(height: 254)
-                    } else if session.showingCode && session.hasProfile {
-                        CodePanel(session: session).frame(height: 211)
+                    if session.showingCode {
+                        ProjectSources(session: session).frame(height: 264)
                     }
                     if session.hasTimeline {
                         Timeline(session: session, keyControls: keyControls).frame(height: keyControls ? 134 : 85)
@@ -235,7 +231,9 @@ struct Workspace: View {
 @MainActor
 public final class StudioProject {
     fileprivate var session: Session?
-    public init() {}
+    fileprivate let editor: EditorView?
+    public typealias EditorView = @MainActor (Binding<String>, String) -> AnyView
+    public init(editor: EditorView? = nil) { self.editor = editor }
 }
 
 public struct StudioRoot: View {
@@ -290,6 +288,7 @@ public struct StudioRoot: View {
                     try await next.preparePlayer(profiles.viewerMode())
                 }
                 #endif
+                next.sourceEditor = project?.editor
                 project?.session = next
                 session = next
             } catch { self.error = String(describing: error) }

@@ -42,9 +42,7 @@ struct CompactWorkspace: View {
                     Button("Save") { session.save() }
                     Button("Library") { session.playing = false; dialog = .library }
                     Button("Export") { dialog = .export }
-                    if session.hasProfile || session.hasScript {
-                        Button("Swift") { dialog = .source }
-                    }
+                    Button("Swift") { dialog = .source }
                     Button("Undo") { session.undo() }
                     Button("Redo") { session.undo(true) }
                 }
@@ -116,8 +114,7 @@ struct CompactWorkspace: View {
             case .source:
                 VStack {
                     Button("Done") { dialog = nil }
-                    if session.hasScript { ScriptPanel(session: session) }
-                    else { CodePanel(session: session) }
+                    ProjectSources(session: session)
                 }.background(Ink.panel)
             case nil: editor
             }

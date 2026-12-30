@@ -293,3 +293,24 @@ filegroup(
     ],
     visibility = ["//tools/shaker_game:__pkg__"],
 )
+
+# Only explicitly selected source files may travel with a built-in project.
+filegroup(
+    name = "studio_example_sources",
+    srcs = [
+        "Sources/Furniture/Chair.swift",
+        "Sources/Furniture/Lamp.swift",
+        "Sources/Furniture/Sofa.swift",
+        "Sources/ShakerAutomation/Catalog.swift",
+        "Sources/ShakerExamples/Console.swift",
+        "Sources/ShakerExamples/Countertop.swift",
+        "Sources/ShakerExamples/Greenery.swift",
+        "Sources/ShakerExamples/Impacts.swift",
+        "Sources/ShakerExamples/LivingRoom.swift",
+        "Sources/ShakerExamples/PocketWatch.swift",
+        "Sources/ShakerExamples/WatchCase.swift",
+        "Sources/ShakerExamples/WatchDial.swift",
+        "Sources/ShakerExamples/WatchTrain.swift",
+    ],
+    visibility = ["//studio:__pkg__"],
+)

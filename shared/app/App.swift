@@ -57,7 +57,9 @@ public struct ShakerRoot: View {
     /// The project open.
     @State private var selection: String?
     #if canImport(ShakerStudio)
-    @State private var studioProject = StudioProject()
+    @State private var studioProject = StudioProject { text, name in
+        AnyView(CodeEditorView(text: text, fileName: name))
+    }
     #if os(iOS) || os(macOS)
     // Project IDs are single path components. This navigation tag never enters the project store.
     private static let sceneTag = "/studio"

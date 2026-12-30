@@ -222,38 +222,33 @@ struct Timeline: View {
 
 struct CodePanel: View {
     let session: Session
+    let finish: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Action("Radius.swift", active: !session.editingFinish) { session.editingFinish = false }
-                Action("Finish.swift", active: session.editingFinish) { session.editingFinish = true }
-                if let diagnostic = session.editingFinish ? session.finishDiagnostic : session.live.diagnostic {
+                if let diagnostic = finish ? session.finishDiagnostic : session.live.diagnostic {
                     Text(diagnostic).foregroundColor(Ink.amber).lineLimit(2).font(.system(size: 11))
                 }
                 Spacer()
                 if session.hasCompiler {
-                    if session.editingFinish && session.finishSource == Session.defaultFinish {
+                    if finish && session.finishSource == Session.defaultFinish {
                         Action("Inputs") { session.installInputs() }
                     }
-                    Action("Build", prominent: true) { session.applySource() }
+                    Action("Build", prominent: true) { session.applySource(finish: finish) }
                 } else {
                     Text("Source preview").font(.system(size: 11)).foregroundColor(Ink.muted)
                 }
             }
             if session.hasCompiler {
-                TextEditor(
-                    text: Binding(
-                        get: { session.code },
-                        set: { session.code = $0 })
-                )
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundColor(Ink.text)
+                session.editSwift(Binding(
+                    get: { finish ? session.finishSource : session.source },
+                    set: { value in
+                        session.compileTask?.cancel()
+                        if finish { session.finishSource = value } else { session.source = value }
+                    }), file: finish ? "Finish.swift" : "Radius.swift")
             } else {
-                ScrollView {
-                    Text(session.code).font(.system(size: 13, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: .infinity)
+                SwiftListing(source: finish ? session.finishSource : session.source)
             }
-        }.padding(12).background(Ink.panel)
+        }.padding(8).background(Ink.panel)
     }
 }
