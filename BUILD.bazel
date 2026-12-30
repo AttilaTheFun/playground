@@ -216,6 +216,7 @@ swift_test(
     name = "ShakerMCPTests",
     data = [
         ":shaker",
+        "tests/fixtures/unresponsive-worker.sh",
         "tests/remix/Refusals.json",
         "tests/remix/Templates.json",
         "//web/shaker_web_application:templates",

@@ -313,33 +313,20 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
 #if os(Linux) || os(macOS)
   // Only the test worker signals itself. It records its PID so the parent
   // can check that the timeout has already reaped it before returning.
-  @Test(arguments: ["kill -STOP $$", "trap '' TERM"])
+  @Test(arguments: ["stop", "ignore"])
   func unresponsivePreview(_ fault: String) async throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let worker = folder.appendingPathComponent("worker")
+    let worker = folder.appendingPathComponent(fault)
     let frame = try GameFrame(
       state: [1, 3, 180, 0, 0, 0, 0, 0], marks: [], compileMS: 0, reusedFunctions: 0, wasmBytes: 1)
     let reply = String(decoding: try JSONEncoder().encode(GameReply.frame(frame)), as: UTF8.self)
-    let script = """
-      #!/bin/sh
-      if [ "$1" = game-worker ]; then
-        IFS= read -r request || exit 1
-        if [ -f "$0.pid" ]; then
-          printf '%s\\n' "$request" > "$0.restored"
-          echo '\(reply)'
-          exit 0
-        fi
-        echo '\(reply)'
-        IFS= read -r request || exit 1
-      fi
-      echo $$ > "$0.pid"
-      \(fault)
-      exec /bin/sleep 15
-      """
-    try Data(script.utf8).write(to: worker)
-    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: worker.path)
+    // Executing a freshly written script races other tests spawning
+    // processes on Linux (ETXTBSY). Only the input changes per case.
+    let fixture = URL(fileURLWithPath: "tests/fixtures/unresponsive-worker.sh")
+    try FileManager.default.createSymbolicLink(at: worker, withDestinationURL: fixture)
+    try Data((reply + "\n").utf8).write(to: worker.appendingPathExtension("reply"))
     func checkReaped() throws {
       let text = try String(contentsOf: worker.appendingPathExtension("pid"), encoding: .utf8)
       let pid = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
