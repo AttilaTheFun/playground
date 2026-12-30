@@ -82,6 +82,7 @@ async function main() {
     const changed = original + "\n// alternate living room";
     await editor.fill(changed);
     await item("Unsaved").waitFor();
+    if (process.env.PROOF) await page.screenshot({path:join(process.env.PROOF, "phone-draft.png")});
     await tap("Files (6)");
     await tap("Sources/Furniture/Chair.swift");
     assert(!(await preview.innerText()).includes("alternate living room"));
@@ -118,6 +119,7 @@ async function main() {
     await tap("Sources/ShakerExamples/LivingRoom.swift");
     await item("Draft preview").waitFor();
     assert.equal(await item("Unsaved").count(), 0);
+    if (process.env.PROOF) await page.screenshot({path:join(process.env.PROOF, "phone-draft-saved.png")});
     await tap("Edit Draft");
     assert.equal(await editor.inputValue(), changed);
     await tap("Done");
