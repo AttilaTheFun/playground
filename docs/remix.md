@@ -152,9 +152,9 @@ the runtime directory name matches the actual compiler digest. The
 directory contains exactly the overlay for the existing site, with no
 deployment step. Review file changes before updating the manifest.
 
-The first candidate uses FTLS `b65b2b53` and the Swift 6.4.2 Linux ARM64
-toolchain. BuildReactor.swift mirrors that revision's browser build with
-one change. It compiles Bridge.swift to the relative filename Bridge.o
+The player uses FTLS `a848851a` and retains `b65b2b53` for older exports.
+Both use the Swift 6.4.2 Linux ARM64 toolchain. BuildReactor.swift
+compiles Bridge.swift to the relative filename Bridge.o
 before linking. The original combined invocation puts a temporary path
 in the Swift module hash, giving different Wasm bytes on every build.
 The Swift runtime license is copied verbatim from the toolchain's

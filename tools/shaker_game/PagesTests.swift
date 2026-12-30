@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 
+private let retained = "6593467c2f2bd7cdb60643c64027a991a9aa469c153aed1712759ea9dca7bfd5"
+
 @Test func playerUsesTheReviewedRuntime() throws {
     let pages = URL(fileURLWithPath: "tools/shaker_game/pages")
     let play = pages.appendingPathComponent("play")
@@ -12,7 +14,6 @@ import Testing
     #expect(entries.count == 13)
     #expect(!entries.contains("ftls.wasm"))
     let runtime = pages.appendingPathComponent("runtime/ftls")
-    let retained = "6593467c2f2bd7cdb60643c64027a991a9aa469c153aed1712759ea9dca7bfd5"
     func digest(_ url: URL) throws -> String {
         let pin = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
         return try #require(pin["reactorSHA256"])
@@ -38,7 +39,8 @@ import Testing
 
     // Exercise the same executable as the Bazel action. A failed invocation
     // must stop the build even when the conflict is an ancestor of a file.
-    func assemble(_ path: String, overlay: URL, succeeds: Bool) throws {
+    let inventory = tools.appendingPathComponent("pages.sha256")
+    func assemble(_ path: String, overlay: URL, manifest: URL? = nil, succeeds: Bool) throws {
         let folder = temp.appendingPathComponent(UUID().uuidString)
         let site = folder.appendingPathComponent("site")
         let result = folder.appendingPathComponent("result")
@@ -48,7 +50,7 @@ import Testing
         let process = Process()
         process.executableURL = tools.appendingPathComponent("combine_player")
         process.arguments = ["--site", site.path, "--player", overlay.path, "--output", result.path,
-                             "--manifest", tools.appendingPathComponent("pages.sha256").path]
+                             "--manifest", (manifest ?? inventory).path]
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
@@ -79,4 +81,24 @@ import Testing
         }
     }
     try assemble("runtime/boot.js", overlay: altered, succeeds: false)
+
+    // An updated manifest must not allow the retained compiler to move
+    // away from the URL recorded in existing exports.
+    let moved = temp.appendingPathComponent("moved")
+    let wrong = String(repeating: "f", count: 64)
+    let runtimes = moved.appendingPathComponent("runtime/ftls")
+    try files.createDirectory(at: runtimes, withIntermediateDirectories: true)
+    try files.createSymbolicLink(at: moved.appendingPathComponent("play"),
+                                 withDestinationURL: player.appendingPathComponent("play"))
+    let original = player.appendingPathComponent("runtime/ftls")
+    for hash in try files.contentsOfDirectory(atPath: original.path) {
+        try files.createSymbolicLink(at: runtimes.appendingPathComponent(hash == retained ? wrong : hash),
+                                     withDestinationURL: original.appendingPathComponent(hash))
+    }
+    let replacement = temp.appendingPathComponent("moved.sha256")
+    let changed = try String(contentsOf: inventory, encoding: .utf8)
+        .replacingOccurrences(of: "/\(retained)/", with: "/\(wrong)/")
+        .split(separator: "\n").sorted { $0.dropFirst(66) < $1.dropFirst(66) }
+    try (changed.joined(separator: "\n") + "\n").write(to: replacement, atomically: false, encoding: .utf8)
+    try assemble("runtime/boot.js", overlay: moved, manifest: replacement, succeeds: false)
 }

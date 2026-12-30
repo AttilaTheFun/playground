@@ -394,7 +394,9 @@ still to be confirmed then.
 ## The Swift source player
 
 On Linux, `//web/splash_web_application:site` adds the player under
-`play/` and the compiler at `runtime/ftls/<sha256>/ftls.wasm`. The other
+`play/` and each compiler at `runtime/ftls/<sha256>/ftls.wasm`. The
+current player loads only its pinned compiler. Older hosted exports
+can still load their original version from the same site. The other
 site routes, including Isomer's scripts under `runtime/`, stay in place.
 The packaging command below copies this whole tree. Other hosts still
 build the original routes. The player reads the pinned
