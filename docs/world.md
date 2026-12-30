@@ -49,6 +49,8 @@ timestamps add no ticks. The clock counts at most 100 ms per update. Call
 
 ## Show two views of one world
 
+When importing both modules, write `SwiftUI.Animation` for view transitions and `ShakerWorld.Animation` for a value sampled over time.
+
 A `ProjectedEntity` defines the camera and draws each frame. Here one camera
 shows red and the other shows blue. Drive the world once outside the drawing
 callbacks so both views read the same state. Pass the world above to

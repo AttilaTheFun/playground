@@ -1,5 +1,15 @@
 import ShakerWorld
 import Testing
+#if canImport(SwiftUI)
+import SwiftUI
+
+@MainActor @Test func swiftUITransitionsAndWorldAnimationShareAFile() {
+    let transition: SwiftUI.Animation = .easeInOut
+    let motion: any ShakerWorld.Animation<Float, Float> = TimeCurve<Float, Float> { $0 * 2 }
+    #expect(motion.value(at: 2) == 4)
+    _ = transition
+}
+#endif
 
 @Test func worldRetimesGeneratedMotionThroughAnotherClock() {
     let pressure = TimeCurve<Float, Float> { Curve.smooth($0, from: 1, to: 3) }
