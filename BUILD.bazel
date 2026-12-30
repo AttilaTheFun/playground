@@ -280,7 +280,7 @@ exports_files(["LICENSE"], visibility = ["//studio:__pkg__"])
 filegroup(
     name = "player_files",
     srcs = [
-        "Examples/Slalom/Main.swift",
+        "//Examples/Slalom:Main.swift",
         "LICENSE",
         "web/remix/ftls.json",
         "web/remix/index.html",
