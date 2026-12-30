@@ -5,6 +5,7 @@ import SwiftUI
 struct SwiftFiles<Content: View>: View {
     let files: [String]
     let preferred: String
+    var unsaved: Set<String> = []
     @ViewBuilder let content: (String) -> Content
     @State private var selected: String?
     @State private var browsing = false
@@ -23,13 +24,18 @@ struct SwiftFiles<Content: View>: View {
                         }.accessibilityIdentifier("swift-file-list")
                     }
                     Text(verbatim: path).font(.caption).lineLimit(2)
+                    if unsaved.contains(path) {
+                        Text("Unsaved").font(.caption).foregroundColor(Ink.amber)
+                    }
                     Spacer()
                 }
                 if browsing {
+                    let matches = files.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }
                     TextField("Filter Swift files", text: $query)
+                    if matches.isEmpty { Text("No matching Swift files.").font(.caption) }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(files.filter { query.isEmpty || $0.localizedCaseInsensitiveContains(query) }, id: \.self) { file in
+                            ForEach(matches, id: \.self) { file in
                                 Button {
                                     selected = file
                                     browsing = false
@@ -37,6 +43,9 @@ struct SwiftFiles<Content: View>: View {
                                     HStack {
                                         Text(verbatim: file).font(.system(size: 13, design: .monospaced))
                                         Spacer()
+                                        if unsaved.contains(file) {
+                                            Text("Unsaved").font(.caption).foregroundColor(Ink.amber)
+                                        }
                                         if file == path { Text("✓") }
                                     }.frame(minHeight: 44)
                                 }
@@ -77,6 +86,14 @@ extension Session {
         return names.sorted()
     }
 
+    var unsavedSwiftFiles: Set<String> {
+        var unsaved = Set<String>()
+        if hasProfile && source != savedRadius { unsaved.insert("Radius.swift") }
+        if hasProfile && finishSource != savedFinish { unsaved.insert("Finish.swift") }
+        if hasScript && sceneBuffer != savedScript { unsaved.insert("Scene.swift") }
+        return unsaved
+    }
+
     @ViewBuilder func editSwift(_ text: Binding<String>, file: String) -> some View {
         if let editor = sourceEditor {
             editor(text, file)
@@ -89,7 +106,10 @@ extension Session {
 struct ProjectSources: View {
     let session: Session
     var body: some View {
-        SwiftFiles(files: session.swiftFiles, preferred: session.hasScript ? "Scene.swift" : "Radius.swift") { path in
+        SwiftFiles(
+            files: session.swiftFiles, preferred: session.hasScript ? "Scene.swift" : "Radius.swift",
+            unsaved: session.unsavedSwiftFiles
+        ) { path in
             if session.hasScript && path == "Scene.swift" {
                 ScriptPanel(session: session)
             } else if session.hasProfile && (path == "Radius.swift" || path == "Finish.swift") {

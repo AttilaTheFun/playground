@@ -35,11 +35,13 @@ bin="$(bazel info bazel-bin)"
 ```
 
 
-## Profile function
+## Browse Swift files
 
-Use **Scene Actions → Swift Source** on Apple devices, or **Swift** on the web. Choose **Files** to browse and filter the Swift files by their project-relative paths. The list includes drafts. A scene without Swift says so. Try **Living room** and open `Sources/ShakerExamples/LivingRoom.swift`, then look for `Sources/Furniture/Chair.swift`. These previews show the original example code. Inspector changes live in the scene document.
+Use **Scene Actions → Swift Source** on Apple devices, or **Swift** on the web. Choose **Files** to browse and filter the Swift files by their project-relative paths. The list includes drafts and marks each unsaved file. Returning to its saved text clears the mark. A scene without Swift says so. Try **Living room** and open `Sources/ShakerExamples/LivingRoom.swift`, then look for `Sources/Furniture/Chair.swift`. These previews show the original example code. Inspector changes live in the scene document.
 
 The browser uses Isomer Storybook’s Swift highlighter for previews and Shaker’s code editor for editable files. Browsing a file does not build it. Reference files and drafts travel with a project export, so review them before sharing. A website presentation omits both.
+
+## Profile function
 
 The Swift pane shows the current source. Editing it requires an optional host compiler supplied separately. The standard build can edit parameters and simulate without a compiler. A saved custom profile opens with its sampled radii and read-only shape controls when a compiler is unavailable.
 
