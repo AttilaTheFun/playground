@@ -102,9 +102,17 @@ private func package(_ name: String, in root: URL) throws -> URL {
         let folder = try package("Nested", in: root)
         try Data("gitdir: /outside".utf8).write(to: root.appendingPathComponent(".git"))
         try Data("let n = 1".utf8).write(to: folder.appendingPathComponent("Main.swift"))
+        try Data().write(to: folder.appendingPathComponent("README.md"))
         let row = try catalog.open(folder, bookmark: Data([1]))
         let another = try catalog.open(package("Other", in: root))
         let indexed = try catalog.reopen(row, granted: folder)
+        #expect(indexed.inventory == nil)
+        let full = try catalog.reopen(row, granted: folder, includingResources: true)
+        #expect(full.directory.identity == indexed.directory.identity)
+        #expect(full.paths == indexed.paths)
+        #expect(full.inventory?.resourcePaths == ["README.md"])
+        #expect(full.repository == nil)
+        #expect(throws: ProjectError.unsafeFile) { try full.open("README.md") }
         #expect(indexed.repository == nil)
         #expect(try indexed.open("Main.swift").repository == nil)
         #expect(try indexed.refreshed().repository == nil)
@@ -114,6 +122,9 @@ private func package(_ name: String, in root: URL) throws -> URL {
         }
         let renewed = try otherWindow.relink(row, to: folder, bookmark: Data([2]))
         #expect(throws: ProjectLibrary.Failure.conflict) { try catalog.reopen(row, granted: folder) }
+        #expect(throws: ProjectLibrary.Failure.conflict) {
+            try catalog.reopen(row, granted: folder, includingResources: true)
+        }
         let worktree = folder.appendingPathComponent(".git")
         try Data("gitdir: ../main/.git/worktrees/nested".utf8).write(to: worktree)
         #expect(try indexed.refreshed().repository?.path == folder.path)

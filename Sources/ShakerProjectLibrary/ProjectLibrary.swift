@@ -164,12 +164,14 @@ public final class ProjectLibrary: Sendable {
     /// its security scope active for the editor's lifetime. No database lock
     /// is held while reading the checkout, and a forgotten or renewed grant
     /// invalidates the result without moving the user's selection.
-    public func reopen(_ project: Project, granted url: URL) throws -> SwiftPackageFolder {
+    /// The optional resource inventory stays in memory for this checkout.
+    public func reopen(_ project: Project, granted url: URL, includingResources: Bool = false) throws -> SwiftPackageFolder {
         guard !project.isVirtual else { throw Failure.invalidPath }
         try Task.checkCancellation()
         let before = try db.transaction { try Self.current(project, in: $0) }
         let (directory, identity) = try Self.reference(url, matching: before)
-        guard let folder = try SwiftPackageFolder(opening: directory) else { throw Failure.notPackage }
+        guard let folder = try SwiftPackageFolder(opening: directory, includingResources: includingResources)
+        else { throw Failure.notPackage }
         try Task.checkCancellation()
         try directory.check()
         try db.transaction(before.directoryIdentity == identity ? .deferred : .immediate) { tx in
