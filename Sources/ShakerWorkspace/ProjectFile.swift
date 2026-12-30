@@ -27,6 +27,9 @@ public enum ProjectError: Error, CustomStringConvertible {
 public struct ProjectFile: Sendable {
     public let file: URL
     public let root: URL
+    /// Copies, including an edit parked while switching files, retain the
+    /// package they came from even if another checkout takes its path.
+    var packageDirectory: PackageDirectory?
     public var isSwift: Bool { file.pathExtension.lowercased() == "swift" }
     /// A file can be offered to the single-source player even when its
     /// enclosing package is open. SwiftPM manifests are only for editing.
@@ -37,7 +40,7 @@ public struct ProjectFile: Sendable {
     /// Check both the editor and the current checkout at each share step.
     public func savedPlayerSource(matching text: String) -> Data? {
         guard isPlayerSource, text.utf8.elementsEqual(original),
-              (try? Self.read(file)) == original else { return nil }
+              (try? readCurrent()) == original else { return nil }
         return original
     }
 
@@ -110,11 +113,18 @@ public struct ProjectFile: Sendable {
         return data
     }
 
+    private func readCurrent() throws -> Data {
+        try packageDirectory?.check()
+        let current = try Self.read(file)
+        try packageDirectory?.check()
+        return current
+    }
+
     /// Reload a clean buffer, accept an identical external save, or keep
     /// both versions untouched when local and external edits diverge.
     @discardableResult
     public mutating func refresh() throws -> Bool {
-        let current = try Self.read(file)
+        let current = try readCurrent()
         guard current != original else { return false }
         guard !hasUnsavedChanges || current == draft else { throw ProjectError.conflict }
         original = current
@@ -123,6 +133,7 @@ public struct ProjectFile: Sendable {
     }
 
     public mutating func save() throws {
+        try packageDirectory?.check()
         try Self.check(draft, file: file)
         guard hasUnsavedChanges else {
             try refresh()
@@ -158,6 +169,11 @@ public struct ProjectFile: Sendable {
     /// Recognize ordinary checkouts and gitfiles used by worktrees and
     /// submodules. Never follow the gitfile to access a different directory.
     public var repository: URL? {
+        repository(searchParents: packageDirectory == nil)
+    }
+
+    func repository(searchParents: Bool) -> URL? {
+        do { try packageDirectory?.check() } catch { return nil }
         var folder = root
         let manager = FileManager.default
         while true {
@@ -177,7 +193,7 @@ public struct ProjectFile: Sendable {
             }
             // File-provider URLs can keep producing new URLs above the
             // volume root. Only continue when a path component was removed.
-            guard folder.path != "/" else { return nil }
+            guard folder.path != "/", searchParents || folder.path != packageDirectory?.url.path else { return nil }
             let parent = folder.deletingLastPathComponent()
             guard !parent.path.isEmpty, parent.path.utf8.count < folder.path.utf8.count else { return nil }
             folder = parent

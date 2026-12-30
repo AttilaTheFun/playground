@@ -3,7 +3,9 @@ import Foundation
 /// A selection of Swift source files. Reading an index does not run Package.swift,
 /// consult Git configuration, resolve packages, or follow links into another checkout.
 public struct SwiftPackageFolder: Sendable {
-    public let root: URL
+    public let directory: PackageDirectory
+    public var root: URL { directory.url }
+    private let searchParents: Bool
     public let paths: [String]
     public let repository: URL?
     public let summary: PackageSummary?
@@ -19,9 +21,7 @@ public struct SwiftPackageFolder: Sendable {
     /// A pull may add, rename or delete sources. Replace the directory listing
     /// only on success. Drafts remain tied to their original paths and revisions.
     public func refreshed() throws -> Self {
-        guard root.resolvingSymlinksInPath().path.utf8.elementsEqual(root.path.utf8),
-              var next = try Self(opening: root),
-              next.root.path.utf8.elementsEqual(root.path.utf8)
+        guard var next = try Self(opening: directory, searchParents: searchParents)
         else { throw ProjectError.unsafeFile }
         let members = Set(next.paths)
         for path in drafts.keys {
@@ -49,11 +49,13 @@ public struct SwiftPackageFolder: Sendable {
         drafts[path] != nil
     }
 
-    /// Retain the exact base revision with the edit. Do not reopen the file
-    /// to construct that base, since a Git pull may already have replaced it.
+    /// Park a file returned by open(_:) or beginEditing(_:) with its exact
+    /// base revision. A separately opened file lacks the checkout identity
+    /// needed to associate it with a package, even at the same path.
     public mutating func storeDraft(_ file: ProjectFile, at path: String) throws {
         try requireMember(path, includingMissing: true)
-        guard file.file.path.utf8.elementsEqual(root.appendingPathComponent(path).path.utf8) else {
+        guard file.packageDirectory?.identity == directory.identity,
+              file.file.path.utf8.elementsEqual(root.appendingPathComponent(path).path.utf8) else {
             throw ProjectError.unsafeFile
         }
         drafts[path] = file.hasUnsavedChanges ? file : nil
@@ -87,20 +89,17 @@ public struct SwiftPackageFolder: Sendable {
     /// Only an explicitly selected directory grants access to its contents.
     /// Selecting one source file, even a manifest, does not grant sibling access.
     public init?(opening url: URL) throws {
-        let manager = FileManager.default
-        guard url.isFileURL else { throw ProjectError.unsafeFile }
-        let directory = url.standardizedFileURL.resolvingSymlinksInPath()
-        var isDirectory: ObjCBool = false
-        guard manager.fileExists(atPath: directory.path, isDirectory: &isDirectory),
-              isDirectory.boolValue else { return nil }
-        let manifest = directory.appendingPathComponent("Package.swift")
-        guard manager.fileExists(atPath: manifest.path) else { return nil }
-        guard try manager.attributesOfItem(atPath: manifest.path)[.type] as? FileAttributeType == .typeRegular
-        else { throw ProjectError.unsafeFile }
-        let entry = try ProjectFile(opening: manifest)
-        guard entry.file.path.utf8.elementsEqual(manifest.path.utf8) else { throw ProjectError.unsafeFile }
+        guard let directory = try PackageDirectory(opening: url) else { return nil }
+        try self.init(opening: directory, searchParents: true)
+    }
 
-        var pending: [(url: URL, prefix: String, depth: Int)] = [(directory, "", 0)]
+    /// A stored grant is specific to the package. Keep discovery of Git
+    /// metadata inside that folder, including on later refreshes.
+    public init?(opening directory: PackageDirectory, searchParents: Bool = false) throws {
+        guard let entry = try directory.manifest() else { return nil }
+        let manager = FileManager.default
+
+        var pending: [(url: URL, prefix: String, depth: Int)] = [(directory.url, "", 0)]
         var names: Set<String> = []
         var count = 0
         while let folder = pending.popLast() {
@@ -133,21 +132,26 @@ public struct SwiftPackageFolder: Sendable {
             }
         }
         guard names.contains("Package.swift") else { throw ProjectError.unsafeFile }
-        root = directory
+        try directory.check()
+        self.directory = directory
+        self.searchParents = searchParents
         summary = PackageSummary(source: entry.original)
         paths = ["Package.swift"] + names.filter { $0 != "Package.swift" }.sorted()
-        repository = entry.repository
+        repository = entry.repository(searchParents: searchParents)
     }
 
     /// Recheck the path at selection time. A checkout can change under an open picker.
     public func open(_ path: String) throws -> ProjectFile {
         try requireMember(path)
+        try directory.check()
         let url = root.appendingPathComponent(path)
         guard url.resolvingSymlinksInPath().path.utf8.elementsEqual(url.path.utf8),
             try FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeRegular
         else { throw ProjectError.unsafeFile }
-        let file = try ProjectFile(opening: url)
+        var file = try ProjectFile(opening: url)
         guard file.file.path.utf8.elementsEqual(url.path.utf8) else { throw ProjectError.unsafeFile }
+        try directory.check()
+        file.packageDirectory = directory
         return file
     }
 }
