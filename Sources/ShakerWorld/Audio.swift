@@ -108,7 +108,16 @@ public struct StereoEcho: AudioEffect {
     }
 
     public mutating func process(_ frame: StereoFrame) -> StereoFrame {
-        tone += (line[tap] - tone) * brightness
+        let delayed = line[tap]
+        let filtered = tone + (delayed - tone) * brightness
+        if filtered.x.isFinite && filtered.y.isFinite {
+            tone = filtered
+        } else {
+            // A large polarity change can overflow the difference even when
+            // both samples are finite. Keep it out of the feedback history.
+            let blend = tone * (1 - brightness) + delayed * brightness
+            tone = [filtered.x.isFinite ? filtered.x : blend.x, filtered.y.isFinite ? filtered.y : blend.y]
+        }
         let reflection = StereoFrame(tone.y, tone.x)
         let write = frame + feedback * reflection
         line[tap] = [write.x.isFinite ? write.x : 0, write.y.isFinite ? write.y : 0]

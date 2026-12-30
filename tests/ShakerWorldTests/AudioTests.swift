@@ -44,3 +44,18 @@ private struct ClipWithEcho: Audio {
     source.renderPCM16(frames: 3, into: &pcm)
     #expect(pcm == [0, 32767, 0, -32767, 16383, -16383, 0, 0])
 }
+
+@Test func oppositeFinitePeaksCannotPoisonTheDelayLine() {
+    let peak = Float.greatestFiniteMagnitude
+    var echo = StereoEcho(frames: 1, feedback: 0, level: 1)
+    #expect(echo.process([peak, 0]) == [peak, 0])
+    #expect(echo.process([-peak, 0]) == [-peak, peak])
+    #expect(echo.process(.zero) == [0, -peak])
+    #expect(echo.process([1, 0]) == [1, 0])
+    #expect(echo.process(.zero) == [0, 1])
+
+    var damped = StereoEcho(frames: 1, feedback: 0, level: 1, brightness: 0.5)
+    _ = damped.process([peak, 0])
+    _ = damped.process([-peak, 0])
+    #expect(damped.process(.zero) == [0, -peak / 4])
+}

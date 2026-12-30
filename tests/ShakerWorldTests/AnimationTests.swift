@@ -36,3 +36,16 @@ import Testing
     let nan = TimeCurve<Int, Float>(keyframes: [Timed(0, at: .nan)]) { a, _, _ in a }
     #expect(nan == nil)
 }
+
+@Test func finiteKeyframesRemainInterpolableAcrossTheFloatingPointRange() throws {
+    let limit = Double.greatestFiniteMagnitude
+    let curve = try #require(TimeCurve<Double, Double>(keyframes: [
+        Timed(0, at: -limit), Timed(1, at: limit)
+    ]) { _, _, fraction in fraction })
+    #expect(curve.value(at: -limit) == 0)
+    #expect(curve.value(at: 0) == 0.5)
+    #expect(abs(curve.value(at: limit / 2) - 0.75) <= Double.ulpOfOne)
+    #expect(curve.value(at: limit) == 1)
+    #expect(Curve.smooth(0, from: limit, to: -limit) == 0.5)
+    #expect(Curve.smooth(limit, from: -limit, to: limit) == 1)
+}

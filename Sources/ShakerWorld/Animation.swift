@@ -68,12 +68,22 @@ extension TimeCurve where Value: Sendable, Time: BinaryFloatingPoint & Sendable 
     ) {
         guard keyframes.allSatisfy({ $0.time.isFinite }) else { return nil }
         self.init(samples: keyframes) { a, b, t in
-            interpolate(a.value, b.value, (t - a.time) / (b.time - a.time))
+            interpolate(a.value, b.value, Curve.position(t, from: a.time, to: b.time))
         }
     }
 }
 
 public enum Curve {
+    fileprivate static func position<T: BinaryFloatingPoint>(_ t: T, from start: T, to end: T) -> T {
+        let span = end - start
+        // Opposite finite endpoints can be farther apart than T can store.
+        if span.isInfinite && start.isFinite && end.isFinite {
+            let half = start / 2
+            return (t / 2 - half) / (end / 2 - half)
+        }
+        return (t - start) / span
+    }
+
     /// Cubic easing with zero velocity at both ends.
     public static func smooth<T: BinaryFloatingPoint>(_ t: T) -> T {
         let u = min(1, max(0, t))
@@ -82,6 +92,6 @@ public enum Curve {
 
     public static func smooth<T: BinaryFloatingPoint>(_ t: T, from start: T, to end: T) -> T {
         guard start != end else { return t < start ? 0 : 1 }
-        return smooth((t - start) / (end - start))
+        return smooth(position(t, from: start, to: end))
     }
 }
