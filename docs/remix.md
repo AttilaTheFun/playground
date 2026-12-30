@@ -121,14 +121,19 @@ bazel test -c opt //tools/shaker_game:pages_test
 PAGES="$(bazel info -c opt bazel-bin)/tools/shaker_game/pages"
 SITE="$(mktemp -d)"
 cp "$PAGES"/play/* "$SITE/"
-cp web/remix/index.html "$PAGES"/runtime/ftls/*/ftls.wasm "$SITE/"
+digest="$(node -p 'require("./web/remix/ftls.json").reactorSHA256')"
+cp web/remix/index.html "$PAGES/runtime/ftls/$digest/ftls.wasm" "$SITE/"
 COUNTER=shared/sample_sources/Counter.swift node tests/remix/Player.cjs "$SITE"
 node tests/remix/Pages.cjs "$PAGES"
 ```
 
 The local copy uses the original index.html to load FTLS from the same
 folder. The Pages test mocks the intended public URL and serves only the
-verified files. Neither test publishes or needs a GitHub account.
+verified files. A second origin simulates an older hosted export using
+the compiler pin from 0.68. Bazel rebuilds that compiler from its original
+sources and checks both runtimes against the reviewed inventory. Keep
+the old address available for sites that still refer to it. Neither test
+publishes or needs a GitHub account.
 
 The site needs HTTPS or loopback
 and ordinary static file serving with JavaScript and CSS content types.

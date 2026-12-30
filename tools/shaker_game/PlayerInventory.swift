@@ -18,7 +18,7 @@ enum PlayerInventory {
                 return folder.isEmpty ? child : folder + "/" + child
             }
         }.sorted()
-        guard paths.count == 14 else { throw ValidationError("Expected exactly 14 player files.") }
+        guard paths.count == 15 else { throw ValidationError("Expected 13 player files and two compilers.") }
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sha256sum")

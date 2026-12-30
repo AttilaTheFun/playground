@@ -11,6 +11,11 @@ async function pages(root) {
     const types = {".html":"text/html",".js":"text/javascript",".css":"text/css",
         ".json":"application/json",".wasm":"application/wasm"};
     const files = new Map();
+    const retainedPin = path.join(__dirname,"../../tools/shaker_game/ftls-068.json");
+    const previous = JSON.parse(fs.readFileSync(retainedPin)).reactorSHA256;
+    const current = JSON.parse(fs.readFileSync(path.join(root,"play/ftls.json"))).reactorSHA256;
+    const runtime = digest => prefix+"runtime/ftls/"+digest+"/ftls.wasm";
+    assert.notEqual(current,previous);
     const manifest = fs.readFileSync(path.join(__dirname,"../../tools/shaker_game/pages.sha256"),"utf8");
     for (const line of manifest.trim().split("\n")) {
         const name = line.split("  ")[1];
@@ -57,8 +62,39 @@ async function pages(root) {
         await page.waitForSelector("#share:enabled");
         assert.equal(await page.inputValue("#code"),original);
         assert.equal(seen.size,14);
+        assert(seen.has(runtime(current)));
+        assert(!seen.has(runtime(previous)));
         assert.deepEqual(unexpected,[]);
-        console.log("All 14 Pages files loaded, Slalom retained score, recipient reached gate 2, original intact");
+        console.log("Current Pages runtime loaded, Slalom retained score, recipient reached gate 2, original intact");
+
+        // An existing hosted ZIP keeps its own ftls.json. Use a fresh
+        // browser context and a separate origin, as a recipient would.
+        const saved = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+        saved.setDefaultTimeout(8000);
+        const exported = "https://saved.example.org/slalom/";
+        const fetched = [];
+        await saved.route("**/*",route=>{
+            const url = route.request().url();
+            if (url===runtime(previous)) {
+                fetched.push(url);
+                return route.fulfill({path:files.get(url),contentType:"application/wasm",
+                    headers:{"Access-Control-Allow-Origin":"*"}});
+            }
+            if (url.startsWith(exported)) {
+                const name=url.slice(exported.length)||"index.html";
+                const file=name==="ftls.json" ? retainedPin : files.get(base+name);
+                if (file) return route.fulfill({path:file,contentType:types[path.extname(file)]||"text/plain"});
+            }
+            unexpected.push(url);
+            return route.abort();
+        });
+        const legacy=await saved.newPage();
+        await legacy.goto(exported);
+        await legacy.tap("#start");
+        await score(legacy,"01");
+        assert.deepEqual(fetched,[runtime(previous)]);
+        assert.deepEqual(unexpected,[]);
+        console.log("Previous hosted pin loaded from the new Pages directory and reached gate 1");
     } finally { await browser.close(); }
 }
 pages(process.argv[2]).catch(e=>{console.error(e);process.exitCode=1;});

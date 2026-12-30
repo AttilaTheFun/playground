@@ -4,7 +4,7 @@ def _browser_reactor_impl(ctx):
     tools = ctx.files.toolchain
     swiftc = [f for f in tools if f.path.endswith("/usr/bin/swiftc")][0]
     sdk = [f.dirname for f in tools if f.path.endswith("/wasm32-unknown-wasip1/swift-sdk.json")][0]
-    out = ctx.actions.declare_file("reactor/ftls.wasm")
+    out = ctx.actions.declare_file(ctx.label.name + "_output/ftls.wasm")
     ctx.actions.run(
         executable = ctx.executable.builder,
         inputs = ctx.files.srcs + tools,
@@ -32,10 +32,18 @@ def _player_pages_impl(ctx):
     out = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run(
         executable = ctx.executable.builder,
-        inputs = ctx.files.srcs + [ctx.file.reactor, ctx.file.ftls_license, ctx.file.manifest],
+        inputs = ctx.files.srcs + [
+            ctx.file.reactor,
+            ctx.file.retained_reactor,
+            ctx.file.retained_pin,
+            ctx.file.ftls_license,
+            ctx.file.manifest,
+        ],
         arguments = [
             "--output", out.path,
             "--reactor", ctx.file.reactor.path,
+            "--retained-pin", ctx.file.retained_pin.path,
+            "--retained-reactor", ctx.file.retained_reactor.path,
             "--ftls-license", ctx.file.ftls_license.path,
             "--manifest", ctx.file.manifest.path,
         ] + [f.path for f in ctx.files.srcs],
@@ -53,6 +61,8 @@ player_pages = rule(
         "ftls_license": attr.label(allow_single_file = True, mandatory = True),
         "manifest": attr.label(allow_single_file = True, mandatory = True),
         "reactor": attr.label(allow_single_file = True, mandatory = True),
+        "retained_pin": attr.label(allow_single_file = True, mandatory = True),
+        "retained_reactor": attr.label(allow_single_file = True, mandatory = True),
     },
 )
 

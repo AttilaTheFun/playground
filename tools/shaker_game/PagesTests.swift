@@ -11,12 +11,20 @@ import Testing
     let entries = try files.contentsOfDirectory(atPath: play.path)
     #expect(entries.count == 13)
     #expect(!entries.contains("ftls.wasm"))
-    let pin = try JSONDecoder().decode([String: String].self,
-        from: Data(contentsOf: play.appendingPathComponent("ftls.json")))
-    let digest = try #require(pin["reactorSHA256"])
-    let url = pages.appendingPathComponent("runtime/ftls/" + digest + "/ftls.wasm")
-    let bytes = try Data(contentsOf: url)
-    #expect(bytes.starts(with: [0, 97, 115, 109, 1, 0, 0, 0]))
+    let runtime = pages.appendingPathComponent("runtime/ftls")
+    let retained = "6593467c2f2bd7cdb60643c64027a991a9aa469c153aed1712759ea9dca7bfd5"
+    func digest(_ url: URL) throws -> String {
+        let pin = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+        return try #require(pin["reactorSHA256"])
+    }
+    let active = try digest(play.appendingPathComponent("ftls.json"))
+    #expect(try digest(pages.deletingLastPathComponent().appendingPathComponent("ftls-068.json")) == retained)
+    #expect(active != retained)
+    #expect(try files.contentsOfDirectory(atPath: runtime.path).sorted() == [active, retained].sorted())
+    for hash in [active, retained] {
+        let bytes = try Data(contentsOf: runtime.appendingPathComponent(hash + "/ftls.wasm"))
+        #expect(bytes.starts(with: [0, 97, 115, 109, 1, 0, 0, 0]))
+    }
 }
 
 @Test func combineProtectsTheExistingSiteAndChecksItsResult() throws {
