@@ -111,7 +111,16 @@ public final class GamePlayer {
     } else {
       throw ToolError("Choose a visible button ID from the last SwiftUI preview.")
     }
-    let previous = reset ? nil : screen
+    let result = try evaluateScreen(text, previous: reset ? nil : screen, tap: tap)
+    active = text
+    frame = nil
+    screen = result
+    return result
+  }
+
+  /// The editor validates its revision after the worker responds. Keep
+  /// candidate state out of the visible preview until that check passes.
+  func evaluateScreen(_ text: String, previous: ScreenFrame?, tap: String?) throws -> ScreenFrame {
     let input = ScreenInput(screen: previous?.screen, values: previous?.state ?? [:], tap: tap)
     let request = GameRequest(
       source: text, state: [], frames: 0, x: nil, start: false, screen: input)
@@ -124,9 +133,6 @@ public final class GamePlayer {
         Set(result.buttons.map(\.id)).count == result.buttons.count,
         result.compileMS.isFinite, (1...1_048_576).contains(result.wasmBytes)
       else { throw ToolError("Invalid SwiftUI result.") }
-      active = text
-      frame = nil
-      screen = result
       return result
     }
   }

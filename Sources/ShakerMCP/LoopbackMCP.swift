@@ -57,7 +57,8 @@
           getsockname(listener, $0, &length)
         }
       }
-      guard resolved == 0, fcntl(listener, F_SETFL, O_NONBLOCK) == 0 else {
+      guard resolved == 0, fcntl(listener, F_SETFD, FD_CLOEXEC) == 0,
+        fcntl(listener, F_SETFL, O_NONBLOCK) == 0 else {
         throw ToolError("Could not configure the MCP listener.")
       }
       let actual = UInt16(bigEndian: address.sin_port)
@@ -84,7 +85,7 @@
           throw ToolError("Could not accept a connection.")
         }
         defer { close(client) }
-        guard fcntl(client, F_SETFL, 0) == 0 else { continue }
+        guard fcntl(client, F_SETFD, FD_CLOEXEC) == 0, fcntl(client, F_SETFL, 0) == 0 else { continue }
         #if os(macOS)
           var noSignal: Int32 = 1
           guard setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal,

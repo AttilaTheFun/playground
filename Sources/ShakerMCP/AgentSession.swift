@@ -16,6 +16,7 @@ public actor AgentSession {
   private typealias Object = [String: Any]
   private var project: ProjectFile?
   private let editor: EditorConnection?
+  private let editorScreen: EditorScreen?
   private var revision = UUID().uuidString
   private var initialized = false
 
@@ -31,6 +32,7 @@ public actor AgentSession {
     linkPlayer: LinkPlayer? = nil
   ) throws {
     self.editor = nil
+    editorScreen = nil
     self.linkPlayer = linkPlayer
     self.executable = executable
     let project = try ProjectFile(opening: url)
@@ -39,10 +41,11 @@ public actor AgentSession {
     worker = SceneWorker(executable: executable, timeout: timeout)
   }
 
-  /// A live agent edits the same unsaved source as the human. No CLI worker,
-  /// file selection or implicit save is available through this connection.
-  public init(editor: EditorConnection) {
+  /// A live agent can share the editor's FTLS preview. It receives no
+  /// filesystem selection, implicit save or publishing tools.
+  public init(editor: EditorConnection, screen: EditorScreen? = nil) {
     self.editor = editor
+    editorScreen = screen
     worker = nil
     executable = nil
     player = nil
@@ -75,16 +78,19 @@ public actor AgentSession {
             : "Update the unsaved editor draft as one undoable change. Does not write to disk.",
           ["revision": string, "source": string], ["revision", "source"]),
       ]
-      if player != nil {
+      if player != nil || editorScreen != nil {
         list.append(
           tool(
             "run",
-            "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview.",
+            editor == nil ? "Run the inspected Swift game or SwiftUI screen with FTLS. On failure keep the previous preview."
+              : "Run the inspected SwiftUI draft in the shared FTLS preview. Preserve state unless reset.",
             ["revision": string, "reset": ["type": "boolean"]], ["revision"]))
         list.append(
           tool(
             "tap", "Tap a visible SwiftUI button by ID using the latest preview token.",
             ["preview": string, "id": string], ["preview", "id"]))
+      }
+      if player != nil {
         list.append(
           tool(
             "step",
@@ -201,7 +207,36 @@ public actor AgentSession {
       guard data.count <= 4 * Self.maxRequest else { throw ToolError("Result exceeds 4 MiB.") }
       return ["type": "text", "text": String(decoding: data, as: UTF8.self)]
     }
+    func resetOption() throws -> Bool {
+      struct Options: Decodable { var reset: Bool? }
+      guard !(args["reset"] is NSNull),
+        let options = try? JSONDecoder().decode(
+          Options.self, from: JSONSerialization.data(withJSONObject: args))
+      else { throw ToolError("Expected a boolean reset option.") }
+      return options.reset ?? false
+    }
     if let editor {
+      if let editorScreen {
+        func fields(_ preview: EditorScreen.Preview) throws -> Object {
+          guard let value = try JSONSerialization.jsonObject(with: JSONEncoder().encode(preview)) as? Object
+          else { throw ToolError("Invalid preview.") }
+          return value
+        }
+        if name == "inspect" {
+          let (view, active) = try await editorScreen.inspect(editor)
+          var info: Object = ["file": view.file, "source": view.source, "revision": view.revision]
+          if let active { info["active"] = try fields(active) }
+          return try text(info)
+        }
+        if name == "run", let base = args["revision"] as? String {
+          let updated = try await editorScreen.run(editor, revision: base, reset: resetOption())
+          return try text(fields(updated))
+        }
+        if name == "tap", let preview = args["preview"] as? String, let id = args["id"] as? String {
+          let updated = try await editorScreen.tap(editor, preview: preview, id: id)
+          return try text(fields(updated))
+        }
+      }
       if name == "inspect" {
         let view = try await editor.inspect()
         return try text(["file": view.file, "source": view.source, "revision": view.revision])
@@ -247,12 +282,7 @@ public actor AgentSession {
       if name == "run" {
         guard args["revision"] as? String == revision else { throw ProjectError.conflict }
         if ScreenFrame.recognizes(project.original) {
-          struct Options: Decodable { var reset: Bool? }
-          guard !(args["reset"] is NSNull),
-            let options = try? JSONDecoder().decode(
-              Options.self, from: JSONSerialization.data(withJSONObject: args))
-          else { throw ToolError("Expected a boolean reset option.") }
-          let result = try player.runScreen(source: project.original, reset: options.reset ?? false)
+          let result = try player.runScreen(source: project.original, reset: resetOption())
           activeRevision = revision
           return try screenResult(result)
         }
