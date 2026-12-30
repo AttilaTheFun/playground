@@ -4,29 +4,63 @@ import Foundation
 /// never from target names, dependency declarations or manifest paths.
 public struct PackageSummary: Encodable, Equatable, Sendable {
     public let name: String
+    /// Explicit products in manifest order, followed by SwiftPM's implicit
+    /// executable products in the order their targets were declared.
+    public let products: [Product]
+    public let dependencies: [Dependency]
     public let executables: [String]
 
     public let executableTargets: [String: String]
     public let libraries: [String: [String]]
     public let targets: [String: Target]
 
+    public struct Product: Identifiable, Encodable, Hashable, Sendable {
+        public enum Kind: String, Encodable, Sendable { case executable, library }
+        public var id: String { name }
+        public let name: String
+        public let kind: Kind
+        public let targets: [String]
+        public let inferred: Bool
+    }
+
+    public struct Dependency: Identifiable, Encodable, Hashable, Sendable {
+        public var id: String { identity.lowercased() }
+        public let identity: String
+        public let requirement: String
+        /// Referenced by this package, not a listing of the remote package.
+        public fileprivate(set) var products: [String] = []
+
+        // Only a fully pinned, unaliased declaration can identify a bundled
+        // dependency. Never send URLs or local paths to the CLI or resolve them.
+        fileprivate let pinnedURL: String?
+        fileprivate let revision: String?
+        private enum CodingKeys: CodingKey { case identity, requirement, products }
+
+        func matches(url: String, revision: String) -> Bool {
+            pinnedURL == url && self.revision == revision
+        }
+    }
+
     public struct Target: Encodable, Equatable, Sendable {
-        public enum Kind: String, Encodable, Sendable { case executable, regular, test }
+        public enum Kind: String, Encodable, Sendable { case executable, regular, test, systemLibrary }
         public let kind: Kind
         public fileprivate(set) var dependencies: [String] = []
         public fileprivate(set) var productsByPackage: [String: [String]] = [:]
         public fileprivate(set) var path: String
         public fileprivate(set) var sources: [String]?
         public fileprivate(set) var exclude: [String] = []
+        fileprivate var resources: [String] = []
 
         fileprivate func contains(_ file: String) -> Bool {
+            guard kind != .systemLibrary else { return false }
             let prefix = path == "." ? "" : path + "/"
             guard file.hasPrefix(prefix) else { return false }
             let relative = file.dropFirst(prefix.count)
             func matches(_ entry: String) -> Bool {
                 entry == "." || relative == entry || relative.hasPrefix(entry + "/")
             }
-            return !exclude.contains(where: matches) && (sources?.contains(where: matches) ?? true)
+            return !exclude.contains(where: matches) && !resources.contains(where: matches)
+                && (sources?.contains(where: matches) ?? true)
         }
     }
 
@@ -52,9 +86,19 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
         var reader = ManifestText(input: Array(source)[...])
         guard let result = try? reader.package() else { return nil }
         name = result.name
-        executableTargets = result.executables
+        products = result.products
+        dependencies = result.dependencies
+        var entries: [String: String] = [:]
+        var modules: [String: [String]] = [:]
+        for product in products {
+            switch product.kind {
+            case .executable: entries[product.name] = product.targets.first
+            case .library: modules[product.name] = product.targets
+            }
+        }
+        executableTargets = entries
         executables = executableTargets.keys.sorted()
-        libraries = result.libraries
+        libraries = modules
         targets = result.targets
     }
 }
@@ -142,11 +186,10 @@ private struct ManifestText {
         }
     }
 
-    // Only remember package identities. Discard locations here, so neither
-    // the browser nor the CLI can use a dependency path to read more files.
-    private mutating func packages() throws -> Set<String> {
+    private mutating func packages() throws -> [PackageSummary.Dependency] {
         try expect("[")
         var identities = Set<String>()
+        var result: [PackageSummary.Dependency] = []
         while !take("]") {
             for token in [".", "package", "("] { try expect(token) }
             var alias: String?
@@ -159,21 +202,58 @@ private struct ManifestText {
             if !remote { try expect("path") }
             try expect(":")
             let location = try literal(.dependency)
+            var requirement = "Local package"
+            var revision: String?
             if remote {
                 guard location.hasPrefix("https://") else { throw Failure.unsupported }
                 try expect(",")
-                guard take("from") || take("exact") else { throw Failure.unsupported }
+                guard let rule = ["from", "exact", "revision", "branch"].first(where: { take($0) })
+                else { throw Failure.unsupported }
                 try expect(":")
-                _ = try literal(.dependency)
+                let value = try literal(.dependency)
+                requirement = rule.capitalized + " " + value
+                if rule == "revision", alias == nil { revision = value }
             }
             guard let component = location.split(separator: "/").last else { throw Failure.unsupported }
             let inferred = remote && component.hasSuffix(".git") ? String(component.dropLast(4)) : String(component)
-            let identity = (alias ?? inferred).lowercased()
-            guard !identity.isEmpty, identities.insert(identity).inserted else { throw Failure.unsupported }
+            let identity = alias ?? inferred
+            guard !identity.isEmpty, identity != ".", identity != "..",
+                  identities.insert(identity.lowercased()).inserted else { throw Failure.unsupported }
+            result.append(.init(identity: identity, requirement: requirement,
+                                pinnedURL: revision == nil ? nil : location, revision: revision))
             try expect(")")
             if !take(",") { try expect("]"); break }
         }
-        return identities
+        return result
+    }
+
+    private mutating func resources() throws -> [String] {
+        try expect("[")
+        var paths: [String] = []
+        while !take("]") {
+            try expect(".")
+            guard take("process") || take("copy") else { throw Failure.unsupported }
+            try expect("(")
+            let path = try literal(.path)
+            guard path != "." else { throw Failure.unsupported }
+            paths.append(path)
+            try expect(")")
+            if !take(",") { try expect("]"); break }
+        }
+        return paths
+    }
+
+    // Read literal syntax only, including Shaker's own zlib declaration.
+    private mutating func providers() throws {
+        try expect("[")
+        while !take("]") {
+            try expect(".")
+            guard take("apt") || take("brew") else { throw Failure.unsupported }
+            try expect("(")
+            _ = try strings()
+            try expect(")")
+            if !take(",") { try expect("]"); break }
+        }
     }
 
     private mutating func dependencies(of target: inout PackageSummary.Target, packages: Set<String>) throws {
@@ -195,22 +275,22 @@ private struct ManifestText {
     }
 
     mutating func package() throws -> (
-        name: String, executables: [String: String], libraries: [String: [String]], targets: [String: PackageSummary.Target]
+        name: String, products: [PackageSummary.Product], dependencies: [PackageSummary.Dependency],
+        targets: [String: PackageSummary.Target]
     ) {
         for token in ["import", "PackageDescription", "let", "package", "=", "Package", "(", "name", ":"] {
             try expect(token)
         }
         let name = try literal(.title)
-        try expect(",")
-        if take("platforms") {
+        var more = take(",")
+        if more && take("platforms") {
             try expect(":")
             try platforms()
-            try expect(",")
+            more = take(",")
         }
-        var products: [String: String] = [:]
-        var libraries: [String: [String]] = [:]
+        var products: [PackageSummary.Product] = []
         var productNames = Set<String>()
-        if take("products") {
+        if more && take("products") {
             try expect(":")
             try expect("[")
             while !take("]") {
@@ -220,49 +300,62 @@ private struct ManifestText {
                 for token in ["(", "name", ":"] { try expect(token) }
                 let product = try literal()
                 guard productNames.insert(product).inserted else { throw Failure.unsupported }
-                for token in [",", "targets", ":"] { try expect(token) }
-                let targets = try strings()
-                if executable {
-                    guard targets.count == 1 else { throw Failure.unsupported }
-                    products[product] = targets[0]
-                } else {
-                    guard !targets.isEmpty else { throw Failure.unsupported }
-                    libraries[product] = targets
+                try expect(",")
+                if !executable && take("type") {
+                    try expect(":")
+                    try expect(".")
+                    guard take("static") || take("dynamic") else { throw Failure.unsupported }
+                    try expect(",")
                 }
+                try expect("targets")
+                try expect(":")
+                let targets = try strings()
+                guard !targets.isEmpty, !executable || targets.count == 1 else { throw Failure.unsupported }
+                products.append(.init(name: product, kind: executable ? .executable : .library,
+                                      targets: targets, inferred: false))
                 try expect(")")
                 if !take(",") { try expect("]"); break }
             }
-            try expect(",")
+            more = take(",")
         }
-        var identities = Set<String>()
-        if take("dependencies") {
+        var packages: [PackageSummary.Dependency] = []
+        if more && take("dependencies") {
             try expect(":")
-            identities = try packages()
-            try expect(",")
+            packages = try self.packages()
+            more = take(",")
         }
-        for token in ["targets", ":", "["] { try expect(token) }
+        let identities = Set(packages.map(\.id))
+        if more { for token in ["targets", ":", "["] { try expect(token) } }
         var targets: [String: PackageSummary.Target] = [:]
-        while !take("]") {
+        var runnable: [String] = []
+        while more && !take("]") {
             try expect(".")
             let kind: PackageSummary.Target.Kind
             if take("executableTarget") { kind = .executable }
             else if take("target") { kind = .regular }
             else if take("testTarget") { kind = .test }
+            else if take("systemLibrary") { kind = .systemLibrary }
             else { throw Failure.unsupported }
             for token in ["(", "name", ":"] { try expect(token) }
             let id = try literal()
             guard targets[id] == nil else { throw Failure.unsupported }
+            if kind == .executable { runnable.append(id) }
             let root = kind == .test ? "Tests" : "Sources"
             var target = PackageSummary.Target(kind: kind, path: root + "/" + id)
+            let allowed = kind == .systemLibrary ? ["path", "pkgConfig", "providers"]
+                : ["dependencies", "path", "exclude", "sources", "resources"]
             var fields = Set<String>()
             while take(",") {
-                guard let key = ["dependencies", "path", "exclude", "sources"].first(where: { take($0) }),
+                guard let key = allowed.first(where: { take($0) }),
                       fields.insert(key).inserted else { throw Failure.unsupported }
                 try expect(":")
                 switch key {
+                case "providers": try providers()
+                case "pkgConfig": _ = try literal()
                 case "dependencies": try dependencies(of: &target, packages: identities)
                 case "path": target.path = try literal(.path)
                 case "exclude": target.exclude = try strings(path: true)
+                case "resources": target.resources = try resources()
                 default: target.sources = try strings(path: true)
                 }
             }
@@ -272,14 +365,42 @@ private struct ManifestText {
         }
         try expect(")")
         skipTrivia()
-        let runnable = Set(targets.keys.filter { targets[$0]?.kind == .executable })
-        guard input.isEmpty,
-              targets.values.allSatisfy({ $0.dependencies.allSatisfy { targets[$0] != nil } }),
-              libraries.values.allSatisfy({ $0.allSatisfy { targets[$0]?.kind == .regular } }),
-              Set(products.values).isSubset(of: runnable) else { throw Failure.unsupported }
-        let implicit = runnable.subtracting(products.values)
-        guard implicit.isDisjoint(with: productNames) else { throw Failure.unsupported }
-        for target in implicit { products[target] = target }
-        return (name, products, libraries, targets)
+        guard input.isEmpty else { throw Failure.unsupported }
+
+        var declared = Set<String>()
+        for product in products {
+            for id in product.targets {
+                guard let target = targets[id] else { throw Failure.unsupported }
+                switch product.kind {
+                case .executable:
+                    guard target.kind == .executable else { throw Failure.unsupported }
+                    declared.insert(id)
+                case .library:
+                    guard target.kind == .regular || target.kind == .systemLibrary else { throw Failure.unsupported }
+                }
+            }
+        }
+        for id in runnable where !declared.contains(id) {
+            guard productNames.insert(id).inserted else { throw Failure.unsupported }
+            products.append(.init(name: id, kind: .executable, targets: [id], inferred: true))
+        }
+        var references: [String: Set<String>] = [:]
+        for (id, var target) in targets {
+            // A string dependency names a local target first. Only associate
+            // an external product with an explicitly declared package.
+            for name in target.dependencies where targets[name] == nil {
+                guard identities.contains(name.lowercased()) else { throw Failure.unsupported }
+                target.productsByPackage[name, default: []].append(name)
+            }
+            target.dependencies.removeAll { targets[$0] == nil }
+            targets[id] = target
+            for (package, names) in target.productsByPackage {
+                references[package.lowercased(), default: []].formUnion(names)
+            }
+        }
+        for index in packages.indices {
+            packages[index].products = references[packages[index].id]?.sorted() ?? []
+        }
+        return (name, products, packages, targets)
     }
 }
