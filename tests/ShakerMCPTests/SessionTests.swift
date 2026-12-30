@@ -401,6 +401,25 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
 }
 
 #if !SWIFT_PACKAGE
+  private func counterRevision(_ session: AgentSession) async throws -> String {
+    let info = try fields(await tool(session, "inspect"))
+    return try #require(info["revision"] as? String)
+  }
+  func verifyCounter(_ response: [String: Any], _ count: Int) throws -> [String: Any] {
+    let frame = try #require(response["screen"] as? Object)
+    let state = try #require(frame["state"] as? Object)
+    #expect(state["count"] as? Int == count)
+    #expect(frame["title"] as? String == "Counter")
+    #expect(frame["labels"] as? [String] == ["Hello from Isomer!", "Tapped \(count) times"])
+    let buttons = try #require(frame["buttons"] as? [Object])
+    #expect(buttons.count == 1)
+    #expect(buttons.first?["label"] as? String == "Tap me")
+    return [
+      "preview": try #require(response["preview"] as? String),
+      "id": try #require(buttons.first?["id"] as? String),
+    ]
+  }
+
   @Test func counterScreenRunsTapsAndPreservesTheLastGoodRevision() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".swift")
@@ -409,52 +428,34 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     defer { try? FileManager.default.removeItem(at: url) }
     let session = try AgentSession(url: url, executable: shakerBinary, games: true)
     _ = try await request(session, "initialize", ["protocolVersion": "2025-06-18"])
-    func revision() async throws -> String {
-      let info = try fields(await tool(session, "inspect"))
-      return try #require(info["revision"] as? String)
-    }
-    func verify(_ response: Object, _ count: Int) throws -> Object {
-      let frame = try #require(response["screen"] as? Object)
-      let state = try #require(frame["state"] as? Object)
-      #expect(state["count"] as? Int == count)
-      #expect(frame["title"] as? String == "Counter")
-      #expect(frame["labels"] as? [String] == ["Hello from Isomer!", "Tapped \(count) times"])
-      let buttons = try #require(frame["buttons"] as? [Object])
-      #expect(buttons.count == 1)
-      #expect(buttons.first?["label"] as? String == "Tap me")
-      return [
-        "preview": try #require(response["preview"] as? String),
-        "id": try #require(buttons.first?["id"] as? String),
-      ]
-    }
-    let first = try await revision()
+    let first = try await counterRevision(session)
     let zero = try fields(await tool(session, "run", ["revision": first]))
-    let tap = try verify(zero, 0)
+    let tap = try verifyCounter(zero, 0)
     let one = try fields(await tool(session, "tap", tap))
-    _ = try verify(one, 1)
+    _ = try verifyCounter(one, 1)
     let stale = try await tool(session, "tap", tap)
     #expect(stale["isError"] as? Bool == true)
     let changed = source.replacingOccurrences(of: "count = 0", with: "count = 28")
       .replacingOccurrences(of: "+= 1", with: "+= 3")
     _ = try fields(await tool(session, "replace_source", ["revision": first, "source": changed]))
-    let second = try await revision()
+    let second = try await counterRevision(session)
     let kept = try fields(await tool(session, "run", ["revision": second]))
-    let again = try verify(kept, 1)
+    let again = try verifyCounter(kept, 1)
     let four = try fields(await tool(session, "tap", again))
-    let after = try verify(four, 4)
+    let after = try verifyCounter(four, 4)
     try "import SwiftUI\nfunc broken(".write(to: url, atomically: true, encoding: .utf8)
-    let broken = try await revision()
+    let broken = try await counterRevision(session)
     let failure = try await tool(session, "run", ["revision": broken])
     #expect(failure["isError"] as? Bool == true)
     let seven = try fields(await tool(session, "tap", after))
-    _ = try verify(seven, 7)
+    _ = try verifyCounter(seven, 7)
     #expect(seven["revision"] as? String == second)
     try changed.write(to: url, atomically: true, encoding: .utf8)
-    let fixed = try await revision()
+    let fixed = try await counterRevision(session)
     let invalid = try await tool(session, "run", ["revision": fixed, "reset": 1])
     #expect(invalid["isError"] as? Bool == true)
     let fresh = try fields(await tool(session, "run", ["revision": fixed, "reset": true]))
-    _ = try verify(fresh, 28)
+    _ = try verifyCounter(fresh, 28)
   }
 #endif
 

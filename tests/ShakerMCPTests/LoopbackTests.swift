@@ -97,6 +97,15 @@
   }
 
   #if !SWIFT_PACKAGE
+    private func counterReply(_ response: [String: Any], error: Bool) throws -> [String: Any] {
+      typealias Object = [String: Any]
+      try #require((response["isError"] as? Bool ?? false) == error, "Unexpected MCP result: \(response)")
+      if error { return [:] }
+      let items = try #require(response["content"] as? [Object])
+      let text = try #require(items.first?["text"] as? String)
+      return try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object)
+    }
+
     /// Two separate software clients edit one project. Each client must
     /// keep its own running state and refuse a stale revision on disk.
     private func counterAcrossTransports(_ file: URL, post: (String) throws -> String) throws {
@@ -151,37 +160,24 @@
         -> Object
       {
         let response = try rpc(http, "tools/call", ["name": name, "arguments": args])
-        try #require((response["isError"] as? Bool ?? false) == error)
-        if error { return [:] }
-        let items = try #require(response["content"] as? [Object])
-        let text = try #require(items.first?["text"] as? String)
-        return try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object)
-      }
-      func preview(_ result: Object, _ count: Int) throws -> Object {
-        let screen = try #require(result["screen"] as? Object)
-        let buttons = try #require(screen["buttons"] as? [Object])
-        #expect(screen["labels"] as? [String] == ["Hello from Isomer!", "Tapped \(count) times"])
-        return [
-          "preview": try #require(result["preview"] as? String),
-          "id": try #require(buttons.first?["id"] as? String),
-        ]
+        return try counterReply(response, error: error)
       }
 
       _ = try rpc(false, "initialize", ["protocolVersion": "2025-11-25"])
       let local = try #require(try tool(false, "inspect")["revision"] as? String)
       let remote = try #require(try tool(true, "inspect")["revision"] as? String)
       _ = try tool(true, "source_link", ["revision": remote], error: true)
-      let a = try preview(tool(false, "run", ["revision": local]), 0)
-      let b = try preview(tool(true, "run", ["revision": remote]), 0)
+      let a = try verifyCounter(tool(false, "run", ["revision": local]), 0)
+      let b = try verifyCounter(tool(true, "run", ["revision": remote]), 0)
       let draft = try tool(false, "source_link", ["revision": local])
       let url = try #require(draft["url"] as? String)
       #expect(url.hasPrefix("https://example.org/play/#swift="))
       #expect(draft["sourceBytes"] as? Int == swift.utf8.count)
       #expect(draft["assets"] as? [String] == [])
       #expect(try tool(true, "source_link", ["revision": remote])["url"] as? String == url)
-      _ = try preview(tool(false, "tap", a), 1)
+      _ = try verifyCounter(tool(false, "tap", a), 1)
       _ = try tool(true, "tap", a, error: true)
-      _ = try preview(tool(true, "tap", b), 1)
+      _ = try verifyCounter(tool(true, "tap", b), 1)
 
       let change = swift.replacingOccurrences(of: "+= 1", with: "+= 3")
       let saved = try tool(true, "replace_source", ["revision": remote, "source": change])
@@ -190,12 +186,12 @@
       #expect(try String(contentsOf: file, encoding: .utf8) == change)
       let refreshed = try tool(false, "inspect")
       #expect(refreshed["source"] as? String == change)
-      let c = try preview(
+      let c = try verifyCounter(
         tool(false, "run", ["revision": try #require(refreshed["revision"] as? String)]), 1)
-      let d = try preview(
+      let d = try verifyCounter(
         tool(true, "run", ["revision": try #require(saved["revision"] as? String)]), 1)
-      let localLast = try preview(tool(false, "tap", c), 4)
-      let last = try preview(tool(true, "tap", d), 4)
+      let localLast = try verifyCounter(tool(false, "tap", c), 4)
+      let last = try verifyCounter(tool(true, "tap", d), 4)
       let bad = try tool(
         true, "replace_source",
         [
@@ -208,8 +204,8 @@
       let invalid = try tool(false, "inspect")
       _ = try tool(
         false, "run", ["revision": try #require(invalid["revision"] as? String)], error: true)
-      _ = try preview(tool(false, "tap", localLast), 7)
-      _ = try preview(tool(true, "tap", last), 7)
+      _ = try verifyCounter(tool(false, "tap", localLast), 7)
+      _ = try verifyCounter(tool(true, "tap", last), 7)
     }
   #endif
 #endif
