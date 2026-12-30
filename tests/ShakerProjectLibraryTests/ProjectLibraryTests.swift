@@ -204,6 +204,132 @@ private func previousMount(_ project: ProjectLibrary.Project, at folder: URL) th
     }
 }
 
+private func fixtureBookmark(for folder: URL) throws -> Data {
+    #if os(macOS)
+    return try folder.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil, relativeTo: nil)
+    #else
+    // Other hosts grant this fixture direct access. Exercise opaque bytes
+    // through SQLite while keeping real bookmark resolution on macOS.
+    return Data(folder.path.utf8)
+    #endif
+}
+
+private func withFixtureGrant(_ project: ProjectLibrary.Project, _ body: (URL) throws -> Void) throws {
+    let bookmark = try #require(project.bookmark)
+    #if os(macOS)
+    var stale = false
+    let granted = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting],
+                          relativeTo: nil, bookmarkDataIsStale: &stale)
+    try #require(!stale)
+    let scoped = granted.startAccessingSecurityScopedResource()
+    defer { if scoped { granted.stopAccessingSecurityScopedResource() } }
+    #else
+    let granted = try #require(project.directory)
+    #expect(bookmark == Data(granted.path.utf8))
+    #endif
+    try #require(granted.resolvingSymlinksInPath().path.utf8.elementsEqual(project.path.utf8))
+    try body(granted)
+}
+
+@Test func aBuildSixCatalogCopyReopensThroughItsBookmarksAfterRemount() throws {
+    try fixture { root, path in
+        let files = FileManager.default
+        let backup = root.appendingPathComponent("Build6.sqlite")
+        let names = ["Zebra", "Reader #50%", "Atlas"]
+        let manifest = """
+        // swift-tools-version: 6.0
+        import PackageDescription
+        let package = Package(name: "Books", products: [.executable(name: "Reader", targets: ["App"])],
+            targets: [.executableTarget(name: "App", path: ".")])
+        """
+        let modern: ProjectLibrary.Snapshot
+        let legacy: ProjectLibrary.Snapshot
+        do {
+            let seed = try ProjectLibrary(path: backup.path)
+            for name in names {
+                let folder = try package(name, in: root)
+                try Data(manifest.utf8).write(to: folder.appendingPathComponent("Package.swift"))
+                try Data("let title = 1".utf8).write(to: folder.appendingPathComponent("Main.swift"))
+                let row = try seed.open(folder, bookmark: fixtureBookmark(for: folder), select: name == names[1])
+                try seed.remember(row, executable: "Reader", product: "Reader", source: "Main.swift")
+            }
+            modern = try seed.snapshot()
+            let raw = try Database(path: backup.path)
+            for row in modern.projects {
+                let directory = try #require(row.directory)
+                let key = try previousMount(row, at: directory)
+                try #require(try raw.run("UPDATE projects SET directory_id = ? WHERE id = ?", key, row.id) == 1)
+            }
+            raw.close()
+            legacy = try seed.snapshot()
+        }
+        try #require(legacy.projects.map(\.name) == names)
+        try #require(legacy.selected?.name == names[1])
+        for (before, after) in zip(legacy.projects, modern.projects) {
+            try #require(before.directoryIdentity != after.directoryIdentity)
+        }
+        let original = try Data(contentsOf: backup)
+        try files.copyItem(at: backup, to: URL(fileURLWithPath: path))
+        let catalog = try ProjectLibrary(path: path)
+        #expect(try catalog.snapshot() == legacy)
+
+        // Migrate in a different order than the sidebar. Each verified row
+        // may change only its identity, including across a catalog restart.
+        var expected = legacy.projects
+        for index in [1, 2, 0] {
+            let row = legacy.projects[index]
+            try withFixtureGrant(row) { granted in
+                let folder = try ProjectLibrary.checkedFolder(for: row, granted: granted)
+                let opened = try catalog.reopen(row, granted: folder)
+                let product = try #require(row.product)
+                let source = try #require(row.source)
+                #expect(opened.paths(forProduct: product) == ["Package.swift", source])
+                #expect(try opened.open(source).original == Data("let title = 1".utf8))
+            }
+            expected[index] = modern.projects[index]
+            let snapshot = try ProjectLibrary(path: path).snapshot()
+            #expect(snapshot == ProjectLibrary.Snapshot(projects: expected, selection: legacy.selection))
+        }
+        #expect(try catalog.snapshot() == modern)
+
+        let selected = try #require(modern.selected)
+        let fields = try #require(selected.directoryIdentity).split(separator: ":").map(String.init)
+        let raw = try Database(path: path)
+        for index in fields.indices {
+            var wrong = fields
+            wrong[index] = index == 0 ? UUID().uuidString : (fields[index] == "1" ? "2" : "1")
+            try raw.run("UPDATE projects SET directory_id = ? WHERE id = ?", wrong.joined(separator: ":"), selected.id)
+            let changed = try #require(try catalog.snapshot().selected)
+            try withFixtureGrant(changed) { granted in
+                #expect(throws: ProjectLibrary.Failure.changedFolder) { try catalog.reopen(changed, granted: granted) }
+            }
+            #expect(try catalog.snapshot().selected == changed)
+        }
+        try raw.run("UPDATE projects SET directory_id = ? WHERE id = ?", selected.directoryIdentity, selected.id)
+        raw.close()
+
+        // A real replacement at the exact same path needs a fresh choice.
+        let folder = try #require(selected.directory)
+        let moved = root.appendingPathComponent("Moved")
+        try files.moveItem(at: folder, to: moved)
+        try files.copyItem(at: moved, to: folder)
+        #expect(throws: ProjectLibrary.Failure.changedFolder) { try catalog.reopen(selected, granted: folder) }
+        let fresh = try catalog.relink(selected, to: folder, bookmark: fixtureBookmark(for: folder))
+        #expect(fresh.directoryIdentity != selected.directoryIdentity)
+        #expect(fresh.id == selected.id && fresh.revision > selected.revision)
+        #expect(fresh.source == selected.source && fresh.product == selected.product && fresh.executable == selected.executable)
+        let restarted = try ProjectLibrary(path: path)
+        let snapshot = try restarted.snapshot()
+        #expect(snapshot.projects.map(\.id) == modern.projects.map(\.id))
+        #expect(snapshot.selected == fresh)
+        try withFixtureGrant(fresh) { granted in
+            let reopened = try restarted.reopen(fresh, granted: granted)
+            #expect(reopened.paths == ["Package.swift", "Main.swift"])
+        }
+        #expect(try Data(contentsOf: backup) == original)
+    }
+}
+
 @Test func verifiedReopenMigratesBuildSixWithoutRenewingTheGrantOrInvalidatingTheEditor() throws {
     try fixture { root, path in
         let folder = try package("Reader", in: root)
