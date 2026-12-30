@@ -326,6 +326,134 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
     }
 }
 
+@Test func aLooseFileAtTheSamePathCannotReplaceAParkedPackageEdit() throws {
+    try fixture { _, root in
+        try Data().write(to: root.appendingPathComponent("Package.swift"))
+        var package = try #require(try SwiftPackageFolder(opening: root))
+        var edit = try package.beginEditing("Main.swift")
+        edit.draft = Data("work in progress".utf8)
+        try package.storeDraft(edit, at: "Main.swift")
+        let separate = try ProjectFile(opening: edit.file)
+        #expect(throws: ProjectError.unsafeFile) { try package.storeDraft(separate, at: "Main.swift") }
+        #expect(try package.beginEditing("Main.swift").draft == edit.draft)
+    }
+}
+
+@Test func aReplacementCheckoutCannotInheritDraftsEvenWhenAllFilesMatch() throws {
+    try fixture { root, folder in
+        let files = FileManager.default
+        try Data("// original manifest".utf8).write(to: folder.appendingPathComponent("Package.swift"))
+        var package = try #require(try SwiftPackageFolder(opening: folder))
+        var main = try package.beginEditing("Main.swift")
+        main.draft = Data("recover this".utf8)
+        try package.storeDraft(main, at: "Main.swift")
+        var manifest = try package.beginEditing("Package.swift")
+        manifest.draft = Data("// unsaved".utf8)
+
+        let moved = root.appendingPathComponent("Moved")
+        try files.moveItem(at: folder, to: moved)
+        try files.copyItem(at: moved, to: folder)
+        var replacement = try #require(try SwiftPackageFolder(opening: folder))
+        #expect(throws: ProjectError.conflict) { try package.refreshed() }
+        #expect(throws: ProjectError.conflict) { try package.open("Main.swift") }
+        #expect(main.savedPlayerSource(matching: "start") == nil)
+        #expect(throws: ProjectError.conflict) { try main.refresh() }
+        #expect(throws: ProjectError.conflict) { try main.save() }
+        #expect(throws: ProjectError.conflict) { try manifest.save() }
+        #expect(throws: ProjectError.unsafeFile) { try replacement.storeDraft(main, at: "Main.swift") }
+        var recovery = try package.beginEditing("Main.swift")
+        #expect(recovery.draft == Data("recover this".utf8))
+        #expect(throws: ProjectError.conflict) { try recovery.save() }
+        #expect(try replacement.open("Main.swift").original == Data("start".utf8))
+        #expect(try replacement.open("Package.swift").original == Data("// original manifest".utf8))
+
+        try package.storeDraft(recovery, at: "Main.swift")
+        try files.removeItem(at: folder)
+        try files.moveItem(at: moved, to: folder)
+        package = try package.refreshed()
+        var restored = try package.beginEditing("Main.swift")
+        #expect(restored.draft == main.draft)
+        try restored.save()
+        #expect(try Data(contentsOf: main.file) == main.draft)
+    }
+}
+
+@Test func projectOutlineSortsTheRootManifestThenFoldersAndFilesNumerically() throws {
+    let paths = [
+        "Kit10/App.swift", "File10.swift", "alpha/Package.swift", "Kit2/App.swift",
+        "alpha/file10.swift", "alpha/Views/Item.swift", "alpha/file2.swift",
+        "File2.swift", "Package.swift", "A.swift", "Kit2/App.swift",
+    ]
+    let tree = ProjectTreeItem.tree(paths: paths)
+    #expect(tree == ProjectTreeItem.tree(paths: paths.reversed()))
+    #expect(tree.map(\.name) == ["Package.swift", "alpha", "Kit2", "Kit10", "A.swift", "File2.swift", "File10.swift"])
+    #expect(tree.map(\.id) == tree.map(\.path))
+    #expect(tree.first?.children == nil)
+    let nested = try #require(tree.first { $0.name == "alpha" }?.children)
+    #expect(nested.map(\.name) == ["Views", "file2.swift", "file10.swift", "Package.swift"])
+    #expect(nested.first?.children?.first?.id == "alpha/Views/Item.swift")
+    #expect(nested.last?.children == nil)
+    #expect(tree.compactMap { $0.children?.first?.id } == ["alpha/Views", "Kit2/App.swift", "Kit10/App.swift"])
+    #expect(tree.first { $0.name == "Kit2" }?.children?.count == 1)
+}
+
+@Test func projectOutlineSearchKeepsOnlyMatchingPathsAndTheirAncestors() throws {
+    let search = "Reader/Books/Search.swift"
+    let cover = "Reader/Shelf/Cover.swift"
+    let title = "Library/Sources/Catalog/Title.swift"
+    let accented = "Cafe\u{301}/Cœur.swift"
+    let paths = ["Package.swift", search, cover, "Reader/Shelf/Label.swift", title, accented]
+    let filtered = ProjectTreeItem.tree(paths: paths, filter: "BOOKS/seárch")
+    #expect(filtered.map(\.id) == ["Reader"])
+    let folders = try #require(filtered.first?.children)
+    #expect(folders.map(\.id) == ["Reader/Books"])
+    #expect(folders.first?.children?.map(\.id) == [search])
+    let matchingFolder = ProjectTreeItem.tree(paths: paths, filter: "SHELF")
+    #expect(matchingFolder.first?.children?.first?.children?.map(\.id) == [cover, "Reader/Shelf/Label.swift"])
+    let dependency = ProjectTreeItem.tree(paths: paths, filter: "catalog/ti")
+    #expect(dependency.first?.children?.first?.children?.first?.children?.first?.id == title)
+    let file = try #require(ProjectTreeItem.tree(paths: paths, filter: "CAFE").first?.children?.first)
+    #expect(file.path.utf8.elementsEqual(accented.utf8))
+    #expect(ProjectTreeItem.tree(paths: paths, filter: "nowhere").isEmpty)
+    #expect(ProjectTreeItem.tree(paths: []).isEmpty)
+}
+
+@Test func aMissingDraftAndItsReplacementFolderRemainDistinctInTheOutline() throws {
+    try fixture { _, root in
+        let files = FileManager.default
+        try Data().write(to: root.appendingPathComponent("Package.swift"))
+        var folder = try #require(try SwiftPackageFolder(opening: root))
+        var draft = try folder.beginEditing("Main.swift")
+        draft.draft = Data("unfinished".utf8)
+        try folder.storeDraft(draft, at: "Main.swift")
+        try files.removeItem(at: draft.file)
+        try files.createDirectory(at: draft.file, withIntermediateDirectories: false)
+        try Data("replacement".utf8).write(to: draft.file.appendingPathComponent("App.swift"))
+        folder = try folder.refreshed()
+        let paths = Array(folder.missingDrafts) + folder.paths
+        let matching = ProjectTreeItem.tree(paths: paths, filter: "main")
+        #expect(matching.map(\.id) == ["Main.swift/", "Main.swift"])
+        #expect(matching.first?.children?.first?.id == "Main.swift/App.swift")
+        let childOnly = ProjectTreeItem.tree(paths: paths, filter: "App.swift")
+        #expect(childOnly.map(\.id) == ["Main.swift/"])
+        let leaf = try #require(matching.last)
+        #expect(leaf.children == nil)
+        #expect(try folder.beginEditing(leaf.id).draft == draft.draft)
+    }
+}
+
+@Test func projectOutlineBoundsNestingAndSkipsMalformedPaths() {
+    let deepest = String(repeating: "A/", count: 64) + "Fine.swift"
+    let paths = [deepest, "B/" + deepest, "Bad//File.swift", "../outside.swift", "/absolute.swift",
+                 "Bad/./File.swift", "Bad/../File.swift", "Bad\0File.swift", "Bad/", ""]
+    var level = ProjectTreeItem.tree(paths: paths)
+    for _ in 0..<64 {
+        #expect(level.map(\.name) == ["A"])
+        level = level.first?.children ?? []
+    }
+    #expect(level.map(\.path) == [deepest])
+}
+
 @Test func packageRefreshShowsNewFilesWithoutMovingEditsToRenamedFiles() throws {
     try fixture { _, folder in
         let manager = FileManager.default
