@@ -2,7 +2,7 @@
     "Counter.swift": "CounterScreen",
     "DatePlanner.swift": "unsupported live view import",
     "FloatingMenu.swift": "expected a matching literal for @State",
-    "Game2048.swift": "expected a matching literal for @State",
+    "Game2048.swift": "expected 'some'",
     "HackerNews.swift": "unsupported live view import",
     "LivingTypography.swift": "expected a matching literal for @State",
     "MapExplorer.swift": "unsupported live view import",
