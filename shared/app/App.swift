@@ -64,6 +64,10 @@ public struct ShakerRoot: View {
     @State private var showsStudio = false
     #endif
     #endif
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    @State private var shelf = MacShelf()
+    @AppStorage("dev.isomer.shaker.selectedItem") private var lastItem: String?
+    #endif
     @State private var showNewProject = false
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
@@ -133,7 +137,7 @@ public struct ShakerRoot: View {
         }
     }
 
-    private var workspace: some View {
+    private var ordinaryNavigation: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
             sidebar
         } detail: {
@@ -148,7 +152,55 @@ public struct ShakerRoot: View {
             #endif
         }
         .navigationSplitViewStyle(.balanced)
-        #if canImport(ShakerWorkspace)
+    }
+
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    private func show(_ tag: String) {
+        if let id = savedProjectID { sessions[id]?.invalidate() }
+        showProjectFile = false
+        savedProjectID = nil
+        selection = tag.isEmpty ? nil : tag
+    }
+
+    @ViewBuilder private var macNavigation: some View {
+        let folder = shelf.url(for: selection, store: store)
+        let saved = showProjectFile ? savedProjectID : nil
+        if folder != nil || saved != nil {
+            ProjectFileSheet(store: store, initialFolder: folder, savedProjectID: saved,
+                             select: show, embedded: .init(shelf: shelf, tag: selection ?? "",
+                                 sidebar: { AnyView(macSidebar($0)) }, close: { show(saved ?? "") }))
+                .id((selection ?? "") + "|" + (folder?.path ?? saved ?? "") + "|" + String(shelf.current?.revision ?? 0))
+        } else {
+            ordinaryNavigation
+        }
+    }
+
+    private var navigation: some View {
+        macNavigation
+            .onChange(of: actions.newPackageRequests) { _, _ in
+                shelf.open(create: true, store: store, apply: show)
+            }
+            .alert("Couldn’t open the project", isPresented: Binding(
+                get: { shelf.error != nil }, set: { if !$0 { shelf.error = nil } }
+            )) { Button("OK") { shelf.error = nil } } message: {
+                Text(shelf.error ?? "")
+            }
+            .confirmationDialog("Delete Project?", isPresented: Binding(
+                get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+            ), titleVisibility: .visible, presenting: deleting) { project in
+                Button("Delete", role: .destructive) { delete(project: project.id) }
+                Button("Cancel", role: .cancel) {}
+            } message: { project in
+                Text("“\(project.name)”, its code and its chat are deleted. This can't be undone.")
+            }
+    }
+    #else
+    private var navigation: some View { ordinaryNavigation }
+    #endif
+
+    private var workspace: some View {
+        navigation
+        #if canImport(ShakerWorkspace) && !canImport(ShakerProjectLibrary)
         .sheet(isPresented: $showProjectFile) {
             ProjectFileSheet(store: store, initialFolder: initialFolder, savedProjectID: savedProjectID,
                              select: { selection = $0 })
@@ -158,7 +210,11 @@ public struct ShakerRoot: View {
             NewProjectSheet(templates: WebTemplate.all.map { ProjectTemplateChoice(id: $0.id, name: $0.name, subtitle: $0.subtitle, isBlank: $0.asset == nil) }) { name, choice in
                 if let template = WebTemplate.all.first(where: { $0.id == choice.id }) {
                     let project = store.create(named: name, template: template)
+                    #if os(macOS) && canImport(ShakerProjectLibrary)
+                    show(project.id)
+                    #else
                     selection = project.id
+                    #endif
                 }
             }
         }
@@ -181,6 +237,9 @@ public struct ShakerRoot: View {
                 DesktopAgentAccess.shared.restore()
             }
             #endif
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            shelf.start()
+            #endif
             actions.canMakeProjects = hasProjects
             updateProjectCommands(selection)
             openFirstPageIfWide()
@@ -191,7 +250,11 @@ public struct ShakerRoot: View {
         .onChange(of: sizeClass) { _ in openFirstPageIfWide() }
         // File › New Project (⌘N).
         .onChange(of: actions.newProjectRequests) { _ in
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            if hasProjects { shelf.proceed { showNewProject = true } }
+            #else
             if hasProjects { showNewProject = true }
+            #endif
         }
         #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
         .onChange(of: showNewProject) { showing in actions.creatingProject = showing }
@@ -212,15 +275,22 @@ public struct ShakerRoot: View {
         #endif
         #if os(macOS) && canImport(ShakerWorkspace)
         .onChange(of: actions.openPackageRequests) { _ in
+            #if canImport(ShakerProjectLibrary)
+            if hasProjects { shelf.open(store: store, apply: show) }
+            #else
             if hasProjects && !showProjectFile {
                 savedProjectID = nil
                 initialFolder = nil
                 showProjectFile = true
             }
+            #endif
         }
         #endif
         .onChange(of: selection) { value in
             updateProjectCommands(value)
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            if value != MacShelf.file { lastItem = value }
+            #endif
             #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
             if let value { lastStudio = value == Self.sceneTag }
             #endif
@@ -244,6 +314,15 @@ public struct ShakerRoot: View {
     /// would open its page).
     private func openFirstPageIfWide() {
         guard !compact, selection == nil else { return }
+        #if os(macOS) && canImport(ShakerProjectLibrary)
+        if hasProjects, AppInfo.requestedTemplate.isEmpty {
+            if let item = lastItem, item == "/studio" || (item == MacShelf.examples && store.examples != nil)
+                || store.projects.contains(where: { $0.id == item }) || shelf.projects.contains(where: { MacShelf.tag($0) == item }) {
+                shelf.select(item, apply: show)
+                if selection != nil { return }
+            }
+        }
+        #endif
         #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
         if (lastStudio ?? !store.hasIndex) && AppInfo.requestedTemplate.isEmpty {
             settingFirstSelection = true
@@ -314,6 +393,50 @@ public struct ShakerRoot: View {
         #endif
     }
 
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    private var sidebar: some View { macSidebar(nil) }
+
+    private func macSidebar(_ outline: MacPackageOutline?) -> some View {
+        MacProjectList(store: store, shelf: shelf, selection: $selection, search: search,
+                       studio: offersScenes, outline: outline, savedFile: savedProjectID, show: show,
+                       editSaved: { id in
+            if let old = savedProjectID { sessions[old]?.invalidate() }
+            selection = id
+            initialFolder = nil
+            savedProjectID = id
+            showProjectFile = true
+        }, forget: { project in
+            if project.id == selection {
+                shelf.proceed { deleting = project }
+            } else { deleting = project }
+        })
+        .searchable(text: $search, placement: .sidebar, prompt: "Projects and files")
+        .navigationTitle("Shaker")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button { shelf.open(store: store, apply: show) } label: {
+                    Label("Open Swift File or Package", systemImage: "folder")
+                }
+                .help("Open Swift File or Package")
+                .accessibilityIdentifier("open-project-file")
+            }
+            ToolbarItem(placement: .navigation) {
+                Menu {
+                    Button("New Swift Package…") { actions.newPackage() }
+                    Button("New Project from Template…") { actions.newProject() }
+                    Divider()
+                    MCPSettingsButton()
+                    if let backup = store.backup {
+                        Button("Show Backup in Finder") { shelf.reveal(backup) }
+                    }
+                } label: { Label("Project Options", systemImage: "plus") }
+                .help("Create a project or manage this library")
+                .accessibilityIdentifier("project-options")
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 205, ideal: 266, max: 395)
+    }
+    #else
     private var sidebar: some View {
         searchableProjects
         .navigationTitle("Shaker")
@@ -347,6 +470,7 @@ public struct ShakerRoot: View {
         }
         .navigationSplitViewColumnWidth(min: 240, ideal: 360, max: 480)
     }
+    #endif
 
     /// The projects, those the search names.
     private var projectList: some View {
@@ -484,7 +608,13 @@ public struct ShakerRoot: View {
     private func delete(project id: String) {
         store.delete(id)
         sessions[id] = nil
-        if selection == id { selection = compact ? nil : store.selection }
+        if selection == id {
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            show(store.selection ?? "")
+            #else
+            selection = compact ? nil : store.selection
+            #endif
+        }
     }
 
     // MARK: The page

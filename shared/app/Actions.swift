@@ -33,6 +33,8 @@ public final class ShakerActions {
     #endif
 
     #if os(macOS)
+    private(set) var newPackageRequests = 0
+    public func newPackage() { newPackageRequests += 1 }
     private(set) var openPackageRequests = 0
     public func openPackage() { openPackageRequests += 1 }
     #endif

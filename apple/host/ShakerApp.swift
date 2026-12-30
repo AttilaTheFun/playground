@@ -86,9 +86,18 @@ struct ShakerApp: App {
             CommandGroup(replacing: .newItem) {
                 #if os(macOS) && canImport(ShakerWorkspace)
                 if AppleHost.shellRenderer != "metal" {
+                    #if canImport(ShakerProjectLibrary)
+                    Button("New Swift Package…") { actions.newPackage() }
+                        .keyboardShortcut("n", modifiers: [.command, .shift])
+                        .disabled(!actions.canMakeProjects)
+                    Button("Open Swift File or Package…") { actions.openPackage() }
+                        .keyboardShortcut("o")
+                        .disabled(!actions.canMakeProjects)
+                    #else
                     Button("New or Open Swift Package…") { actions.openPackage() }
                         .keyboardShortcut("o")
                         .disabled(!actions.canMakeProjects)
+                    #endif
                 }
                 #endif
                 Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
