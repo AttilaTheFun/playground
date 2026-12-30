@@ -16,6 +16,10 @@ import ShakerStudio
 @main
 #endif
 struct ShakerApp: App {
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    @NSApplicationDelegateAdaptor(EditorTerminationDelegate.self) private var editorTermination
+    #endif
+
     /// What the menu commands ask of the shell, and whether they can.
     @State private var actions = ShakerActions.shared
     #if os(macOS) && canImport(ShakerProjectLibrary)

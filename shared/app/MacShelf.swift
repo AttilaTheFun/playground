@@ -27,10 +27,15 @@ import UniformTypeIdentifiers
     var error: String?
     @ObservationIgnored private(set) var library: ProjectLibrary?
     @ObservationIgnored var editorID: UUID?
-    @ObservationIgnored var beforeLeaving: ((@escaping () -> Void) -> Void)?
+    @ObservationIgnored var beforeLeaving: ((WebProject?) -> Bool)?
 
-    func proceed(_ action: @escaping () -> Void) {
-        if let beforeLeaving { beforeLeaving(action) } else { action() }
+    func proceed(_ action: () -> Void) {
+        if beforeLeaving?(nil) != false { action() }
+    }
+
+    func confirmDeletion(_ project: WebProject, selected: Bool) -> Bool {
+        if selected, let beforeLeaving { return beforeLeaving(project) }
+        return EditorPrompt.ask([], deleting: project) == .discard
     }
 
     func start() {

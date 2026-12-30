@@ -47,7 +47,7 @@ struct ProjectFileSheet: View {
     @State private var initiallyRevealed: String?
     @State private var filterProduct = false
     @State private var indexedItems: [ProjectTreeItem] = []
-    @State private var afterDiscard: (() -> Void)?
+    @State private var askingToLeave = false
     #endif
     @Environment(\.dismiss) private var dismiss
     @State private var project: ProjectFile?
@@ -174,13 +174,44 @@ struct ProjectFileSheet: View {
 
     #if os(macOS) && canImport(ShakerMCP)
     #if canImport(ShakerProjectLibrary)
-    private func leaveEditor(_ action: @escaping () -> Void) {
-        guard !compiling, !running, !discard else { return }
-        if unsavedCount == 0 {
-            action()
-        } else {
-            afterDiscard = action
-            discard = true
+    private func leaveEditor(_ action: () -> Void) {
+        if canNavigate(nil) { action() }
+    }
+
+    private func canNavigate(_ deleting: WebProject?) -> Bool {
+        !compiling && !running && confirmLeaving(deleting)
+    }
+
+    private func confirmLeaving(_ deleting: WebProject?) -> Bool {
+        guard !askingToLeave else { return false }
+        guard unsavedCount > 0 || deleting != nil else { return true }
+        askingToLeave = true
+        defer { askingToLeave = false }
+        let changes = EditorChanges(file: project, draft: draft, package: package)
+        let answer = EditorPrompt.ask(changes.names, deleting: deleting)
+        guard answer != .cancel, embedded?.shelf.editorID == editorOwner else { return false }
+        do {
+            // A save can succeed for one file and fail for the next.
+            // Only advance the active file's baseline if it was saved.
+            let original = project?.original
+            defer {
+                if project?.original != original {
+                    draft.endTyping()
+                    editID = UUID()
+                    status = ""
+                    saveError = nil
+                    copyError = nil
+                    conflict = false
+                }
+            }
+            return try changes.resolve(answer, file: &project, draft: draft, package: &package)
+        } catch {
+            if case EditorChanges.Failure.cannotSave(let name, _) = error,
+               name == (package == nil ? project?.file.lastPathComponent : selectedPath) {
+                saveError = String(describing: error)
+            }
+            EditorPrompt.failed(error)
+            return false
         }
     }
 
@@ -305,14 +336,7 @@ struct ProjectFileSheet: View {
                     .help(savedProjectID == nil ? "Close this project" : "Back to project history")
                 }
             }
-            .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) {
-                    let pending = afterDiscard
-                    afterDiscard = nil
-                    pending?()
-                }
-                Button("Keep Editing", role: .cancel) { afterDiscard = nil }
-            }
+            .background { EditorWindowClose { confirmLeaving(nil) }.frame(width: 0, height: 0) }
             .task(id: outlinePaths) {
                 let paths = outlinePaths
                 let nodes = await Task.detached(priority: .userInitiated) { ProjectTreeItem.tree(paths: paths) }.value
@@ -320,7 +344,7 @@ struct ProjectFileSheet: View {
             }
             .onAppear {
                 host.shelf.editorID = editorOwner
-                host.shelf.beforeLeaving = leaveEditor
+                host.shelf.beforeLeaving = canNavigate
             }
             .onDisappear {
                 if host.shelf.editorID == editorOwner {

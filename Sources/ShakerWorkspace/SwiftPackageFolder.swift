@@ -10,7 +10,7 @@ public struct SwiftPackageFolder: Sendable {
     public let repository: URL?
     public let summary: PackageSummary?
     public static let unsupportedManifest = "Shaker can’t read this manifest’s declarations. You can still browse and edit the files."
-    private var drafts: [String: ProjectFile] = [:]
+    private(set) var drafts: [String: ProjectFile] = [:]
     private var missing: Set<String> = []
 
     /// Keep removed files out of the disk index while their edits remain recoverable.

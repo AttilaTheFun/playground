@@ -66,6 +66,7 @@ public struct ShakerRoot: View {
     #endif
     #if os(macOS) && canImport(ShakerProjectLibrary)
     @State private var shelf = MacShelf()
+    @State private var requestedProject: (name: String, template: WebTemplate)?
     @AppStorage("dev.isomer.shaker.selectedItem") private var lastItem: String?
     #endif
     @State private var showNewProject = false
@@ -185,18 +186,32 @@ public struct ShakerRoot: View {
             )) { Button("OK") { shelf.error = nil } } message: {
                 Text(shelf.error ?? "")
             }
-            .confirmationDialog("Delete Project?", isPresented: Binding(
-                get: { deleting != nil }, set: { if !$0 { deleting = nil } }
-            ), titleVisibility: .visible, presenting: deleting) { project in
-                Button("Delete", role: .destructive) { delete(project: project.id) }
-                Button("Cancel", role: .cancel) {}
-            } message: { project in
-                Text("“\(project.name)”, its code and its chat are deleted. This can't be undone.")
-            }
+    }
+
+    // An agent can edit the current draft while the picker is open. Ask
+    // about the latest changes after dismissal, before creating anything.
+    private func finishNewProject() {
+        guard let requestedProject else { return }
+        self.requestedProject = nil
+        shelf.proceed {
+            show(store.create(named: requestedProject.name, template: requestedProject.template).id)
+        }
     }
     #else
     private var navigation: some View { ordinaryNavigation }
     #endif
+
+    private var newProjectSheet: some View {
+        NewProjectSheet(templates: WebTemplate.all.map { ProjectTemplateChoice(id: $0.id, name: $0.name, subtitle: $0.subtitle, isBlank: $0.asset == nil) }) { name, choice in
+            if let template = WebTemplate.all.first(where: { $0.id == choice.id }) {
+                #if os(macOS) && canImport(ShakerProjectLibrary)
+                requestedProject = (name, template)
+                #else
+                selection = store.create(named: name, template: template).id
+                #endif
+            }
+        }
+    }
 
     private var workspace: some View {
         navigation
@@ -206,18 +221,11 @@ public struct ShakerRoot: View {
                              select: { selection = $0 })
         }
         #endif
-        .sheet(isPresented: $showNewProject) {
-            NewProjectSheet(templates: WebTemplate.all.map { ProjectTemplateChoice(id: $0.id, name: $0.name, subtitle: $0.subtitle, isBlank: $0.asset == nil) }) { name, choice in
-                if let template = WebTemplate.all.first(where: { $0.id == choice.id }) {
-                    let project = store.create(named: name, template: template)
-                    #if os(macOS) && canImport(ShakerProjectLibrary)
-                    show(project.id)
-                    #else
-                    selection = project.id
-                    #endif
-                }
-            }
-        }
+        #if os(macOS) && canImport(ShakerProjectLibrary)
+        .sheet(isPresented: $showNewProject, onDismiss: finishNewProject) { newProjectSheet }
+        #else
+        .sheet(isPresented: $showNewProject) { newProjectSheet }
+        #endif
         .platformCommand("nextRenderer", nextRenderer ?? "")
         .platformCommand("projectRenderer", projectRenderer, on: .wasm)
         #if os(WASI)
@@ -250,11 +258,7 @@ public struct ShakerRoot: View {
         .onChange(of: sizeClass) { _ in openFirstPageIfWide() }
         // File › New Project (⌘N).
         .onChange(of: actions.newProjectRequests) { _ in
-            #if os(macOS) && canImport(ShakerProjectLibrary)
-            if hasProjects { shelf.proceed { showNewProject = true } }
-            #else
             if hasProjects { showNewProject = true }
-            #endif
         }
         #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
         .onChange(of: showNewProject) { showing in actions.creatingProject = showing }
@@ -406,9 +410,9 @@ public struct ShakerRoot: View {
             savedProjectID = id
             showProjectFile = true
         }, forget: { project in
-            if project.id == selection {
-                shelf.proceed { deleting = project }
-            } else { deleting = project }
+            if shelf.confirmDeletion(project, selected: project.id == selection) {
+                delete(project: project.id)
+            }
         })
         .searchable(text: $search, placement: .sidebar, prompt: "Projects and files")
         .navigationTitle("Shaker")
