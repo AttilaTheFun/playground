@@ -11,7 +11,7 @@ import SwiftUI
     let items: [ProjectTreeItem]
     let selected: String?
     let revealed: String?
-    let dirty: Bool
+    let dirtyFile: String?
     let choose: (String) -> Void
     let refresh: () -> Void
 }
@@ -41,7 +41,7 @@ private struct MacSourceRow: View {
                     if open.folder.missingDrafts.contains(item.path) {
                         Spacer()
                         Image(systemName: "exclamationmark.triangle").accessibilityLabel("Missing")
-                    } else if open.folder.hasDraft(item.path) || (open.selected == item.path && open.dirty) {
+                    } else if open.folder.hasDraft(item.path) || open.dirtyFile == item.path {
                         Spacer()
                         Image(systemName: "circle.fill").font(.caption2).accessibilityLabel("Unsaved")
                     }

@@ -5,6 +5,22 @@ import SwiftUI
 #if os(macOS) && canImport(ShakerProjectLibrary)
 import ShakerProjectLibrary
 
+/// The running app owns focus while playing. Keep View commands available
+/// for the whole editor window, and out of Settings and other windows.
+struct ProjectPaneActions {
+    let sourceVisible, inspectorVisible: Bool
+    let toggleSource, toggleInspector: @MainActor () -> Void
+}
+
+private struct ProjectPaneKey: FocusedValueKey { typealias Value = ProjectPaneActions }
+
+extension FocusedValues {
+    var projectPanes: ProjectPaneActions? {
+        get { self[ProjectPaneKey.self] }
+        set { self[ProjectPaneKey.self] = newValue }
+    }
+}
+
 @MainActor struct EmbeddedProject {
     let shelf: MacShelf
     let tag: String
@@ -176,7 +192,7 @@ struct ProjectFileSheet: View {
     private func outline(_ folder: SwiftPackageFolder) -> MacPackageOutline {
         MacPackageOutline(folder: folder, items: indexedItems,
                           selected: sourceVisible && project != nil ? selectedPath : nil,
-                          revealed: initiallyRevealed, dirty: dirty,
+                          revealed: initiallyRevealed, dirtyFile: dirty ? selectedPath : nil,
                           choose: { name in
             sourceVisible = true
             choose(name)
@@ -205,7 +221,7 @@ struct ProjectFileSheet: View {
     }
 
     // NavigationSplitView owns the standard sidebar button. The two
-    // optional panes have separate visibility and never own the game.
+    // optional panes can be hidden without replacing the running preview.
     private func editorLayout(_ host: EmbeddedProject) -> some View {
         VStack(spacing: 0) {
             NavigationSplitView(columnVisibility: $columns) {
@@ -233,7 +249,7 @@ struct ProjectFileSheet: View {
                     }
                     .frame(height: space.size.height)
                 }
-                .navigationSplitViewColumnWidth(min: 540, ideal: 940)
+                .navigationSplitViewColumnWidth(min: inspecting && sourceVisible ? 760 : 540, ideal: 940)
             }
             .navigationSplitViewStyle(.balanced)
             if let file = project {
@@ -247,6 +263,9 @@ struct ProjectFileSheet: View {
 
     @ViewBuilder private func inWindow(_ host: EmbeddedProject) -> some View {
         editorLayout(host)
+            .focusedSceneValue(\.projectPanes, ProjectPaneActions(
+                sourceVisible: sourceVisible, inspectorVisible: inspecting,
+                toggleSource: { sourceVisible.toggle() }, toggleInspector: { inspecting.toggle() }))
             .navigationTitle(package?.summary?.name ?? initialFolder?.lastPathComponent ??
                              store.projects.first { $0.id == savedProjectID }?.name ?? "Shaker")
             .toolbar {
@@ -274,13 +293,11 @@ struct ProjectFileSheet: View {
                     }
                     .accessibilityIdentifier("toggle-source")
                     .help(sourceVisible ? "Hide Source" : "Show Source")
-                    .keyboardShortcut(.return, modifiers: [.command, .option])
                     Button {
                         inspecting.toggle()
                     } label: { Label(inspecting ? "Hide Inspector" : "Show Inspector", systemImage: "sidebar.right") }
                     .accessibilityIdentifier("show-inspector")
                     .help(inspecting ? "Hide Inspector" : "Show Inspector")
-                    .keyboardShortcut("i", modifiers: [.command, .option])
                     Button {
                         leaveEditor(host.close)
                     } label: { Label(savedProjectID == nil ? "Close Project" : "Back to Project", systemImage: "xmark") }
