@@ -130,6 +130,7 @@ extension Session {
     @ViewBuilder func editSwift(_ text: Binding<String>, file: String) -> some View {
         if let editor = sourceEditor {
             editor(text, file)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             TextEditor(text: text).font(.system(size: 13, design: .monospaced))
         }

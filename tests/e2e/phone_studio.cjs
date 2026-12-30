@@ -79,6 +79,7 @@ async function main() {
     const editor = page.locator("textarea:visible").first();
     const original = await editor.inputValue();
     assert(original.startsWith("import Foundation"));
+    assert((await editor.boundingBox()).height > 480, "Draft editor collapsed on the phone");
     const changed = original + "\n// alternate living room";
     await editor.fill(changed);
     await item("Unsaved").waitFor();
@@ -88,6 +89,11 @@ async function main() {
     assert(!(await preview.innerText()).includes("alternate living room"));
     await tap("Files (6)");
     await tap("Sources/ShakerExamples/LivingRoom.swift");
+    // A host can preserve the editing mode for each file.
+    if (await editor.isVisible()) {
+      assert.equal(await editor.inputValue(), changed);
+      await tap("Preview");
+    }
     await item("Draft preview").waitFor();
     assert((await preview.innerText()).includes("alternate living room"));
     await tap("Show Source");

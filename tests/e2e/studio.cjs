@@ -65,6 +65,7 @@ async function check() {
     const reference = page.locator("textarea:visible").first();
     const initialSource = await reference.inputValue();
     assert(initialSource.includes("public enum Countertop"));
+    assert((await reference.boundingBox()).height > 100, "Draft editor collapsed on desktop");
     const revised = "// Keep this draft across scene undo\n" + initialSource;
     await reference.fill(revised);
     await item("Unsaved").waitFor();
