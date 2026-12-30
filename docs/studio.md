@@ -39,7 +39,9 @@ bin="$(bazel info bazel-bin)"
 
 Use **Scene Actions → Swift Source** on Apple devices, or **Swift** on the web. Choose **Files** to browse and filter the Swift files by their project-relative paths. The list includes drafts and marks each unsaved file. Returning to its saved text clears the mark. A scene without Swift says so. Try **Living room** and open `Sources/ShakerExamples/LivingRoom.swift`, then look for `Sources/Furniture/Chair.swift`. These previews show the original example code. Inspector changes live in the scene document.
 
-The browser uses Isomer Storybook’s Swift highlighter for previews and Shaker’s code editor for editable files. Browsing a file does not build it. Reference files and drafts travel with a project export, so review them before sharing. A website presentation omits both.
+Choose **Edit Draft** on a reference file to try changes in Shaker’s code editor. **Preview** shows your draft with Isomer Storybook’s Swift highlighting. Use **Show Source** and **Show Draft** to compare it with the original. Switch files freely. **Save** keeps the drafts in your local project. Reference edits leave the rendered scene unchanged. Files with a supported live compiler keep their own Build button.
+
+Browsing a file does not build it. Reference files and drafts travel with a project export, so review them before sharing. A website presentation omits both.
 
 ## Profile function
 
@@ -53,7 +55,7 @@ public func radiusV1(_ t: Float, _ base: Float, _ neck: Float, _ bulge: Float) -
 }
 ```
 
-Change 4 to 8 and choose Build. The default scene's midpoint radius grows from 0.1295 m to 0.1945 m. A subsequent syntax error leaves that shape and the inspector operational. Unbuilt drafts are temporary. See [documents and generation handling](documents.md).
+Change 4 to 8 and choose Build. The default scene's midpoint radius grows from 0.1295 m to 0.1945 m. A subsequent syntax error leaves that shape and the inspector operational. Save to keep the unbuilt draft alongside the working scene. See [documents and generation handling](documents.md).
 
 ## Material and system modifiers
 

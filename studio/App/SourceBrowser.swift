@@ -97,11 +97,33 @@ extension Session {
     }
 
     var unsavedSwiftFiles: Set<String> {
-        var unsaved = Set<String>()
-        if hasProfile && source != savedRadius { unsaved.insert("Radius.swift") }
-        if hasProfile && finishSource != savedFinish { unsaved.insert("Finish.swift") }
-        if hasScript && sceneBuffer != savedScript { unsaved.insert("Scene.swift") }
+        var unsaved = fileDrafts.unsaved
+        if !source.utf8.elementsEqual(savedRadius.utf8) { unsaved.insert("Radius.swift") }
+        if !finishSource.utf8.elementsEqual(savedFinish.utf8) { unsaved.insert("Finish.swift") }
+        if !sceneBuffer.utf8.elementsEqual(savedScript.utf8) { unsaved.insert("Scene.swift") }
         return unsaved
+    }
+
+    /// The dedicated editors and preview-only hosts use the same working
+    /// text. Ignore trailing editor events after replacing the project.
+    func draftBinding(_ path: String) -> Binding<String> {
+        let project = fileDrafts.id
+        return Binding(get: {
+            switch path {
+            case "Radius.swift": return self.source
+            case "Finish.swift": return self.finishSource
+            case "Scene.swift": return self.sceneBuffer
+            default: return self.fileDrafts.text(for: path, in: self.editor.document) ?? ""
+            }
+        }, set: { text in
+            guard self.fileDrafts.id == project else { return }
+            switch path {
+            case "Radius.swift": self.source = text
+            case "Finish.swift": self.finishSource = text
+            case "Scene.swift": self.sceneBuffer = text
+            default: self.fileDrafts.edit(text, at: path, in: self.editor.document)
+            }
+        })
     }
 
     @ViewBuilder func editSwift(_ text: Binding<String>, file: String) -> some View {
@@ -120,32 +142,52 @@ struct ProjectSources: View {
             files: session.swiftFiles, preferred: session.hasScript ? "Scene.swift" : "Radius.swift",
             unsaved: session.unsavedSwiftFiles
         ) { path in
-            if session.hasScript && path == "Scene.swift" {
+            if session.hasScript && session.canCompileScene && path == "Scene.swift" {
                 ScriptPanel(session: session)
-            } else if session.hasProfile && (path == "Radius.swift" || path == "Finish.swift") {
+            } else if session.hasProfile && session.hasCompiler && (path == "Radius.swift" || path == "Finish.swift") {
                 CodePanel(session: session, finish: path == "Finish.swift")
             } else {
-                SourceVersions(source: session.editor.document.sources[path], draft: session.editor.document.drafts?[path])
+                SourceVersions(session: session, path: path, text: session.draftBinding(path))
             }
-        }
+        }.id(session.fileDrafts.id)
     }
 }
 
 private struct SourceVersions: View {
-    let source: String?
-    let draft: String?
+    let session: Session
+    let path: String
+    @Binding var text: String
     @State private var original = false
+    @State private var editing = false
+
+    private var source: String? { session.editor.document.sources[path] }
+    private var hasDraft: Bool {
+        guard let source else { return true }
+        return !source.utf8.elementsEqual(text.utf8)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(original || draft == nil ? "Source preview" : "Draft preview").font(.caption)
-                Spacer()
-                if draft != nil && source != nil {
-                    Button(original ? "Show Draft" : "Show Source") { original.toggle() }
+            if editing {
+                HStack {
+                    Text("Saved with the project. Editing this draft leaves the scene unchanged.").font(.caption)
+                    Spacer()
+                    Button("Preview") { editing = false }
                 }
+                session.editSwift($text, file: path)
+            } else {
+                HStack {
+                    Text(original || !hasDraft ? "Source preview" : "Draft preview").font(.caption)
+                    Spacer()
+                    if hasDraft && source != nil {
+                        Button(original ? "Show Draft" : "Show Source") { original.toggle() }
+                    }
+                    if !original {
+                        Button("Edit Draft") { editing = true }
+                    }
+                }
+                SwiftListing(source: original ? source ?? "" : text)
             }
-            SwiftListing(source: original ? source ?? "" : draft ?? source ?? "")
         }
     }
 }
