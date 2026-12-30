@@ -65,9 +65,8 @@ struct BrowserFlight {
             try pause()
             try tap("Title screen")
             try wait("Continue")
-            try tap("Flights")
-            try wait("Watch flight")
             try size(844, 468)
+            try tap("Flights")
             try tap("Watch flight")
             try wait("Take over")
             for text in ["FROST", "TIDE", "EMBER", "CHIME", "Jump to swing around Eclipse", "Glide home", "Dawn returns"] {
@@ -245,6 +244,26 @@ struct BrowserFlight {
         try page.send("Emulation.setDeviceMetricsOverride", [
             "width": width, "height": height, "deviceScaleFactor": 1, "mobile": true,
         ])
+        // CDP acknowledges the override before the old portrait surface
+        // has necessarily been laid out again. Observe the actual canvas
+        // before asking for the center of a button in the new orientation.
+        if try page.evaluate("!!document.querySelector('canvas')") as? Bool == true {
+            let ready = try page.evaluate("""
+                (async () => {
+                    let stable = 0;
+                    for (let i=0; i<100; i++) {
+                        await new Promise(requestAnimationFrame);
+                        const r = document.querySelector('canvas')?.getBoundingClientRect();
+                        if (innerWidth == \(width) && innerHeight == \(height) &&
+                            r && r.width > r.height && r.width >= innerWidth * 0.9) {
+                            if (++stable == 3) return true;
+                        } else stable = 0;
+                    }
+                    return false;
+                })()
+                """)
+            guard ready as? Bool == true else { throw Failure("The game did not resize to landscape") }
+        }
     }
 
     private func text() throws -> [String] {
