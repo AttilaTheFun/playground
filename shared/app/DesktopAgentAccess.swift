@@ -57,7 +57,7 @@ final class DesktopAgentAccess {
                 }
             } catch { /* A cancelled listener is already disconnected below. */ }
             guard let self, self.generation == id else { return }
-            self.disconnect()
+            self.stop()
             self.message = "Local MCP stopped. Try enabling it again."
         }
     }
@@ -66,7 +66,7 @@ final class DesktopAgentAccess {
         guard id == generation, enabled else { return }
         do { bridge = try DesktopBridge(port: port, token: token) }
         catch {
-            disconnect()
+            stop()
             message = "Couldn’t enable local MCP. Check whether another copy of Shaker is running."
             return
         }
@@ -100,6 +100,10 @@ final class DesktopAgentAccess {
         fileName = nil
     }
 
+    func isAttached(_ id: UUID) -> Bool {
+        enabled && attachment == id
+    }
+
     var hasDesktopClient: Bool { bridge?.hasClient == true }
 
     func copyToken() {
@@ -108,7 +112,9 @@ final class DesktopAgentAccess {
         message = "Token copied. Keep it private."
     }
 
-    func disconnect() {
+    // An interrupted listener or a second launch that couldn't acquire the
+    // bridge must leave the user's choice (and the other process) alone.
+    private func stop() {
         restored = true
         generation = UUID()
         endpoint?.disconnect()
@@ -123,6 +129,10 @@ final class DesktopAgentAccess {
         message = ""
         enabled = false
         allowsPreview = false
+    }
+
+    func disconnect() {
+        stop()
         UserDefaults.standard.removeObject(forKey: Self.preference)
         #if os(Linux)
         if !UserDefaults.standard.synchronize() {

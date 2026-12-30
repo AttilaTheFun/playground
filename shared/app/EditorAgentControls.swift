@@ -11,6 +11,7 @@ final class LiveEditorAgent {
     private(set) var document = UUID()
     @ObservationIgnored private var attachment: UUID?
     @ObservationIgnored private var owner: UUID?
+    @ObservationIgnored private var focusedFile: URL?
 
     // Re-enter this exact app before SwiftUI starts. Never launch a worker
     // from the user's project or a path supplied by an agent.
@@ -55,10 +56,14 @@ final class LiveEditorAgent {
     func focus(_ id: UUID, file: URL, draft: Binding<SourceDraft>, isSource: Bool) {
         let access = DesktopAgentAccess.shared
         guard access.enabled else { return }
+        // Repeated view appearances must not invalidate an agent's in-flight
+        // revision. A file switch or a new grant always gets a fresh attachment.
+        if owner == id, focusedFile == file, let attachment, access.isAttached(attachment) { return }
         if access.allowsPreview && isSource { prepare(file: file, draft: draft) }
         let editor = EditorConnection(file: file, read: { draft.wrappedValue }, write: { draft.wrappedValue = $0 })
         attachment = access.attach(editor, file: file, screen: isSource ? screen : nil)
         owner = id
+        focusedFile = file
     }
 
     func blur(_ id: UUID) {
@@ -66,6 +71,7 @@ final class LiveEditorAgent {
         if let attachment { DesktopAgentAccess.shared.detach(attachment) }
         attachment = nil
         owner = nil
+        focusedFile = nil
     }
 
     func stop() {

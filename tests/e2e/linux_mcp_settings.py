@@ -58,6 +58,14 @@ def exercise(home, ui, child):
         old = open_file()
         if old["source"] != swift.read_text():
             raise AssertionError("Settings did not authorize the selected document")
+        # A second app contending for the same bridge must not replace the
+        # running editor or clear the preference read by the next launch.
+        with linux_editor.process([executable], env=env, cwd=home) as duplicate:
+            ready(duplicate)
+            reply = client.rpc("tools/call", {"name": "inspect"})
+            if reply.get("isError") or json.loads(reply["content"][0]["text"]) != old:
+                raise AssertionError("A competing launch changed the active document")
+        print("Competing launch left the original connection and revision intact")
         child.terminate()
         child.wait(timeout=5)
         client.expect_revoked()
