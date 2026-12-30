@@ -182,6 +182,14 @@ public struct ShakerRoot: View {
         .onChange(of: actions.newProjectRequests) { _ in
             if hasProjects { showNewProject = true }
         }
+        #if os(macOS) && canImport(ShakerWorkspace)
+        .onChange(of: actions.openPackageRequests) { _ in
+            if hasProjects && !showProjectFile {
+                initialFolder = nil
+                showProjectFile = true
+            }
+        }
+        #endif
         .onChange(of: selection) { value in
             updateProjectCommands(value)
             #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)

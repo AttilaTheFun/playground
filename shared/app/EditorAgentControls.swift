@@ -160,10 +160,23 @@ struct EditorAgentControls: View {
         if !agent.diagnostic.isEmpty {
             Text(verbatim: agent.diagnostic).font(.footnote).lineLimit(2)
         }
+        #if os(Linux)
+        if agent.current != nil {
+            EditorPreview(agent: agent, revision: draft.revision).frame(height: 154)
+        }
+        #endif
+    }
+}
+
+struct EditorPreview: View {
+    let agent: LiveEditorAgent
+    let revision: String
+
+    var body: some View {
         if let active = agent.current {
             let frame = active.screen
             VStack(spacing: 4) {
-                Text(verbatim: (active.revision == draft.revision ? "FTLS" : "Previous build")
+                Text(verbatim: (active.revision == revision ? "FTLS" : "Previous build")
                      + " · " + (frame.title ?? frame.screen)).font(.headline)
                 ScrollView {
                     VStack(spacing: 6) {
@@ -177,8 +190,61 @@ struct EditorAgentControls: View {
                         }
                     }.frame(maxWidth: .infinity)
                 }
-            }.frame(height: 154)
+            }
+            #if os(macOS)
+            .buttonStyle(.borderedProminent)
+            #endif
+        } else {
+            #if os(macOS)
+            ContentUnavailableView("No Preview", systemImage: "play.rectangle",
+                description: Text("Select a SwiftUI screen and choose FTLS Preview."))
+            #endif
         }
     }
 }
+
+#if os(macOS)
+struct EditorInspector: View {
+    let agent: LiveEditorAgent
+
+    private func display(_ value: ScreenValue) -> String {
+        switch value {
+        case .integer(let number): return String(number)
+        case .boolean(let flag): return String(flag)
+        }
+    }
+
+    var body: some View {
+        if let frame = agent.current?.screen {
+            Form {
+                Section("Screen") {
+                    Text(verbatim: frame.screen)
+                    LabeledContent("Wasm", value: ByteCountFormatter.string(fromByteCount: Int64(frame.wasmBytes), countStyle: .file))
+                }
+                if !frame.state.isEmpty {
+                    Section("State") {
+                        ForEach(frame.state.keys.sorted(), id: \.self) { key in
+                            if let value = frame.state[key] {
+                                LabeledContent { Text(verbatim: display(value)) } label: { Text(verbatim: key) }
+                            }
+                        }
+                    }
+                }
+                Section("Text") {
+                    ForEach(Array(frame.labels.indices), id: \.self) { index in
+                        Text(verbatim: frame.labels[index])
+                    }
+                }
+                Section("Buttons") {
+                    ForEach(frame.buttons, id: \.id) { button in
+                        Label { Text(verbatim: button.label) } icon: { Image(systemName: "hand.tap") }
+                    }
+                }
+            }.formStyle(.grouped)
+        } else {
+            ContentUnavailableView("No Screen", systemImage: "sidebar.right")
+        }
+    }
+}
+#endif
 #endif

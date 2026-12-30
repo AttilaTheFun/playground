@@ -2,7 +2,7 @@
 
 1. On macOS 15 or later, open the Shaker disk image, drag Shaker to
    Applications and open it. You can start without an account or Xcode.
-2. Click the folder in Shaker’s sidebar toolbar. Under **New Swift App**,
+2. Choose **File → New or Open Swift Package** (⌘O). Under **New Swift App**,
    name your app and choose a location. Shaker creates a folder containing
    a Swift package. Tap **Tap me** twice in the preview.
 3. Choose **Connect Agent** → **Allow Editing & Preview**. In a trusted MCP

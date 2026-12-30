@@ -18,6 +18,10 @@ struct ProjectFileSheet: View {
     @State private var project: ProjectFile?
     @State private var package: SwiftPackageFolder?
     @State private var selectedPath = ""
+    #if os(macOS) && canImport(ShakerMCP)
+    @State private var visibility: NavigationSplitViewVisibility = .all
+    @State private var inspecting = false
+    #endif
     @State private var editID = UUID()
     @State private var filter = ""
     @State private var product = ""
@@ -61,7 +65,189 @@ struct ProjectFileSheet: View {
         unsavedCount > 1 ? "Discard edits to \(unsavedCount) files?" : "Discard your edits?"
     }
 
-    var body: some View {
+    @ViewBuilder private func editor(_ file: ProjectFile) -> some View {
+        if !status.isEmpty { Text(status).font(.footnote) }
+        if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
+        if dirty && (conflict || saveError != nil) {
+            Button("Keep My Edits as a Local Project") { keepCopy() }
+            if let copyError { Text(copyError).font(.footnote) }
+        }
+        #if !os(macOS)
+        connection(file)
+        #endif
+        CodeEditorView(text: Binding(get: { text }, set: { draft.type($0) }),
+                       fileName: file.file.lastPathComponent)
+            .id(file.file.path)
+            .disabled(compiling)
+        HStack {
+            if compiling {
+                ProgressView()
+                Text("Building…")
+            } else {
+                Text(dirty ? "Unsaved edits" : "Saved")
+                    .font(.footnote)
+                Spacer()
+                #if canImport(ShakerSourceLinks)
+                if file.isPlayerSource && SourceLinkSheet.player != nil {
+                    Button(package == nil ? "Share" : "Share File") { showingLink = true }
+                        .disabled(dirty || conflict)
+                        .accessibilityIdentifier("share-project-file")
+                }
+                #endif
+                if package == nil && file.isPlayerSource {
+                    Button("Run") { run() }
+                        .accessibilityIdentifier("run-project-file")
+                }
+                Button("Save") { save() }
+                    .disabled(!dirty || conflict)
+                    .accessibilityIdentifier("save-project-file")
+            }
+        }
+    }
+
+    @ViewBuilder private func connection(_ file: ProjectFile) -> some View {
+        #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+        EditorAgentControls(agent: agent, draft: $draft, file: file.file,
+                            available: !compiling && !conflict && !text.utf8.contains(0),
+                            isSource: file.isPlayerSource)
+        #endif
+    }
+
+    #if os(macOS) && canImport(ShakerMCP)
+    private var desktopEditor: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button("Close") {
+                    if unsavedCount > 0 { discard = true } else { disconnectAgent(); dismiss() }
+                }
+                .disabled(compiling)
+                .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
+                    Button("Discard Changes", role: .destructive) { disconnectAgent(); dismiss() }
+                    Button("Keep Editing", role: .cancel) {}
+                }
+                Spacer()
+                Text(verbatim: package?.summary?.name ?? package?.root.lastPathComponent ?? project?.file.lastPathComponent ?? "")
+                    .font(.headline).lineLimit(1)
+                Spacer()
+                Button {
+                    visibility = visibility == .detailOnly ? .all : .detailOnly
+                } label: { Label("Toggle Source", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    .help("Toggle Source")
+                Button { inspecting.toggle() } label: {
+                    Label("Inspector", systemImage: "sidebar.right")
+                }.help("Inspector")
+            }
+            .labelStyle(.iconOnly)
+            .padding(10)
+            Divider()
+            if let file = project {
+                VStack(alignment: .leading, spacing: 6) {
+                    connection(file).id(file.file)
+                }
+                .padding(10)
+                Divider()
+            }
+            NavigationSplitView(columnVisibility: $visibility) {
+                if let folder = package {
+                    desktopFiles(folder)
+                } else if let file = project {
+                    List {
+                        Label(file.file.lastPathComponent, systemImage: "swift")
+                    }
+                }
+            } content: {
+                if let file = project {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: package == nil ? file.file.path : selectedPath)
+                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                        editor(file)
+                    }
+                    .padding(10)
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 460)
+                } else {
+                    ContentUnavailableView("Select a Swift file", systemImage: "doc.text")
+                }
+            } detail: {
+                EditorPreview(agent: agent, revision: draft.revision)
+                    .frame(minWidth: 210, maxWidth: .infinity, maxHeight: .infinity)
+                    .padding()
+            }
+            .navigationSplitViewStyle(.balanced)
+            .inspector(isPresented: $inspecting) {
+                EditorInspector(agent: agent)
+                    .inspectorColumnWidth(min: 170, ideal: 210, max: 300)
+            }
+        }
+        .frame(minWidth: 850, idealWidth: 1060, minHeight: 540, idealHeight: 660)
+    }
+
+    private func desktopFiles(_ folder: SwiftPackageFolder) -> some View {
+        let missing = folder.missingDrafts
+        let paths = (missing.sorted() + (productFiles ?? folder.paths)).filter {
+            filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
+        }
+        return VStack(alignment: .leading) {
+            if let summary = folder.summary {
+                productPicker(summary, folder: folder).labelsHidden()
+            } else {
+                Text(SwiftPackageFolder.unsupportedManifest).font(.caption)
+            }
+            HStack {
+                TextField("Filter Swift files", text: $filter)
+                Button {
+                    if project != nil { returnToFiles() }
+                    if project == nil { open(folder.root) }
+                } label: { Label("Refresh Files", systemImage: "arrow.clockwise") }
+                    .labelStyle(.iconOnly).disabled(indexing || compiling)
+                    .help("Reindex files and disconnect the agent")
+            }
+            if let repository { Label("Git · " + repository, systemImage: "folder").font(.caption) }
+            if project == nil && !status.isEmpty { Text(status).font(.footnote) }
+            if indexing { ProgressView() }
+            List(selection: Binding<String?>(get: { project == nil ? nil : selectedPath }, set: { path in
+                if let path { choose(path) }
+            })) {
+                ForEach(paths, id: \.self) { name in
+                    let components = name.split(separator: "/")
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(verbatim: String(components.last ?? "")).lineLimit(1)
+                            if components.count > 1 {
+                                Text(verbatim: components.dropLast().joined(separator: "/"))
+                                    .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
+                            }
+                        }
+                        Spacer()
+                        if missing.contains(name) {
+                            Image(systemName: "exclamationmark.triangle").accessibilityLabel("Missing")
+                        } else if folder.hasDraft(name) || (selectedPath == name && dirty) {
+                            Image(systemName: "circle.fill").font(.caption2).accessibilityLabel("Unsaved")
+                        }
+                    }
+                    .tag(name)
+                    .help(name)
+                }
+            }.listStyle(.sidebar)
+        }
+        .padding(8)
+        .navigationSplitViewColumnWidth(min: 170, ideal: 215, max: 340)
+    }
+    #endif
+
+    private func productPicker(_ summary: PackageSummary, folder: SwiftPackageFolder) -> some View {
+        Picker("Product", selection: Binding(get: { product }, set: { showProduct($0, in: folder) })) {
+            Text("All files").tag("")
+            ForEach(summary.executables, id: \.self) { name in
+                Text(verbatim: name).tag(name)
+            }
+            ForEach(summary.libraries.keys.sorted(), id: \.self) { name in
+                Text(verbatim: name + " (library)").tag(name)
+            }
+        }
+        .accessibilityIdentifier("package-product")
+    }
+
+    private var compactEditor: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
                 if let file = project {
@@ -77,45 +263,7 @@ struct ProjectFileSheet: View {
                     } else {
                         Text(file.file.path).font(.caption).lineLimit(2)
                     }
-                    if !status.isEmpty { Text(status).font(.footnote) }
-                    if let saveError, dirty && !conflict { Text(saveError).font(.footnote) }
-                    if dirty && (conflict || saveError != nil) {
-                        Button("Keep My Edits as a Local Project") { keepCopy() }
-                        if let copyError { Text(copyError).font(.footnote) }
-                    }
-                    #if canImport(ShakerMCP) && (os(macOS) || os(Linux))
-                    EditorAgentControls(agent: agent, draft: $draft, file: file.file,
-                                        available: !compiling && !conflict && !text.utf8.contains(0),
-                                        isSource: file.isPlayerSource)
-                    #endif
-                    CodeEditorView(text: Binding(get: { text }, set: { draft.type($0) }),
-                                   fileName: file.file.lastPathComponent)
-                        .id(file.file.path)
-                        .disabled(compiling)
-                    HStack {
-                        if compiling {
-                            ProgressView()
-                            Text("Building…")
-                        } else {
-                            Text(dirty ? "Unsaved edits" : "Saved")
-                                .font(.footnote)
-                            Spacer()
-                            #if canImport(ShakerSourceLinks)
-                            if file.isPlayerSource && SourceLinkSheet.player != nil {
-                                Button(package == nil ? "Share" : "Share File") { showingLink = true }
-                                    .disabled(dirty || conflict)
-                                    .accessibilityIdentifier("share-project-file")
-                            }
-                            #endif
-                            if package == nil && file.isPlayerSource {
-                                Button("Run") { run() }
-                                    .accessibilityIdentifier("run-project-file")
-                            }
-                            Button("Save") { save() }
-                                .disabled(!dirty || conflict)
-                                .accessibilityIdentifier("save-project-file")
-                        }
-                    }
+                    editor(file)
                 } else if indexing {
                     ProgressView()
                     Text("Reading package files…")
@@ -143,6 +291,22 @@ struct ProjectFileSheet: View {
                 Button("Keep Editing", role: .cancel) {}
             }
         }
+    }
+
+    @ViewBuilder private var content: some View {
+        #if os(macOS) && canImport(ShakerMCP)
+        if package != nil || project != nil {
+            desktopEditor
+        } else {
+            compactEditor
+        }
+        #else
+        compactEditor
+        #endif
+    }
+
+    var body: some View {
+        content
         .windowSheetFrame(minWidth: 720, minHeight: 560)
         .interactiveDismissDisabled(unsavedCount > 0 || compiling)
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
@@ -305,16 +469,7 @@ struct ProjectFileSheet: View {
                     Text(verbatim: summary.name).font(.headline)
                     Spacer()
                     if !summary.executables.isEmpty || !summary.libraries.isEmpty {
-                        Picker("Product", selection: Binding(get: { product }, set: { showProduct($0, in: folder) })) {
-                            Text("All files").tag("")
-                            ForEach(summary.executables, id: \.self) { name in
-                                Text(verbatim: name).tag(name)
-                            }
-                            ForEach(summary.libraries.keys.sorted(), id: \.self) { name in
-                                Text(verbatim: name + " (library)").tag(name)
-                            }
-                        }
-                        .accessibilityIdentifier("package-product")
+                        productPicker(summary, folder: folder)
                     }
                 }
             } else {
@@ -335,15 +490,7 @@ struct ProjectFileSheet: View {
             List {
                 ForEach(matches, id: \.self) { name in
                     Button {
-                        do {
-                            guard !indexing, project == nil, let file = try package?.beginEditing(name) else { return }
-                            selectedPath = name
-                            edit(file)
-                            if missing.contains(name) {
-                                conflict = true
-                                status = "This file is no longer in the package. Keep a local copy to recover your edits."
-                            }
-                        } catch { status = String(describing: error) }
+                        choose(name)
                     } label: {
                         HStack {
                             Text(verbatim: name).font(.system(size: 13, design: .monospaced))
@@ -356,6 +503,28 @@ struct ProjectFileSheet: View {
                 }
             }
         }
+    }
+
+    private func choose(_ name: String) {
+        guard !indexing, !compiling, var folder = package,
+              project == nil || name != selectedPath else { return }
+        do {
+            // Only move ownership after both operations succeed. A missing or
+            // replaced target must leave the visible draft and its agent intact.
+            if var previous = project {
+                previous.draft = Data(text.utf8)
+                try folder.storeDraft(previous, at: selectedPath)
+            }
+            let missing = folder.missingDrafts.contains(name)
+            let file = try folder.beginEditing(name)
+            package = folder
+            selectedPath = name
+            edit(file)
+            if missing {
+                conflict = true
+                status = "This file is no longer in the package. Keep a local copy to recover your edits."
+            }
+        } catch { status = String(describing: error) }
     }
 
     private func disconnectAgent() {

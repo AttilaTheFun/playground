@@ -60,7 +60,7 @@ struct CodeTextView {
     /// Shows `text` when the binding changed from outside (a load, a revert).
     fileprivate func show(_ text: String, in view: some EditableCode, coordinator: Coordinator) {
         coordinator.parent = self
-        guard view.code != text else { return }
+        guard !view.code.utf8.elementsEqual(text.utf8) else { return }
         let selection = view.codeSelection
         view.replaceCode(with: SwiftHighlighter.highlight(text))
         view.codeSelection = NSRange(location: min(selection.location, (text as NSString).length), length: 0)
@@ -107,7 +107,7 @@ struct CodeTextView {
                 let found = await Task.detached(priority: .userInitiated) {
                     ToolchainCompiler.syntaxCheck(source: source, fileName: name).filter { $0.severity == "error" }
                 }.value
-                guard !Task.isCancelled, let self, let view, view.code == source else { return }
+                guard !Task.isCancelled, let self, let view, view.code.utf8.elementsEqual(source.utf8) else { return }
                 self.diagnostics = found
                 self.recolor(view)
                 self.parent.message = found.first.map { "Line \($0.line): \($0.message)" }
