@@ -1,0 +1,77 @@
+import Foundation
+import PlatformServices
+import SwiftUI
+
+@main struct Fixture: App {
+    var body: some Scene { WindowGroup { Score() } }
+}
+
+struct Score: View {
+    let app = "__PROJECT__"
+    let account = "__ACCOUNT__"
+    let signed = __SIGNED__
+    @State private var began = false
+    @State private var status = "Checking"
+
+    func mark(_ value: String?) -> String {
+        guard let value else { return "empty" }
+        return value == "First" || value == "Second" ? value : "other"
+    }
+
+    // A single random test account shared by both projects. Remove First's
+    // item after the return trip and Second's immediately after readback.
+    func login(returning: Bool) async -> String {
+        guard signed else { return "off" }
+        guard let service = PlatformDependencies.keychain else { return "missing-service" }
+        let before = try? await service.get(key: account)
+        let initial = mark(before.map { String(decoding: $0, as: UTF8.self) })
+        if before == nil && !returning {
+            do { try await service.set(value: Array(app.utf8), for: account) }
+            catch {
+                let message = String(describing: error)
+                if let start = message.range(of: "keychain write failed (") {
+                    let code = message[start.upperBound...].prefix { $0 != ")" }
+                    if let number = Int32(code) { return "write:\(number)" }
+                }
+                return "write-error"
+            }
+        }
+        let after = try? await service.get(key: account)
+        let stored = mark(after.map { String(decoding: $0, as: UTF8.self) })
+        if stored == app && (returning || app == "Second") {
+            do { try await service.delete(key: account) }
+            catch { return "delete-error" }
+        }
+        return initial + "/" + stored
+    }
+
+    func check() async {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let file = folder.appendingPathComponent(account)
+        let prefs = UserDefaults.standard
+        let old = try? Data(contentsOf: file)
+        let initial = mark(old.map { String(decoding: $0, as: UTF8.self) })
+        let preference = mark(prefs.string(forKey: account))
+        if old == nil {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(app.utf8).write(to: file)
+            prefs.set(app, forKey: account)
+        }
+        let new = try? Data(contentsOf: file)
+        let stored = mark(new.map { String(decoding: $0, as: UTF8.self) })
+        let saved = mark(prefs.string(forKey: account))
+        let key = await login(returning: old != nil)
+        let result = "\(app) \(initial)/\(stored) \(preference)/\(saved) \(key) end"
+        status = result
+        print(result)
+        try? Data(result.utf8).write(to: folder.appendingPathComponent(account + ".result"))
+    }
+
+    var body: some View {
+        Text(status).padding().onAppear {
+            guard !began else { return }
+            began = true
+            Task { await check() }
+        }
+    }
+}

@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+
+private func scratch() throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    return root
+}
+
+@Test func requireJuiceboxWithNoGrant() throws {
+    try Juicebox.require(macOS: true, marker: true, environment: [:])
+    #expect(throws: Failure.self) { try Juicebox.require(macOS: false, marker: true, environment: [:]) }
+    #expect(throws: Failure.self) { try Juicebox.require(macOS: true, marker: false, environment: [:]) }
+    for name in ["NIMBUS_GRANT", "NIMBUS_KEYS", "ACTIONS_ID_TOKEN_REQUEST_URL",
+                 "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"] {
+        #expect(throws: Failure.self) { try Juicebox.require(macOS: true, marker: true, environment: [name: ""]) }
+    }
+}
+
+@Test func stoppedMeansEveryThread() throws {
+    let proc = try scratch()
+    let files = FileManager.default
+    defer { try? files.removeItem(at: proc) }
+    func verify() throws { try Juicebox.ended(proc: proc.path, patience: 0) }
+    #expect(throws: Failure.self) { try verify() }
+    try files.createDirectory(at: proc.appendingPathComponent("1"), withIntermediateDirectories: false)
+    try files.createSymbolicLink(atPath: proc.path + "/1/exe", withDestinationPath: "/init")
+    let task = proc.appendingPathComponent("77/task/78")
+    try files.createDirectory(at: task, withIntermediateDirectories: true)
+    let exe = task.appendingPathComponent("exe")
+    for program in ["/bin/mldr (deleted)", "/usr/local/bin/darlingserver", "/opt/juicebox/gpu"] {
+        try files.createSymbolicLink(atPath: exe.path, withDestinationPath: program)
+        #expect(throws: Failure.self) { try verify() }
+        try files.removeItem(at: exe)
+    }
+    try verify()
+}
+
+@Test(arguments: Artifact.allCases)
+func assessBothCopies(_ artifact: Artifact) throws {
+    let ok = Result(status: 0, output: "", errors: "")
+    let notarized = Result(status: 0, output: "", errors: "accepted\nsource=Notarized Developer ID\n")
+    let bad = Result(status: 1, output: "", errors: "invalid signature (code or signature have been modified)")
+    let denied = Result(status: 3, output: "", errors: "rejected")
+    let toolError = Result(status: 1, output: "", errors: "service unavailable")
+    func assess(_ results: [Result]) throws {
+        var calls = 0
+        try artifact.assess(original: "fresh", changed: "changed") { executable, args in
+            let i = calls
+            calls += 1
+            #expect(executable == ["/usr/bin/codesign", "/usr/bin/xcrun", "/usr/sbin/spctl", "/usr/bin/codesign", "/usr/sbin/spctl"][i])
+            #expect(args.last == (i > 2 ? "changed" : "fresh"))
+            if i == 1 { #expect(args == ["stapler", "validate", "fresh"]) }
+            else if i == 0 || i == 3 { #expect(args.contains("--deep") == (artifact == .app)) }
+            else { #expect(args.contains("context:primary-signature") == (artifact == .image)) }
+            return results[i]
+        }
+        #expect(calls == 5)
+    }
+    try assess([ok, ok, notarized, bad, denied])
+    for invalid in [
+        [bad, ok, notarized, bad, denied], [ok, bad, notarized, bad, denied],
+        [ok, ok, denied, bad, denied], [ok, ok, ok, bad, denied],
+        [ok, ok, notarized, ok, denied], [ok, ok, notarized, bad, notarized],
+        [ok, ok, notarized, toolError, denied], [ok, ok, notarized, bad, toolError],
+    ] {
+        #expect(throws: Failure.self) { try assess(invalid) }
+    }
+}
+
+@Test func changesOnlyCopiesAndChecksIdentity() throws {
+    let work = try scratch()
+    let files = FileManager.default
+    defer { try? files.removeItem(at: work) }
+    let app = work.appendingPathComponent("fresh.app")
+    let binary = app.appendingPathComponent("Contents/MacOS/shaker")
+    try files.createDirectory(at: binary.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data().write(to: binary)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+    let plist = app.appendingPathComponent("Contents/Info.plist")
+    let info = ["CFBundleIdentifier": "com.LoganShire.Shaker", "CFBundleShortVersionString": "1", "CFBundleExecutable": "shaker"]
+    let bytes = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+    try bytes.write(to: plist)
+    #expect(try Artifact.executable(in: app, version: "1") == binary)
+    #expect(throws: Failure.self) { try Artifact.executable(in: app, version: "2") }
+    let changed = work.appendingPathComponent("changed.app")
+    try files.copyItem(at: app, to: changed)
+    try Artifact.changeApp(changed)
+    #expect(try Data(contentsOf: changed.appendingPathComponent("Contents/Info.plist")) != bytes)
+    #expect(try Data(contentsOf: plist) == bytes)
+    let image = work.appendingPathComponent("changed.dmg")
+    try Data([1, 2, 3]).write(to: image)
+    try Artifact.changeImage(image)
+    #expect(try Data(contentsOf: image) == Data([1, 253, 3]))
+}
+
+@Test func projectIdentity() throws {
+    let work = try scratch()
+    defer { try? FileManager.default.removeItem(at: work) }
+    let projects = Projects(support: work, signed: true)
+    try projects.seed("__PROJECT__ __ACCOUNT__ __SIGNED__")
+    #expect(throws: Failure.self) { try projects.seed("overwrite") }
+    #expect(projects.report(projects.first) != projects.report(projects.second))
+    for p in projects.route {
+        let location = work.appendingPathComponent("shaker/\(p.id)/App.swift")
+        #expect(try String(contentsOf: location, encoding: .utf8) == "\(p.name) \(projects.account) true")
+    }
+    let a = "First empty/First empty/First empty/First end"
+    let b = "Second empty/Second empty/Second empty/Second end"
+    let back = "First First/First First/First First/First end"
+    #expect(try projects.verify([a, b, back]) == nil)
+    for mix in [
+        [a, a, back], [a, b, a], [a, "Second First/First empty/Second empty/Second end", back],
+        [a, "Second empty/Second First/First empty/Second end", back],
+        [a, "Second empty/Second empty/Second First/First end", back],
+        [a, b, "First First/First First/First empty/empty end"],
+    ] {
+        #expect(throws: Failure.self) { try projects.verify(mix) }
+    }
+    let denied = ["First empty/First empty/First write:-25308 end", "Second empty/Second empty/Second write:-25308 end",
+                  "First First/First First/First empty/empty end"]
+    #expect(try projects.verify(denied) == -25308)
+    #expect(throws: Failure.self) { try projects.verify(denied.map { $0.replacingOccurrences(of: "-25308", with: "-34018") }) }
+}
+
+@Test func workerAndStdio() throws {
+    let cold = #"{"screen":{"_0":{"state":{"count":0},"compileMS":1}}}"#
+    let warm = #"{"screen":{"_0":{"state":{"count":0},"compileMS":0}}}"#
+    try StandardIO.preview(Result(status: 0, output: cold + "\n" + warm, errors: ""))
+    #expect(throws: Failure.self) { try StandardIO.preview(Result(status: 0, output: cold + "\n" + cold, errors: "")) }
+    try StandardIO.disabled(Result(status: 0, output: "", errors: "Open Shaker"))
+    #expect(throws: Failure.self) { try StandardIO.disabled(Result(status: 0, output: "{}", errors: "Open Shaker")) }
+    let output = #"""
+        {"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"shaker"}}}
+        {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"inspect","annotations":{"readOnlyHint":true}},{"name":"replace_source","annotations":{"readOnlyHint":false}}]}}
+        {"jsonrpc":"2.0","id":3,"result":{"content":[{"text":"{\"source\":\"guest\"}"}]}}
+        """#
+    let connected = Result(status: 0, output: output, errors: "")
+    try StandardIO.connected(connected, source: "guest")
+    #expect(throws: Failure.self) { try StandardIO.connected(connected, source: "other") }
+}
+
+@Test func requireAccessibility() throws {
+    #expect(try Juicebox.accessible(trusted: true, required: true))
+    #expect(try Juicebox.accessible(trusted: true, required: false))
+    #expect(try !Juicebox.accessible(trusted: false, required: false))
+    #expect(throws: Failure.self) { try Juicebox.accessible(trusted: false, required: true) }
+}
+
+@Test func editorGrantAndRefusalChecks() throws {
+    typealias Call = StandardIO.Call
+    let calls = [Call("run", ["revision": "a"], .unavailable),
+                 Call("replace_source", ["revision": "stale", "source": "x"], .rejected)]
+    let packets = try StandardIO.input(calls).split(separator: 10).map {
+        try #require(JSONSerialization.jsonObject(with: Data($0)) as? StandardIO.Object)
+    }
+    #expect(packets.compactMap { $0["id"] as? Int } == [1, 2, 3, 4, 5])
+    let transcript = #"""
+        {"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"shaker"}}}
+        {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"inspect","annotations":{"readOnlyHint":true}},{"name":"replace_source","annotations":{"readOnlyHint":false}}]}}
+        {"jsonrpc":"2.0","id":3,"result":{"content":[{"text":"{\"source\":\"guest\",\"revision\":\"a\"}"}]}}
+        {"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"Unknown tool or invalid arguments"}}
+        {"jsonrpc":"2.0","id":5,"result":{"isError":true,"content":[{"text":"The draft changed."}]}}
+        """#
+    func check(_ body: String, preview: Bool = false) throws {
+        try StandardIO.connected(Result(status: 0, output: body, errors: ""), source: "guest",
+                                 preview: preview, calls: calls)
+    }
+    try check(transcript)
+    #expect(throws: Failure.self) { try check(transcript, preview: true) }
+    for (before, after) in [
+        ("-32602", "-32601"), (#""id":4"#, #""id":5"#),
+        (#""isError":true"#, #""isError":false"#), (#""readOnlyHint":false"#, #""readOnlyHint":true"#),
+        (#"\"source\":"#, #"\"active\":{},\"source\":"#),
+    ] {
+        #expect(throws: Failure.self) { try check(transcript.replacingOccurrences(of: before, with: after)) }
+    }
+}
