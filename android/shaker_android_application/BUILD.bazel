@@ -115,8 +115,8 @@ isomer_android_app(
     url_scheme = "shaker",
     # A project may fetch over plain HTTP (a dev server on the LAN).
     uses_cleartext_traffic = True,
-    version_code = 67000,
-    version_name = "0.67.0",
+    version_code = 68000,
+    version_name = "0.68.0",
 )
 
 # The host, with the WasmView the run surface embeds (the wasm_view Kotlin
