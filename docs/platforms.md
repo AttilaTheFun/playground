@@ -71,6 +71,14 @@ AppKit, kept to the few lines that touch them:
 | `DesktopHost.swift` | `FoundationNetworking` | corelibs Foundation keeps URLSession there on Linux and Windows |
 | `DesktopHost.swift`, `ShakerWasmLoader.swift` | the loader's `.exe` and the Windows or Linux WasmKit app | Windows paths, and each system's own host |
 
+## ShakerWorld
+
+[ShakerWorld](world.md) runs simulations, recordings, animation and audio
+without a display. `Viewport.swift` adds cameras when SwiftUI and Metal are
+available. On WASI, Isomer supplies the Metal surface. On Apple platforms
+`AppleViewport.swift` also requires MetalKit and embeds an `MTKView` through
+`NSViewRepresentable` on macOS or `UIViewRepresentable` on iOS.
+
 ## Headless CLI
 
 The Bazel CLI includes the FTLS and WasmKit libraries. In

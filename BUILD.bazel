@@ -33,6 +33,29 @@ swift_test(
 )
 
 swift_library(
+    name = "ShakerWorld",
+    srcs = glob(["Sources/ShakerWorld/*.swift"]),
+    features = ["swift.enable_v6"],
+    module_name = "ShakerWorld",
+    visibility = ["//visibility:public"],
+    deps = select({
+        "@platforms//os:wasi": [
+            "@isomer//:isomer",
+            "@isomer//:swift_ui",
+            "@isomer//metal/metal",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
+swift_test(
+    name = "ShakerWorldTests",
+    srcs = glob(["tests/ShakerWorldTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerWorld"],
+)
+
+swift_library(
     name = "ShakerGeometry",
     srcs = glob(["Sources/ShakerGeometry/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
