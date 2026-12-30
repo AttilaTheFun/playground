@@ -132,11 +132,17 @@ final class WebProjectStore {
     }
     #endif
 
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    private(set) var backup: URL?
+    #endif
     private(set) var migrationFailed = false
 
     init() {
         #if os(macOS) || os(Linux) || os(Windows)
         do {
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            backup = try ProjectBackup.prepare(in: ShakerFiles.root.deletingLastPathComponent())
+            #endif
             try ProjectMigration.copyIfNeeded(in: ShakerFiles.root.deletingLastPathComponent())
         } catch {
             migrationFailed = true

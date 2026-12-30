@@ -2,6 +2,57 @@ import Foundation
 import XCTest
 
 final class MigrationTests: XCTestCase {
+    #if os(macOS) || os(Linux)
+    func testOriginalLibraryAndStudioAreKeptExactlyOnce() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let entries = ["shaker/projects.json", "shaker/First/App.swift", "shaker/Second/transcript", "Shaker Studio/Scene.shaker"]
+        for entry in entries + ["shaker/runs/temporary", "playground/old"] {
+            let file = root.appendingPathComponent(entry)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(entry.utf8).write(to: file)
+        }
+        let backup = try XCTUnwrap(ProjectBackup.prepare(in: root))
+        try Data("changed".utf8).write(to: root.appendingPathComponent(entries[1]))
+        XCTAssertEqual(try ProjectBackup.prepare(in: root), backup)
+        for entry in entries {
+            XCTAssertEqual(try Data(contentsOf: backup.appendingPathComponent(entry)), Data(entry.utf8))
+        }
+        XCTAssertFalse(fm.fileExists(atPath: backup.appendingPathComponent("shaker/runs").path))
+        XCTAssertFalse(fm.fileExists(atPath: backup.appendingPathComponent("playground").path))
+    }
+
+    func testEmptyInstallAndIncompleteBackup() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        XCTAssertNil(try ProjectBackup.prepare(in: root))
+        try fm.createDirectory(at: root.appendingPathComponent("shaker"), withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: root.appendingPathComponent("shaker/projects.json"))
+        XCTAssertNil(try ProjectBackup.prepare(in: root))
+        let file = root.appendingPathComponent("Shaker Backups/Before 0.73.0/.complete")
+        try Data("incomplete".utf8).write(to: file)
+        XCTAssertThrowsError(try ProjectBackup.prepare(in: root))
+        XCTAssertEqual(try Data(contentsOf: file), Data("incomplete".utf8))
+    }
+
+    func testRefuseRedirectedLibraryAndRetry() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let old = root.appendingPathComponent("playground")
+        let live = root.appendingPathComponent("shaker")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: old.appendingPathComponent("projects.json"))
+        try fm.createSymbolicLink(at: live, withDestinationURL: old)
+        XCTAssertThrowsError(try ProjectBackup.prepare(in: root))
+        try fm.removeItem(at: live)
+        let copy = try XCTUnwrap(ProjectBackup.prepare(in: root))
+        XCTAssertEqual(try Data(contentsOf: copy.appendingPathComponent("playground/projects.json")), Data("old".utf8))
+    }
+    #endif
+
     func testMissingIndexDoesNotCreateALibrary() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
