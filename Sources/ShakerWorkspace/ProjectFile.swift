@@ -149,6 +149,11 @@ public struct ProjectFile: Sendable {
         guard fstat(fd, &held) == 0, held.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else {
             throw ProjectError.unsafeFile
         }
+        // An atomic rename can otherwise replace a read-only file in a
+        // writable directory, even though the file itself is protected.
+        guard held.st_mode & 0o222 != 0, FileManager.default.isWritableFile(atPath: file.path) else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             throw errno == EWOULDBLOCK ? ProjectError.busy : ProjectError.lockUnavailable
         }
