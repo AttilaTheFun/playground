@@ -25,6 +25,9 @@ import ShakerScene
         func viewerMode() -> String
         func presentation() async throws -> String
         func playerArchive() async throws -> String
+        func snowActive(value: Bool) -> Bool
+        func snowEvents() -> String
+        func snowSound(samples: String, rate: Double) -> Bool
         func tapSound() -> Bool
         func supportsMetal() -> Bool
         func unsaved(value: Bool) -> Bool

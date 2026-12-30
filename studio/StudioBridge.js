@@ -55,7 +55,74 @@ export async function createStudioService(enabled, scenes = null) {
         if (data.size > limit) throw Error("File too large");
         return data;
     }
+    let snowInput, snowEvents = [];
+    function snowActive(value) {
+        snowInput?.abort();
+        snowInput = null;
+        snowEvents = [];
+        if (!value || viewer) return false;
+        snowInput = new AbortController();
+        const {signal} = snowInput;
+        // Scope gesture handling to the game. Source listings keep their ordinary
+        // scrolling and text selection, as does the surrounding Shaker window.
+        const style = document.createElement("style");
+        style.textContent = `[data-testid="snowshift-game"], [data-testid="snowshift-game"] * {
+            touch-action: none !important;
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -webkit-touch-callout: none;
+        }`;
+        document.head.appendChild(style);
+        signal.addEventListener("abort", () => style.remove(), {once: true});
+        const keys = new Set(["KeyA", "KeyD", "KeyW", "KeyS", "KeyP", "KeyR",
+            "KeyJ", "KeyK", "KeyL", "Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+        const interrupt = () => { snowEvents = ["pause"]; };
+        const key = event => {
+            if (!keys.has(event.code) || event.isComposing) return;
+            if (event.type === "keydown" && (event.metaKey || event.altKey || event.ctrlKey)) return;
+            if (event.target.closest?.("input,textarea,[contenteditable=true]")) return;
+            event.preventDefault();
+            if (event.repeat) return;
+            if (snowEvents.length >= 128) return interrupt();
+            snowEvents.push((event.type === "keydown" ? "+" : "-") + event.code);
+        };
+        function resume() {
+            try {
+                audio ??= new AudioContext();
+                if (audio.state === "suspended") audio.resume().catch(() => {});
+            } catch { /* Audio is optional. */ }
+        }
+        window.addEventListener("keydown", key, {signal});
+        window.addEventListener("keyup", key, {signal});
+        window.addEventListener("pointerdown", resume, {signal});
+        window.addEventListener("keydown", resume, {signal});
+        window.addEventListener("pointercancel", event => {
+            if (event.target.closest?.('[data-testid="snowshift-game"]')) interrupt();
+        }, {signal});
+        window.addEventListener("blur", interrupt, {signal});
+        document.addEventListener("visibilitychange", interrupt, {signal});
+        return true;
+    }
     const service = {
+        snowActive,
+        snowEvents() { const events = snowEvents.join(" "); snowEvents = []; return events; },
+        snowSound(samples, rate) {
+            if (!snowInput || audio?.state !== "running") return false;
+            try {
+                const pcm = atob(samples);
+                const buffer = audio.createBuffer(1, pcm.length / 2, rate);
+                const out = buffer.getChannelData(0);
+                for (let i = 0; i < out.length; i++) {
+                    const word = pcm.charCodeAt(2*i) | (pcm.charCodeAt(2*i+1) << 8);
+                    out[i] = (word << 16 >> 16) / 32768;
+                }
+                const source = audio.createBufferSource();
+                source.buffer = buffer;
+                source.connect(audio.destination);
+                source.start();
+                return true;
+            } catch { return false; }
+        },
         viewerMode() { return viewer ? mode : ""; },
         async presentation() {
             if (mode === "published") return (await load("./scene.json", 64 * 1024 * 1024)).text();

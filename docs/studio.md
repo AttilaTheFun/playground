@@ -35,6 +35,16 @@ bin="$(bazel info bazel-bin)"
 ```
 
 
+## Play Snowshift
+
+Choose **Open Scene → Snowshift** on Mac, iPhone or iPad, or **Open → Play Snowshift** in a WebGPU browser. Studio saves pending edits as a local version first. Choose **Drop in** to ride the 1.62 km Afterglow course with Astra.
+
+Steer with your left thumb, push up to boost and pull down to brake. Tap **Jump** with your other thumb and slide to **Spin**, **Grab** or **Backflip**. Land upright to bank the points. Aim for 15,000 points for gold.
+
+On a keyboard, use A and D to carve, W and S to boost and brake, Space to jump and J, K or L for tricks. P pauses and R restarts.
+
+Choose **Pause → Swift** to read the game’s Swift files, including `Moves/Backflip.swift`. The built-in demo uses compiled moves. Return to Snowshift and choose **Resume** to continue, or **Done** to return to the same Studio scene. Leaving the demo ends the run.
+
 ## Browse Swift files
 
 Use **Scene Actions → Swift Source** on Apple devices, or **Swift** on the web. Choose **Files** to browse and filter the Swift files by their project-relative paths. The list includes drafts and marks each unsaved file. Returning to its saved text clears the mark. A scene without Swift says so. Try **Living room** and open `Sources/ShakerExamples/LivingRoom.swift`, then look for `Sources/Furniture/Chair.swift`. These previews show the original example code. Inspector changes live in the scene document.

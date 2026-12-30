@@ -320,3 +320,31 @@ filegroup(
     ],
     visibility = ["//studio:__pkg__"],
 )
+
+filegroup(
+    name = "snowshift_sources",
+    srcs = [
+        "Examples/Snowshift/Astra.swift",
+        "Examples/Snowshift/Controller.swift",
+        "Examples/Snowshift/Effects.swift",
+        "Examples/Snowshift/Mountain.swift",
+        "Examples/Snowshift/Moves/Backflip.swift",
+        "Examples/Snowshift/Renderer.swift",
+        "Examples/Snowshift/Ride.swift",
+        "Examples/Snowshift/SnowRun.swift",
+        "Examples/Snowshift/SnowshiftView.swift",
+        "Examples/Snowshift/TouchPad.swift",
+    ],
+    visibility = ["//studio:__pkg__"],
+)
+
+swift_test(
+    name = "SnowshiftTests",
+    srcs = [
+        "Examples/Snowshift/Moves/Backflip.swift",
+        "Examples/Snowshift/Ride.swift",
+        "Examples/Snowshift/TouchPad.swift",
+        "tests/SnowshiftTests/RideTests.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+)

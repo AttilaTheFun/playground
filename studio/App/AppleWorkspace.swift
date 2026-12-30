@@ -307,6 +307,12 @@ struct AppleWorkspace: View {
         switch item {
         case .open:
             List {
+                Section("Play") {
+                    Button("Snowshift", systemImage: "figure.snowboarding") {
+                        session.showSnowshift()
+                        if session.showingSnowshift { panel = nil }
+                    }
+                }
                 Section("Scenes") {
                     ForEach(ScenePreset.allCases, id: \.self) { preset in
                         if preset != .swift || session.canCompileScene {

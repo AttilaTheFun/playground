@@ -210,6 +210,14 @@ struct Versions: View {
                 }
             }
             Ink.separator.frame(height: 1)
+            if session.usesHardware {
+                Action("Play Snowshift", prominent: true) {
+                    session.showSnowshift()
+                    if session.showingSnowshift { shown = false }
+                }
+            } else {
+                Text("Snowshift requires WebGPU.").font(.caption).foregroundColor(Ink.muted)
+            }
             Header("Saved versions")
             if session.versions.isEmpty {
                 Text("Use Save to keep a copy on this device.").font(.system(size: 13))
