@@ -1,4 +1,4 @@
-#if canImport(SwiftUI) && canImport(Metal)
+#if canImport(SwiftUI) && canImport(Metal) && ((os(WASI) && canImport(Isomer)) || (!os(WASI) && canImport(MetalKit)))
 import SwiftUI
 import Metal
 #if os(WASI)
@@ -16,6 +16,8 @@ public typealias ViewportFrame = MetalViewFrame
     static func draw(_ frame: ViewportFrame, in world: World<Self>, through lens: Lens, using display: Display)
 }
 
+/// Attach a camera to an existing world or create a world owned by this view.
+/// maximumDisplayScale caps the browser surface. Apple uses the native scale.
 @MainActor public struct Viewport<Root: ProjectedEntity>: View {
     private let attached: World<Root>?
     @State private var owned: World<Root>?

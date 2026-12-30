@@ -1,4 +1,4 @@
-#if !os(WASI) && canImport(SwiftUI) && canImport(MetalKit)
+#if !os(WASI) && canImport(SwiftUI) && canImport(Metal) && canImport(MetalKit)
 import MetalKit
 import SwiftUI
 
