@@ -37,7 +37,7 @@ swift_binary(
 
 genrule(
     name = "example_sources",
-    srcs = ["//:studio_example_sources"],
+    srcs = ["//:studio_example_sources", "//:snowshift_sources"],
     outs = ["ExampleSources.swift"],
     cmd = "$(location :source_catalog) $@ $(SRCS)",
     tools = [":source_catalog"],
@@ -46,7 +46,11 @@ genrule(
 swift_library(
     name = "Workspace",
     visibility = ["//visibility:public"],
-    srcs = glob(["App/*.swift"]) + [":example_sources", "@isomer//shared/swift_highlighter:srcs"],
+    srcs = glob(["App/*.swift"]) + [
+        ":example_sources",
+        "//:snowshift_sources",
+        "@isomer//shared/swift_highlighter:srcs",
+    ],
     module_name = "ShakerStudio",
     copts = ["-parse-as-library"],
     features = ["swift.enable_v6"],

@@ -247,7 +247,9 @@ public struct StudioRoot: View {
     @State private var error = ""
     public var body: some View {
         Group {
-            if let session {
+            if let session, session.showingSnowshift {
+                SnowshiftView { session.showingSnowshift = false }
+            } else if let session {
                 #if os(WASI)
                 if session.inPlayer {
                     Player(session: session)

@@ -118,6 +118,16 @@ final class Session {
     var expanded: Set<String> = []
     var elapsed: Float = 0
     var playing = false
+    var showingSnowshift = false
+
+    func showSnowshift() {
+        attempt {
+            try saveIfNeeded()
+            cancelBuild()
+            playing = false
+            showingSnowshift = true
+        }
+    }
     var frame: Frame
     var invalidated: UInt64 = 1
     var triangleCount: Int { frame.triangleCount }
