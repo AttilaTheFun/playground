@@ -115,11 +115,33 @@ module.exports = async function files(open,game,counter) {
     await sharing.close();
     console.log("Share cancellation, project switch, live edit and late clipboard completion passed");
 
-    // The optional extra frame is empty until Run. Reverting, returning
-    // to Play, or opening a different file must discard it.
+    // Keep one empty frame throughout an edit, including Undo to the
+    // original source. Detaching it can erase Safari's Redo history.
     const edit = await open("");
+    async function hideAndReturn() {
+        // Simulate a persisted page transition. Headless tabs can all
+        // remain visible even when another page is brought to the front.
+        await edit.evaluate(()=>{
+            for (const hidden of [true,false]) {
+                Object.defineProperties(document,{
+                    hidden:{configurable:true,value:hidden},
+                    visibilityState:{configurable:true,value:hidden?"hidden":"visible"}
+                });
+                document.dispatchEvent(new Event("visibilitychange"));
+                window.dispatchEvent(new PageTransitionEvent(hidden?"pagehide":"pageshow",{persisted:true}));
+            }
+            delete document.hidden;
+            delete document.visibilityState;
+        });
+    }
     await edit.evaluate(async ()=>{
         const {Player}=await import("./runtime.js");
+        const timer=window.setTimeout;
+        window.idleTimers=0;
+        window.setTimeout=(fn,ms,...args)=>{
+            if (ms===30000) window.idleTimers++;
+            return timer(fn,ms,...args);
+        };
         const prepare=Player.prototype.prepareEdit;
         window.preparations=0;
         Player.prototype.prepareEdit=function() {
@@ -137,29 +159,49 @@ module.exports = async function files(open,game,counter) {
     await edit.tap("#remix");
     assert.equal(await edit.evaluate(()=>window.preparations),1);
     assert.equal(await frames.count(),3);
+    await edit.evaluate(()=>window.firstSpare=document.querySelectorAll("iframe")[2]);
     await edit.tap("#remix");
     assert.equal(await edit.evaluate(()=>window.preparations),1);
+    assert.equal(await frames.count(),3);
+    assert(await edit.evaluate(()=>window.firstSpare.isConnected));
     await edit.tap("#close");
+    await hideAndReturn();
     assert.equal(await frames.count(),2);
+    assert(await edit.evaluate(()=>!window.firstSpare.isConnected));
     assert.deepEqual(await edit.evaluate(()=>window.editMessages),[]);
     await edit.tap("#remix");
     assert.equal(await edit.evaluate(()=>window.preparations),2);
+    await edit.evaluate(()=>window.editSpare=document.querySelectorAll("iframe")[2]);
+    await edit.keyboard.type("x");
+    assert.equal(await edit.inputValue("#code"),"x"+game);
+    await hideAndReturn();
+    await edit.keyboard.press("Control+z");
+    assert.equal(await edit.inputValue("#code"),game);
+    assert.equal(await frames.count(),3);
+    assert(await edit.evaluate(()=>window.editSpare.isConnected));
+    await edit.keyboard.press("Control+Shift+z");
+    assert.equal(await edit.inputValue("#code"),"x"+game);
     await edit.fill("#code",game+"\n// first");
     await edit.fill("#code",game+"\n// second");
     assert.equal(await edit.evaluate(()=>window.preparations),2);
     assert.equal(await frames.count(),3);
     assert.deepEqual(await edit.evaluate(()=>window.editMessages),[]);
     await edit.fill("#code",game);
-    assert.equal(await frames.count(),2);
+    assert.equal(await frames.count(),3);
     await edit.fill("#code",game+"\n// next");
-    assert.equal(await frames.count(),2);
+    assert.equal(await frames.count(),3);
+    assert(await edit.evaluate(()=>window.editSpare.isConnected));
+    assert.equal(await edit.evaluate(()=>window.idleTimers),0);
     assert.equal(await edit.evaluate(()=>window.preparations),2);
     await edit.tap("#close");
     assert.equal(await frames.count(),2);
+    assert(await edit.evaluate(()=>!window.editSpare.isConnected));
     await edit.tap("#remix");
     await edit.fill("#code",game+"\n// edit");
     await edit.evaluate(()=>window.spare=document.querySelectorAll("iframe")[2]);
     await run(edit);
+    await hideAndReturn();
+    assert.equal(await frames.count(),2);
     assert(await edit.evaluate(()=>window.spare.isConnected));
     await edit.tap("#remix");
     await edit.fill("#code",counter);
@@ -178,6 +220,7 @@ module.exports = async function files(open,game,counter) {
     await edit.setInputFiles("#file",{name:"New.swift",mimeType:"text/plain",buffer:Buffer.from(game)});
     await edit.getByText("Review and run",{exact:true}).waitFor();
     await edit.waitForFunction(()=>window.editMessages.length>0);
+    await hideAndReturn();
     assert.equal(await frames.count(),3);
     assert(await edit.evaluate(()=>!window.oldSpare.isConnected));
     assert.deepEqual(await edit.evaluate(()=>window.editMessages),[["bytes"]]);
@@ -186,7 +229,7 @@ module.exports = async function files(open,game,counter) {
     assert(await edit.evaluate(()=>window.reviewFrame.isConnected));
     assert.equal(await edit.evaluate(()=>window.editMessages.filter(m=>m.includes("bytes")).length),1);
     await edit.close();
-    console.log("Empty edit worker, reuse, cancellation, type change and file change passed");
+    console.log("One empty frame across Undo, Redo and visibility changes, released or reused on exit");
 
     // Hold the verified digest in flight during review. Closing or
     // replacing a selection must drop the old frame. An immediate Run

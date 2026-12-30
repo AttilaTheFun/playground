@@ -331,9 +331,9 @@ el("remix").onclick = () => {
 code.oninput = () => {
     shareGeneration++;
     trackEdits();
-    const changed = code.value !== runningSource;
-    el("share").disabled = !!pendingFile || changed;
-    if (!changed) player.cancelEdit();
+    // Undo can restore the running source. Keep its Redo history intact
+    // by leaving the empty frame in place until Run, close or file switch.
+    el("share").disabled = !!pendingFile || code.value !== runningSource;
     error("");
 };
 async function build(reset=false) {

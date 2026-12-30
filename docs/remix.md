@@ -298,9 +298,11 @@ The compiler worker can start while the browser downloads FTLS. Only
 after verifying its digest does the player transfer the buffer to that
 worker. When you edit a running project, the player can start a fresh
 preview worker for the next Run. It receives no project code or state
-until Run. Reverting the edit, closing the editor, choosing another file
-or leaving it idle for 30 seconds discards that worker. Switching between
-game and SwiftUI code requires a different worker.
+until Run. Keep at most one empty preview frame for the editing session,
+including while the page is hidden. Removing it on a timer or when Undo
+restores the original text can erase Safari's Undo or Redo history. Run
+uses the prepared frame if the project type matches and discards it
+otherwise. Closing the editor or choosing another file also discards it.
 
 When a preview is working and you open another Swift file, Shaker can
 prepare a fresh compiler while you review it. Only the verified FTLS

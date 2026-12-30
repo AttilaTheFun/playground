@@ -238,14 +238,14 @@ export class Player {
     #active;
     #program;
     #spare;
-    #idle;
     #generation = 0;
     #snapshot;
     #state = Array(8).fill(0);
     #pending = false;
 
     // Prepare only trusted worker code. No Swift, Wasm or state is sent
-    // before Run, and no worker ever hosts two revisions.
+    // before Run, and no worker ever hosts two revisions. Keep this one
+    // empty frame for the edit. Detaching it can clear Safari's Undo stack.
     prepareEdit() {
         if (!this.#active || this.#active.closed) return;
         if (!this.#spare) {
@@ -254,12 +254,9 @@ export class Player {
                 if (this.#spare === spare) this.cancelEdit();
             });
         }
-        clearTimeout(this.#idle);
-        this.#idle = setTimeout(() => this.cancelEdit(),30000);
     }
 
     cancelEdit() {
-        clearTimeout(this.#idle);
         this.#spare?.close();
         this.#spare = undefined;
     }
