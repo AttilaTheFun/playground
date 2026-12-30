@@ -6,6 +6,8 @@ import Foundation
 struct StagePages: ParsableCommand {
     @Option var output: String
     @Option var reactor: String
+    @Option var retainedPin: String
+    @Option var retainedReactor: String
     @Option var ftlsLicense: String
     @Option var manifest: String
     @Argument var sources: [String]
@@ -28,14 +30,18 @@ struct StagePages: ParsableCommand {
             }
             try data.write(to: play.appendingPathComponent(name), options: .withoutOverwriting)
         }
-        let pin = try JSONDecoder().decode(PlayerInventory.Pin.self, from: Data(contentsOf: play.appendingPathComponent("ftls.json")))
-        let digest = pin.reactorSHA256
-        guard digest.count == 64, digest.allSatisfy({ "0123456789abcdef".contains($0) }) else {
-            throw ValidationError("Invalid FTLS digest")
+        func stage(_ binary: String, pin: URL) throws {
+            let digest = try JSONDecoder().decode(PlayerInventory.Pin.self, from: Data(contentsOf: pin)).reactorSHA256
+            guard digest.count == 64, digest.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+                throw ValidationError("Invalid FTLS digest")
+            }
+            let folder = root.appendingPathComponent("runtime/ftls/" + digest)
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(contentsOf: URL(fileURLWithPath: binary))
+                .write(to: folder.appendingPathComponent("ftls.wasm"), options: .withoutOverwriting)
         }
-        let folder = root.appendingPathComponent("runtime/ftls/" + digest)
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(contentsOf: URL(fileURLWithPath: reactor)).write(to: folder.appendingPathComponent("ftls.wasm"))
+        try stage(reactor, pin: play.appendingPathComponent("ftls.json"))
+        try stage(retainedReactor, pin: URL(fileURLWithPath: retainedPin))
 
         try PlayerInventory.check(root, folders: [""], manifest: manifest)
     }
