@@ -367,3 +367,35 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     #expect(throws: (any Error).self) { try LinkPlayer(invalid) }
   }
 }
+
+@Test func sourceLinksRequireHostOptIn() async throws {
+  let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".swift")
+  try Data("import SwiftUI\n".utf8).write(to: file)
+  defer { try? FileManager.default.removeItem(at: file) }
+  for enabled in [false, true] {
+    let session = try AgentSession(
+      url: file, executable: shakerBinary, games: true,
+      linkPlayer: enabled ? try LinkPlayer("https://example.org/play/") : nil)
+    _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+    let list = try await request(session, "tools/list")
+    let tools = try #require((list["result"] as? Object)?["tools"] as? [Object])
+    #expect(tools.contains { $0["name"] as? String == "source_link" } == enabled)
+    let inspected = try fields(await tool(session, "inspect"))
+    let revision = try #require(inspected["revision"] as? String)
+    let override = try await request(session, "tools/call", [
+      "name": "source_link", "arguments": ["revision": revision, "url": "https://other.invalid/"],
+    ])
+    #expect(override["error"] != nil)
+    let response = try await request(session, "tools/call", [
+      "name": "source_link", "arguments": ["revision": revision],
+    ])
+    if enabled {
+      let result = try #require(response["result"] as? Object)
+      #expect(result["isError"] as? Bool == true)
+      let message = try #require(try content(result)["text"] as? String)
+      #expect(message.contains("SwiftUI source links are not yet supported"))
+    } else {
+      #expect(response["error"] != nil)
+    }
+  }
+}
