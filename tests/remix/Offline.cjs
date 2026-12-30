@@ -37,6 +37,7 @@ module.exports=async function offline(browser,origin,original,counter) {
         assert(await page.isHidden("#send"));
         assert.equal(await page.inputValue("#link"),"");
         assert(await page.isVisible("#offline"));
+        assert(await page.isHidden("#online"));
     }
     try {
         const source=await browser.newPage();

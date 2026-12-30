@@ -52,13 +52,17 @@
     <textarea readonly hidden id="link" aria-label="Playable link"></textarea>
     <details id="site">
         <summary>Export website or offline copy</summary>
-        <p>Open the HTML file directly in your browser or unpack the ZIP on a static web host. Both include your Swift, the player, compiler and licenses.</p>
+        <p>Open the HTML file offline or unpack the ZIP on a static web host. Both include your Swift, the player and licenses.</p>
         <label for="projectName">Project name</label>
         <input id="projectName" maxlength="64" value="Slalom">
         <p id="credit"></p>
-        <p id="siteStatus" role="status"></p>
         <button id="offline">Save Slalom.html</button>
+        <label id="onlineOption" hidden>
+            <input type="checkbox" id="online" autocomplete="off">
+            <span>Smaller ZIP for online use<br>Visitors need internet access to load the compiler from Shaker on GitHub Pages.</span>
+        </label>
         <button id="download">Download Slalom.zip</button>
+        <p id="siteStatus" role="status"></p>
     </details>
 </dialog>
 </body>

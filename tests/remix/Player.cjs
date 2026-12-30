@@ -252,7 +252,8 @@ async function exercise() {
         await gist.click("#close");
         await gist.click("#share");
         await gist.click("#site summary");
-        assert.equal(await gist.locator("#runtime").count(),0);
+        assert(await gist.isVisible("#online"));
+        assert(!await gist.isChecked("#online"));
         await gist.fill("#projectName","../Powder Day");
         assert.equal(await gist.innerText("#download"),"Download Powder-Day.zip");
 
@@ -266,27 +267,47 @@ async function exercise() {
             headers:{"Access-Control-Allow-Origin":"*"}
         });
         const author = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
-        let available = false;
-        await author.route(remote, route => available ? serveCompiler(route) : route.abort());
-        await author.goto(link);
-        await author.waitForSelector("#share:enabled");
-        const hosted = async () => author.evaluate(async () => {
-            const {website} = await import("./site.js");
-            try {
-                const blob = await website(document.querySelector("#code").value, "pages",
-                    {name:"Shared Swift",origin:document.querySelector("#author").textContent});
-                const a = document.createElement("a");
-                a.href = URL.createObjectURL(blob);
-                a.download = "Shared-Swift.zip";
-                a.click();
-            } catch (e) { return e.message; }
+        let attempts = 0, downloads = 0;
+        author.on("download",()=>downloads++);
+        await author.route(remote, route => {
+            const headers = route.request().headers();
+            assert(!headers.cookie && !headers.authorization && !headers.referer);
+            attempts++;
+            if (attempts===1) return route.abort();
+            if (attempts===2) return route.fulfill({body:"wrong compiler",contentType:"application/wasm",
+                headers:{"Access-Control-Allow-Origin":"*"}});
+            return serveCompiler(route);
         });
-        assert.match(await hosted(),/unavailable/);
-        available = true;
+        await author.goto(link);
+        async function review() {
+            await author.tap("#share");
+            await author.tap("#site summary");
+            assert(!await author.isChecked("#online"));
+            await author.tap("#online");
+            assert(await author.isChecked("#online"));
+        }
+        await review();
+        assert.equal(attempts,0);
+        for (let attempt=1;attempt<=2;attempt++) {
+            await author.tap("#download");
+            await author.waitForFunction(()=>document.querySelector("#siteStatus").textContent.includes("unavailable")
+                && !document.querySelector("#download").disabled);
+            const visible = await author.evaluate(() => {
+                const status = document.querySelector("#siteStatus").getBoundingClientRect();
+                const dialog = document.querySelector("#sharing").getBoundingClientRect();
+                return status.top>=dialog.top && status.bottom<=dialog.bottom;
+            });
+            assert(visible);
+            assert.equal(attempts,attempt);
+            assert.equal(downloads,0);
+            assert(await author.isEnabled("#online"));
+        }
+        await author.tap("#cancel");
+        await review();
         for (const mode of ["local","pages"]) {
             const pending = (mode==="local" ? gist : author).waitForEvent("download");
             if (mode==="local") await gist.click("#download");
-            else await hosted();
+            else await author.tap("#download");
             const zip = await pending;
             assert.equal(zip.suggestedFilename(),mode==="local"?"Powder-Day.zip":"Shared-Swift.zip");
             const archive = await zip.path();
@@ -322,6 +343,8 @@ async function exercise() {
             console.log(mode,fs.statSync(archive).size,"bytes, reopened exported game");
             await test.close();
         }
+        assert.equal(downloads,1);
+        assert.equal(attempts,3);
         await author.close();
         await gist.goto(base+"#gist=abcd12345/latest");
         await gist.waitForSelector("#error:visible");

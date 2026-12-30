@@ -208,7 +208,8 @@ browser and a local server. Network and phone timings will differ.
 Open **Share → Export website or offline copy** after a successful run.
 Review the Swift, the displayed credit and the project name. The name
 determines the filename. Both formats include the exact running source,
-project metadata, the player, FTLS and licenses. Credits are plain text
+project metadata, the player and licenses. The HTML and the default ZIP
+include the compiler too. Credits are plain text
 and unverified. Anyone with the file can inspect the Swift.
 
 * **Save .html** creates one self-contained file. Open it directly in
@@ -221,14 +222,16 @@ and unverified. Anyone with the file can inspect the Swift.
   an HTTPS host or serve it on a local loopback address. Opening the
   extracted index.html directly does not load the separate modules.
 
-Tests exercise a smaller hosted format using
+To reduce the ZIP size, select **Smaller ZIP for online use** before
+downloading. Each time you open Share this option starts off. The player
+checks the published compiler before exporting. Visitors need access to
 `https://attilathefun.github.io/shaker/runtime/ftls/<reactorSHA256>/ftls.wasm`.
 Both export and playback verify the compiler bytes against ftls.json.
 If the online player reports a version mismatch, choose **Remix** and **Run**.
 Shaker requests a fresh compiler and checks it again, keeping the Swift in
 the editor. Offline copies cannot fetch a replacement.
-The smaller format is hidden until a matching compiler has been deployed
-with cross-origin reads enabled. The Chromium check uses a local Pages mock
+If the compiler is unavailable, clear the checkbox to include it in the ZIP
+from a player with a working local compiler. The Chromium check uses a local Pages mock
 and `unzip` to reopen each exported game under another path.
 
 A Linux agent can also package a game without a browser. Supply a trusted
