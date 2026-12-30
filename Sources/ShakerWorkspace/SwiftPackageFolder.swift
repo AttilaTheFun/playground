@@ -35,6 +35,14 @@ public struct SwiftPackageFolder: Sendable {
         return next
     }
 
+    /// A product filter may only narrow the existing index. Keep the manifest
+    /// accessible even for a product with no matching files on disk.
+    public func paths(forProduct name: String) -> [String]? {
+        guard let summary, summary.executableTargets[name] != nil || summary.libraries[name] != nil
+        else { return nil }
+        return ["Package.swift"] + summary.sourcePaths(for: name, in: paths)
+    }
+
     public var unsavedCount: Int { drafts.count }
 
     public func hasDraft(_ path: String) -> Bool {

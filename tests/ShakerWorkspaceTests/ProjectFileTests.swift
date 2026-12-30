@@ -447,6 +447,8 @@ private func fixture(_ test: (URL, URL) throws -> Void) throws {
             #expect(summary.sourcePaths(for: "Coach", in: folder.paths) == coach + shared)
             #expect(summary.sourcePaths(for: "Course", in: folder.paths) == shared)
             #expect(summary.sourcePaths(for: "Player", in: folder.paths).isEmpty)
+            #expect(folder.paths(forProduct: "Slalom") == ["Package.swift"] + player + shared)
+            #expect(folder.paths(forProduct: "Player") == nil)
             #expect(!folder.paths.contains("Outside.swift"))
             let data = try JSONEncoder().encode(summary)
             let json = String(decoding: data, as: UTF8.self)

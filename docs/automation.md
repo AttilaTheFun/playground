@@ -84,7 +84,9 @@ library products, and targets at the last scan. For example, a product
 called Play can map to an App target in `executableTargets`. Select Play
 in the app’s product picker to see the manifest, App’s sources and its
 local dependencies. Choose **All files** to see tests and other products.
-Refresh Files reads the saved manifest again.
+Refresh Files reads the saved manifest again. The CLI applies the same
+filter with `shaker project Examples --product Slalom`. An unknown product
+returns an error so an agent cannot silently select the entire package.
 
 See [Slalom](../Examples/Slalom/Package.swift) and
 [Reading Room](../Examples/ReadingRoom/Package.swift) for supported forms.

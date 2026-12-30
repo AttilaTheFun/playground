@@ -229,14 +229,9 @@ struct ProjectFileSheet: View {
     }
 
     private func showProduct(_ name: String, in folder: SwiftPackageFolder) {
-        guard let summary = folder.summary,
-              summary.executableTargets[name] != nil || summary.libraries[name] != nil else {
-            product = ""
-            productFiles = nil
-            return
-        }
-        product = name
-        productFiles = ["Package.swift"] + summary.sourcePaths(for: name, in: folder.paths)
+        let paths = folder.paths(forProduct: name)
+        product = paths == nil ? "" : name
+        productFiles = paths
     }
 
     private func packageBrowser(_ folder: SwiftPackageFolder) -> some View {
