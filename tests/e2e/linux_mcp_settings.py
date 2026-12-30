@@ -85,7 +85,7 @@ def exercise(home, ui, child):
         ui.click(70, 112)
         ui.click(121, 210)
         client.expect_disabled()
-        ui.click(353, 346)  # Allow Editing
+        ui.click(327, 366)  # Allow Editing below the relaunch notice
         time.sleep(.6)
         connect_idle()
         ui.click(165, 112)  # Done

@@ -79,7 +79,7 @@ def exercise(home, ui, child):
         ui.click(462, 300)
         ui.type("z")
         ui.click(800, 215)  # MCP Setup
-        ui.click(427, 282)  # Allow Editing
+        ui.click(427, 298)  # Allow Editing
         endpoint = urllib.parse.urlsplit(copy(612))
         if endpoint.hostname != "127.0.0.1" or endpoint.path != "/mcp" or not endpoint.port:
             raise AssertionError("Expected a loopback MCP endpoint")
@@ -189,7 +189,7 @@ def exercise(home, ui, child):
             raise AssertionError("Credentials left after Disconnect")
         print("Live edits, stale rejection, undo, redo, save and disconnect passed")
         ui.click(800, 215)
-        ui.click(603, 282)  # Allow Editing & Preview
+        ui.click(603, 298)  # Allow Editing & Preview
         endpoint = urllib.parse.urlsplit(copy(612))
         if endpoint.hostname != "127.0.0.1" or endpoint.path != "/mcp" or not endpoint.port:
             raise AssertionError("Expected a new loopback MCP endpoint")
