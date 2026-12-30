@@ -112,7 +112,8 @@ private struct AutosaveFixture {
     var file = try f.open()
     try saves.flush(file: &file, draft: SourceDraft("first"))
     let old = try #require(try f.history(saves).first)
-    for _ in 0..<128 {
+    try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: old.path)
+    for _ in 0..<1_000 {
         try Data().write(to: saves.directory.appendingPathComponent("Original — test — \(UUID().uuidString).swift"))
     }
     let unrelated = saves.directory.appendingPathComponent("MyNotes.swift")
@@ -123,11 +124,15 @@ private struct AutosaveFixture {
     #expect(throws: (any Error).self) { try next.flush(file: &file, draft: draft) }
     #expect(try f.contents() == Data("first".utf8))
     #expect(try Data(contentsOf: old) == f.original)
-    #expect(try f.history(next).count == 130)
+    #expect(try f.history(next).count == 1_002)
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: f.source.path)
     try next.flush(file: &file, draft: draft)
     #expect(try f.contents() == Data("latest".utf8))
-    #expect(try f.history(next).count == 129)
+    #expect(try f.history(next).count == 1_001)
+    // The oldest copy belongs to another open editor. Retire newer copies
+    // from closed sessions in preference to that one.
+    withExtendedLifetime(saves) {}
+    #expect(try Data(contentsOf: old) == f.original)
     #expect(try Data(contentsOf: unrelated) == Data("notes".utf8))
 }
 

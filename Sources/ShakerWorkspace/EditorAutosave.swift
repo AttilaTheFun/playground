@@ -5,23 +5,38 @@ import Foundation
 /// advances only the file's disk baseline, never the editor's Undo history.
 @MainActor public final class EditorAutosave {
     public enum Failure: LocalizedError {
-        case recovery, changed
+        case recovery, capacity, overlap, changed
         public var errorDescription: String? {
             switch self {
             case .recovery: "Couldn’t keep a recovery copy. Check storage and folder permissions."
+            case .capacity:
+                "Open editors need more than 1,000 recovery copies or 128 MiB. Close other editors or save your edits elsewhere before retrying."
+            case .overlap:
+                "This project overlaps the Shaker Backups folder. To keep recovery copies outside your project, open a smaller folder or save your edits elsewhere."
             case .changed: "The open file changed while saving. Your edits are still in the editor."
             }
         }
     }
 
-    private static let queue = DispatchQueue(label: "Shaker.EditorAutosave", qos: .userInitiated)
+    private static let writer = AutosaveWriter()
     public let directory: URL
-    private var copies: [Data: URL] = [:]
+    private var copies: [Data: Baseline] = [:]
     public private(set) var pending: Write?
 
     public init(applicationSupport: URL) {
-        directory = applicationSupport.appendingPathComponent("Shaker Backups", isDirectory: true)
+        // The home directory itself may be linked. Only this host-provided
+        // prefix is resolved. Neither backup component may be redirected.
+        directory = applicationSupport.resolvingSymlinksInPath()
+            .appendingPathComponent("Shaker Backups", isDirectory: true)
             .appendingPathComponent("Before Autosave", isDirectory: true)
+    }
+
+    /// Only a write that followed our own last save can reuse its backup.
+    /// Refreshing or reopening an external version establishes a new baseline.
+    fileprivate struct Baseline: Sendable {
+        let saved: Data
+        let package: String?
+        let copy: URL
     }
 
     /// An immutable request with a single result, written on the serial
@@ -31,11 +46,14 @@ import Foundation
         private let group = DispatchGroup()
         private var result: Result<(ProjectFile, URL?), any Error>?
 
-        fileprivate init(_ file: ProjectFile, in directory: URL, existing: URL?, on queue: DispatchQueue) {
+        fileprivate init(_ file: ProjectFile, in directory: URL, existing: Baseline?,
+                         writer: AutosaveWriter, editor: EditorAutosave) {
             base = file
             group.enter()
-            queue.async { [self] in
-                result = Result { try Self.persist(file, in: directory, existing: existing) }
+            writer.queue.async { [self] in
+                result = Result {
+                    try Self.persist(file, in: directory, existing: existing, writer: writer, editor: editor)
+                }
                 group.leave()
             }
         }
@@ -52,27 +70,39 @@ import Foundation
             return try result.get()
         }
 
-        private static func persist(_ input: ProjectFile, in directory: URL, existing: URL?) throws -> (ProjectFile, URL?) {
+        private static func persist(_ input: ProjectFile, in directory: URL, existing: Baseline?,
+                                    writer: AutosaveWriter, editor: EditorAutosave) throws -> (ProjectFile, URL?) {
             var file = input
             try file.refresh()
-            guard file.hasUnsavedChanges else { return (file, existing) }
+            // A matching external write won the race. We didn't write this
+            // version, so the next edit must take a copy of it first.
+            guard file.hasUnsavedChanges else { return (file, nil) }
             let history: AutosaveHistory
             let copy: URL
+            let expired: [URL]
             do {
                 history = try AutosaveHistory(directory: directory, for: file)
-                if let existing, history.contains(existing) { copy = existing }
-                else { copy = try history.backUp(file) }
-            } catch { throw Failure.recovery }
+                if let existing, existing.package == file.packageDirectory?.identity,
+                   existing.saved == file.original, history.contains(existing.copy) {
+                    copy = existing.copy
+                    expired = []
+                } else {
+                    expired = try history.expired(adding: file.original.count, keeping: writer.protectedNames())
+                    copy = try history.backUp(file)
+                }
+            } catch let error as Failure { throw error }
+            catch { throw Failure.recovery }
 
             do {
                 // ProjectFile checks the checkout and original bytes again
                 // under the file lock, then replaces the file atomically.
                 try file.save()
             } catch {
-                if copy != existing { history.remove(copy) }
+                if copy != existing?.copy { history.remove(copy) }
                 throw error
             }
-            if copy != existing { history.prune(keeping: copy) }
+            writer.protect(copy, for: editor)
+            for url in expired { history.remove(url) }
             return (file, copy)
         }
     }
@@ -85,7 +115,8 @@ import Foundation
         guard !file.original.elementsEqual(draft.text.utf8) else { return nil }
         var input = file
         input.draft = Data(draft.text.utf8)
-        let write = Write(input, in: directory, existing: copies[Data(file.file.path.utf8)], on: Self.queue)
+        let write = Write(input, in: directory, existing: copies[Data(file.file.path.utf8)],
+                          writer: Self.writer, editor: self)
         pending = write
         return write
     }
@@ -100,7 +131,9 @@ import Foundation
         guard let open = file, open.file.path.utf8.elementsEqual(write.base.file.path.utf8),
               open.packageDirectory?.identity == write.base.packageDirectory?.identity,
               open.original == write.base.original else { throw Failure.changed }
-        copies[Data(saved.file.path.utf8)] = copy
+        copies[Data(saved.file.path.utf8)] = copy.map {
+            Baseline(saved: saved.original, package: saved.packageDirectory?.identity, copy: $0)
+        }
         file = saved
         return true
     }
@@ -115,6 +148,25 @@ import Foundation
     }
 }
 
+/// Every editor uses this queue. Register the copy before the next write
+/// starts, including when the UI has yet to consume the first completion.
+private final class AutosaveWriter: @unchecked Sendable {
+    let queue = DispatchQueue(label: "Shaker.EditorAutosave", qos: .userInitiated)
+    private struct Pin { weak var editor: EditorAutosave? }
+    private var pins: [String: Pin] = [:]
+
+    func protect(_ url: URL, for editor: EditorAutosave) {
+        dispatchPrecondition(condition: .onQueue(queue))
+        pins[url.lastPathComponent] = Pin(editor: editor)
+    }
+
+    func protectedNames() -> Set<String> {
+        dispatchPrecondition(condition: .onQueue(queue))
+        pins = pins.filter { $0.value.editor != nil }
+        return Set(pins.keys)
+    }
+}
+
 private struct AutosaveHistory {
     let folder: PackageDirectory
 
@@ -122,10 +174,11 @@ private struct AutosaveHistory {
         let project = file.packageDirectory?.url ?? file.root
         let parent = directory.deletingLastPathComponent()
         let base = parent.deletingLastPathComponent()
-        guard base.isFileURL, !directory.path.utf8.starts(with: (project.path + "/").utf8),
-              !file.file.path.utf8.starts(with: (directory.path + "/").utf8),
-              base.path.utf8.elementsEqual(base.resolvingSymlinksInPath().path.utf8)
+        guard base.isFileURL, base.path.utf8.elementsEqual(base.resolvingSymlinksInPath().path.utf8)
         else { throw ProjectError.unsafeFile }
+        guard !directory.pathComponents.starts(with: project.pathComponents),
+              !file.file.pathComponents.starts(with: directory.pathComponents)
+        else { throw EditorAutosave.Failure.overlap }
         let fm = FileManager.default
         for url in [parent, directory] {
             if !fm.fileExists(atPath: url.path) {
@@ -169,12 +222,13 @@ private struct AutosaveHistory {
         if contains(url) { try? FileManager.default.removeItem(at: url) }
     }
 
-    /// Only successful edits can retire old recovery copies. Never descend
-    /// into folders, follow links, or count unrelated files toward the cap.
-    func prune(keeping current: URL, countLimit: Int = 128, byteLimit: Int = 128 * 1024 * 1024) {
-        guard (try? folder.check()) != nil,
-              let files = try? FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil)
-        else { return }
+    /// Reserve space for open editors and the proposed copy before touching
+    /// the source. Only after saving successfully may we retire the excess.
+    func expired(adding size: Int, keeping protected: Set<String>) throws -> [URL] {
+        try folder.check()
+        let files = try FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil)
+        var slots = 1_000 - 1
+        var bytes = 128 * 1024 * 1024 - size
         var recent: [(url: URL, date: Date, size: Int)] = []
         for url in files where url.pathExtension == "swift" {
             let label = url.deletingPathExtension().lastPathComponent
@@ -183,17 +237,23 @@ private struct AutosaveHistory {
                   attrs[.type] as? FileAttributeType == .typeRegular,
                   let date = attrs[.modificationDate] as? Date,
                   let size = attrs[.size] as? NSNumber else { continue }
-            recent.append((url, date, size.intValue))
+            if protected.contains(url.lastPathComponent) {
+                guard slots > 0, size.intValue <= bytes else { throw EditorAutosave.Failure.capacity }
+                slots -= 1
+                bytes -= size.intValue
+            } else {
+                recent.append((url, date, size.intValue))
+            }
         }
-        recent.sort { a, b in
-            if a.url == current { return b.url != current }
-            if b.url == current { return false }
-            return a.date > b.date
+        var expired: [URL] = []
+        for file in recent.sorted(by: { $0.date > $1.date }) {
+            if slots > 0, file.size <= bytes {
+                slots -= 1
+                bytes -= file.size
+            } else {
+                expired.append(file.url)
+            }
         }
-        var bytes = byteLimit
-        for (i, file) in recent.enumerated() {
-            if i >= countLimit || file.size > bytes { remove(file.url) }
-            else { bytes -= file.size }
-        }
+        return expired
     }
 }
