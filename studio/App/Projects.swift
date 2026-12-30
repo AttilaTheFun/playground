@@ -22,6 +22,7 @@ extension Session {
     }
     func markSaved() {
         editor.markSaved()
+        fileDrafts.markSaved()
         savedRadius = source
         savedFinish = finishSource
         savedScript = sceneBuffer
@@ -35,14 +36,12 @@ extension Session {
             doc.scene = try active.preview(in: scene)
         }
         if elapsed == 0 && !hasCameraTrack { doc.scene.camera = camera }
-        var drafts = doc.drafts ?? [:]
-        drafts["Radius.swift"] = source == (doc.sources["Radius.swift"] ?? LiveVase.defaultSource) ? nil : source
-        drafts["Finish.swift"] =
-            finishSource == (doc.sources["Finish.swift"] ?? Self.defaultFinish) ? nil : finishSource
-        if hasScript {
-            drafts["Scene.swift"] = sceneBuffer == doc.sources["Scene.swift"] ? nil : sceneBuffer
+        fileDrafts.apply(to: &doc)
+        doc.storeDraft(source, for: "Radius.swift", defaultSource: LiveVase.defaultSource)
+        doc.storeDraft(finishSource, for: "Finish.swift", defaultSource: Self.defaultFinish)
+        if hasScript || doc.drafts?["Scene.swift"] != nil {
+            doc.storeDraft(sceneBuffer, for: "Scene.swift")
         }
-        doc.drafts = drafts.isEmpty ? nil : drafts
         return doc
     }
     private func saveVersion() throws {
@@ -99,6 +98,7 @@ extension Session {
         elapsed = 0
         live = restored
         editor = next
+        fileDrafts = SourceDrafts()
         source = doc.drafts?["Radius.swift"] ?? code
         finishSource = doc.drafts?["Finish.swift"] ?? doc.sources["Finish.swift"] ?? Self.defaultFinish
         finishDiagnostic = nil

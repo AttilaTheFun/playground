@@ -58,8 +58,35 @@ async function check() {
     await returnToProjects();
     await enter();
     await item("1 key").waitFor();
+    await item("Swift").click();
+    await item("Files (3)").click();
+    await item("Sources/ShakerExamples/Countertop.swift").click();
+    await item("Edit Draft").click();
+    const reference = page.locator("textarea:visible").first();
+    const initialSource = await reference.inputValue();
+    assert(initialSource.includes("public enum Countertop"));
+    assert((await reference.boundingBox()).height > 100, "Draft editor collapsed on desktop");
+    const revised = "// Keep this draft across scene undo\n" + initialSource;
+    await reference.fill(revised);
+    await item("Unsaved").waitFor();
+    await item("Save").click();
+    await item("Saved The falling vase").waitFor();
+    await item("Unsaved").waitFor({state:"detached"});
+    await reference.fill(initialSource);
+    await item("Unsaved").waitFor();
+    await item("The falling vase •").waitFor();
     await item("↶").click();
     await item("0 keys").waitFor();
+    assert.equal(await reference.inputValue(), initialSource);
+    await item("↷").click();
+    await item("1 key").waitFor();
+    await item("Unsaved").waitFor();
+    assert.equal(await reference.inputValue(), initialSource);
+    await reference.fill(revised);
+    await item("Unsaved").waitFor({state:"detached"});
+    await item("The falling vase •").waitFor({state:"detached"});
+    if (process.env.PROOF) await page.screenshot({path:join(process.env.PROOF, "desktop-draft.png")});
+    await item("Swift").click();
     await returnToProjects();
     if (scenes) {
       // This mode needs the packaged toolchain and stage_scene_sdk.py.

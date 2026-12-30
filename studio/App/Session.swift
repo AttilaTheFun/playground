@@ -77,6 +77,7 @@ final class Session {
     #endif
     var sceneBuffer = ""
     var savedScript = ""
+    var fileDrafts = SourceDrafts()
     var scriptDiagnostic = ""
     var buildingScene = false
     var adjustingInputs = false
@@ -109,8 +110,7 @@ final class Session {
     var savedRadius = LiveVase.defaultSource
     var savedFinish = Session.defaultFinish
     var isDirty: Bool {
-        editor.hasUnsavedChanges || source != savedRadius || finishSource != savedFinish
-            || sceneBuffer != savedScript
+        editor.hasUnsavedChanges || !unsavedSwiftFiles.isEmpty
     }
     var versionTitles: [String: String] = [:]
     var status = ""
