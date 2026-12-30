@@ -25,7 +25,7 @@ struct RunGame: ParsableCommand {
       signal(SIGCHLD, SIG_DFL)
     #endif
     let file = try ProjectFile(opening: URL(fileURLWithPath: path))
-    guard file.isSwift else { throw ValidationError("Choose a Swift file.") }
+    guard file.isPlayerSource else { throw ValidationError("Choose a Swift game or screen source file.") }
     let player = GamePlayer(executable: executable)
     if ScreenFrame.recognizes(file.original) {
       guard !start, frames == 0, x == nil, output == nil, tap.count <= 128 else {

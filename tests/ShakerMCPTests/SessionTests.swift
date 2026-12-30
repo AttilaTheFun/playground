@@ -40,6 +40,32 @@ private func fields(_ result: Object) throws -> Object {
   return try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? Object)
 }
 
+@Test(arguments: ["Package.swift", "Package@swift-6.0.swift"])
+func manifestRequiresExplicitSelectionAndHasNoPlayerTools(_ name: String) async throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let manifest = folder.appendingPathComponent(name)
+  try Data("// manifest".utf8).write(to: manifest)
+  #expect(throws: (any Error).self) {
+    try AgentSession(url: folder, executable: shakerBinary, games: true)
+  }
+  let player = try LinkPlayer("https://example.org/play/")
+  let editor = try AgentSession(url: manifest, executable: shakerBinary, games: true, linkPlayer: player)
+  _ = try await request(editor, "initialize", ["protocolVersion": "2025-11-25"])
+  let list = try await request(editor, "tools/list")
+  let tools = try #require((list["result"] as? Object)?["tools"] as? [Object])
+  #expect(tools.compactMap { $0["name"] as? String } == ["inspect", "replace_source"])
+  let inspected = try fields(await tool(editor, "inspect"))
+  #expect(inspected["source"] as? String == "// manifest")
+  try Data("// game".utf8).write(to: folder.appendingPathComponent("Main.swift"))
+  let game = try AgentSession(url: folder, executable: shakerBinary, games: true, linkPlayer: player)
+  _ = try await request(game, "initialize", ["protocolVersion": "2025-11-25"])
+  let selected = try fields(await tool(game, "inspect"))
+  #expect(selected["file"] as? String == "Main.swift")
+  #expect(try Data(contentsOf: manifest) == Data("// manifest".utf8))
+}
+
 @Test func scopedSwiftChanges() async throws {
   let url = FileManager.default.temporaryDirectory.appendingPathComponent(
     UUID().uuidString + ".swift")

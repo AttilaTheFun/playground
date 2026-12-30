@@ -74,7 +74,35 @@ for linked worktrees and submodules. The marker is a discovery hint. Shaker
 does not run Git, read credentials or use the enclosing repository as an edit
 root. Use your normal Git tools to switch branches, review diffs and push.
 
-A directory can contain Main.swift or Scene.shaker, or a single visible
+For a selected package directory, `shaker project` reports `swift-package`,
+the path to Package.swift and the sorted Swift files relative to that folder.
+It reads the directory without running the manifest or fetching dependencies.
+A file selection grants access to that file alone.
+
+The optional `manifest` summary lists the package name and executable
+products at the last scan. See [Slalom](../Examples/Slalom/Package.swift)
+for the supported form. Use a single `import PackageDescription` and a
+literal `let package = Package(...)` of up to 64 KiB. Names use ASCII
+letters, digits, underscores or hyphens. The reader recognizes optional
+iOS and macOS platforms, executable and library products, an empty package
+dependency list, and local `target`, `executableTarget` and `testTarget`
+declarations. Targets may list local dependencies by name and literal
+relative paths in `path`, `exclude` and `sources`. Line comments are fine.
+
+For unsupported syntax such as computed declarations or plugins, the
+CLI returns `manifestNotice` and the app still shows the files. The
+summary is for display only. Shaker indexes the directory independently
+and never uses manifest paths to read files. It does not evaluate SwiftPM
+code, run plugins, macros or build scripts, or resolve dependencies.
+Apple's `swift run` and `swift test` execute the manifest. Use them only
+with packages you trust.
+
+Use the path to a self-contained Swift source inside the package for
+`shaker run`, `shaker link` or `shaker mcp`. Directory selection skips
+`Package.swift` and versioned SwiftPM manifests. If you explicitly open a
+manifest with MCP, only inspection and revision-checked editing are available.
+
+Other directories can contain Main.swift or Scene.shaker, or a single visible
 Swift or Shaker file with a different name. Select a file explicitly if the
 choice is ambiguous. Scene commands also accept a directory that resolves
 to a scene. They ignore Swift files when selecting a scene, so Main.swift and
@@ -108,7 +136,23 @@ Git when editing on multiple devices.
 
 Open the folder button in the native Projects sidebar. On Linux enter
 an absolute path. On iPhone, iPad and Mac select a file or folder in the
-system picker. A folder containing Main.swift opens that file. If it also
+system picker. A folder with Package.swift opens a searchable Swift file
+list, even if it also contains Main.swift. Choose a file to edit it in place.
+Use **Files** to switch between sources without saving them. Unsaved
+files keep their original revision in memory, so a later Git pull cannot
+silently replace a draft. Saving one file leaves the others alone.
+After switching branches or pulling changes, choose **Refresh Files**.
+New files appear in the list. Drafts for removed or renamed files stay
+under their old paths with **Missing · Unsaved** until you recover or
+discard the edits. If a file has moved or changed, save your draft as a
+separate local project before reopening the remote version. This returns
+you to the file list and keeps your other drafts and your selected
+library project in place. Closing the sheet asks
+before discarding any unsaved files. The app skips hidden
+folders, generated output and symlinks. Package files are available for
+editing only. The app does not run a package or treat its manifest as an app.
+
+A regular folder containing Main.swift opens that file. If it also
 contains Scene.shaker, select the Swift file explicitly. Shaker shows the
 containing Git repository when it can read the checkout metadata.
 

@@ -55,13 +55,25 @@ private struct Project: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Identify the selected project and enclosing Git checkout.")
     @Argument(help: "Project file or directory.") var path: String = "."
     func run() throws {
-        let project = try ProjectFile(opening: URL(fileURLWithPath: path))
+        let url = URL(fileURLWithPath: path)
         struct Info: Encodable {
             var file: String
             var directory: String
             var kind: String
             var repository: String?
+            var swiftFiles: [String]? = nil
+            var manifest: PackageSummary? = nil
+            var manifestNotice: String? = nil
         }
+        if let package = try SwiftPackageFolder(opening: url) {
+            try report(Info(file: package.root.appendingPathComponent("Package.swift").path,
+                            directory: package.root.path, kind: "swift-package",
+                            repository: package.repository?.path, swiftFiles: package.paths,
+                            manifest: package.summary,
+                            manifestNotice: package.summary == nil ? SwiftPackageFolder.unsupportedManifest : nil))
+            return
+        }
+        let project = try ProjectFile(opening: url)
         try report(Info(file: project.file.path, directory: project.root.path,
                         kind: project.isSwift ? "swift" : "shaker", repository: project.repository?.path))
     }

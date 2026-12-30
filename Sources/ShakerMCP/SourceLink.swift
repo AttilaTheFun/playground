@@ -37,7 +37,7 @@ public struct LinkPlayer: Sendable {
   /// Check a fresh launch with no edits, user input, sample rows or game
   /// state. A warm session may succeed where a recipient's first run traps.
   public func draft(_ project: ProjectFile, executable: URL) throws -> Draft {
-    guard project.isSwift else { throw ToolError("Select a Swift file.") }
+    guard project.isPlayerSource else { throw ToolError("Select a Swift game or screen source file.") }
     let source = project.original
     let check = GamePlayer(executable: executable)
     if ScreenFrame.recognizes(source) {
