@@ -118,8 +118,14 @@ module.exports = async function files(open,game,counter) {
     // The optional extra frame is empty until Run. Reverting, returning
     // to Play, or opening a different file must discard it.
     const edit = await open("");
-    await edit.tap("#remix");
-    await edit.evaluate(()=>{
+    await edit.evaluate(async ()=>{
+        const {Player}=await import("./runtime.js");
+        const prepare=Player.prototype.prepareEdit;
+        window.preparations=0;
+        Player.prototype.prepareEdit=function() {
+            window.preparations++;
+            return prepare.call(this);
+        };
         const post=MessagePort.prototype.postMessage;
         window.editMessages=[];
         MessagePort.prototype.postMessage=function(data,...rest) {
@@ -128,14 +134,26 @@ module.exports = async function files(open,game,counter) {
         };
     });
     const frames=edit.locator('iframe[sandbox="allow-scripts"]');
+    await edit.tap("#remix");
+    assert.equal(await edit.evaluate(()=>window.preparations),1);
+    assert.equal(await frames.count(),3);
+    await edit.tap("#remix");
+    assert.equal(await edit.evaluate(()=>window.preparations),1);
+    await edit.tap("#close");
+    assert.equal(await frames.count(),2);
+    assert.deepEqual(await edit.evaluate(()=>window.editMessages),[]);
+    await edit.tap("#remix");
+    assert.equal(await edit.evaluate(()=>window.preparations),2);
     await edit.fill("#code",game+"\n// first");
     await edit.fill("#code",game+"\n// second");
+    assert.equal(await edit.evaluate(()=>window.preparations),2);
     assert.equal(await frames.count(),3);
     assert.deepEqual(await edit.evaluate(()=>window.editMessages),[]);
     await edit.fill("#code",game);
     assert.equal(await frames.count(),2);
     await edit.fill("#code",game+"\n// next");
-    assert.equal(await frames.count(),3);
+    assert.equal(await frames.count(),2);
+    assert.equal(await edit.evaluate(()=>window.preparations),2);
     await edit.tap("#close");
     assert.equal(await frames.count(),2);
     await edit.tap("#remix");
