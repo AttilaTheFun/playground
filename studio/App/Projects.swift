@@ -90,7 +90,6 @@ extension Session {
         compileTask?.cancel()
         currentVersion = nil
         showingCode = false
-        editingFinish = false
         placement = nil
         tool = .orbit
         autoKey = false
@@ -118,20 +117,39 @@ enum ScenePreset: String, CaseIterable {
     case vase = "Vase", room = "Living room", watch = "Watch", swift = "Swift scene"
     case atelier = "Atelier", impacts = "Impacts"
 
+    // Save the original example alongside the scene. Later changes to the
+    // built-in examples must not change the source in an older saved version.
+    var referenceFiles: [String: String] {
+        let names: Set<String>
+        switch self {
+        case .vase: names = ["Countertop"]
+        case .room: names = ["LivingRoom", "Greenery", "Console", "Chair", "Sofa", "Lamp"]
+        case .watch: names = ["PocketWatch", "WatchCase", "WatchDial", "WatchTrain"]
+        case .atelier: names = ["Catalog"]
+        case .impacts: names = ["Impacts"]
+        case .swift: names = ["Chair", "Lamp"]
+        }
+        return ExampleSources.files.filter { entry in
+            let name = entry.key.split(separator: "/").last.map(String.init) ?? ""
+            return names.contains(String(name.dropLast(6)))
+        }
+    }
+
     @MainActor func open(in session: Session) {
         session.attempt {
+            var document: ShakerDocument.Document
             switch self {
-            case .vase: try session.replace(Session.study())
-            case .room: try session.replace(ShakerDocument.Document(LivingRoom.scene()))
-            case .watch:
-                try session.replace(ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.film()))
-                session.expanded = ["watch"]
-            case .swift:
-                try session.replace(ScriptExample.document)
-                session.showingCode = true
-            case .atelier: try session.replace(Template.atelier.document())
-            case .impacts: try session.replace(ShakerDocument.Document(Impacts.scene()))
+            case .vase: document = try Session.study()
+            case .room: document = ShakerDocument.Document(LivingRoom.scene())
+            case .watch: document = ShakerDocument.Document(PocketWatch.scene(), animation: PocketWatch.film())
+            case .swift: document = ScriptExample.document
+            case .atelier: document = Template.atelier.document()
+            case .impacts: document = ShakerDocument.Document(Impacts.scene())
             }
+            document.sources.merge(referenceFiles) { original, _ in original }
+            try session.replace(document)
+            if self == .watch { session.expanded = ["watch"] }
+            if self == .swift { session.showingCode = true }
             session.status = switch self {
             case .vase: "The falling vase"
             case .room: "Sunday afternoon"

@@ -271,14 +271,12 @@ struct AppleWorkspace: View {
                     .disabled(!session.editor.canRedo)
                 Divider()
                 Button("Objects", systemImage: "list.bullet.indent") { inspect(true) }
-                if session.hasProfile || session.hasScript {
-                    Button("Swift Source", systemImage: "chevron.left.forwardslash.chevron.right") {
-                        #if os(macOS)
-                        session.showingCode.toggle()
-                        #else
-                        presentAfterInspector { panel = .source }
-                        #endif
-                    }
+                Button("Swift Source", systemImage: "chevron.left.forwardslash.chevron.right") {
+                    #if os(macOS)
+                    session.showingCode.toggle()
+                    #else
+                    presentAfterInspector { panel = .source }
+                    #endif
                 }
                 if session.editor.document.animation == nil {
                     Button("Create Clip", systemImage: "film") { session.newAnimation() }
@@ -302,8 +300,7 @@ struct AppleWorkspace: View {
     }
 
     @ViewBuilder private var source: some View {
-        if session.hasScript { ScriptPanel(session: session) }
-        else if session.hasProfile { CodePanel(session: session) }
+        ProjectSources(session: session)
     }
 
     @ViewBuilder private func sheet(_ item: Panel) -> some View {

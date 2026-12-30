@@ -235,21 +235,16 @@ struct ScriptPanel: View {
                 ).lineLimit(3)
             }
             if session.canCompileScene {
-                TextEditor(
-                    text: Binding(
-                        get: { session.sceneBuffer },
-                        set: {
-                            session.cancelBuild()
-                            session.sceneBuffer = $0
-                            session.scriptDiagnostic = ""
-                        })
-                ).font(.system(size: 12, design: .monospaced)).foregroundColor(Ink.text)
+                session.editSwift(Binding(
+                    get: { session.sceneBuffer },
+                    set: {
+                        session.cancelBuild()
+                        session.sceneBuffer = $0
+                        session.scriptDiagnostic = ""
+                    }), file: "Scene.swift")
             } else {
-                ScrollView {
-                    Text(session.sceneBuffer).font(.system(size: 12, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: .infinity)
+                SwiftListing(source: session.sceneBuffer)
             }
-        }.padding(12).background(Ink.panel)
+        }.padding(8).background(Ink.panel)
     }
 }

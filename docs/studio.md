@@ -37,6 +37,10 @@ bin="$(bazel info bazel-bin)"
 
 ## Profile function
 
+Use **Scene Actions → Swift Source** on Apple devices, or **Swift** on the web. Choose **Files** to browse and filter the Swift files by their project-relative paths. The list includes drafts. A scene without Swift says so. Try **Living room** and open `Sources/ShakerExamples/LivingRoom.swift`, then look for `Sources/Furniture/Chair.swift`. These previews show the original example code. Inspector changes live in the scene document.
+
+The browser uses Isomer Storybook’s Swift highlighter for previews and Shaker’s code editor for editable files. Browsing a file does not build it. Reference files and drafts travel with a project export, so review them before sharing. A website presentation omits both.
+
 The Swift pane shows the current source. Editing it requires an optional host compiler supplied separately. The standard build can edit parameters and simulate without a compiler. A saved custom profile opens with its sampled radii and read-only shape controls when a compiler is unavailable.
 
 A development host can serve a compatible worker compiler under `compiler/` and opt in with `?compiler=swift`. Only use a trusted compiler that enforces the entry signature and meters function and loop execution. The module takes four Float arguments in the order shown, returns one Float and imports nothing.
@@ -51,7 +55,7 @@ Change 4 to 8 and choose Build. The default scene's midpoint radius grows from 0
 
 ## Material and system modifiers
 
-With a compatible compiler, choose Swift, then Finish.swift. Try this on the falling vase.
+With a compatible compiler, choose Swift, then Files and Finish.swift. Try this on the falling vase.
 
 ```swift
 import ShakerScene

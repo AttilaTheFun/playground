@@ -138,7 +138,7 @@ final class Session {
                 .destructible(energy: 0.61, pieces: 9)
         }
         """
-    var editingFinish = false
+    @ObservationIgnored var sourceEditor: StudioProject.EditorView?
     var finishDiagnostic: String?
     var blockedFinish: String?
     var blockedProfile: String?
@@ -158,13 +158,6 @@ final class Session {
     }
     var finishSource = Session.defaultFinish
     var source = LiveVase.defaultSource
-    var code: String {
-        get { editingFinish ? finishSource : source }
-        set {
-            compileTask?.cancel()
-            if editingFinish { finishSource = newValue } else { source = newValue }
-        }
-    }
     var live = LiveVase(path: "vase")
     @ObservationIgnored var compileTask: Task<Void, Never>?
     func clearSimulation() { simulation = nil }
@@ -180,8 +173,10 @@ final class Session {
         var scene = Countertop.scene()
         scene.camera = Countertop.camera(tick: 0)
         try scene.edit("vase") { $0.name = "Lagoon vase" }
-        return Document(
-            scene, sources: ["Radius.swift": LiveVase.defaultSource, "Finish.swift": Self.defaultFinish])
+        var files = ScenePreset.vase.referenceFiles
+        files["Radius.swift"] = LiveVase.defaultSource
+        files["Finish.swift"] = Self.defaultFinish
+        return Document(scene, sources: files)
     }
 
     init() throws {

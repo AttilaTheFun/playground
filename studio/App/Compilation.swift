@@ -124,9 +124,9 @@ extension Session {
         } catch { failure = String(describing: error) }
     }
 
-    func applySource() {
+    func applySource(finish: Bool) {
         if elapsed > 0 { seek(0) }
-        if editingFinish { buildFinish() } else { compile(source, record: true) }
+        if finish { buildFinish() } else { compile(source, record: true) }
     }
 
     func installInputs() {
@@ -142,7 +142,7 @@ extension Session {
             }
             """
         select(live.path)
-        applySource()
+        applySource(finish: true)
     }
 
     func setInput(_ key: String, _ value: Float) {

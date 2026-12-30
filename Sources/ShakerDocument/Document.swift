@@ -27,6 +27,14 @@ public struct Document: Equatable, Codable, Sendable {
         if sources["Scene.swift"] != nil { generatedScene = scene }
     }
 
+    /// Keep paths distinct even when two folders have the same filename.
+    /// Include draft-only files without replacing the last successful source.
+    public var swiftPaths: [String] {
+        var paths = Set(sources.keys)
+        if let drafts { paths.formUnion(drafts.keys) }
+        return paths.filter { $0.lowercased().hasSuffix(".swift") }.sorted()
+    }
+
     public func validate() throws {
         guard version == Self.currentVersion else { throw SceneError.invalidDocument }
         for name in Set(sources.keys).union((drafts ?? [:]).keys) {

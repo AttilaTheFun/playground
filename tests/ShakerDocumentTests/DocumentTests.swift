@@ -441,3 +441,18 @@ private func study() -> Document {
     doc.scene.name = String(repeating: "🎬", count: 100)
     #expect(doc.exportName.utf8.count == 160)
 }
+
+@Test func swiftFileBrowserPreservesRelativePathsAndDrafts() throws {
+    var doc = study()
+    doc.sources["Models/Shape.swift"] = "struct Shape {}"
+    doc.sources["Notes.txt"] = "Not code"
+    doc.drafts = ["Shape.swift": "struct Draft {", "Sketch/天空.swift": "// draft"]
+    let loaded = try Document.read(doc.encoded())
+    #expect(loaded.swiftPaths == ["Models/Shape.swift", "Shape.swift", "Sketch/天空.swift"])
+    #expect(loaded.sources["Shape.swift"] == "// Profile")
+    #expect(loaded.drafts?["Shape.swift"] == "struct Draft {")
+    #expect(loaded == doc)
+    doc.sources = [:]
+    doc.drafts = nil
+    #expect(doc.swiftPaths.isEmpty)
+}
