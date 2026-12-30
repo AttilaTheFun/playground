@@ -19,7 +19,7 @@ struct ProjectFileSheet: View {
     @State private var package: SwiftPackageFolder?
     @State private var selectedPath = ""
     #if os(macOS) && canImport(ShakerMCP)
-    @State private var visibility: NavigationSplitViewVisibility = .all
+    @State private var showingSource = true
     @State private var inspecting = false
     #endif
     @State private var editID = UUID()
@@ -101,6 +101,9 @@ struct ProjectFileSheet: View {
                 Button("Save") { save() }
                     .disabled(!dirty || conflict)
                     .accessibilityIdentifier("save-project-file")
+                    #if os(macOS)
+                    .keyboardShortcut("s", modifiers: .command)
+                    #endif
             }
         }
     }
@@ -130,7 +133,7 @@ struct ProjectFileSheet: View {
                     .font(.headline).lineLimit(1)
                 Spacer()
                 Button {
-                    visibility = visibility == .detailOnly ? .all : .detailOnly
+                    showingSource.toggle()
                 } label: { Label("Toggle Source", systemImage: "chevron.left.forwardslash.chevron.right") }
                     .help("Toggle Source")
                 Button { inspecting.toggle() } label: {
@@ -147,38 +150,49 @@ struct ProjectFileSheet: View {
                 .padding(10)
                 Divider()
             }
-            NavigationSplitView(columnVisibility: $visibility) {
-                if let folder = package {
-                    desktopFiles(folder)
-                } else if let file = project {
-                    List {
-                        Label(file.file.lastPathComponent, systemImage: "swift")
-                    }
+            // A sheet with an embedded split view cannot grow a fourth
+            // AppKit split column reliably. Reserve inspector space here.
+            HStack(spacing: 0) {
+                if showingSource { desktopColumns } else { desktopPreview }
+                if inspecting {
+                    Divider()
+                    EditorInspector(agent: agent).frame(width: 218)
                 }
-            } content: {
-                if let file = project {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: package == nil ? file.file.path : selectedPath)
-                            .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                        editor(file)
-                    }
-                    .padding(10)
-                    .navigationSplitViewColumnWidth(min: 300, ideal: 460)
-                } else {
-                    ContentUnavailableView("Select a Swift file", systemImage: "doc.text")
-                }
-            } detail: {
-                EditorPreview(agent: agent, revision: draft.revision)
-                    .frame(minWidth: 210, maxWidth: .infinity, maxHeight: .infinity)
-                    .padding()
-            }
-            .navigationSplitViewStyle(.balanced)
-            .inspector(isPresented: $inspecting) {
-                EditorInspector(agent: agent)
-                    .inspectorColumnWidth(min: 170, ideal: 210, max: 300)
             }
         }
-        .frame(minWidth: 850, idealWidth: 1060, minHeight: 540, idealHeight: 660)
+    }
+
+    private var desktopColumns: some View {
+        NavigationSplitView {
+            if let folder = package {
+                desktopFiles(folder)
+            } else if let file = project {
+                List {
+                    Label(file.file.lastPathComponent, systemImage: "swift")
+                }
+            }
+        } content: {
+            if let file = project {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: package == nil ? file.file.path : selectedPath)
+                        .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                    editor(file)
+                }
+                .padding(10)
+                .navigationSplitViewColumnWidth(min: 300, ideal: 460)
+            } else {
+                ContentUnavailableView("Select a Swift file", systemImage: "doc.text")
+            }
+        } detail: {
+            desktopPreview
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private var desktopPreview: some View {
+        EditorPreview(agent: agent, revision: draft.revision)
+            .frame(minWidth: 210, maxWidth: .infinity, maxHeight: .infinity)
+            .padding()
     }
 
     private func desktopFiles(_ folder: SwiftPackageFolder) -> some View {
@@ -307,7 +321,12 @@ struct ProjectFileSheet: View {
 
     var body: some View {
         content
+        #if os(macOS) && canImport(ShakerMCP)
+        // Give the picker and editor the same minimum before the sheet opens.
+        .frame(minWidth: 1020, idealWidth: 1120, minHeight: 560, idealHeight: 660)
+        #else
         .windowSheetFrame(minWidth: 720, minHeight: 560)
+        #endif
         .interactiveDismissDisabled(unsavedCount > 0 || compiling)
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
             BuildDiagnosticsSheet(diagnostics: diagnostics ?? "")
