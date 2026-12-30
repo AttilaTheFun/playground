@@ -77,6 +77,51 @@ public final class ProjectLibrary: Sendable {
         try db.transaction { try Self.read($0) }
     }
 
+    /// Take a consistent snapshot before a host can rewrite build 6 identifiers.
+    /// The host supplies a private backup folder outside every editable project.
+    /// A later launch with some other old rows must keep the first snapshot.
+    @discardableResult
+    public func backUpLegacyCatalog(in folder: URL) throws -> URL? {
+        let original = try snapshot()
+        guard original.projects.contains(where: { project in
+            guard let id = project.directoryIdentity else { return false }
+            let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+            return parts.count == 4 && (Int32(parts[0]) != nil || UInt64(parts[0]) != nil)
+        }) else { return nil }
+        let files = FileManager.default
+        guard folder.isFileURL, try files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory
+        else { throw Failure.invalidPath }
+        let destination = folder.appendingPathComponent("Before folder ID update.sqlite")
+        func verified(_ url: URL) throws -> Snapshot {
+            guard try files.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType == .typeRegular
+            else { throw Failure.invalidPath }
+            let copy = try Database(path: url.path, options: .readOnly)
+            try copy.execute("PRAGMA trusted_schema = OFF")
+            return try copy.transaction { tx in
+                guard try tx.query("PRAGMA application_id", row: { $0.int(0) }) == [0x53484B52],
+                      try tx.query("PRAGMA quick_check(1)", row: { $0.text(0) }) == ["ok"]
+                else { throw Failure.corrupt }
+                return try Self.read(tx)
+            }
+        }
+        if files.fileExists(atPath: destination.path) {
+            _ = try verified(destination)
+        } else {
+            // Copy through SQLite, including committed pages from a write-ahead log.
+            let file = folder.appendingPathComponent(".catalog-" + UUID().uuidString)
+            defer { try? files.removeItem(at: file) }
+            try db.run("VACUUM INTO ?", file.path)
+            try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            guard try verified(file) == original else { throw Failure.conflict }
+            do { try files.moveItem(at: file, to: destination) }
+            catch {
+                guard files.fileExists(atPath: destination.path) else { throw error }
+                _ = try verified(destination)
+            }
+        }
+        return destination
+    }
+
     /// Opening an existing directory focuses its row and retains its last
     /// editor selection. A fresh bookmark replaces an earlier grant.
     @discardableResult

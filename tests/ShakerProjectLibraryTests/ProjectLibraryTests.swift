@@ -162,6 +162,48 @@ private func previousMount(_ project: ProjectLibrary.Project, at folder: URL) th
     return device + ":" + stored.dropFirst().joined(separator: ":")
 }
 
+@Test func safetyCopyPrecedesTheFirstRewriteAndSurvivesTheRemainingOnes() throws {
+    try fixture { root, path in
+        let library = try ProjectLibrary(path: path)
+        let first = try package("A", in: root)
+        let second = try package("B", in: root)
+        let a = try library.open(first, bookmark: Data([0, 1, 2]))
+        let b = try library.open(second, bookmark: Data([255]))
+        #expect(try library.backUpLegacyCatalog(in: root) == nil)
+        let raw = try Database(path: path)
+        for (project, url) in [(a, first), (b, second)] {
+            try raw.run("UPDATE projects SET directory_id = ? WHERE id = ?", previousMount(project, at: url), project.id)
+        }
+        let old = try library.snapshot()
+        let file = try #require(try library.backUpLegacyCatalog(in: root))
+        let bytes = try Data(contentsOf: file)
+        #expect(try ProjectLibrary(path: file.path).snapshot() == old)
+        _ = try library.reopen(old.projects[0], granted: first)
+        #expect(try library.backUpLegacyCatalog(in: root) == file)
+        _ = try library.reopen(old.projects[1], granted: second)
+        #expect(try library.backUpLegacyCatalog(in: root) == nil)
+        #expect(try Data(contentsOf: file) == bytes)
+        #expect(try ProjectLibrary(path: file.path).snapshot() == old)
+        #expect(try library.snapshot().projects == [a, b])
+    }
+}
+
+@Test func unusableCatalogBackupDoesNotChangeTheOriginalOrTheConflictingFile() throws {
+    try fixture { root, path in
+        let library = try ProjectLibrary(path: path)
+        let folder = try package("Reader", in: root)
+        let entry = try library.open(folder)
+        try Database(path: path).run("UPDATE projects SET directory_id = ?", previousMount(entry, at: folder))
+        let before = try library.snapshot()
+        let occupied = root.appendingPathComponent("Before folder ID update.sqlite")
+        let data = Data("unrelated file".utf8)
+        try data.write(to: occupied)
+        #expect(throws: (any Error).self) { try library.backUpLegacyCatalog(in: root) }
+        #expect(try library.snapshot() == before)
+        #expect(try Data(contentsOf: occupied) == data)
+    }
+}
+
 @Test func verifiedReopenMigratesBuildSixWithoutRenewingTheGrantOrInvalidatingTheEditor() throws {
     try fixture { root, path in
         let folder = try package("Reader", in: root)

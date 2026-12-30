@@ -45,6 +45,8 @@ import UniformTypeIdentifiers
         guard library == nil else { return }
         do {
             let db = try ProjectLibrary(path: ShakerFiles.url("ProjectLibrary.sqlite").path)
+            let backups = ShakerFiles.root.deletingLastPathComponent().appendingPathComponent("Shaker Backups", isDirectory: true)
+            try db.backUpLegacyCatalog(in: backups)
             projects = try db.snapshot().projects.filter { !$0.isVirtual }
             library = db
         } catch { self.error = error.localizedDescription }
