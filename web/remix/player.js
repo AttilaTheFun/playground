@@ -316,10 +316,14 @@ window.addEventListener("hashchange", () => {
 });
 el("close").onclick = () => editor(false);
 el("remix").onclick = () => {
+    const opening = !remix || el("editor").hidden;
     remix = true;
     el("remix").textContent = "Edit Swift";
     if (!pendingFile) el("author").textContent = "Remix of " + originLabel;
     editor(true);
+    // In Safari, appending the sandbox frame on the first input loses
+    // that edit's Undo entry. Prepare it before the textarea gets focus.
+    if (opening && !pendingFile) player.prepareEdit();
     code.focus();
     code.setSelectionRange(0,0);
     code.scrollTop = 0;
@@ -327,10 +331,9 @@ el("remix").onclick = () => {
 code.oninput = () => {
     shareGeneration++;
     trackEdits();
-    const changed = code.value !== runningSource;
-    el("share").disabled = !!pendingFile || changed;
-    if (remix && !busy && !pendingFile && changed) player.prepareEdit();
-    else player.cancelEdit();
+    // Undo can restore the running source. Keep its Redo history intact
+    // by leaving the empty frame in place until Run, close or file switch.
+    el("share").disabled = !!pendingFile || code.value !== runningSource;
     error("");
 };
 async function build(reset=false) {
