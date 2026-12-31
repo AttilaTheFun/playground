@@ -47,6 +47,8 @@ public struct SwiftPackageFolder: Sendable {
     public let inventory: PackageInventory?
     public let repository: URL?
     public let summary: PackageSummary?
+    /// Retain the exact bytes for accepted manifests (at most 64 KiB).
+    let manifestBytes: Data?
     public static let unsupportedManifest = "Shaker can’t read this manifest’s declarations. You can still browse and edit the files."
     private(set) var drafts: [String: ProjectFile] = [:]
     private var missing: Set<String> = []
@@ -207,6 +209,7 @@ public struct SwiftPackageFolder: Sendable {
         self.inventory = inventory
         self.searchParents = searchParents
         summary = PackageSummary(source: entry.original)
+        manifestBytes = summary == nil ? nil : entry.original
         paths = ["Package.swift"] + names.filter { $0 != "Package.swift" }.sorted()
         repository = entry.repository(searchParents: searchParents)
         try Task.checkCancellation()

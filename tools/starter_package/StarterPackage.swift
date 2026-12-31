@@ -29,7 +29,15 @@ import ShakerWorkspace
         for source in arguments.dropFirst(2) {
             let path = try destination(source)
             guard entries[path] == nil else { throw Failure.invalidSource(source) }
-            entries[path] = try String(contentsOfFile: source, encoding: .utf8)
+            var text = try String(contentsOfFile: source, encoding: .utf8)
+            // Only the repository's Bazel app links SlalomGame separately.
+            // The installed package puts the scene and app in one target.
+            if source == "Examples/Slalom/Sources/Slalom/SlalomApp.swift" {
+                let header = "#if canImport(SwiftUI)\n#if !SWIFT_PACKAGE && canImport(SlalomGame)\nimport SlalomGame\n#endif\n"
+                guard text.hasPrefix(header) else { throw Failure.invalidSource(source) }
+                text = "#if canImport(SwiftUI)\n" + text.dropFirst(header.count)
+            }
+            entries[path] = text
         }
         guard let manifest = entries["Package.swift"], manifest.contains("__SHAKER_URL__"),
               manifest.contains("__SHAKER_VERSION__") else { throw Failure.missingManifest }

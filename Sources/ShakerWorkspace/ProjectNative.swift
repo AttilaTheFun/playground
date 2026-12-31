@@ -26,7 +26,7 @@ public enum ProjectNative {
                 .replacingOccurrences(of: ">", with: "&gt;")
         }
 
-        init(_ name: String) throws {
+        init(_ name: String, productID: UInt64?) throws {
             let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty, value.utf8.count <= 120, value.utf8.first != 46,
                   value.rangeOfCharacter(from: .controlCharacters) == nil,
@@ -34,6 +34,10 @@ public enum ProjectNative {
                   !value.utf8.contains(where: { "/\\:\"$".utf8.contains($0) })
             else { throw Failure.invalidName }
             text = value
+            if let productID {
+                identifier = "org.example.shaker.appm" + String(productID, radix: 16)
+                return
+            }
             let slug = value.lowercased().utf8.filter { (97...122).contains($0) || (48...57).contains($0) }
             let suffix = slug.isEmpty ? value.utf8.prefix(12).map { String($0, radix: 16) }.joined()
                 : String(decoding: slug.prefix(48), as: UTF8.self)
@@ -43,8 +47,9 @@ public enum ProjectNative {
 
     /// The caller supplies an independent SwiftUI App. Xcode treats a file
     /// named main.swift as top-level code, so keep @main in App.swift.
-    public static func apple(source: String, name: String, platform: String) throws -> [String: Data] {
-        let title = try Title(name)
+    public static func apple(source: String, name: String, platform: String,
+                             productID: UInt64? = nil) throws -> [String: Data] {
+        let title = try Title(name, productID: productID)
         guard source.contains("@main"), !source.utf8.contains(0) else { throw Failure.missingApp }
         let destination: String
         let settings: String
@@ -217,8 +222,8 @@ public enum ProjectNative {
 
     /// The Swift app has already been compiled to WebAssembly by the site
     /// exporter. Only the small Activity hosting Android's WebView is Java.
-    public static func android(site: [String: Data], name: String) throws -> [String: Data] {
-        let title = try Title(name)
+    public static func android(site: [String: Data], name: String, productID: UInt64? = nil) throws -> [String: Data] {
+        let title = try Title(name, productID: productID)
         guard site["index.html"]?.isEmpty == false else { throw Failure.missingIndex }
         let settings = """
         pluginManagement {

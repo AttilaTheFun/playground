@@ -2,7 +2,7 @@ import Foundation
 
 public enum ProjectExportError: Error, LocalizedError, Sendable {
     case unsafePath, tooLarge, empty, incompleteWebsite, changed, invalidAudio, unsupportedApp, privateMaterial(String)
-    case unsupportedWebSource
+    case unsupportedWebSource, requiresShakerScene
 
     public var errorDescription: String? {
         switch self {
@@ -12,8 +12,9 @@ public enum ProjectExportError: Error, LocalizedError, Sendable {
         case .incompleteWebsite: "Choose a built website folder containing index.html and its assets."
         case .changed: "The project changed during export. Review the saved files and try again."
         case .invalidAudio: "Choose a nonempty stereo recording with a supported sample rate."
-        case .unsupportedApp: "Direct builds require one SwiftUI app without plug-ins or macros. Export an Xcode project instead."
+        case .unsupportedApp: "Direct builds require a SwiftUI app up to 1 MiB with supported system imports and no plug-ins or macros. Open the sources in Xcode for other builds."
         case .unsupportedWebSource: "Remove custom macros and local file directives or choose an already built website folder."
+        case .requiresShakerScene: "This app uses ShakerScene. Export the Swift package and build it in Xcode or with SwiftPM."
         case .privateMaterial(let name): "Review \(name) for local paths, credentials or signing material before exporting."
         }
     }

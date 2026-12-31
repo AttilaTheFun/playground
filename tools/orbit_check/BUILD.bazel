@@ -12,6 +12,7 @@ swift_test(
     name = "orbit_package_test",
     srcs = [
         "OrbitPackageTests.swift",
+        "//shared/app:ProjectExportJob.swift",
         "//shared/app:starter_package",
     ],
     data = [

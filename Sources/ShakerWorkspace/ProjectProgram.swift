@@ -16,10 +16,10 @@ extension SwiftPackageFolder {
             return path
         }
         if let summary {
-            let members = summary.sourcePaths(for: product, in: paths)
-            if product == "Orbit", members.contains("Orbit/Abilities/Gravity.swift") {
+            if ProjectProgram.example(in: self, product: product) == .orbit {
                 return "Orbit/Abilities/Gravity.swift"
             }
+            let members = summary.sourcePaths(for: product, in: paths)
             for name in ["main.swift", product + "App.swift", product + ".swift"] {
                 if let path = members.first(where: { $0 == name || $0.hasSuffix("/" + name) }) { return path }
             }
@@ -117,7 +117,7 @@ public struct ProjectProgram: Sendable {
         if let package {
             guard package.unsavedCount == 0, let summary = package.summary,
                   let fresh = try SwiftPackageFolder(opening: package.directory),
-                  fresh.summary == summary else { throw Issue.changed }
+                  fresh.manifestBytes == package.manifestBytes else { throw Issue.changed }
             guard let entry = summary.executableTargets[product], let target = summary.targets[entry] else {
                 throw summary.libraries[product] != nil ? Issue.library : Issue.unavailable
             }
@@ -128,7 +128,8 @@ public struct ProjectProgram: Sendable {
             guard builtIn != nil || target.dependencies.isEmpty else { throw Issue.multipleModules }
             guard builtIn != nil || target.resources.isEmpty else { throw Issue.resources }
             let paths = summary.sourcePaths(for: product, in: fresh.paths)
-            guard paths == summary.sourcePaths(for: product, in: package.paths) else { throw Issue.changed }
+            guard paths.elementsEqual(summary.sourcePaths(for: product, in: package.paths),
+                                     by: { $0.utf8.elementsEqual($1.utf8) }) else { throw Issue.changed }
             guard !paths.isEmpty else { throw Issue.missingSource }
             guard paths.count <= 256 else { throw Issue.tooLarge }
             var files = [String: Data]()

@@ -2,7 +2,7 @@
 import Foundation
 import ShakerWorkspace
 
-/// Build only an explicitly chosen, self-contained SwiftUI source. No
+/// Build only an explicitly chosen, self-contained SwiftUI app. No
 /// SwiftPM, user tool flags, external packages, provisioning or app launch.
 enum ProjectExportApple {
     static var macArchitecture: String {
@@ -14,7 +14,15 @@ enum ProjectExportApple {
     }
 
     static func build(source: String, name: String, iphone: Bool) throws -> Data {
-        try ProjectExportInput.validateDirectBuild(source)
+        try build(inputs: [("App.swift", source)], name: name, iphone: iphone)
+    }
+
+    static func build(program: ProjectProgram, name: String, iphone: Bool) throws -> Data {
+        try build(inputs: ProjectExportInput.appleInputs(program), name: name, iphone: iphone)
+    }
+
+    private static func build(inputs: [(path: String, source: String)], name: String, iphone: Bool) throws -> Data {
+        try ProjectExportInput.validateDirectBuild(inputs.map { $0.source })
         let files = FileManager.default
         let stage = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try files.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -22,22 +30,37 @@ enum ProjectExportApple {
         let sdkName = iphone ? "iphoneos" : "macosx"
         let sdk = try ProjectExportTool.apple.run("/usr/bin/xcrun", ["--sdk", sdkName, "--show-sdk-path"], in: stage)
         guard sdk.hasPrefix("/"), sdk.hasSuffix(".sdk"), !sdk.contains("\n") else {
-            throw ProjectExportTool.Problem(message: "Install Xcode with the \(sdkName) SDK or export an Xcode project.")
+            throw ProjectExportTool.Problem(message: "Install Xcode with the \(sdkName) SDK or export the sources.")
         }
-        let input = stage.appendingPathComponent("App.swift")
         let output = stage.appendingPathComponent("ExportedApp")
-        try Data(source.utf8).write(to: input, options: .withoutOverwriting)
+        // File boundaries matter to Swift. No project path becomes an argument.
+        var filesToCompile = [String]()
+        var names = [String: String]()
+        for (index, input) in inputs.enumerated() {
+            try Task.checkCancellation()
+            let file = index == 0 ? "App.swift" : "ShakerInput\(index).swift"
+            let url = stage.appendingPathComponent(file)
+            try Data(input.source.utf8).write(to: url, options: .withoutOverwriting)
+            filesToCompile.append(file)
+            names[file] = input.path
+            names["./" + file] = input.path
+            names[url.path] = input.path
+        }
         let target = iphone ? "arm64-apple-ios17.0" : macArchitecture + "-apple-macosx14.0"
         var args = ["--sdk", sdkName, "swiftc", "-sdk", sdk, "-target", target, "-j", "1",
                     "-parse-as-library", "-module-name", "ExportedApp", "-O", "-no-toolchain-stdlib-rpath",
                     "-module-cache-path", stage.appendingPathComponent("Modules").path,
                     "-file-prefix-map", stage.path + "=.", "-debug-prefix-map", stage.path + "=."]
         if iphone { args += ["-Xlinker", "-no_adhoc_codesign"] }
-        _ = try ProjectExportTool.apple.run("/usr/bin/xcrun", args + ["-o", output.path, "App.swift"], in: stage)
+        do {
+            try ProjectExportTool.apple.run("/usr/bin/xcrun", args + ["-o", output.path] + filesToCompile, in: stage)
+        } catch let error as ProjectExportTool.Problem {
+            throw ProjectExportTool.Problem(message: ProjectExportInput.diagnostics(error.message, paths: names))
+        }
         let executable = try Data(contentsOf: output)
         guard executable.starts(with: [0xcf, 0xfa, 0xed, 0xfe]),
               executable.range(of: Data(stage.lastPathComponent.utf8)) == nil else {
-            throw ProjectExportTool.Problem(message: "The compiler output cannot be shared safely. Export an Xcode project instead.")
+            throw ProjectExportTool.Problem(message: "The compiler output cannot be shared safely. Review the sources in Xcode.")
         }
         try ProjectExport.checkForPrivateMaterial(executable, name: "ExportedApp")
         let label = String(name.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" }.prefix(42))

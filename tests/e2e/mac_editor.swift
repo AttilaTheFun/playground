@@ -339,7 +339,8 @@ private final class Driver {
         }
     }
 
-    private func quickOpen(_ name: String, source: String, snapshot stage: String? = nil) throws {
+    private func quickOpen(_ name: String, source: String, snapshot stage: String? = nil,
+                           directory: String = "Sources/Postcard") throws {
         try menu("Open Quickly…")
         try key(31, [.maskCommand, .maskShift])
         try note("Requested Open Quickly for " + name)
@@ -349,7 +350,7 @@ private final class Driver {
             find(windows) { item, role in
                 guard role != "AXTextArea", role != "AXTextField" else { return false }
                 return ["AXTitle", "AXDescription", "AXValue"].contains {
-                    (value(item, $0) as? String)?.contains("Sources/Postcard/" + name) == true
+                    (value(item, $0) as? String)?.contains(directory + "/" + name) == true
                 }
             }
         }
@@ -784,6 +785,40 @@ private final class Driver {
         _ = try editor(entry)
         try snapshot("07-new")
         try note("⌘N created My App and selected its SwiftUI source with @main and #Preview")
+        try exportAfterAddingHelpers(to: project, entry: entry)
+    }
+
+    // An external editor adds two files after Shaker has already indexed the
+    // starter. Only File > Export should refresh the list in this exercise.
+    private func exportAfterAddingHelpers(to project: URL, entry: String) throws {
+        let view = """
+        import SwiftUI
+        struct Tagline: View { var body: some View { Text(words) } }
+        #Preview("Studio") { Text("Only in the preview") }
+        """
+        let words = #"let words = "Printed by the new helper""#
+        let views = "Sources/MyApp/Views", model = "Sources/MyApp/Model"
+        for (path, text) in [(views + "/Tagline.swift", view), (model + "/Words.swift", words)] {
+            let file = project.appendingPathComponent(path)
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file, options: .withoutOverwriting)
+        }
+        let updated = entry.replacingOccurrences(of: #"Text("Hello, world!")"#, with: "Tagline()")
+        guard updated != entry else { throw Failure("Could not connect the new helpers") }
+        try Data(updated.utf8).write(to: project.appendingPathComponent("Sources/MyApp/main.swift"), options: .atomic)
+        _ = try editor(updated)
+        try press(menu("Export…"))
+        try wait("package export after adding helpers") {
+            find(windows) { item, _ in named(item, "Swift package (.zip)") }
+        }
+        try press(button("Cancel"))
+        try until("export sheet to close") {
+            find(windows, { item, _ in named(item, "Swift package (.zip)") }) == nil
+        }
+        _ = try editor(updated)
+        try quickOpen("Tagline.swift", source: view, directory: views)
+        try quickOpen("Words.swift", source: words, directory: model)
+        try note("File › Export refreshed both new helpers and kept the selected SwiftUI entry")
     }
 
     private func exercise(issues: Bool) throws {

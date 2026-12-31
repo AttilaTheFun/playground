@@ -108,6 +108,8 @@ private func entries(_ data: Data) throws -> [String: Data] {
         #expect(bundle.count == 17 && bundle["index.html"] == html && bundle["app.wasm"] == wasm)
         #expect(bundle["native_head.js"] == nil && bundle["runtime/private.js"] == nil && bundle["MacScene.js"] == nil)
         #expect(try entries(ProjectExport.zip(bundle)) == bundle)
+        let android = try entries(ProjectExport.zip(ProjectNative.android(site: bundle, name: "Postcard")))
+        for (path, data) in bundle { #expect(android["app/src/main/assets/site/" + path] == data) }
     }
 }
 
@@ -195,6 +197,169 @@ private func entries(_ data: Data) throws -> [String: Data] {
     }
 }
 
+@Test func exportKeepsSavedCompanionsSeparateAndRechecksTheWholeProduct() throws {
+    try exportFolder { root in
+        let manifest = """
+        import PackageDescription
+        let package = Package(name: "Sample", products: [.executable(name: "Postcard", targets: ["Card"])],
+                              targets: [.executableTarget(name: "Card"), .target(name: "Unused")])
+        """
+        let entry = "Sources/Card/App.swift", companion = "Sources/Card/Views/-Greeting.swift"
+        let app = """
+        import SwiftUI
+        private let title = "Dawn"
+        @main struct Postcard: App { var body: some Scene { WindowGroup { Greeting() } } }
+        #Preview { Text("Alternate") }
+        """
+        let greeting = """
+        import SwiftUI
+        private let title = "Day 4"
+        struct Greeting: View { var body: some View { Text(title) } }
+        #Preview { Greeting() }
+        """
+        let directory = try ExampleLibrary.create([
+            "Package.swift": manifest, entry: app, companion: greeting,
+            "Sources/Unused/App.swift": "#error(\"Excluded\")"
+        ], at: root.appendingPathComponent("Postcard"))
+        var package = try #require(try SwiftPackageFolder(opening: directory))
+        let file = try package.open(companion)
+        func capture(_ source: String, dirty: Bool = false) throws -> ProjectProgram {
+            try ProjectExportInput.savedProduct(package: package, project: file, product: "",
+                                                hasUnsavedChanges: dirty, source: source)
+        }
+        #expect(ProjectExportInput.appFiles(package: package, project: file, product: "Postcard",
+                                            hasUnsavedChanges: false) == [entry, companion])
+        #expect(ProjectExportInput.entry(package: package, project: file, product: "", hasUnsavedChanges: false) == nil)
+        let program = try capture(greeting)
+        #expect(program.product == "Postcard")
+        #expect(program.sources == [entry: Data(app.utf8), companion: Data(greeting.utf8)])
+        let native = try ProjectExportInput.appleApplications(program)
+        #expect(native.count == 2 && native.allSatisfy { $0.contains("private let title") && !$0.contains("#Preview") })
+        try ProjectExportInput.validateDirectBuild(native)
+        try program.validate()
+        #expect(throws: ProjectExportError.self) { try capture("New text") }
+        #expect(throws: ProjectExportError.self) { try capture(greeting, dirty: true) }
+        let main = directory.appendingPathComponent(entry)
+        try Data((app + "\n// /Users/example/Source").utf8).write(to: main)
+        #expect(throws: ProjectExportError.self) { try capture(greeting) }
+        #expect(throws: ProjectProgram.Issue.changed) { try program.validate() }
+        try Data(app.utf8).write(to: main)
+        let extra = directory.appendingPathComponent("Sources/Card/Extra.swift")
+        try Data().write(to: extra)
+        #expect(throws: ProjectProgram.Issue.changed) { try capture(greeting) }
+        #expect(throws: ProjectProgram.Issue.changed) { try program.validate() }
+        try FileManager.default.removeItem(at: extra)
+        try program.validate()
+        var draft = try package.open(entry)
+        draft.draft.append(32)
+        try package.storeDraft(draft, at: entry)
+        #expect(throws: ProjectProgram.Issue.changed) { try capture(greeting) }
+        try Data((manifest + "\n// comment").utf8).write(to: directory.appendingPathComponent("Package.swift"))
+        #expect(throws: ProjectProgram.Issue.changed) { try program.validate() }
+    }
+}
+
+@Test func newProjectExportsHelpersWhileShakerSceneIsUnused() throws {
+    try exportFolder { root in
+        let directory = try StarterApp.create(named: "Greeting", in: root)
+        let initial = try #require(try SwiftPackageFolder(opening: directory))
+        let entry = try initial.open(StarterApp.appEntry)
+        let edited = "import ShakerScene\n" + String(decoding: entry.original, as: UTF8.self)
+        do {
+            _ = try ProjectExportInput(package: initial, project: entry, product: "",
+                                       hasUnsavedChanges: true, source: edited)
+            Issue.record("The current editor source imports a package product.")
+        } catch ProjectExportError.requiresShakerScene {}
+
+        let first = "Sources/MyApp/A/Title.swift", second = "Sources/MyApp/B/Title.swift"
+        for path in [first, second] {
+            let file = directory.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let helper = "// ShakerScene is unused\nprivate let title = \"ShakerScene\""
+            try Data(helper.utf8).write(to: file)
+        }
+        let package = try #require(try SwiftPackageFolder(opening: directory))
+        func capture() throws -> ProjectProgram {
+            try ProjectExportInput.savedProduct(package: package, project: nil, product: "",
+                                                hasUnsavedChanges: false, source: "")
+        }
+        let program = try capture()
+        #expect(program.sources.keys.sorted() == [first, second, StarterApp.appEntry].sorted())
+        let sources = try ProjectExportInput.appleApplications(program)
+        #expect(sources.filter { $0.contains("private let title") }.count == 2)
+        try ProjectExportInput.validateDirectBuild(sources)
+        for fragment in ["import /* dependency */ ShakerScene", "#if canImport(ShakerScene)\n#endif"] {
+            try Data(fragment.utf8).write(to: directory.appendingPathComponent(second))
+            do {
+                _ = try capture()
+                Issue.record("A dependency in a companion source would be dropped.")
+            } catch ProjectExportError.requiresShakerScene {}
+        }
+    }
+}
+
+@Test func exportAllowsOnlyTheTemplateDependencyRegardlessOfExecutableName() throws {
+    try exportFolder { root in
+        let manifest = """
+        import PackageDescription
+        let package = Package(name: "Cards", dependencies: [
+            .package(url: "\(OrbitExample.shakerURL)", exact: "\(OrbitExample.shakerVersion)")
+        ], targets: [
+            .executableTarget(name: "Postcard", dependencies: [.product(name: "ShakerScene", package: "shaker")])
+        ])
+        """
+        let paths = ["Sources/Postcard/App.swift", "Sources/Postcard/Message.swift"]
+        let directory = try ExampleLibrary.create([
+            "Package.swift": manifest, paths[0]: "import SwiftUI\n@main struct Card: App {}", paths[1]: ""
+        ], at: root.appendingPathComponent("Cards"))
+        func candidates(_ text: String) throws -> [String] {
+            try Data(text.utf8).write(to: directory.appendingPathComponent("Package.swift"))
+            let package = try #require(try SwiftPackageFolder(opening: directory))
+            return ProjectExportInput.appFiles(package: package, project: nil, product: "Postcard", hasUnsavedChanges: false)
+        }
+        #expect(try candidates(manifest) == paths)
+        #expect(try candidates(manifest.replacingOccurrences(of: "ShakerScene", with: "ShakerWorld")).isEmpty)
+        #expect(try candidates(manifest.replacingOccurrences(of: "exact:", with: "from:")).isEmpty)
+        let resource = manifest.replacingOccurrences(of: #""shaker")])"#,
+                                                      with: #""shaker")], resources: [.copy("card.json")])"#)
+        #expect(try candidates(resource).isEmpty)
+    }
+}
+
+@Test func compilerLocationsUseTheOriginalPathExactlyOnce() {
+    let paths = [
+        "ShakerInput0.swift": "Sources/Card/First/ShakerInput1.swift",
+        "ShakerInput1.swift": "Sources/Card/Second/ShakerInput1.swift",
+        "/staging/App.swift": "Sources/Card/Entry.swift"
+    ]
+    let log = """
+    Build failed.
+    ShakerInput0.swift:2:3: error: "ShakerInput1.swift"
+    2 | print("ShakerInput0.swift")
+    ShakerInput1.swift:8:7: note: second file
+    /staging/App.swift:11:5: note: entry
+    /system/App.swift:13:1: note: unrelated
+
+    """
+    #expect(ProjectExportInput.diagnostics(log, paths: paths) == """
+    Build failed.
+    Sources/Card/First/ShakerInput1.swift:2:3: error: "ShakerInput1.swift"
+    2 | print("ShakerInput0.swift")
+    Sources/Card/Second/ShakerInput1.swift:8:7: note: second file
+    Sources/Card/Entry.swift:11:5: note: entry
+    /system/App.swift:13:1: note: unrelated
+
+    """)
+}
+
+@Test func directAppleExportAppliesTheSameRestrictionsAcrossAllFiles() throws {
+    let app = "import SwiftUI\n@main struct Card: App {}"
+    for source in ["#if false\nimport SlalomGame\n#endif", "#externalMacro()", "import AppKit",
+                   "@Unknown var value = 0", String(repeating: " ", count: 1_048_576 - app.utf8.count + 1)] {
+        #expect(throws: ProjectExportError.self) { try ProjectExportInput.validateDirectBuild([app, source]) }
+    }
+}
+
 @Test func singleFileExportRefusesResourcesOnlyForProductsThatNeedThem() throws {
     try exportFolder { root in
         let manifest = """
@@ -225,6 +390,11 @@ private func entries(_ data: Data) throws -> [String: Data] {
         #expect(entry("Linked") == nil)
         #expect(entry("Plain") == "Sources/Plain/main.swift")
         #expect(try entries(ProjectExport.sourceZIP(package)) == files)
+        for name in ["Direct", "Linked"] {
+            try Data().write(to: root.appendingPathComponent("Sources/\(name)/Other.swift"))
+            #expect(try ProjectExportInput.appFiles(package: package.refreshed(), project: nil, product: name,
+                                                    hasUnsavedChanges: false).isEmpty)
+        }
     }
 }
 

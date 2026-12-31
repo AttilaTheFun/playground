@@ -30,6 +30,15 @@ clean xcrun swiftc "${flags[@]}" -module-name ShakerWorkspace -emit-module \
 clean xcrun swiftc "${flags[@]}" -I "$work" "$work/ShakerWorkspace.o" \
     shared/app/ProjectExportApple.swift shared/app/ProjectExportTool.swift \
     tests/e2e/MacProjectExports.swift -o "$work/export"
+check_usage() {
+    local status=0
+    (cd "$work" && clean "$work/export" "$@") 2>"$work/usage" || status=$?
+    [[ $status == 64 ]] || fail "Expected a usage error"
+    grep -q '^Usage: ' "$work/usage" || fail "Missing usage message"
+}
+check_usage
+check_usage ""
+check_usage "$work" extra
 clean "$work/export" "$work"
 
 check_bundle() {

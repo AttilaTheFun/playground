@@ -32,13 +32,9 @@ import Orbit
     ]
 
     static func match(_ folder: SwiftPackageFolder?, product: String, path: String) -> LiveProduct? {
-        guard let folder, let summary = folder.summary, OrbitExample.usesBundledShaker(summary),
-              !folder.hasDraft("Package.swift") else { return nil }
-        return products.first {
-            (product == $0.product || (product.isEmpty && path == $0.source))
-                && summary.executableTargets[$0.product] != nil
-                && folder.paths.contains($0.source)
-                && summary.sourcePaths(for: $0.product, in: [$0.source]) == [$0.source]
+        products.first { candidate in
+            (product == candidate.product || (product.isEmpty && path == candidate.source))
+                && ProjectProgram.example(in: folder, product: candidate.product) != nil
         }
     }
 
