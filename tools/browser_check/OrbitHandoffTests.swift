@@ -1,6 +1,32 @@
 import Foundation
 import Testing
 
+@Test func delayedAssetRepliesKeepTheirOwnCommandIdentity() throws {
+    var commands = Chrome.Commands()
+    let wait = commands.issue("Runtime.evaluate")
+    let first = commands.issue("Fetch.fulfillRequest")
+    let second = commands.issue("Fetch.fulfillRequest")
+    let ready = try commands.receive(["id": wait, "result": Object()], awaiting: wait)
+    #expect(ready != nil)
+
+    let key = commands.issue("Input.dispatchKeyEvent")
+    let late = try commands.receive(["id": second, "result": Object()], awaiting: key)
+    #expect(late == nil)
+    let error: Object = ["code": -32602, "message": "Invalid InterceptionId."]
+    do {
+        _ = try commands.receive(["id": first, "error": error], awaiting: key)
+        Issue.record("A failed fulfillment was ignored")
+    } catch let failure as Failure {
+        #expect(failure.description.hasPrefix("Fetch.fulfillRequest failed:"))
+    }
+    #expect(throws: Failure.self) {
+        _ = try commands.receive(["id": second, "result": Object()], awaiting: key)
+    }
+    #expect(throws: Failure.self) {
+        _ = try commands.receive(["id": key, "error": error], awaiting: key)
+    }
+}
+
 /// Exercise the release tree with no Swift SDK staged for the general editor.
 /// The embedded Orbit player brings its own compiler for Gravity.swift.
 @Test func orbitHandoffRequiresConsentAndRunsTheEditedPackage() throws {
@@ -83,10 +109,10 @@ import Testing
 
     let player = Editor(page: page, document: "\(frame)?.contentDocument")
     let hud = "\(player.document)?.body?.innerText"
+    let review = "\(hud)?.includes('Review this remix before running its Swift.')"
     // The review panel is drawn before the catalog finishes loading. Its
     // Play button becomes active only when the Swift source is ready.
-    try player.wait("\(hud)?.includes('Review this remix before running its Swift.')",
-                    for: "review in packaged Orbit", timeout: 45)
+    try player.wait(review, for: "review in packaged Orbit", timeout: 45)
     #expect(try page.evaluate("\(frame).src") as? String == Site.address + "orbit/" + fragment)
     #expect(page.loaded.contains("orbit/app.wasm"))
     #expect(!page.loaded.contains("orbit/ftls.wasm"))
@@ -118,9 +144,10 @@ import Testing
     try editor.wait("!\(frame) && \(code)?.value.includes('gravityV1')", for: "Stop returning to Gravity.swift")
     let saved = try #require(try page.evaluate("\(code).value") as? String)
     #expect(saved.utf8.elementsEqual(swift.utf8))
-    // When the toolbar has focus, Escape still stops a normal Run.
+    // Wait for the player and its catalog before testing toolbar Escape.
+    // Removing a newly inserted frame can cancel intercepted asset requests.
     try editor.click(run)
-    try editor.wait("!!\(frame)", for: "running Orbit again")
+    try player.wait(review, for: "Orbit review before toolbar Escape", timeout: 45)
     try editor.click(#"[aria-label="Show Inspector"]"#)
     try editor.wait("document.body.innerText.includes('Run Log')", for: "Run toolbar focus")
     try editor.escape()
@@ -370,14 +397,15 @@ private extension Editor {
         // Reopening even the same file reads a new revision from storage.
         // Another tab may own that revision. Only typing in this editor
         // can keep an existing preview alive.
+        let ready = "\(live) && \(hud)?.includes('Begin flight')"
         try approve()
-        try wait(live, for: "saved boost after reopening preview", timeout: 45)
+        try wait(ready, for: "saved boost after reopening preview", timeout: 45)
         try click(#"[data-testid="swift-file-Orbit/Abilities/Gravity.swift"]"#)
         try wait("!\(player.document) && !\(live)", for: "reload ending live preview")
         #expect(try page.evaluate("\(code).value") as? String == boosted)
         #expect(try page.evaluate(#"!!document.querySelector('[aria-label="Preview Gravity.swift"]')"#) as? Bool == true)
         try approve()
-        try wait(live, for: "preview before Escape in editor", timeout: 45)
+        try wait(ready, for: "preview before Escape in editor", timeout: 45)
         try click(#"textarea[aria-label="Code"]"#)
         try escape()
         try wait("!\(player.document) && !\(live)", for: "Escape ending preview from editor")
