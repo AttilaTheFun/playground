@@ -106,7 +106,18 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: |
           tools/ci/stage_shaker_compilers.sh macos
-          tools/ci/container_build.sh pr
+          tools/ci/container_build.sh package .ci/project-list --ios_multi_cpus=sim_arm64 \
+            //apple/shaker_ios_application:shaker_ios_sim_application \
+            //apple/shaker_macos_application:shaker_macos_application
+      - name: Orbit and Examples on first launch, relaunch and upgrade
+        run: |
+          bazel shutdown
+          trap 'juicebox-ci down' EXIT
+          juicebox-ci up
+          juicebox-ci run --timeout 120 -- env -u RUNNER_TEMP xcrun swiftc -j 1 -parse-as-library \
+            -D STARTUP_PROOF tools/proof/ProjectStartup.swift -o /tmp/check-projects
+          juicebox-ci run --timeout 480 -- env -u RUNNER_TEMP /tmp/check-projects \
+            --mac .ci/project-list/shaker_macos_application.zip
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
