@@ -9,20 +9,19 @@ public struct ProjectPreview: Sendable, Equatable {
     /// Prepare the authored app for a compiler without Xcode's preview macros.
     public static func application(_ source: String) throws -> String {
         guard source.contains("#Preview") else { return source }
-        var scan = PreviewScanner(source)
-        let tokens = try scan.topLevel()
-        let blocks = try scan.previews(in: tokens)
-        guard !blocks.isEmpty else { return source }
-        return String(decoding: scan.masked(blocks.map(\.range)), as: UTF8.self)
+        var scan = PreviewScanner(source, mode: .mask)
+        _ = try scan.topLevel()
+        guard !scan.removed.isEmpty else { return source }
+        return String(decoding: scan.masked(scan.removed), as: UTF8.self)
     }
 
     /// Keep shared declarations in a companion file when another source
     /// supplies the preview entry point. Preserve diagnostic byte offsets.
     public static func declarations(_ source: String) throws -> String {
         guard source.contains("@main") || source.contains("#Preview") else { return source }
-        var scan = PreviewScanner(source)
+        var scan = PreviewScanner(source, mode: .mask)
         let tokens = try scan.topLevel()
-        var removed = try scan.previews(in: tokens).map(\.range)
+        var removed = scan.removed
         removed += try scan.apps(in: tokens, allowMultiple: true)
         return String(decoding: scan.masked(removed), as: UTF8.self)
     }
@@ -64,6 +63,7 @@ private struct PreviewFailure: LocalizedError, CustomStringConvertible {
 /// A bounded delimiter scanner for the two supported declarations. Tokens
 /// inside groups never enter the top-level declaration list.
 private struct PreviewScanner {
+    enum Mode { case choose, mask, insideMask }
     struct Token {
         let text: String
         let start: Int
@@ -78,11 +78,14 @@ private struct PreviewScanner {
     }
 
     let bytes: [UInt8]
+    private var mode: Mode
+    private(set) var removed: [Range<Int>] = []
     private var index = 0
     private var previewable: Int?
     private var nestedMain: Int?
 
-    init(_ source: String) {
+    init(_ source: String, mode: Mode = .choose) {
+        self.mode = mode
         bytes = Array(source.utf8)
         if bytes.starts(with: [0xef, 0xbb, 0xbf]) { index = 3 }
     }
@@ -113,7 +116,7 @@ private struct PreviewScanner {
     private func end(after i: Int, in tokens: [Token]) throws -> Int {
         if i + 1 < tokens.count {
             let next = tokens[i + 1]
-            if next.text == ";" { return next.end }
+            if next.text == ";" { return bytes[next.start] == 59 ? next.end : tokens[i].end }
             guard startsDeclaration(i + 1, tokens), ![".", ":", "{", "("].contains(next.text) else {
                 throw error(next.start, "Unexpected text after a preview or app declaration.")
             }
@@ -231,6 +234,89 @@ private struct PreviewScanner {
         }
     }
 
+    /// Run only needs the macro's extent. Its labels, traits, placement and
+    /// body can be unsupported by the preview picker. Parse the groups on
+    /// a copy so attributes inside the omitted text never affect the app.
+    private func previewEnd(at start: Int, depth: Int) throws -> Int {
+        var scan = self
+        scan.mode = .insideMask
+        try scan.trivia()
+        let arguments = scan.take(40)
+        if arguments {
+            _ = try scan.group("(", close: ")", start: scan.index - 1, depth: depth)
+        }
+        var end = scan.index
+        try scan.trivia()
+        if scan.take(123) {
+            _ = try scan.group("{", close: "}", start: scan.index - 1, depth: depth)
+            end = scan.index
+        } else if !arguments {
+            throw error(start, "Expected arguments or a body after #Preview.")
+        }
+        // Keep attached modifiers and labeled closures such as a widget's
+        // timeline: { ... } with the macro, never a following declaration.
+        while true {
+            try scan.trivia()
+            if scan.take(59) { return scan.index }
+            let modifier = scan.take(46)
+            guard scan.index < bytes.count, identifier(bytes[scan.index]) else { break }
+            while scan.index < bytes.count, identifier(bytes[scan.index]) || (48...57).contains(bytes[scan.index]) {
+                scan.index += 1
+            }
+            try scan.trivia()
+            if modifier {
+                if scan.take(40) {
+                    _ = try scan.group("(", close: ")", start: scan.index - 1, depth: depth)
+                    end = scan.index
+                    continue
+                }
+            } else if !scan.take(58) { break }
+            try scan.trivia()
+            guard scan.take(123) else { break }
+            _ = try scan.group("{", close: "}", start: scan.index - 1, depth: depth)
+            end = scan.index
+        }
+        return end
+    }
+
+    private mutating func take(_ byte: UInt8) -> Bool {
+        guard index < bytes.count, bytes[index] == byte else { return false }
+        index += 1
+        return true
+    }
+
+    /// A slash in a value position may be the division operator, e.g.
+    /// reduce(1, /) or (/). Commit only to a literal closed on this line.
+    private func bareRegexEnd() -> Int? {
+        var cursor = index + 1
+        guard cursor < bytes.count, ![9, 10, 13, 32].contains(bytes[cursor]) else { return nil }
+        var groups = 0, sets = 0, braces = 0
+        while cursor < bytes.count {
+            switch bytes[cursor] {
+            case 10, 13: return nil
+            case 47 where sets == 0: return groups == 0 && braces == 0 ? cursor + 1 : nil
+            case 91: sets += 1
+            case 93:
+                guard sets > 0 else { return nil }
+                sets -= 1
+            case 40 where sets == 0: groups += 1
+            case 41 where sets == 0:
+                guard groups > 0 else { return nil }
+                groups -= 1
+            case 123 where sets == 0: braces += 1
+            case 125 where sets == 0:
+                guard braces > 0 else { return nil }
+                braces -= 1
+            case 92:
+                cursor += 1
+                guard cursor < bytes.count, bytes[cursor] != 10, bytes[cursor] != 13 else { return nil }
+            default: break
+            }
+            cursor += 1
+        }
+        return nil
+    }
+
     private mutating func next(depth: Int, after previous: String? = nil) throws -> Token? {
         try trivia()
         guard index < bytes.count else { return nil }
@@ -238,9 +324,13 @@ private struct PreviewScanner {
         let start = index
         while index < bytes.count && bytes[index] == 35 { index += 1 }
         let hashes = index - start
-        let regex = index < bytes.count && bytes[index] == 47 &&
-            (hashes > 0 || previous == nil || ["=", ":", ",", ";", "return"].contains(previous))
-        if index < bytes.count && (bytes[index] == 34 || regex) {
+        if hashes == 0, bytes[index] == 47,
+           previous == nil || ["=", ":", ",", ";", "return"].contains(previous),
+           let end = bareRegexEnd() {
+            index = end
+            return Token(text: "\"", start: start, end: index)
+        }
+        if index < bytes.count && (bytes[index] == 34 || (hashes > 0 && bytes[index] == 47)) {
             try string(hashes: hashes, depth: depth)
             return Token(text: "\"", start: start, end: index)
         }
@@ -261,7 +351,14 @@ private struct PreviewScanner {
         let word = String(decoding: bytes[start..<index], as: UTF8.self)
         if word == "@Previewable" { previewable = start }
         if depth > 0 && word == "@main" { nestedMain = start }
-        if depth > 0 && word == "#Preview" { throw error(start, "Put #Preview at file scope.") }
+        if word == "#Preview" {
+            if mode == .mask {
+                index = try previewEnd(at: start, depth: depth)
+                removed.append(start..<index)
+                return Token(text: ";", start: start, end: index)
+            }
+            if mode == .choose && depth > 0 { throw error(start, "Put #Preview at file scope.") }
+        }
         return Token(text: word, start: start, end: index)
     }
 

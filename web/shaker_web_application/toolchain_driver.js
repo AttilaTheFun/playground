@@ -577,14 +577,22 @@ export async function compileWithToolchain(toolchain, source) {
   // (linkWithToolchain asks for it): one tool alive at a time.
   let frontend = await moduleFor(toolchain, "frontend");
   const fs = mount(toolchain);
-  fs.put("/work/App.swift", encoder.encode(source));
+  // With multiple Swift inputs frontend's whole-module invocation emits a
+  // single object. Each file keeps its imports, private scope and locations.
+  // Only generated numeric names ever reach the filesystem and arguments.
+  const inputs = Array.isArray(source) ? source.map((file, index) => {
+    const path = "/work/File" + index + ".swift";
+    fs.put(path, encoder.encode(file));
+    return path;
+  }) : ["-primary-file", "/work/App.swift"];
+  if (!Array.isArray(source)) fs.put("/work/App.swift", encoder.encode(source));
   const output = [];
   const onOutput = (fd, line) => output.push(line);
   const T = (p) => "/toolchain/" + p;
 
   // 1. swift-frontend -frontend -c … (the flags `swiftc -driver-print-jobs`
   //    prints for Shaker's compile; the driver is bypassed).
-  const frontendArgs = ["swift-frontend", "-frontend", "-c", "-primary-file", "/work/App.swift",
+  const frontendArgs = ["swift-frontend", "-frontend", "-c", ...inputs,
     "-target", "wasm32-unknown-wasip1", "-Xcc", "--target=wasm32-unknown-wasip1",
     "-disable-objc-interop", "-use-static-resource-dir", "-sdk", T(sdk.sysroot), "-resource-dir", T(sdk.resourceDir),
     "-I", T(sdk.modules), "-module-cache-path", "/work/module-cache",

@@ -105,9 +105,9 @@ The CLI omits dependency URLs and local paths. Line comments are fine.
 
 For unsupported syntax such as computed declarations or plugins, the
 CLI returns `manifestNotice` and the app still shows the files. The
-summary is for display only. Shaker indexes the directory independently
-and never uses manifest paths to read files. It does not evaluate SwiftPM
-code, run plugins, macros or build scripts, or resolve dependencies.
+summary narrows the selection to files Shaker has indexed independently
+inside the folder. Browsing does not evaluate SwiftPM code, run plugins,
+expand macros, run build scripts or resolve dependencies.
 Apple's `swift run` and `swift test` execute the manifest. Use them only
 with packages you trust.
 
@@ -152,94 +152,149 @@ Git when editing on multiple devices.
 
 ## Edit a Swift file in a checkout
 
-Open the folder button in the native Projects sidebar. On Linux enter
-an absolute path. On iPhone, iPad and Mac select a file or folder in the
-system picker. A folder with Package.swift opens a searchable Swift file
-list, even if it also contains Main.swift. Choose a file to edit it in place.
-Use **Files** to switch between sources without saving them. Unsaved
-files keep their original revision in memory, so a later Git pull cannot
-silently replace a draft. Saving one file leaves the others alone.
-After switching branches or pulling changes, choose **Refresh Files**.
-New files appear in the list. Drafts for removed or renamed files stay
-under their old paths with **Missing · Unsaved** until you recover or
-discard the edits. If a file has moved or changed, save your draft as a
-separate local project before reopening the remote version. This returns
-you to the file list and keeps your other drafts and your selected
-library project in place. Closing the sheet asks
-before discarding any unsaved files. The app skips hidden
-folders, generated output and symlinks. The Linux FTLS preview can run
-an individual self-contained screen. Opening a package never runs its manifest.
+On Mac, choose **File → Open…** (⌘O) and select the folder containing
+`Package.swift`. **File → Open Swift File…** opens just one file, even
+if you pick the manifest. On iPhone or iPad, use **+ → Open…** to select
+a package folder. On Linux, open the folder button in Projects and enter
+an absolute path. Use **Files** to return to the package list.
 
-A regular folder containing Main.swift opens that file. If it also
-contains Scene.shaker, select the Swift file explicitly. Shaker shows the
-containing Git repository when it can read the checkout metadata.
+The editor works in place. It skips hidden directories, generated output
+and symlinks. After adding files or switching branches, use **Refresh
+Files**. On Mac, Control-click the active package to find this action.
+Opening a checkout never runs its manifest, Git hooks or build scripts.
 
-**Run** builds the current editor text with the app's existing SwiftUI
-compiler. **Save** writes to the selected file. Use ordinary Git to pull,
-commit and push. Opening the project never runs Git hooks or builds it.
+### Autosave and recovery
 
-While the editor is open, a clean buffer picks up external changes.
-If the file changes during an edit, **Keep My Edits as a Local Project**
-opens the saved copy in Shaker's library. If saving the source or project
-list fails, the editor stays open so you can retry. On launch Shaker
-lists unindexed local copies as **Recovered Project**. Reopen the
-checkout to see the other version. Save uses the same check and advisory lock as the CLI.
-The lock protects only saves by programs that honor it. Avoid running a
-Git checkout while saving a file in that worktree.
+Shaker saves after a short typing pause. Agent edits, Undo and Redo
+trigger a save without that delay. A successful editor operation means
+the draft changed. Check for a save error before relying on the file
+on disk. Shaker never commits to Git.
 
-On iPhone, iPad or Mac, a file provider may let you read an individual
-file but refuse to replace it. If Save fails, choose **Keep My Edits as
-a Local Project** before closing. Open the containing folder instead,
-compare the current file with your local copy and reapply your changes.
-Shaker keeps the atomic save and never retries by truncating the original.
+- An unmodified buffer picks up outside changes. If you’ve also edited
+  the file, autosave pauses. **Review Disk Copy…** offers **Reload from
+  Disk** to discard your edits, **Save My Edits** to keep a recovery
+  copy of the other version and replace it, or **Keep Editing** to
+  defer the choice.
+- If the file becomes read-only, fix its permissions and use **Retry
+  Save**. On Mac, **Save a Copy…** keeps a separate file. On iOS and
+  Linux, **Keep My Edits as a Local Project** saves a separate copy in
+  Shaker. File providers may allow reading but refuse replacement.
+- On Mac, switching files, closing the window or quitting normally
+  completes pending saves without a prompt. If an edit cannot be saved,
+  cancel Close or Quit to keep working. **File → Show Recovery Copies
+  in Finder** opens the backups made before autosave. These preserve
+  the starting file and can cover several edits. Keep long-term history
+  in version control.
+
+Autosave checks the original bytes and uses the same advisory lock and
+atomic replacement as the CLI. Git and other editors can ignore the
+lock. Avoid switching branches during a save.
+
+### Preview and Run on Apple platforms
+
+Choose an executable in the toolbar. A library can be browsed but has
+no Run action of its own. On Mac, use **View → Show Preview** (⌥⌘Return)
+for an inline preview and **Project → Run** (⌘R) for the app in its own
+window. Use **Show Inspector** (⌥⌘I) in that window or **Project → Stop**
+(⌘.) to close the running app. On iPhone and iPad use the preview and
+Run buttons. Choose **File → Export…** on Mac to
+[export the project or a build](project-export.md).
+
+On Mac, choose **File → New Project…** and select the **SwiftUI App**
+template. Open `Sources/MyApp/main.swift` and click **Resume**. Add a
+second preview at file scope and choose it in the preview picker.
+
+```swift
+#Preview("Evening") {
+    Text("Good evening")
+}
+```
+
+The editor accepts `#Preview { … }` and `#Preview("Name") { … }` with
+plain names. Preview traits, interpolated names and `@Previewable` are
+unsupported. The selected preview uses declarations from the same target.
+Run uses the app’s `@main` entry and omits preview blocks.
+
+The bundled compiler builds supported SwiftUI source as WebAssembly,
+either from a standalone file or from one executable target with up to
+256 files and 4 MiB of Swift source. It never fetches dependencies.
+Only the exact Shaker GitHub URL and version used by the templates qualify
+for the bundled package. The previous templates’ pinned revision remains
+supported. Use SwiftPM in a trusted checkout for other
+dependencies, multiple local targets, resources or unsupported APIs.
+
+On Mac, choose **File → Examples → Show Examples** to try Slalom or
+Reading Room. Pick **Slalom** or **ReadingRoom** in the toolbar and press
+⌘R. Drag the skier between the gates or choose **Push vase** to see the
+impact. **Orbit**, **Slalom** and **ReadingRoom** use the native builds included
+in Shaker when the package structure and dependency match. On Mac you can
+[change Orbit’s jump impulse live](mac-agent.md). To try other changes to
+these examples, build the edited package with SwiftPM. See [the example
+packages](../Examples/README.md).
 
 ## Edit together in a desktop window
 
-On Mac or Linux, open **Settings → MCP Setup**. **Allow Editing** gives
-apps running as you access to the active Swift file, including unsaved
-changes. It starts off. Your choice applies across projects until you
-disconnect. Start with a sample you can share.
+On Mac or Linux, open **Settings → MCP Setup**. On Mac you can also use
+**Project → MCP Setup…**. If Shaker asks for the SwiftUI renderer, choose
+it under **Rendering** and reopen the app.
 
-For a desktop client with STDIO, copy the executable path as the command
-and `--mcp` as the only argument. See the [Mac setup guide](mac-agent.md).
-The command reads a private endpoint file in your application support
-directory. You can leave the client connected as you switch files.
-When you change files, have the agent inspect the new one first.
-Closing the editor or finding a conflicting disk edit detaches that file.
+- **Allow Editing** lets local apps running as you read and edit the
+  active Swift file, including unsaved changes. Shaker autosaves those
+  changes. This permission starts off and stays on across projects and
+  launches until you disconnect.
+- **Allow Editing & Preview** also lets a client build and interact with
+  supported SwiftUI screens in the FTLS preview. Neither permission lets
+  the client launch the product window, export a build or publish it.
 
-For Streamable HTTP, use **Copy URL** and **Copy Token** in **MCP Setup**.
-Keep the token out of chat, source code, logs and URLs. Copying puts it
-on the system clipboard. **Disconnect** turns access off for all projects.
-Quitting ends the current connection. If you left MCP on, the next launch
-starts with a fresh address and token. Restart the client connection.
+For a desktop client with STDIO, use **Copy Command** for the app’s
+executable path and **Copy Argument** for `--mcp`. This connects to the
+running editor using a private endpoint file in application support.
+[The CLI server](#connect-an-agent-in-a-local-checkout) uses different
+arguments and operates on a checkout independently.
 
-- `inspect` reads up to 8 KiB of the open draft and returns its revision.
-  If the response has a `nextCursor`, pass it as `cursor` for the next
-  chunk. An intervening edit invalidates the cursor.
-- `replace_source` takes that revision, a unique literal `match` and the
+For Streamable HTTP, use **Copy URL** and **Copy Token** in MCP Setup.
+Paste the token only into a trusted client’s bearer token field. Copying
+puts it on the system clipboard. Keep it out of chat, logs, source code
+and URLs.
+
+Keep the connection open across file switches. Inspect the new file
+before editing. Closing a file or hitting a disk conflict detaches it.
+**Disconnect and Turn Off** revokes access across projects. Quitting
+ends the current connection. If access remains on, the next launch uses
+a new address and token. Restart the client connection.
+
+### Editor tools
+
+- `inspect` returns the active filename, an opaque revision and up to
+  8 KiB of source. Pass `nextCursor` as `cursor` to continue. Changing
+  the text or switching files invalidates the cursor and revision.
+- `replace_source` takes the revision, a unique literal `match` and
   replacement `source`. For example, send `"match": "count += 1"` and
-  `"source": "count += 3"`. Omit `match` to replace a whole file that fits
-  on one page. A stale revision or an ambiguous match leaves the text alone.
-  Use the returned revision to run the edit. Files over the 8 MiB undo
-  budget are read-only for live agents.
-- **Undo** in the editor reverses an agent edit in one step. Only **Save**
-  writes the file. **Allow Editing** grants no run or publishing tools.
+  `"source": "count += 3"`. Omit `match` only to replace an entire file
+  that fits on one page. A stale revision or ambiguous match leaves the
+  text alone. Each change is one Undo step. Both the old and new source
+  must fit the 8 MiB undo budget. Use the returned revision for the
+  next operation.
+- With preview access, `run` takes the revision and builds one
+  self-contained SwiftUI screen of at most 64 KiB. Try **FTLS Preview**
+  on Counter. This preview shows labels and buttons with simplified
+  layout and styling. Pass `reset: true` to start over. A build failure
+  leaves the previous screen interactive.
+- `tap` takes the latest preview token and button ID. If someone presses
+  a button in Shaker, get the updated token from `inspect` under `active`.
+  Check the screen’s revision before assuming it reflects the draft.
 
-On desktop, choose **FTLS Preview** to exercise a single SwiftUI screen
-such as Counter. **Allow Editing & Preview** lets the client run it in
-that same preview. The worker compiles locally with FTLS, with a 64 KiB
-source limit. It shows labels and buttons without reproducing the full
-layout or styling. A SwiftPM manifest cannot be previewed.
+For Orbit, select `Orbit/Abilities/Gravity.swift` and click **Start Live
+Preview**. With preview access, `inspect` now includes `liveFunction`.
+Compare `installedRevision` with the document’s `revision`. If they differ,
+the samples can belong to the previous working function. Linux reports
+the Ground and Air samples. Mac also plays the game. Neither `run` nor
+`tap` controls Orbit.
 
-With preview access, call `run` with the inspected revision. Use `tap`
-with the returned preview token and button ID. After a person presses
-a button, get the latest token and screen from `inspect` under `active`.
-A failed edit leaves the previous build interactive. Its revision can
-differ from the open draft. Use `reset: true` on a run to reset the state.
-The editor's separate **Run** action still uses the SwiftUI app compiler.
-
-For longer jobs in another checkout, use the CLI below and exchange Git
-commits.
+An editing-only change can be saved without running. Review it before
+choosing **Apply** in a running Orbit preview, **Start Live Preview**
+in a stopped one, or **Resume** for a SwiftUI `#Preview`. Changing files,
+disconnecting or relaunching Shaker leaves a pending review in place.
 
 ## Connect an agent in a local checkout
 
@@ -339,10 +394,10 @@ you trust with the source. A loopback address works on the same device.
 An invalid override hides the share action. CLI and MCP still require an
 explicit player address.
 
-Open a project and choose **Share Swift**. For a file in a Git checkout,
-save your edits and choose **Share** in the file editor. In a package,
-choose **Share File** on a self-contained source such as Slalom’s
-`Main.swift`. Manifests have no share action. Review the player
+In the Mac or iOS package editor, open a self-contained source and choose
+**Share Swift Source**. In a saved single-file project, look for **Share
+Swift**. For a checkout on Linux, use [the CLI](#make-a-playable-link-from-a-local-file).
+Manifests have no share action. Review the player
 address and the entire saved Swift file. Check for private information,
 including comments and embedded values. Hidden formatting controls appear
 as escapes in the review. **Create Link** compresses the original bytes
@@ -362,8 +417,7 @@ instead. On Linux choose a destination folder without an existing copy.
 
 ### Verify a native link before release
 
-Publishing 0.69 makes the native apps available and starts the Pages deploy.
-Check the deployment and verify that the live `play/ftls.json` and the new
+Check the Pages deployment and verify that the live `play/ftls.json` and the new
 Wasm at its hashed URL match the release inventory. If deployment fails,
 rerun the Pages job for that tag. Keep the previous compiler available for
 existing exports. Reload a link opened during the update to get the new player.
@@ -391,8 +445,8 @@ player. For example, if you serve the bundled player on loopback at
 `http://127.0.0.1:8080/play/`, try these commands.
 
 ```sh
-shaker link Examples/Slalom --player-url http://127.0.0.1:8080/play/
-shaker mcp Examples/Slalom --player-url http://127.0.0.1:8080/play/
+shaker link Examples/Slalom/Main.swift --player-url http://127.0.0.1:8080/play/
+shaker mcp Examples/Slalom/Main.swift --player-url http://127.0.0.1:8080/play/
 ```
 
 The first command checks a fresh launch and prints JSON. The `url` contains

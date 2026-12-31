@@ -33,14 +33,24 @@ do {
     let card = ProjectPreviewFixture.companion
     let previews = try ProjectPreview.previews(card)
     precondition(previews.map(\.name) == ["Evening"])
-    try compile("app", files: [("main.swift", try ProjectPreview.application(source)),
+    // The picker does not support traits. Neither Run nor a preview
+    // selected in a different file should need to compile them.
+    let extra = source + """
+
+    #if DEBUG
+    #Preview("Debug", traits: .landscapeLeft) { GreetingCard(message: "Debug") }
+    #endif
+    #Preview(traits: .sizeThatFitsLayout) { GreetingCard(message: "Compact") }
+    """
+    try compile("app", files: [("main.swift", try ProjectPreview.application(extra)),
                                ("GreetingCard.swift", try ProjectPreview.application(card))])
-    try compile("preview", files: [("main.swift", try ProjectPreview.declarations(source)),
+    try compile("preview", files: [("main.swift", try ProjectPreview.declarations(extra)),
                                    ("GreetingCard.swift", previews[0].source)])
 
     let standalone = source + "\n" + card
     let single = try ProjectPreview.previews(standalone)
-    try compile("standalone", files: [("App.swift", single[0].source)])
+    precondition(single.map(\.name) == ["Morning", "Evening"])
+    try compile("standalone", files: [("App.swift", single[1].source)])
 } catch let error as CompileError {
     print(error.diagnostics)
     exit(1)

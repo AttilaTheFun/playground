@@ -69,6 +69,34 @@ public final class LiveFunction: Sendable {
         return result
     }
 
+    private func write(_ data: Data) throws {
+        #if os(Linux)
+        // A worker can close stdin after the liveness check. Block SIGPIPE
+        // only on this thread during the synchronous write. A previously
+        // blocked signal or pending delivery belongs to the caller.
+        var pipe = sigset_t()
+        var old = sigset_t()
+        sigemptyset(&pipe)
+        sigaddset(&pipe, SIGPIPE)
+        guard pthread_sigmask(SIG_BLOCK, &pipe, &old) == 0 else { throw POSIXError(.EIO) }
+        defer { pthread_sigmask(SIG_SETMASK, &old, nil) }
+        var pending = sigset_t()
+        guard sigpending(&pending) == 0 else { throw POSIXError(.EIO) }
+        let wasPending = sigismember(&pending, SIGPIPE) == 1
+        do {
+            try input.write(contentsOf: data)
+        } catch {
+            if !wasPending {
+                var now = timespec()
+                while sigtimedwait(&pipe, nil, &now) == -1 && errno == EINTR {}
+            }
+            throw error
+        }
+        #else
+        try input.write(contentsOf: data)
+        #endif
+    }
+
     private func exchange(_ request: Request, before deadline: DispatchTime) throws -> Reply {
         guard DispatchTime.now() < deadline else { throw ToolError("The live function timed out.") }
         guard worker.isRunning else { throw ToolError("The live compiler stopped.") }
@@ -80,7 +108,7 @@ public final class LiveFunction: Sendable {
                 DispatchQueue.global().async { [worker] in worker.stop() }
             }
         }
-        try input.write(contentsOf: JSONEncoder().encode(request) + [10])
+        try write(JSONEncoder().encode(request) + [10])
         var line = Data()
         repeat {
             let now = DispatchTime.now()

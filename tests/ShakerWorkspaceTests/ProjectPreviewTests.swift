@@ -92,19 +92,35 @@ private extension String.UTF8View {
     #expect(previews.first?.source.contains("} };\r\n") == true)
 }
 
-@Test func unsupportedPreviewsFailBothPathsInsteadOfSilentlyChangingSource() {
+@Test func unsupportedPreviewsStillProduceStrictPickerDiagnostics() throws {
     for invalid in [
-        "#Preview", "#Preview()", "#Preview { /* empty */ }",
+        "#Preview()", "#Preview { /* empty */ }",
         "#Preview(\"   \") { Text() }",
         "#Preview(label) { Text() }", "#Preview(\"\\(name)\") { Text() }",
         "#Preview(\"One\", traits: .landscapeLeft) { Text() }", "#Preview { @Previewable @State var x = 1 }",
         "#Preview { Text() }.padding()", "#Preview { x() } extra: { y() }",
         "let x = #Preview { View() }", "struct X { #Preview { View() } }",
         "#if DEBUG\n#Preview { View() }\n#endif", "#Preview { #Preview { x } }",
-        "#Preview { Text(\"oops) }", "#Preview { /* unfinished comment }", "#Preview { (x] }",
+    ] {
+        let wrapped = "let before = 1\n" + invalid + "\nlet after = 2"
+        let stripped = try ProjectPreview.application(wrapped)
+        #expect(!stripped.contains("#Preview"))
+        #expect(stripped.hasPrefix("let before = 1"))
+        #expect(stripped.hasSuffix("let after = 2"))
+        #expect(stripped.utf8.count == wrapped.utf8.count)
+        #expect(try ProjectPreview.declarations(wrapped) == stripped)
+        #expect(throws: (any Error).self) { try ProjectPreview.previews(invalid) }
+    }
+}
+
+@Test func incompletePreviewDelimitersStopAllBuildPaths() {
+    for invalid in [
+        "#Preview", "#Preview(", "#Preview {", "#Preview { Text(\"oops) }",
+        "#Preview { /* unfinished comment }", "#Preview { (x] }",
         "#Preview { " + String(repeating: "{", count: 140),
     ] {
         #expect(throws: (any Error).self) { try ProjectPreview.application(invalid) }
+        #expect(throws: (any Error).self) { try ProjectPreview.declarations(invalid) }
         #expect(throws: (any Error).self) { try ProjectPreview.previews(invalid) }
     }
 }
@@ -167,7 +183,7 @@ private extension String.UTF8View {
     #expect(try ProjectPreview.declarations(ordinary) == ordinary)
     #expect(try ProjectPreview.declarations("struct Editing {") == "struct Editing {")
     for invalid in ["@main enum Driver {}", "struct Outer { @main struct App: SwiftUI.App {} }",
-                    "#if DEBUG\n@main struct Demo: App {}\n#endif", "#Preview { }"] {
+                    "#if DEBUG\n@main struct Demo: App {}\n#endif", "#Preview {"] {
         #expect(throws: (any Error).self) { try ProjectPreview.declarations(invalid) }
     }
 }
@@ -189,4 +205,68 @@ private extension String.UTF8View {
         #expect(text.components(separatedBy: "@main").count == 2)
         #expect(!text.contains("#Preview"))
     }
+}
+
+@Test func normalRunStripsConditionalPreviewsAndWidgetClosures() throws {
+    let code = #"""
+    @main struct Day: App { }
+    // Keep this comment between the declarations.
+    #if DEBUG
+    #Preview("Day", traits: .fixedLayout(width: 100, height: 200)) {
+        @Previewable @State var active = true
+        Text("This disappears")
+    }
+    #else
+    #Preview(as: .systemSmall) { MyWidget() }
+    timeline: {
+        Entry(title: "}")
+    }
+    #endif
+    #Preview(name) { Text("Hidden") }.padding()
+    struct Kept { }
+    """#
+    let app = try ProjectPreview.application(code)
+    let declarations = try ProjectPreview.declarations(code)
+    #expect(app.contains("@main struct Day"))
+    #expect(!declarations.contains("@main"))
+    for stripped in [app, declarations] {
+        #expect(stripped.utf8.indicesOfNewlines == code.utf8.indicesOfNewlines)
+        #expect(stripped.utf8.count == code.utf8.count)
+        for unexpected in ["#Preview", "This disappears", "@Previewable", "MyWidget", "timeline:", "Entry(", ".padding"] {
+            #expect(!stripped.contains(unexpected))
+        }
+        for expected in ["// Keep this comment", "#if DEBUG", "#else", "#endif", "struct Kept { }"] {
+            #expect(stripped.contains(expected))
+        }
+    }
+    #expect(throws: (any Error).self) { try ProjectPreview.previews(code) }
+}
+
+@Test func slashOperatorsAndBareRegexesCanShareTheSameLine() throws {
+    let shared = #"""
+    let divide: (Int, Int) -> Int = (/)
+    let quotient = values.reduce(1, /); let pattern = /(a)/
+    let pair = (left: /, right: (/))
+    let other: (Int, Int) -> Int = /
+    let regexes = (/(a)/, /#Preview[{}]/, /a\/b/)
+    let after = 10 / 2
+    """#
+    let code = shared + "\n" + #"""
+    #Preview("Example") {
+        let transform: (Int, Int) -> Int = (/)
+        Text("\(values.reduce(1, /))")
+    }
+    struct Kept { var body: some View { Text("After") } }
+    """#
+    let preview = try #require(try ProjectPreview.previews(code).first)
+    #expect(preview.source.contains("values.reduce(1, /)"))
+    #expect(preview.source.contains("let transform"))
+    for prepared in [try ProjectPreview.application(code), try ProjectPreview.declarations(code), preview.source] {
+        #expect(prepared.hasPrefix(shared))
+        #expect(prepared.hasSuffix(#"struct Kept { var body: some View { Text("After") } }"#))
+    }
+    let inline = #"let f: (Int, Int) -> Int = /; #Preview { Text("a/b") }"#
+    let app = try ProjectPreview.application(inline)
+    #expect(app.hasPrefix("let f: (Int, Int) -> Int = /;"))
+    #expect(!app.contains("#Preview"))
 }

@@ -223,6 +223,18 @@ swift_test(
     deps = [":ShakerGeometry", ":ShakerScene", ":ShakerAnimation", ":ShakerExamples", ":ShakerGLTF"],
 )
 
+# The browser keeps a virtual copy. Use only the pure text readers inside
+# its app module, without exposing native directory APIs on WASI.
+filegroup(
+    name = "browser_project_sources",
+    srcs = [
+        "Sources/ShakerWorkspace/PackageSummary.swift",
+        "Sources/ShakerWorkspace/ProjectPreview.swift",
+        "Sources/ShakerWorkspace/ProjectQuickOpen.swift",
+    ],
+    visibility = ["//web/shaker_web_application:__pkg__"],
+)
+
 swift_library(
     name = "ShakerWorkspace",
     srcs = glob(["Sources/ShakerWorkspace/*.swift"]),

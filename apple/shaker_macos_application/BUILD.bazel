@@ -47,6 +47,15 @@ swift_library(
         "//:ShakerProjectLibrary",
         "//:ShakerMCP",
         "//:ShakerPreviewWorker",
+        "//:ShakerDocument",
+        "//:ShakerGeometry",
+        "//:ShakerGLTF",
+        "//:ShakerMaterials",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        "//Examples/Orbit:apple_preview",
+        "//Examples/ReadingRoom:apple_preview",
+        "//Examples/Slalom:apple_preview",
         "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",
@@ -102,6 +111,7 @@ macos_application(
     ],
     minimum_os_version = "15.0",
     resources = [
+        "//Examples/Orbit:mac_project",
         "//shared/compiler:toolchain",
         "//apple/shaker_ios_application:shaker_sdk",
         # Run on the web's page, and the web view engine's (WebRunServer).

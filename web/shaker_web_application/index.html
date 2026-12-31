@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="isomer-version" content="0.72.0">
+  <meta name="isomer-version" content="0.73.0">
   <title>Shaker</title>
   <link rel="icon" type="image/png" href="./assets/Shaker-1024.png">
   <link rel="apple-touch-icon" href="./assets/Shaker-1024.png">
@@ -20,7 +20,6 @@
       background: light-dark(#f2f2f4, #1c1c1e); border-bottom: 1px solid light-dark(#ddd, #333); }
     #shaker-run > .shaker-run-bar { display: flex; }
     @media (any-pointer: coarse) {
-      .shaker-run-bar { display: flex; }
       .shaker-run-bar .run-stop { min-width: 44px; min-height: 44px; }
     }
     .shaker-run-bar .run-stop { font: 13px -apple-system, system-ui, sans-serif; padding: 4px 12px; border-radius: 8px;
@@ -197,6 +196,13 @@
     let lastBuild = null;
     let toolchainStatus = "probing…";
     if (!useFTLS) ask({ probe: true, scope: "standalone" }).then((r) => { toolchainStatus = r.status; release(); });
+    async function compileInWorker(input) {
+      const result = await ask(input);
+      release();
+      if (result.ok) { lastBuild = result.wasm; return ""; }
+      if (result.unavailable) return "The Swift compiler couldn’t load. Check your connection and try again. Your source is still here.";
+      return result.diagnostics || "compile failed";
+    }
     const host = {
       // The page compiles.
       capabilities() {
@@ -218,11 +224,7 @@
             return "FTLS supports one SwiftUI screen with one @State Int. " + error.message + "\nRemove ?compiler=ftls to use the standard compiler.";
           }
         }
-        const result = await ask({ source, scope });
-        release();
-        if (result.ok) { lastBuild = result.wasm; return ""; }
-        if (result.unavailable) return "The Swift compiler couldn’t load. Check your connection and try again. Your source is still here.";
-        return result.diagnostics || "compile failed";
+        return compileInWorker({ source, scope });
       },
       async run(project) {
         if (!lastBuild) throw new Error("no successful build yet");
@@ -270,6 +272,10 @@
     const projectHost = {
       ...createFolderPicker(),
       compileStandalone: source => host.compile(source, "standalone"),
+      async compileTarget(sources) {
+        if (useFTLS) return "Remove ?compiler=ftls to build a multi-file target with the standard Swift compiler.";
+        return compileInWorker({ target: JSON.parse(sources), scope: "local" });
+      },
     };
     const dependencies = {
       analytics: runDependencies.analytics,

@@ -1,0 +1,80 @@
+#!/bin/bash
+# bash tests/e2e/mac_project_exports.sh [new-directory-to-keep-the-dmg-and-ipa]
+# Requires Xcode selected with the macOS and device iOS SDKs. No app launch.
+set -euo pipefail
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
+fail() { echo "Apple export check failed. $*" >&2; exit 1; }
+[[ $# -le 1 && $(uname -s) == Darwin ]] || fail "Run on macOS with an optional new output directory."
+output=${1:-}
+if [[ -n $output && $output != /* ]]; then output="$PWD/$output"; fi
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d /tmp/shaker-export.XXXXXXXX)
+mount="$work/volume"
+mounted=0
+cleanup() {
+    if [[ $mounted == 1 ]]; then
+        hdiutil detach -quiet "$mount" || fail "Detach $mount before removing $work."
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+clean() { env -i PATH="$PATH" HOME="$work" CFFIXED_USER_HOME="$work" TMPDIR="$work/" "$@"; }
+for sdk in macosx iphoneos; do
+    clean xcrun --sdk "$sdk" --show-sdk-path >/dev/null || fail "Missing $sdk SDK."
+done
+
+flags=(-j1 -swift-version 6 -parse-as-library -module-cache-path "$work/modules")
+clean xcrun swiftc "${flags[@]}" -module-name ShakerWorkspace -emit-module \
+    -emit-module-path "$work/ShakerWorkspace.swiftmodule" -whole-module-optimization \
+    -emit-object Sources/ShakerWorkspace/*.swift -o "$work/ShakerWorkspace.o"
+clean xcrun swiftc "${flags[@]}" -I "$work" "$work/ShakerWorkspace.o" \
+    shared/app/ProjectExportApple.swift shared/app/ProjectExportTool.swift \
+    tests/e2e/MacProjectExports.swift -o "$work/export"
+clean "$work/export" "$work"
+
+check_bundle() {
+    local plist="$1/Info.plist" executable="$1/$2" platform="$3" build="$4" arch="$5" minimum="$6" version="$7"
+    [[ -f $plist && -x $executable && ! -L $plist && ! -L $executable ]] || fail "$platform bundle files or modes"
+    plutil -lint "$plist"
+    [[ $(plutil -extract CFBundleExecutable raw -o - "$plist") == ExportedApp &&
+       $(plutil -extract CFBundlePackageType raw -o - "$plist") == APPL &&
+       $(plutil -extract CFBundleName raw -o - "$plist") == "Dawn Postcard" &&
+       $(plutil -extract CFBundleSupportedPlatforms.0 raw -o - "$plist") == "$platform" &&
+       $(plutil -extract "$minimum" raw -o - "$plist") == "$version" ]] || fail "$platform metadata"
+    [[ $(xcrun lipo -archs "$executable" | xargs) == "$arch" ]] || fail "$platform CPU"
+    xcrun vtool -show-build "$executable" > "$work/build"
+    grep -Eiq "platform[[:space:]]+$build[[:space:]]*$" "$work/build" || fail "$platform Mach-O platform"
+    grep -aFq 'A paper bird greets the sunrise' "$executable" || fail "$platform missing app"
+    if grep -aFq -e 'The evening preview stays in the editor' -e "$work" "$executable"; then
+        fail "$platform contains preview or staging data"
+    fi
+    xcrun otool -l "$executable" > "$work/commands"
+    if grep -q 'cmd LC_CODE_SIGNATURE' "$work/commands"; then
+        [[ $platform == MacOSX ]] || fail "Expected unsigned iOS binary"
+        codesign --display --verbose=2 "$executable" 2> "$work/signature"
+        grep -qx 'Signature=adhoc' "$work/signature" || fail "Unexpected signing identity"
+    fi
+    echo "PASS $platform $arch $version. Verified bundle, executable, preview exclusion and signing policy."
+}
+
+hdiutil verify -quiet "$work/Postcard.dmg"
+mkdir "$mount"
+hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$work/Postcard.dmg"
+mounted=1
+app="$mount/Dawn Postcard.app"
+(cd "$app" && find . -print | sort) > "$work/layout"
+printf '%s\n' . ./Contents ./Contents/Info.plist ./Contents/MacOS ./Contents/MacOS/ExportedApp | diff -u - "$work/layout"
+check_bundle "$app/Contents" MacOS/ExportedApp MacOSX MACOS "$(uname -m)" LSMinimumSystemVersion 14.0
+hdiutil detach -quiet "$mount"
+mounted=0
+
+ipa="$work/Postcard.ipa"
+unzip -tq "$ipa"
+unzip -Z1 "$ipa" | sort > "$work/layout"
+printf '%s\n' "Payload/Dawn Postcard.app/ExportedApp" "Payload/Dawn Postcard.app/Info.plist" | diff -u - "$work/layout"
+unzip -qq "$ipa" -d "$work/ios"
+check_bundle "$work/ios/Payload/Dawn Postcard.app" ExportedApp iPhoneOS IOS arm64 MinimumOSVersion 17.0
+if [[ -n $output ]]; then
+    mkdir -m 700 "$output"
+    cp "$work/Postcard.dmg" "$ipa" "$output/"
+fi

@@ -17,6 +17,11 @@ import IsomerWasmView
 @MainActor @Observable
 final class AppleRun {
     static let shared = AppleRun()
+    let editorGuest: Bool
+
+    init(editorGuest: Bool = false) {
+        self.editorGuest = editorGuest
+    }
 
     struct Current: Identifiable {
         let id = UUID()
@@ -68,9 +73,10 @@ final class AppleRun {
         }
         let identity = run.identity
         let home = identity.home
-        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        if !editorGuest { try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true) }
         let bundleIdentifier = identity.bundleIdentifier
-        let engine = Engine.chosen
+        let isolated = editorGuest
+        let engine: Engine = isolated ? .wasmKit : .chosen
         timings = nil
         // The engine, timed (TimedEngine) whichever it is. WasmKit's gets the
         // run's home here: WasmViewModel gives it one only when it is the
@@ -78,13 +84,13 @@ final class AppleRun {
         let model = WasmViewModel(runtime: { [weak self] _ in
             let inner: any WasmRuntime = engine == .webView
                 ? WebViewEngine()
-                : Self.wasmKit(home: home.path, bundleIdentifier: bundleIdentifier)
-            return TimedEngine(inner, engine: engine.title) { timings in
+                : Self.wasmKit(home: isolated ? nil : home.path, bundleIdentifier: bundleIdentifier)
+            return TimedEngine(inner, engine: engine.title, editorGuest: isolated) { timings in
                 self?.timings = timings
                 NSLog("[shaker] timings: %@", timings.summary)
             }
         })
-        model.guestHomeDirectory = home.path
+        if !isolated { model.guestHomeDirectory = home.path }
         model.guestBundleIdentifier = bundleIdentifier
         log = []
         model.onLog = { [weak self] line in
@@ -95,7 +101,7 @@ final class AppleRun {
         current = run
     }
 
-    private static func wasmKit(home: String, bundleIdentifier: String) -> WasmKitRuntime {
+    private static func wasmKit(home: String?, bundleIdentifier: String) -> WasmKitRuntime {
         let runtime = WasmKitRuntime()
         runtime.homeDirectory = home
         runtime.bundleIdentifier = bundleIdentifier
@@ -245,12 +251,15 @@ final class AppleRun {
 /// root (inside the safe area); tells the cover when the run has stopped.
 struct AppleRunSurface: View {
     let onStopped: () -> Void
-    private var run = AppleRun.shared
+    private let run: AppleRun
     /// Settings' "Show timings": off unless asked for, so a run's pictures
     /// don't carry numbers that change from run to run.
     @AppStorage("shaker.showTimings") private var showTimings = false
 
-    init(onStopped: @escaping () -> Void) { self.onStopped = onStopped }
+    init(run: AppleRun = .shared, onStopped: @escaping () -> Void) {
+        self.run = run
+        self.onStopped = onStopped
+    }
 
     var body: some View {
         Group {
@@ -259,14 +268,14 @@ struct AppleRunSurface: View {
                     model: model,
                     provider: DataBundleProvider(wasm: current.wasm, label: current.label),
                     ffiModulePrefix: platformServicesFFIPrefix,
-                    dependencies: applePlatformDependencies(
+                    dependencies: run.editorGuest ? [:] : applePlatformDependencies(
                         namespace: current.identity.keychainNamespace,
                         flags: ["promo_banner": true],
                         analytics: { NSLog("[shaker] analytics %@", $0) }),
                     renderer: run.renderer
                 ) { status in
                     NSLog("[shaker] run status: %@", status)
-                    AppleRun.shared.append("[status] " + status)
+                    run.append("[status] " + status)
                 }
                 .id(current.id)
                 .overlay(alignment: .bottom) {

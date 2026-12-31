@@ -284,7 +284,7 @@ async function keepBuild(version, source, wasm) {
 }
 
 self.onmessage = async (event) => {
-  const { id, source, probe } = event.data;
+  const { id, source, probe, target } = event.data;
   if (event.data.scene === true) {
     try {
       const { buildScene, evaluateScene } = await import("./scene_builder.js");
@@ -309,22 +309,40 @@ self.onmessage = async (event) => {
     return;
   }
   try {
-    const version = await currentToolchainVersion();
-    const kept = (await keptBuild(version, source)) || (await prebuiltBuild(version, source));
-    if (kept) {
-      self.postMessage({ id, ok: true, wasm: kept }, [kept.buffer]);
-      return;
+    // A target is never an App.swift template or a standalone build.
+    // Keep it out of both the single-source cache and the dev server.
+    let version;
+    if (target !== undefined) {
+      // Swift limits the original UTF-8 sources to 4 MiB. Leave room
+      // here for generated imports and the selected preview's wrapper.
+      if (event.data.scope !== "local" || source !== undefined || !Array.isArray(target) ||
+          target.length < 2 || target.length > 256 || target.some(file => typeof file !== "string") ||
+          target.reduce((size, file) => size + file.length, 0) > 5 * 1024 * 1024) {
+        self.postMessage({ id, ok: false, diagnostics: "Invalid local Swift target." });
+        return;
+      }
+    } else {
+      if (typeof source !== "string") {
+        self.postMessage({ id, ok: false, diagnostics: "Expected a single Swift source." });
+        return;
+      }
+      version = await currentToolchainVersion();
+      const kept = (await keptBuild(version, source)) || (await prebuiltBuild(version, source));
+      if (kept) {
+        self.postMessage({ id, ok: true, wasm: kept }, [kept.buffer]);
+        return;
+      }
     }
     await loadToolchain();
     if (toolchainState !== "wasm") {
       self.postMessage({ id, ok: false, unavailable: true });
       return;
     }
-    const result = await compileInBrowser(source);
+    const result = await compileInBrowser(target ?? source);
     if (result.ok) {
       // Kept under the version of the toolchain that built it (a deploy
       // between the manifest read above and the load can't mix them).
-      await keepBuild(String(toolchain.manifest.version ?? version), source, result.wasm);
+      if (target === undefined) await keepBuild(String(toolchain.manifest.version ?? version), source, result.wasm);
       self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
     } else {
       self.postMessage({ id, ok: false, diagnostics: result.diagnostics });

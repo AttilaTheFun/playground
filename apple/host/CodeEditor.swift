@@ -304,6 +304,8 @@ extension CodeTextView: NSViewRepresentable {
         let scroll = NSTextView.scrollableTextView()
         scroll.drawsBackground = true
         guard let view = scroll.documentView as? NSTextView else { return scroll }
+        view.setAccessibilityLabel("Source editor")
+        view.setAccessibilityIdentifier("source-editor")
         view.delegate = context.coordinator
         view.font = SwiftHighlighter.font
         view.backgroundColor = .textBackgroundColor
@@ -319,6 +321,7 @@ extension CodeTextView: NSViewRepresentable {
         view.isContinuousSpellCheckingEnabled = false
         view.isGrammarCheckingEnabled = false
         view.smartInsertDeleteEnabled = false
+        view.identifier = NSUserInterfaceItemIdentifier("shaker-source")
         view.allowsUndo = true
         view.usesFindBar = true
         view.isIncrementalSearchingEnabled = true

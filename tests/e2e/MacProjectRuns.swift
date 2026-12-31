@@ -9,13 +9,22 @@ import Foundation
 
 @MainActor final class RunProbe {
     private var program = ""
+    private let output: URL
     private(set) var builds = 0
     var launches: [(project: String, program: String)] = []
 
+    init(support: URL) {
+        output = support.appendingPathComponent("build.wasm")
+    }
+
     func compile(source: String) async throws -> String {
         builds += 1
+        await Task.yield()
         program = source
-        return ""
+        // Reuse one output path, including on errors, like a compiler
+        // whose output file may change before it returns diagnostics.
+        try Data(source.utf8).write(to: output, options: .atomic)
+        return source == "broken" ? "compile failed" : ""
     }
 
     func run(project: String) async throws -> String {
@@ -24,6 +33,8 @@ import Foundation
     }
 
     func publishWebRun() throws -> URL { throw Failure(message: "Unexpected web run") }
+    func webRunSite() -> String { output.deletingLastPathComponent().path }
+    func lastBuildPath() -> String { output.path }
 }
 
 private struct Failure: Error, CustomStringConvertible {
@@ -39,7 +50,7 @@ private struct Failure: Error, CustomStringConvertible {
 
     @MainActor private static func check() async throws {
         let support = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let host = RunProbe()
+        let host = RunProbe(support: support)
         ShakerHost.service = host
         let a = UUID().uuidString, b = UUID().uuidString
         let key = UUID().uuidString
@@ -90,5 +101,25 @@ private struct Failure: Error, CustomStringConvertible {
         guard host.builds == count + 1, host.launches.last?.project == b else {
             throw Failure(message: "Expected exactly one build for B")
         }
+        #if os(macOS)
+        let launches = host.launches.count
+        let reused = try await builds.webExport(project: b, source: "A")
+        guard host.builds == count + 1, reused.wasm == Data("A".utf8),
+              reused.runtime.path == support.path else { throw Failure(message: "Wrong cached snapshot") }
+        do {
+            _ = try await builds.webExport(project: b, source: "broken")
+            throw Failure(message: "Exported a failed build")
+        } catch where String(describing: error) == "compile failed" {}
+        let retry = try await builds.webExport(project: b, source: "A")
+        guard host.builds == count + 3, retry.wasm == reused.wasm else {
+            throw Failure(message: "Unexpected retry after failed export")
+        }
+        async let first = builds.webExport(project: a, source: "First edit")
+        async let second = builds.webExport(project: b, source: "Second edit")
+        let snapshots = try await (first, second)
+        guard snapshots.0.wasm == Data("First edit".utf8), snapshots.1.wasm == Data("Second edit".utf8),
+              host.launches.count == launches else { throw Failure(message: "Crossed export snapshots or ran the app") }
+        print("PASS export reuse, retry and independent simultaneous snapshots without launching")
+        #endif
     }
 }

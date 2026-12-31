@@ -11,6 +11,7 @@ import SwiftUI
     let items: [ProjectTreeItem]
     let selected: String?
     let revealed: String?
+    let revealID: UUID
     let dirtyFile: String?
     let choose: (String) -> Void
     let refresh: () -> Void
@@ -40,7 +41,13 @@ private struct MacSourceRow: View {
     }
 
     var body: some View {
-        if item.children != nil {
+        if item.isDependency {
+            Label(item.name, systemImage: item.children == nil ? "books.vertical" : "shippingbox")
+                .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                .help(item.detail ?? item.name)
+                .accessibilityIdentifier("dependency-" + item.name)
+                .selectionDisabled()
+        } else if item.children != nil && !item.isSource {
             Label(item.name, systemImage: "folder")
                 .lineLimit(1).help(item.path)
                 .tag(SidebarRow.directory(tag, item.path))
@@ -56,7 +63,7 @@ private struct MacSourceRow: View {
                 }
         } else {
             HStack {
-                Label(item.name, systemImage: item.name == "Package.swift" ? "shippingbox" : "swift")
+                Label(item.name, systemImage: item.isManifest ? "shippingbox" : "swift")
                     .lineLimit(1).truncationMode(.middle)
                     .fontWeight(open?.selected == item.path ? .semibold : .regular)
                 if let open {
@@ -69,50 +76,11 @@ private struct MacSourceRow: View {
                     }
                 }
             }
+            .id(SidebarRow.file(tag, item.path))
             .tag(SidebarRow.file(tag, item.path))
             .help(item.path)
             .accessibilityIdentifier("source-" + item.path)
         }
-    }
-}
-
-/// OutlineGroup manages ordinary branches. Only the parents of the initial
-/// file and search matches start disclosed, so it's in view
-/// when opening a file inside a large checkout.
-private struct MacSourceBranches: View {
-    let items: [ProjectTreeItem]
-    let tag: String
-    let open: MacPackageOutline?
-    let searching: Bool
-    let reveal: (ProjectTreeItem) -> Void
-
-    var body: some View {
-        ForEach(items) { item in
-            if let children = item.children,
-               searching || open?.revealed?.hasPrefix(item.path + "/") == true {
-                RevealedDirectory {
-                    MacSourceBranches(items: children, tag: tag, open: open, searching: searching, reveal: reveal)
-                } label: {
-                    MacSourceRow(item: item, tag: tag, open: open, reveal: reveal)
-                }
-            } else if item.children != nil {
-                OutlineGroup(item, children: \.children) { node in
-                    MacSourceRow(item: node, tag: tag, open: open, reveal: reveal)
-                }
-            } else {
-                MacSourceRow(item: item, tag: tag, open: open, reveal: reveal)
-            }
-        }
-    }
-}
-
-private struct RevealedDirectory<Content: View, Label: View>: View {
-    @State private var expanded = true
-    @ViewBuilder let content: () -> Content
-    @ViewBuilder let label: () -> Label
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded, content: content, label: label)
     }
 }
 
@@ -121,12 +89,13 @@ struct MacProjectList: View {
     let shelf: MacShelf
     @Binding var selection: String?
     @Binding var showExamples: Bool
-    let search: String
+    @Binding var search: String
     let studio: Bool
     let outline: MacPackageOutline?
     let savedFile: String?
     let show: (String) -> Void
     let editSaved: (String) -> Void
+    let history: (WebProject) -> Void
     let forget: (WebProject) -> Void
 
     private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -135,6 +104,20 @@ struct MacProjectList: View {
     }
 
     @State private var highlighted: SidebarRow?
+    @FocusState private var focused: Bool
+    @State private var focusRequest: UUID?
+
+    private struct Destination: Equatable {
+        let row: SidebarRow?
+        let loaded: Bool
+        let reveal: UUID?
+        let filter: String
+    }
+
+    private var destination: Destination {
+        Destination(row: displayed, loaded: outline?.items.isEmpty != true,
+                    reveal: shelf.revealID, filter: query)
+    }
 
     private var displayed: SidebarRow? {
         guard let selection else { return nil }
@@ -145,13 +128,12 @@ struct MacProjectList: View {
 
     private var choice: Binding<SidebarRow?> {
         Binding(get: { highlighted }, set: { row in
-            guard let row else { highlighted = nil; return }
+            guard let row else { return }
             // Selection is a request. A canceled save prompt or an unavailable
             // package must leave the highlight on the editor still in view.
             switch row {
             case .file(let tag, let path):
                 if let outline, selection == tag {
-                    highlighted = row
                     outline.choose(path)
                 } else if store.projects.contains(where: { $0.id == tag }) {
                     if savedFile == tag {
@@ -165,22 +147,24 @@ struct MacProjectList: View {
                 } else {
                     shelf.proceed {
                         shelf.select(tag) { id in
-                            highlighted = row
                             shelf.destination = (id, path)
                             show(id)
                         }
                     }
                 }
             case .project(let tag):
-                if tag != selection || savedFile == tag {
+                if store.projects.contains(where: { $0.id == tag }) {
+                    if savedFile == tag { highlighted = displayed }
+                    else { shelf.proceed { editSaved(tag) } }
+                } else if tag != selection || savedFile == tag {
                     shelf.proceed {
                         shelf.select(tag) { id in
                             highlighted = row
                             show(id)
                         }
                     }
-                } else { highlighted = row }
-            case .directory: highlighted = row
+                } else { highlighted = displayed }
+            case .directory: break
             }
         })
     }
@@ -198,7 +182,9 @@ struct MacProjectList: View {
     }
 
     private func removing(_ id: String, action: @escaping () -> Void) {
-        if selection == id { shelf.proceed(action) } else { action() }
+        let affectsPrevious = (id == MacShelf.orbit && selection == MacShelf.previousOrbit)
+            || (id == MacShelf.examples && selection == MacShelf.previousExamples)
+        if selection == id || affectsPrevious { shelf.proceed(action) } else { action() }
     }
 
     private func resourceNotice(_ reason: PackageInventory.Omission) -> String {
@@ -221,8 +207,11 @@ struct MacProjectList: View {
                     if query.isEmpty, let omission = shelf.omissions[tag] {
                         Text(resourceNotice(omission)).font(.caption).foregroundStyle(.secondary)
                     }
-                    MacSourceBranches(items: nodes, tag: tag, open: active, searching: !byTitle) { item in
-                        shelf.revealResource(item, in: tag, store: store)
+                    PackageBranches(items: nodes, revealed: active?.revealed, request: active?.revealID,
+                                    searching: !byTitle) { node in
+                        MacSourceRow(item: node, tag: tag, open: active) { item in
+                            shelf.revealResource(item, in: tag, store: store)
+                        }
                     }
                 } else {
                     ProgressView().controlSize(.small)
@@ -237,6 +226,28 @@ struct MacProjectList: View {
     }
 
     @ViewBuilder private var builtIns: some View {
+        if let url = store.orbit {
+            package(MacShelf.orbit, "Orbit", "globe.americas")
+                .accessibilityIdentifier("open-orbit")
+                .contextMenu {
+                    Button("Show in Finder") { shelf.reveal(url) }
+                    Button("Save Fresh Copy of Orbit…") { shelf.saveOrbitCopy() }
+                        .disabled(shelf.savingOrbit)
+                    if selection == MacShelf.orbit, let outline {
+                        Button("Refresh Files", action: outline.refresh)
+                    }
+                    Button("Remove from Sidebar") {
+                        removing(MacShelf.orbit) {
+                            store.removeOrbit()
+                            if store.orbit == nil {
+                                shelf.collapse(MacShelf.orbit)
+                                shelf.collapse(MacShelf.previousOrbit)
+                                if selection == MacShelf.orbit || selection == MacShelf.previousOrbit { show("") }
+                            }
+                        }
+                    }
+                }
+        }
         if showExamples, let url = store.examples {
             package(MacShelf.examples, "Examples", "shippingbox")
                 .accessibilityIdentifier("open-examples")
@@ -249,10 +260,19 @@ struct MacProjectList: View {
                         removing(MacShelf.examples) {
                             showExamples = false
                             shelf.collapse(MacShelf.examples)
-                            if selection == MacShelf.examples { show("") }
+                            shelf.collapse(MacShelf.previousExamples)
+                            if selection == MacShelf.examples || selection == MacShelf.previousExamples { show("") }
                         }
                     }
                 }
+        }
+        if let previous = store.previousOrbit {
+            package(MacShelf.previousOrbit, "Orbit (Previous)", "clock.arrow.circlepath")
+                .contextMenu { Button("Show in Finder") { shelf.reveal(previous) } }
+        }
+        if showExamples, let previous = store.previousExamples {
+            package(MacShelf.previousExamples, "Examples (Previous)", "clock.arrow.circlepath")
+                .contextMenu { Button("Show in Finder") { shelf.reveal(previous) } }
         }
         if studio && matches("3D Studio") {
             Label("3D Studio", systemImage: "cube.transparent")
@@ -279,41 +299,53 @@ struct MacProjectList: View {
 
     private func legacy(_ project: WebProject) -> some View {
         DisclosureGroup(isExpanded: expansion(project.id, package: false)) {
-            Label("App.swift", systemImage: "swift").tag(SidebarRow.file(project.id, "App.swift"))
+            Label("App.swift", systemImage: "swift").id(SidebarRow.file(project.id, "App.swift")).tag(SidebarRow.file(project.id, "App.swift"))
         } label: {
             Label(project.name, systemImage: "folder")
         }
         .tag(SidebarRow.project(project.id))
         .contextMenu {
+            Button("Show Project History") { history(project) }
             Button("Show in Finder") { shelf.reveal(ShakerFiles.url(project.id)) }
             Button("Delete…", role: .destructive) { forget(project) }
         }
     }
 
     var body: some View {
-        List(selection: choice) {
-            Section("Projects") {
-                builtIns
-                ForEach(shelf.projects) { project in registered(project) }
-                ForEach(store.projects.filter { matches($0.name) }) { project in legacy(project) }
+        ScrollViewReader { proxy in
+            List(selection: choice) {
+                Section("Projects") {
+                    builtIns
+                    ForEach(shelf.projects) { project in registered(project) }
+                    ForEach(store.projects.filter { matches($0.name) }) { project in legacy(project) }
+                }
+                if let error = store.orbitError { Text("Orbit · " + error).font(.caption) }
+                if let error = store.examplesError { Text("Examples · " + error).font(.caption) }
             }
-            if let error = store.examplesError { Text("Examples · " + error).font(.caption) }
-        }
-        .listStyle(.sidebar)
-        // Let the outline own keyboard focus. Programmatically selecting the
-        // first file during insertion leaves a floating selection over other
-        // rows on macOS. The open document is indicated separately in bold.
-        .onChange(of: displayed) { _, row in
-            if highlighted != row { highlighted = nil }
-        }
-        .onChange(of: outline != nil, initial: true) { _, opened in
-            if opened, let selection { shelf.expanded.insert(selection) }
-            else if let savedFile { shelf.expanded.insert(savedFile) }
-        }
-        .safeAreaInset(edge: .bottom) {
-            if DesktopAgentAccess.shared.enabled {
-                Button("MCP On · Disconnect") { DesktopAgentAccess.shared.disconnect() }
-                    .accessibilityIdentifier("mcp-stop").padding(5)
+            .listStyle(.sidebar)
+            .focused($focused)
+            .onChange(of: shelf.revealID) { _, request in
+                search = ""
+                focusRequest = request
+            }
+            .task(id: destination) { @MainActor in
+                let requested = destination
+                guard let row = requested.row else { highlighted = nil; return }
+                if case .file(let tag, _) = row, requested.filter.isEmpty {
+                    shelf.expanded.insert(tag)
+                }
+                guard requested.loaded else { return }
+                // Let List install the row before assigning the selection.
+                await Task.yield()
+                guard !Task.isCancelled, destination == requested else { return }
+                highlighted = row
+                guard case .file = row, requested.filter.isEmpty else { return }
+                let requestedFocus = focusRequest != nil && focusRequest == requested.reveal
+                if requestedFocus {
+                    focused = true
+                    focusRequest = nil
+                }
+                proxy.scrollTo(row, anchor: requestedFocus ? .center : nil)
             }
         }
     }

@@ -1,16 +1,24 @@
 import Foundation
 
 /// The normal Settings controls change the grant between these two conversations.
-/// Only the signed-check fixture's in-memory draft may change. Every helper
-/// starts from the app's advertised editor and discovers its own revisions.
+/// Check the bytes in the disposable project's App.swift after each batch.
+/// Every helper uses the advertised editor and discovers its own revisions.
 struct EditorConversation {
     typealias Call = StandardIO.Call
     private typealias Object = StandardIO.Object
     let source: String
     let send: (Data) throws -> Result
+    let saved: (String) throws -> Void
 
     private func batch(_ initial: String, preview: Bool, _ calls: [Call] = []) throws -> [Object] {
-        try StandardIO.connected(send(StandardIO.input(calls)), source: initial, preview: preview, calls: calls)
+        let pages = try StandardIO.connected(send(StandardIO.input(calls)), source: initial, preview: preview, calls: calls)
+        var expected = initial
+        for call in calls where call.name == "replace_source" && call.expected == .success {
+            guard let text = call.arguments["source"] as? String else { throw Failure("Missing test edit") }
+            expected = text
+        }
+        try saved(expected)
+        return pages
     }
 
     private func revision(_ page: Object, matching source: String? = nil) throws -> String {

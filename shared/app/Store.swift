@@ -109,6 +109,9 @@ enum ShakerFiles {
     }
 
     static let indexPath = "projects.json"
+    #if os(WASI)
+    static let selectionPath = "browser-selection"
+    #endif
 }
 
 @Observable
@@ -124,15 +127,55 @@ final class WebProjectStore {
 
     #if canImport(ShakerWorkspace)
     private(set) var examples: URL?
+    private(set) var previousExamples: URL?
     private(set) var examplesError: String?
+
+    func restoreExamples() {
+        do {
+            examples = try ExampleLibrary.restore(in: ShakerFiles.root) { StarterPackage.files }
+            previousExamples = try ExampleLibrary.previous(in: ShakerFiles.root)
+            examplesError = nil
+        } catch { examplesError = error.localizedDescription }
+    }
 
     func deleteExamples() {
         do {
             try ExampleLibrary.delete(in: ShakerFiles.root)
             examples = nil
+            previousExamples = nil
             examplesError = nil
         } catch { examplesError = error.localizedDescription }
     }
+
+    #if os(macOS) || os(iOS)
+    private var orbitExample: OrbitExample = .missing
+    private(set) var previousOrbit: URL?
+    private(set) var orbitError: String?
+    var orbit: URL? { orbitExample.url }
+    var orbitRemoved: Bool { orbitExample == .removed }
+
+    nonisolated static func orbitCatalog() throws -> Data {
+        guard let catalog = Bundle.main.url(forResource: "OrbitProject", withExtension: "json")
+        else { throw CocoaError(.fileReadNoSuchFile) }
+        return try Data(contentsOf: catalog)
+    }
+
+    func removeOrbit() {
+        do {
+            orbitExample = try OrbitExample.setRemoved(true, in: ShakerFiles.root)
+            previousOrbit = nil
+            orbitError = nil
+        } catch { orbitError = error.localizedDescription }
+    }
+
+    func restoreOrbit() {
+        do {
+            orbitExample = try OrbitExample.restore(in: ShakerFiles.root, catalog: Self.orbitCatalog)
+            previousOrbit = try OrbitExample.previous(in: ShakerFiles.root)
+            orbitError = nil
+        } catch { orbitError = error.localizedDescription }
+    }
+    #endif
     #endif
 
     #if os(macOS) && canImport(ShakerProjectLibrary)
@@ -156,9 +199,23 @@ final class WebProjectStore {
         load()
         refreshShippedTemplates()
         #if canImport(ShakerWorkspace)
+        #if os(macOS)
+        let shouldInstall = (UserDefaults.standard.object(forKey: "dev.isomer.shaker.showExamples") as? Bool) != false
+        #else
+        let shouldInstall = true
+        #endif
+        if shouldInstall {
+            do {
+                examples = try ExampleLibrary.install(in: ShakerFiles.root) { StarterPackage.files }
+                previousExamples = try ExampleLibrary.previous(in: ShakerFiles.root)
+            } catch { examplesError = error.localizedDescription }
+        }
+        #if os(macOS) || os(iOS)
         do {
-            examples = try ExampleLibrary.install(in: ShakerFiles.root) { StarterPackage.files }
-        } catch { examplesError = error.localizedDescription }
+            orbitExample = try OrbitExample.install(in: ShakerFiles.root, catalog: Self.orbitCatalog)
+            previousOrbit = try OrbitExample.previous(in: ShakerFiles.root)
+        } catch { orbitError = error.localizedDescription }
+        #endif
         let missing = ProjectCopies.unindexed(in: ShakerFiles.root, excluding: Set(projects.map(\.id)))
         let recovered = !missing.isEmpty
         for id in missing {
@@ -190,6 +247,16 @@ final class WebProjectStore {
             seenTemplates = seen
             save()
         }
+        #if os(WASI)
+        for (folder, title) in BrowserFolder.registered(in: ShakerFiles.root, sources: .browser) {
+            projects.append(WebProject(id: folder.id, name: uniqueName(for: title), folder: folder))
+        }
+        if let id = ShakerFiles.read(ShakerFiles.selectionPath), projects.contains(where: { $0.id == id }) {
+            selection = id
+        } else if !projects.contains(where: { $0.id == selection }) {
+            selection = projects.first?.id
+        }
+        #endif
         // A requested template (the splash's "Edit this page"): select that
         // project, creating it from the template when it is not there.
         let wanted = AppInfo.requestedTemplate
@@ -207,11 +274,7 @@ final class WebProjectStore {
         hasIndex = true
         projects = (json["projects"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string, let name = entry["name"].string else { return nil }
-            #if os(WASI)
-            return WebProject(id: id, name: name, folder: BrowserFolder.restore(id: id, in: ShakerFiles.root))
-            #else
             return WebProject(id: id, name: name)
-            #endif
         }
         selection = json["selection"].string ?? projects.first?.id
         seenTemplates = json["seenTemplates"].array?.compactMap(\.string)
@@ -238,6 +301,11 @@ final class WebProjectStore {
     }
 
     private func save() {
+        #if os(WASI)
+        // The legacy index only owns standalone projects. Folder receipts
+        // and the current selection have separate lifetimes across tabs.
+        let projects = self.projects.filter { $0.folder == nil }
+        #endif
         let contents = index(projects, selection: selection)
         #if canImport(ShakerWorkspace)
         try? Data(contents.utf8).write(to: ShakerFiles.url(ShakerFiles.indexPath), options: .atomic)
@@ -247,17 +315,29 @@ final class WebProjectStore {
     }
 
     #if os(WASI)
+    /// Only an explicit New Project action creates a package. Preserve
+    /// previously saved App.swift projects, transcripts and template links.
+    @MainActor
+    func newBrowserProject(named name: String, template: WebTemplate) async throws -> String {
+        let title = uniqueName(for: name)
+        var source = template.source()
+        if template.asset == nil { source += "\n\n#Preview { RootView() }\n" }
+        let folder = try await BrowserFolder.create(named: title, source: source, in: ShakerFiles.root, sources: .browser)
+        try register(folder, named: title)
+        return folder.id
+    }
+
     func register(_ folder: BrowserFolder, named name: String) throws {
         let project = WebProject(id: folder.id, name: uniqueName(for: name), folder: folder)
-        let contents = index(projects + [project], selection: folder.id)
         do {
-            try Data(contents.utf8).write(to: ShakerFiles.url(ShakerFiles.indexPath))
+            try folder.register(named: project.name)
         } catch {
             ShakerFiles.delete(folder.id)
+            folder.removeSources()
             throw BrowserSelection.Failure.storage
         }
         projects.append(project)
-        selection = folder.id
+        select(folder.id)
     }
     #endif
 
@@ -298,15 +378,27 @@ final class WebProjectStore {
     }
 
     func delete(_ id: String) {
+        #if os(WASI)
+        let folder = projects.first(where: { $0.id == id })?.folder
+        folder?.removeSources()
+        #endif
         projects.removeAll { $0.id == id }
         ShakerFiles.delete(id)
         if selection == id { selection = projects.first?.id }
+        #if os(WASI)
+        if let selection { select(selection) } else { ShakerFiles.delete(ShakerFiles.selectionPath) }
+        if folder != nil { return }
+        #endif
         save()
     }
 
     func select(_ id: String) {
         selection = id
+        #if os(WASI)
+        ShakerFiles.write(ShakerFiles.selectionPath, id)
+        #else
         save()
+        #endif
     }
 
     func source(_ id: String) -> String {

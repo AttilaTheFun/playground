@@ -367,6 +367,10 @@ swift_library(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerProjectLibrary",
+        "//Examples/Orbit:apple_preview",
+        "//Examples/ReadingRoom:apple_preview",
+        "//Examples/Slalom:apple_preview",
         "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",
@@ -404,6 +408,7 @@ local_provisioning_profile(
 )
 
 _RESOURCES = [
+    "//Examples/Orbit:mac_project",
     ":shaker_sdk",
     ":shaker_site",
 ] + select({

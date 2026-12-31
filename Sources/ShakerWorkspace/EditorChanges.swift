@@ -56,7 +56,8 @@ public struct EditorChanges: Sendable {
     /// Discard only authorizes leaving. The caller may still fail to open a
     /// destination, in which case the old editor must have its edits and Undo.
     public func resolve(_ choice: Choice, file: inout ProjectFile?, draft: SourceDraft,
-                        package: inout SwiftPackageFolder?) throws -> Bool {
+                        package: inout SwiftPackageFolder?,
+                        save: (inout ProjectFile) throws -> Void = { try $0.save() }) throws -> Bool {
         guard choice != .cancel else { return false }
         guard matches(Self(file: file, draft: draft, package: package)) else { throw Failure.changed }
         guard choice == .save else { return true }
@@ -72,7 +73,7 @@ public struct EditorChanges: Sendable {
         for edit in edits {
             var candidate = edit.file
             do {
-                try candidate.save()
+                try save(&candidate)
                 if edit.active { file = candidate }
                 else { try package?.storeDraft(candidate, at: edit.name) }
             } catch { throw Self.failure(edit.name, error) }

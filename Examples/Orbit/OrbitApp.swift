@@ -103,7 +103,10 @@ private struct FlightSurface: View {
         .background(OrbitInputRegion(controls: lens.controls, embedded: embedded))
         #endif
         .onAppear {
-            lens.embedded = embedded
+            // An embedded session on a phone still needs both touch pads.
+            #if os(macOS)
+            lens.keyboardControls = embedded
+            #endif
             lens.gravity = gravity
             lens.controls.activate()
         }

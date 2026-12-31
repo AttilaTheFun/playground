@@ -1,60 +1,59 @@
 # What stays platform-specific
 
-Shaker is one shell (`shared/app`) compiled against Apple's SwiftUI
-on the iPhone and the Mac and against Isomer's elsewhere. What a platform
-does differently belongs to its host (`ShakerHostService`, the views in
-`ShakerSurfaces`), so the shell itself has as few `#if`s as possible:
-the Mac gets what the iPhone has (the engines, Run on the web, the
-highlighted editor) because both run the same Apple host
-(`apple/host`), and the shell picks the host's views with no `#if`.
-
-This file lists every conditional left in Shaker's own Swift (the
-templates in `shared/sample_sources` aside: they are isomer's examples'),
-and why it stays. It describes the tree with shaker#57 and the pull
-requests that unified the Mac with the iPhone merged (the Mac's engines and
-Run on the web, its highlighted editor, its polish pass). When
-you add one, add it here; when one can go, take it out of both.
+The shared shell (`shared/app`) uses Apple’s SwiftUI on Mac, iPhone and
+iPad and Isomer’s SwiftUI implementation elsewhere. Hosts supply services
+through `ShakerHostService` and views through `ShakerSurfaces`. The tables
+below describe the platform choices that affect the editor and runtime.
 
 ## The shell (shared/app)
 
-Genuine differences between Apple's SwiftUI on the iPhone and on the Mac,
-or between Apple's SwiftUI and Isomer's:
-
-| Where | What | Why it stays |
+| Where | Platforms | Behavior |
 | --- | --- | --- |
-| `App.swift`, `ProjectFileSheet.swift` | `canImport(ShakerWorkspace)` | Linux opens an absolute path. Apple platforms use the system file importer and security-scoped access. Both use the same file revision checks. |
-| `App.swift`, `MacShelf.swift`, `MacProjectList.swift` | macOS with `ShakerProjectLibrary` | AppKit grants access to selected folders. The project catalog tracks directories and bookmarks. An outline in the system sidebar shows each package’s files. |
-| `ProjectFileSheet.swift`, `Actions.swift`, `ShakerApp.swift` | macOS | File has separate New Swift Package and Open commands. The View menu follows the focused editor window. iOS keeps the system file importer. |
-| `MacEditorClose.swift`, `ProjectBackup.swift` | macOS, with backup tests on Linux | AppKit processes window close and app termination separately. Both check for unsaved drafts. Shaker backs up local work before opening the new library. |
-| `PackageDirectory.swift`, `ProjectLibrary.swift` | Darwin and Linux | Live directory checks hold an open handle. Saved references use inode and birth time, plus the volume UUID on Mac. Linux reads the creation time using statx. |
-| `DesktopEntry.swift`, `EditorAgentControls.swift` | macOS and Linux | Desktop builds link the isolated FTLS worker. Settings offers one opt-in loopback MCP connection that follows the active Swift file. The Mac shows the preview beside the source. Linux shows it above the editor. |
-| `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | `canImport(ShakerSourceLinks)` | iOS, macOS and Linux can share a reviewed Swift file. Apple platforms offer the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
-| `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Read-only Swift on Linux uses pages | Measuring thousands of lines in one Text can block input. Page boundaries preserve UTF-8, and the link or file contains all the saved bytes. |
-| `App.swift`, the sidebar's toolbar | the Settings gear `#if !os(macOS)` | the Mac has Settings in its Settings scene (⌘,), the place a Mac app's are; elsewhere the gear at the top leading edge, as Visor and Shireworks have it |
-| `App.swift`, `projectList` | `.listStyle(.sidebar)` on the Mac, `.insetGrouped` elsewhere | the Mac has no inset grouped style; each is the platform's sidebar |
-| `App.swift`, `inlineTitle()` | `navigationBarTitleDisplayMode(.inline)` except on the Mac | the Mac has no navigation bar title modes. The sheets (the editor, the diagnostics, New Project) call this one helper rather than an `#if` each |
-| `App.swift`, `plainTextEntry()` | `textInputAutocapitalization(.never)` except on the Mac | the Mac has no autocapitalization to turn off |
-| `App.swift`, `runCover` and `fullScreenCoverOrSheet` | the run as a sheet near the window's size on the Mac, with a Stop button (Esc); a full-screen cover elsewhere | the Mac has no full-screen cover, and a Mac can't be shaken (the cover's way out on a phone) |
-| `App.swift`, `windowSheetFrame` | a sheet's least size on the Mac | the Mac sizes a sheet to its content, and a run or a web page has no size of its own; elsewhere a sheet fills its column or the screen |
-| `App.swift`, `Barred` | a `NavigationStack` around a page off Apple | Apple's SwiftUI gives the detail column its bar (a nested stack strips it on a collapsed phone and squeezes the Mac's sidebar); Isomer's gives a column a bar only inside a stack |
-| `App.swift`, `shakerLog` | `NSLog` on Apple platforms, `print` elsewhere | the tests read the unified log on Apple platforms, where `print` is not kept. Isomer's Swift SDKs have `NSLog` from isomer-6.4.2.3, and the Shaker registers isomer-6.4.2.9 (MODULE.bazel), so this can become `NSLog` everywhere: a change of its own, as the tests off Apple read what `print` writes |
-| `PlatformAdaptations.swift`, `BuiltInCodeEditor` and `CodeEditor` | the web's `CodeEditor` host view (`codeeditor`, highlighted), a monospaced `TextEditor` everywhere else when no host editor is installed | the Apple hosts install their own editor (`ShakerSurfaces.codeEditor`); the web's is the page's highlighted one. Android's is a `TextEditor` since isomer 0.69, whose Android text fields and editors draw the app's font |
-| `PlatformAdaptations.swift`, `BuiltInRunSurface` and `RunSurface` | the web's and Android's host view (`surface`) compiled only off Apple | a `PlatformViewRepresentable`, Isomer's; on Apple the host installs the run surface |
+| `App.swift`, `ProjectFileSheet.swift` | Apple and Linux | Apple uses system pickers and security-scoped folder access. Linux accepts an absolute path. Both read Swift package declarations without executing the manifest and share the autosave and conflict checks in `ShakerWorkspace`. |
+| `MacShelf.swift`, `MacProjectList.swift`, `MacQuickOpen.swift` | macOS | The sidebar shows packages, source files and resources. The SQLite catalog tracks opened folders, bookmarks and the selected product and source. Open Quickly searches Swift file paths in the active package. |
+| `MobileProjectShelf.swift`, `AppleProjectTemplate.swift` | iOS and iPadOS | The Projects menu opens folders in Files, manages recent packages and offers the same templates as the Mac. The editor switches between code and preview at compact widths and can show both at larger sizes. |
+| `MacEditorClose.swift`, `ProjectFileSheet.swift` | macOS | Closing the editor and quitting the app use separate AppKit callbacks. Both finish pending saves and ask what to do if edits remain. |
+| `ProjectBackup.swift`, `EditorAutosave.swift` | Mac editor and shared workspace | The Mac keeps a backup when upgrading the project library. Recovery copies made before autosave are separate. See [autosave and recovery](automation.md#autosave-and-recovery). |
+| `PackageDirectory.swift`, `ProjectLibrary.swift` | Darwin and Linux | A live directory check holds an open handle. Saved references use inode and birth time, plus the volume UUID on Mac. Linux reads creation time using statx. |
+| `DesktopEntry.swift`, `DesktopAgentAccess.swift`, `EditorAgentControls.swift` | macOS and Linux | [MCP Setup](mac-agent.md) controls a local server that follows the active Swift file. The isolated FTLS worker previews a supported SwiftUI screen beside the editor on Mac and above it on Linux. |
+| `LiveProducts.swift`, `LiveFunctionEditor.swift` | macOS and Linux | Start Live Preview compiles Orbit’s `gravityV1` and reports sample results. The Mac also hosts the linked game. The Linux editor exercises the function without the Metal view. |
+| `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | Apple and Linux | Swift source links share one reviewed file. Apple platforms use the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
+| `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Linux | Read-only source is paged to keep long text responsive. Page boundaries preserve UTF-8. The link or file contains all saved bytes. |
 
-Settings has its own split view. Mac uses a Settings window. Mobile apps
-use a sheet. Web and Linux use the full window to keep the controls reachable.
+Settings uses a window on Mac, a sheet on mobile and the full window on
+web and Linux. On Mac, the SwiftUI shell provides the package editor and
+desktop MCP. If the Metal shell is selected, choose **Settings → Rendering
+→ SwiftUI** and reopen Shaker to use the desktop editor.
+
+### Presentation and input
+
+- `App.swift` uses the system sidebar style on Mac and an inset grouped
+  list elsewhere. Apple supplies the detail column’s navigation bar.
+  Isomer needs a `NavigationStack` around the page. The shared
+  `inlineTitle()` and `plainTextEntry()` helpers apply title mode and
+  keyboard capitalization settings where available.
+- `PlatformAdaptations.swift` uses the browser’s highlighted editor on
+  web and a monospaced `TextEditor` when a host editor is unavailable.
+  Web and Android install their run surface with Isomer’s
+  `PlatformViewRepresentable`.
+- `RunCover.swift` supports leaving a full-screen run by shaking the
+  phone. The web player has Stop and Escape. Mac sheets specify a
+  minimum size for content such as hosted web pages. Product runs in
+  the Apple package editor use `RunningProject` instead.
+- `shakerLog` writes to the unified log on Apple platforms and to
+  standard output elsewhere. The platform tests read these streams.
 
 ## The Apple host (apple/host)
 
-The iPhone and the Mac share every file; what differs is UIKit against
-AppKit, kept to the few lines that touch them:
-
-| Where | What | Why it stays |
-| --- | --- | --- |
-| `CodeEditor.swift` | `UIViewRepresentable` over a `UITextView`, with the coding-keyboard accessory row, on the iPhone; `NSViewRepresentable` over an `NSTextView` in an `NSScrollView` on the Mac | UIKit's and AppKit's text views; the highlighting, the syntax check, its underlines and the indentation on Return are one coordinator. The accessory row is the iPhone's alone: a Mac has its keyboard |
-| `WebViewEngine.swift` | where the web view out of sight lives: in the key `UIWindow` (or a window of its own, for the benchmark of each placement) on the iPhone, in the key `NSWindow` on the Mac | UIKit's windows and AppKit's |
-| `ShakeRelay.swift` | each shake posted to all three listeners (Isomer's `.onShake`, the run's device motion, Shireworks' kit's shake to report) on the iPhone; nothing on the Mac | each of the three overrides UIWindow's `motionEnded`, and only one override is in place, so the others' notifications are posted from it. A Mac has nothing to shake. It can go once isomer and the kit share one override |
-| `ShakerApp.swift` | the Mac's window: its default and least sizes; its Settings scene (⌘,); View › Search Projects (⌥⌘F) | an iPhone or iPad window has no size to set, and Settings is a sheet there. Search Projects finds the sidebar's AppKit field (NavigationUI's ListSearchChrome keeps its focus to itself); an iPad's search is the system's `.searchable` |
+| Where | Behavior |
+| --- | --- |
+| `ShakerApp.swift` | Mac commands include **File → New Project…** (⌘N), **Open…** (⌘O) for a package folder, **Open Swift File…** for a single file and **Open Quickly…** (⇧⌘O). **View → Search Projects** (⌥⌘F) focuses the sidebar. **Reveal in Project Navigator** (⇧⌘J) shows the selected source. ⌥⌘Return toggles the preview. |
+| `CodeEditor.swift` | A shared coordinator handles highlighting, syntax diagnostics and indentation. iOS wraps a `UITextView` with a keyboard accessory row. Mac wraps an `NSTextView` in an `NSScrollView` and supports the find bar (⌘F). |
+| `ProjectCanvas.swift`, `ProjectCompiler.swift` | **Resume** builds a supported `#Preview` with the rest of the selected target. **Run** builds the app’s entry point. See [supported projects](automation.md#preview-and-run-on-apple-platforms). |
+| `ProjectRunWindow.swift` | On Mac, **Project → Run** (⌘R) opens a separate window. **Show Inspector** (⌥⌘I) belongs to that window. Close it or use **Project → Stop** (⌘.). iOS presents the running product in a sheet. |
+| `ProjectInstance`, `AppleRun.swift` | Folder builds, single-file builds and source previews get fresh isolated Wasm runtimes. Only an explicit Run of a verified saved library app uses its existing storage identity. The linked examples run natively. |
+| `WebViewEngine.swift` | The offscreen web view lives in a `UIWindow` on iOS and an `NSWindow` on Mac. |
+| `ShakeRelay.swift` | On iPhone the relay distributes a shake to Isomer’s `onShake`, the running app’s device motion and the issue reporter. Mac has no shake gesture. |
 
 ## The compiler (apple/compiler, shared/compiler)
 
@@ -101,7 +100,7 @@ simulation headlessly and verify a saved take. See [Orbit](orbit.md).
 
 ## Slalom
 
-The example uses the same SwiftUI scene and game code on Apple, Linux
-and the web. In SlalomTests.swift, `SWIFT_PACKAGE` imports the testable
-Slalom executable under SwiftPM. The optimized Bazel test compiles the
-game sources into its test module so the shipped library can stay optimized.
+The SwiftUI app and the headless Linux SwiftPM executable use the same
+course. `SlalomTests.swift` imports the testable Slalom executable under
+SwiftPM. The Bazel test compiles the game sources into its test module
+so the shipped library can stay optimized.

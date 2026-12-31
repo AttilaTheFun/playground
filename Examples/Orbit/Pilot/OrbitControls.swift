@@ -5,7 +5,7 @@ enum OrbitCommand: Equatable {
 }
 
 extension Flight {
-    /// The embedded player has a Jump button and keyboard controls. Only
+    /// The embedded Mac player has a Jump button and keyboard controls. Only
     /// the touch layout has a second button named Pull, Flip or Ring.
     func controlPrompt(keyboard: Bool, trial: TrialPresentation?) -> (action: String, text: String) {
         switch objective {

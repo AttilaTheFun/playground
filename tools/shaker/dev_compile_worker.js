@@ -3,7 +3,8 @@
 const browserWorker = self.onmessage;
 self.onmessage = async event => {
   const { id, scope, scene, probe, source } = event.data;
-  if (scope !== "standalone" || scene || !["127.0.0.1", "localhost"].includes(self.location.hostname)) {
+  if (scope !== "standalone" || scene || event.data.target !== undefined ||
+      (!probe && typeof source !== "string") || !["127.0.0.1", "localhost"].includes(self.location.hostname)) {
     return browserWorker(event);
   }
   if (probe) {

@@ -7,11 +7,38 @@ import ShakerWorkspace
 import SwiftUI
 
 @MainActor @Observable
+private final class PreviewReview {
+    static let shared = PreviewReview()
+    private static let key = "dev.isomer.shaker.mcp.pendingReview.v1"
+    private var paths = Set(UserDefaults.standard.stringArray(forKey: PreviewReview.key) ?? [])
+
+    func contains(_ file: URL) -> Bool { paths.contains(file.path) }
+
+    func set(_ file: URL, required: Bool) {
+        guard contains(file) != required else { return }
+        if required { paths.insert(file.path) } else { paths.remove(file.path) }
+        UserDefaults.standard.set(Array(paths), forKey: Self.key)
+        // Record the review before the editor can autosave the new source.
+        _ = UserDefaults.standard.synchronize()
+    }
+}
+
+@MainActor @Observable
 final class LiveEditorAgent {
     private(set) var document = UUID()
+
+    // This belongs to the editor, not the current MCP attachment. Changing
+    // files, stopping a preview or disconnecting cannot authorize a draft
+    // written by an edit-only client.
+    // An edit-only change can now outlive its window. Keep the review
+    // requirement across a disconnect, project switch, or app relaunch.
+    func needsReview(_ file: URL) -> Bool { PreviewReview.shared.contains(file) }
+    func approve(_ file: URL) { PreviewReview.shared.set(file, required: false) }
     @ObservationIgnored private var attachment: UUID?
     @ObservationIgnored private var owner: UUID?
     @ObservationIgnored private var focusedFile: URL?
+    @ObservationIgnored private var focusedLive: ObjectIdentifier?
+    @ObservationIgnored private var focusedSource = false
 
     // Re-enter this exact app before SwiftUI starts. Never launch a worker
     // from the user's project or a path supplied by an agent.
@@ -53,20 +80,31 @@ final class LiveEditorAgent {
         }
     }
 
-    func focus(_ id: UUID, file: URL, draft: Binding<SourceDraft>, isSource: Bool) {
+    func focus(_ id: UUID, file: URL, draft: Binding<SourceDraft>, isSource: Bool,
+               live: LiveFunctionEditor?) {
         let access = DesktopAgentAccess.shared
         guard access.enabled else { return }
         // Repeated view appearances must not invalidate an agent's in-flight
         // revision. A file switch or a new grant always gets a fresh attachment.
-        if owner == id, focusedFile == file, let attachment, access.isAttached(attachment) { return }
+        if owner == id, focusedFile == file, focusedSource == isSource,
+           focusedLive == live.map(ObjectIdentifier.init), let attachment, access.isAttached(attachment) { return }
         // The endpoint treats another attachment of the same connection as
         // a refocus. Resolve the optional preview before creating the grant.
         // Changing permissions starts a new listener and a new connection.
         if access.allowsPreview && isSource { prepare(file: file, draft: draft) }
-        let editor = EditorConnection(file: file, read: { draft.wrappedValue }, write: { draft.wrappedValue = $0 })
-        attachment = access.attach(editor, file: file, screen: isSource ? screen : nil)
+        let mayPreview = access.allowsPreview
+        let editor = EditorConnection(file: file, read: { draft.wrappedValue }, write: { next in
+            if !mayPreview && next.revision != draft.wrappedValue.revision {
+                PreviewReview.shared.set(file, required: true)
+            }
+            draft.wrappedValue = next
+        })
+        let reader = access.allowsPreview ? live?.reader() : nil
+        attachment = access.attach(editor, file: file, screen: isSource ? screen : nil, live: reader)
         owner = id
         focusedFile = file
+        focusedLive = live.map(ObjectIdentifier.init)
+        focusedSource = isSource
     }
 
     func blur(_ id: UUID) {
@@ -75,6 +113,7 @@ final class LiveEditorAgent {
         attachment = nil
         owner = nil
         focusedFile = nil
+        focusedLive = nil
     }
 
     func stop() {
@@ -94,6 +133,7 @@ struct EditorAgentControls: View {
     let file: URL
     let available: Bool
     let isSource: Bool
+    let live: LiveFunctionEditor?
     private let access = DesktopAgentAccess.shared
     private var supportsPreview: Bool { isSource && LiveEditorAgent.worker != nil }
     @State private var owner = UUID()
@@ -103,13 +143,16 @@ struct EditorAgentControls: View {
 
     private func sync() {
         if available && access.enabled {
-            agent.focus(owner, file: file, draft: $draft, isSource: isSource)
+            agent.focus(owner, file: file, draft: $draft, isSource: isSource, live: live)
         } else {
             agent.blur(owner)
         }
     }
 
-    var body: some View {
+    @ViewBuilder private var controls: some View {
+        #if os(macOS)
+        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        #else
         HStack {
             Button("Undo") { draft.undo() }.disabled(!draft.canUndo)
             Button("Redo") { draft.redo() }.disabled(!draft.canRedo)
@@ -117,36 +160,52 @@ struct EditorAgentControls: View {
                 Button("FTLS Preview") { agent.run(file: file, draft: $draft) }.disabled(!available)
             }
             Spacer()
-            #if os(macOS)
-            if access.enabled {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(access.fileName == nil ? "MCP paused" :
-                         (access.hasDesktopClient ? "Desktop connected" : "MCP on"))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            MCPSettingsButton()
-            #else
             if access.enabled {
                 Button("Copy URL") { Clipboard.string = access.address }.disabled(access.address.isEmpty)
                 Button("Copy Token") { access.copyToken() }.disabled(access.address.isEmpty)
             } else {
                 Button("MCP Setup") { confirming = true }
             }
-            #endif
             if access.enabled {
                 Button("Disconnect") { access.disconnect() }
                     .accessibilityIdentifier("mcp-disconnect")
             }
         }
+        #endif
+    }
+
+    #if os(macOS)
+    private struct Attachment: Equatable {
+        let generation, document: UUID
+        let file: URL
+        let available, isSource: Bool
+        let live: ObjectIdentifier?
+    }
+
+    private var attachment: Attachment {
+        Attachment(generation: access.generation, document: agent.document, file: file,
+                   available: available, isSource: isSource, live: live.map(ObjectIdentifier.init))
+    }
+    #endif
+
+    var body: some View {
+        controls
+        #if os(macOS)
+        // Use the new view's inputs for the attachment. The older one-argument
+        // onChange can capture the view from before Start Live Preview.
+        .onChange(of: attachment, initial: true) { _, _ in sync() }
+        #else
         .onAppear { sync() }
         .onChange(of: access.generation) { _ in sync() }
         .onChange(of: available) { _ in sync() }
+        .onChange(of: isSource) { _ in sync() }
+        .onChange(of: live.map(ObjectIdentifier.init)) { _ in sync() }
         .onChange(of: agent.document) { _ in sync() }
+        #endif
         .onDisappear { agent.blur(owner) }
         #if os(Linux)
         if confirming && !access.enabled {
-            Text("Local apps running as you can read and edit the active Swift file, including unsaved changes. Access follows file switches and stays on across launches until you disconnect. You control Save.")
+            Text("Local apps running as you can read and edit the active Swift file. Shaker saves edits to disk automatically. Access follows file switches and stays on across launches until you disconnect.")
                 .font(.footnote)
             HStack {
                 Button("Cancel") { confirming = false }
@@ -214,48 +273,4 @@ struct EditorPreview: View {
     }
 }
 
-#if os(macOS)
-struct EditorInspector: View {
-    let agent: LiveEditorAgent
-
-    private func display(_ value: ScreenValue) -> String {
-        switch value {
-        case .integer(let number): return String(number)
-        case .boolean(let flag): return String(flag)
-        }
-    }
-
-    var body: some View {
-        if let frame = agent.current?.screen {
-            Form {
-                Section("Screen") {
-                    Text(verbatim: frame.screen)
-                    LabeledContent("Wasm", value: ByteCountFormatter.string(fromByteCount: Int64(frame.wasmBytes), countStyle: .file))
-                }
-                if !frame.state.isEmpty {
-                    Section("State") {
-                        ForEach(frame.state.keys.sorted(), id: \.self) { key in
-                            if let value = frame.state[key] {
-                                LabeledContent { Text(verbatim: display(value)) } label: { Text(verbatim: key) }
-                            }
-                        }
-                    }
-                }
-                Section("Text") {
-                    ForEach(Array(frame.labels.indices), id: \.self) { index in
-                        Text(verbatim: frame.labels[index])
-                    }
-                }
-                Section("Buttons") {
-                    ForEach(frame.buttons, id: \.id) { button in
-                        Label { Text(verbatim: button.label) } icon: { Image(systemName: "hand.tap") }
-                    }
-                }
-            }.formStyle(.grouped)
-        } else {
-            ContentUnavailableView("No Screen", systemImage: "sidebar.right")
-        }
-    }
-}
-#endif
 #endif

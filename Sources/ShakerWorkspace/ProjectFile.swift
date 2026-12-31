@@ -5,7 +5,9 @@ import Darwin
 import Glibc
 #endif
 
-public enum ProjectError: Error, CustomStringConvertible {
+public enum ProjectError: LocalizedError, CustomStringConvertible {
+    public var errorDescription: String? { description }
+
     case missing, ambiguous, unsafeFile, oversized, invalidText, conflict, busy, lockUnavailable
 
     public var description: String {

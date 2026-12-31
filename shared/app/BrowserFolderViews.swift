@@ -47,108 +47,183 @@ struct BrowserProjectMenu: View {
     }
 }
 
-struct BrowserFolderRow: View {
-    let folder: BrowserFolder
-    let name: String
-    let selected: Bool
-    let show: () -> Void
-    let delete: () -> Void
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            OutlineGroup(folder.items, children: \.children) { item in
-                if let slot = item.slot {
-                    Button {
-                        if folder.select(slot) { show() }
-                    } label: {
-                        Label(item.name, systemImage: item.name == "Package.swift" ? "shippingbox" : "doc")
-                            .foregroundColor(selected && folder.selected == slot ? .accentColor : .primary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .help(item.id)
-                    .accessibilityIdentifier("swift-file-" + item.id)
-                } else {
-                    Label(item.name, systemImage: "folder").lineLimit(1)
-                }
-            }
-            if folder.items.isEmpty { Text(folder.error ?? "").font(.footnote) }
-        } label: {
-            Label(name, systemImage: "folder").lineLimit(1)
-        }
-        .contextMenu { Button("Delete Browser Copy", role: .destructive, action: delete) }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button("Delete", role: .destructive, action: delete)
-        }
-        .onAppear { if selected { expanded = true } }
-        .onChange(of: selected) { value in if value { expanded = true } }
-    }
-}
-
 struct BrowserFolderPage: View {
     let folder: BrowserFolder
     let active: () -> Bool
+    let reveal: () -> Void
+    @State private var searching = false
+    @State private var showingFiles = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var request: UUID?
     @State private var running = false
     @State private var diagnostics: String?
+    @State private var confirmReload = false
+    @State private var retry: BrowserProgram.Action?
+    @State private var preview: String?
 
     var body: some View {
         let slot = folder.selected
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(verbatim: folder.path).font(.headline).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                if request != nil {
-                    ProgressView()
-                } else if let application = folder.application {
-                    Button("Run File", systemImage: "play.fill") { run(application, slot: slot) }
-                        .help("Run only this SwiftUI app file")
-                        .accessibilityIdentifier("run-file")
-                }
-            }
-            if folder.text != nil {
-                CodeEditorView(text: Binding(
-                    get: { folder.text ?? "" },
-                    set: { if active() { folder.edit($0, slot: slot) } }
-                ), fileName: folder.path)
-                .id(slot)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            actions
+            BrowserPreviewLayout(title: $preview, content: editor(slot))
             if let error = folder.error {
-                HStack {
+                if sizeClass == .compact {
                     Text(error).font(.footnote)
-                    if !folder.items.isEmpty { Button("Retry") { folder.select(slot) } }
+                    recoveryActions.buttonStyle(.bordered)
+                } else {
+                    HStack {
+                        Text(error).font(.footnote)
+                        recoveryActions
+                    }
                 }
-            } else {
-                Text("Browser copy · Edits stay in this browser. The original folder is unchanged.")
-                    .font(.footnote).foregroundColor(.secondary)
             }
         }
         .padding()
-        .onAppear { if folder.text == nil { folder.select(slot) } }
-        .onDisappear { request = nil }
-        .onChange(of: slot) { _ in request = nil }
-        .browserBuildError($diagnostics) {
-            if let application = folder.application { run(application, slot: folder.selected) }
+        .onAppear {
+            if folder.text == nil { Task { @MainActor in await folder.select(slot) } }
         }
-        .runCover(isPresented: $running)
+        .alert("Discard your changes and reload?", isPresented: $confirmReload) {
+            Button("Reload Saved File", role: .destructive) {
+                Task { @MainActor in await folder.select(slot, discardDraft: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Reload replaces the text in this editor with the file saved in this browser.")
+        }
+        .onDisappear { cancel() }
+        .sheet(isPresented: $searching) {
+            BrowserQuickOpen(folder: folder) { searching = false }
+        }
+        .sheet(isPresented: $showingFiles) {
+            BrowserProjectFiles(folder: folder) { showingFiles = false }
+        }
+        .onChange(of: folder.revision) { _ in cancel() }
+        .browserBuildError($diagnostics) {
+            if let retry { run(retry) }
+        }
+        .runCover(isPresented: $running, title: folder.product.isEmpty ? "Running App" : folder.product)
     }
 
-    private func run(_ source: String, slot: Int) {
+    private var recoveryActions: some View {
+        HStack(spacing: 16) {
+            if folder.text != nil {
+                Button("Save a Copy") {
+                    if let text = folder.text, let name = folder.path.split(separator: "/").last {
+                        BrowserProjectHost.service?.downloadSource(name: String(name), text: text)
+                    }
+                }
+            }
+            if folder.conflict {
+                Button("Reload") { confirmReload = true }
+            } else if !folder.items.isEmpty {
+                Button("Retry") { Task { @MainActor in await folder.retry() } }
+            }
+        }
+    }
+
+    @ViewBuilder private func editor(_ slot: Int) -> some View {
+        if folder.text != nil {
+            CodeEditorView(text: Binding(
+                get: { folder.text ?? "" },
+                set: { if active() { folder.edit($0, slot: slot) } }
+            ), fileName: folder.path)
+            .id(slot)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var actions: some View {
+        HStack {
+            if let package = folder.package, !package.products.isEmpty {
+                Menu {
+                    ForEach(package.products) { product in
+                        Button {
+                            folder.chooseProduct(product.name)
+                        } label: {
+                            Label(product.name, systemImage: product.name == folder.product ? "checkmark" :
+                                    product.kind == .executable ? "app" : "square.stack.3d.up")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(folder.product).lineLimit(1)
+                        Image(systemName: "chevron.down")
+                    }
+                }
+                .accessibilityLabel("Choose Product")
+                .accessibilityIdentifier("choose-product")
+            } else {
+                Text("No Product").foregroundColor(.secondary)
+            }
+            if request != nil {
+                ProgressView()
+            } else if folder.package?.executableTargets[folder.product] != nil {
+                Button { run(.product(folder.product)) } label: { Image(systemName: "play.fill") }
+                    .accessibilityLabel("Run Product")
+                    .help("Run \(folder.product)")
+                    .disabled(!folder.saved)
+            }
+            Spacer()
+            Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+                .accessibilityLabel("Open Quickly")
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .help("Find a file in this browser copy")
+            Button {
+                if sizeClass == .compact { showingFiles = true } else { reveal() }
+            } label: { Image(systemName: "scope") }
+                .accessibilityLabel(sizeClass == .compact ? "Show Project Files" : "Reveal in Sidebar")
+                .keyboardShortcut("j", modifiers: [.command, .shift])
+                .help("Reveal \(folder.path) in the sidebar")
+            if request == nil {
+                if folder.canRunFile && folder.product.isEmpty {
+                    Button("Run File", systemImage: "play.fill") { run(.file) }
+                        .help("Run only this SwiftUI app file")
+                        .accessibilityIdentifier("run-file")
+                }
+                if let source = folder.text, preview != nil || folder.canPreview {
+                    BrowserPreviewButton(source: source, showing: preview != nil,
+                                         choose: { run(.preview($0)) }, stop: cancel, fail: { diagnostics = $0 })
+                        .id(folder.selected)
+                }
+            }
+        }
+    }
+
+    private func cancel() {
+        request = nil
+        retry = nil
+        if preview != nil {
+            preview = nil
+            ShakerHost.service?.stop()
+        }
+    }
+
+    private func run(_ action: BrowserProgram.Action) {
         guard request == nil, active() else { return }
+        cancel()
+        retry = action
         let id = UUID()
         request = id
         Task { @MainActor in
             defer { if request == id { request = nil } }
+            var program: BrowserProgram?
             do {
-                _ = try await ProjectBuilds.shared.run(project: folder.id, source: source) {
-                    request == id && active() && folder.selected == slot
-                        && folder.application?.utf8.elementsEqual(source.utf8) == true
+                let build = try await BrowserProgram(action, in: folder)
+                program = build
+                _ = try await ProjectBuilds.shared.run(project: build.project, source: build.source,
+                                                       browserTarget: !build.targetFiles.isEmpty, beforeLaunch: {
+                    try await build.validate(in: folder)
+                }) {
+                    request == id && active() && build.isCurrent(in: folder)
                 }
-                if request == id, active() { running = true }
+                guard request == id, active() else { return }
+                if let name = build.previewName { preview = name }
+                else { running = true }
             } catch {
-                if request == id, active() { diagnostics = String(describing: error) }
+                if request == id, active() {
+                    let message = String(describing: error)
+                    diagnostics = program?.diagnostics(message) ?? message
+                }
             }
         }
     }
