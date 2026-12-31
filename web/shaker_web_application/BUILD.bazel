@@ -139,7 +139,13 @@ sh_test(
     ],
 )
 
-exports_files(["OrbitSourceArchive.swift"], visibility = ["//:__pkg__"])
+exports_files(
+    ["OrbitSourceArchive.swift"],
+    visibility = [
+        "//:__pkg__",
+        "//tools/browser_check:__pkg__",
+    ],
+)
 
 swift_test(
     name = "browser_folder_test",

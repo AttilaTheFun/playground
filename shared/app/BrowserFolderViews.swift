@@ -4,6 +4,7 @@ import SwiftUI
 
 struct BrowserProjectMenu: View {
     let create: () -> Void
+    let reopenOrbit: (() -> Void)?
     let opened: (BrowserFolder, String) throws -> Void
     @State private var importing = false
     @State private var failure: String?
@@ -12,6 +13,9 @@ struct BrowserProjectMenu: View {
         Menu {
             Button("Open…", systemImage: "folder") { choose() }
             Button("New Project…", systemImage: "doc.badge.plus", action: create)
+            if let reopenOrbit {
+                Button("Open Orbit", systemImage: "globe.americas", action: reopenOrbit)
+            }
             Button("Open Orbit ZIP…", systemImage: "doc.zipper") { choose(archive: true) }
             if BrowserProjectHost.service?.hasOrbit() == true {
                 Button("New Orbit Project", systemImage: "globe.americas") { newOrbit() }

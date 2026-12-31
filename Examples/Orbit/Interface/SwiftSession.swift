@@ -63,11 +63,16 @@ import ShakerScene
     private(set) var canOpenShaker = false
     private var undo: [String] = []
     private var redo: [String] = []
+    // The draft belongs to one point in applied history. A successful
+    // Apply starts a new branch, but stepping through versions preserves it.
+    private var undoneDraft: (depth: Int, text: String)?
+    private var draftToRedo: String? { undoneDraft?.depth == undo.count ? undoneDraft?.text : nil }
     private var compiling = ""
     private var fromFile = ""
     private var previous: Version?
     private var operation: Edit = .apply
     @ObservationIgnored private var catalog: [String: String] = [:]
+    @ObservationIgnored private var projectSource: String?
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var requesting = false
     @ObservationIgnored private var didCheck = false
@@ -76,9 +81,9 @@ import ShakerScene
 
     var busy: Bool { !compiling.isEmpty }
     var editable: Bool { selected == FlightRemix.path && link == .disconnected && !browsing }
-    var dirty: Bool { draft != active.text }
+    var dirty: Bool { !draft.utf8.elementsEqual(active.text.utf8) }
     var canUndo: Bool { dirty || !undo.isEmpty }
-    var canRedo: Bool { !redo.isEmpty && !dirty }
+    var canRedo: Bool { !dirty && (draftToRedo != nil || !redo.isEmpty) }
     var canShare: Bool { loaded && (link == .editor || (!dirty && !busy && pendingLink == nil)) }
     var loaded: Bool { !files.isEmpty }
     var live: Bool { !active.token.isEmpty }
@@ -127,12 +132,22 @@ import ShakerScene
         replace(text)
     }
 
-    private func replace(_ text: String) {
-        guard draft != text else { return }
+    private func replace(_ text: String, history: Bool = false) {
+        guard !draft.utf8.elementsEqual(text.utf8) else { return }
+        if !history { undoneDraft = nil }
+        operation = .apply
         draft = text
         compiling = ""
         share = ""
-        message(dirty ? "Draft · Apply to try it in flight" : "Running")
+        message(dirty ? "Draft · Apply to try it in flight" : runningStatus())
+    }
+
+    // Stop discards the Run window. Only changes from its opening source
+    // need a reminder, including when Undo brings one back.
+    private func runningStatus(_ normal: String = "Running") -> String {
+        guard let projectSource, link == .disconnected,
+              !active.text.utf8.elementsEqual(projectSource.utf8) else { return normal }
+        return "This flight only · Save with Swift ZIP"
     }
 
     func preset() {
@@ -154,11 +169,20 @@ import ShakerScene
         guard link == .disconnected, pendingLink == nil else { return }
         selectAbility()
         if dirty {
-            if back { edit(active.text) }
+            guard back else { return }
+            // Canceling a history build leaves its entry on the stack.
+            // Only an independent draft needs a separate Redo.
+            if operation == .apply { undoneDraft = (undo.count, draft) }
+            replace(active.text, history: true)
+            return
+        }
+        if !back, let text = draftToRedo {
+            undoneDraft = nil
+            replace(text, history: true)
             return
         }
         guard let text = back ? undo.last : redo.last else { return }
-        edit(text)
+        replace(text, history: true)
         build(back ? .undo : .redo)
     }
 
@@ -190,13 +214,13 @@ import ShakerScene
     }
 
     private func build(_ edit: Edit, retrying: Bool = false) {
+        operation = edit
         guard loaded, !draft.isEmpty, draft.utf8.count <= FlightRemix.maxSize, !draft.utf8.contains(0) else {
             buildStatus("Use a Swift function up to 8 KB.", error: true)
             return
         }
         let token = (link == .editor ? "ftls-" : "") + next()
         if platformView?.buildFunction(source: draft, name: FlightRemix.symbol, token: token) == true {
-            operation = edit
             compiling = token
             if !retrying { buildStatus("Compiling Swift…") }
         } else { buildStatus("Compiler unavailable", error: true) }
@@ -223,6 +247,7 @@ import ShakerScene
             compiling = ""
             undo.removeAll()
             redo.removeAll()
+            undoneDraft = nil
             buildStatus("The live function failed on this jump. Reverted to the last safe version.", error: true)
         }
         return gravityV1(speed, gravity, energy, airborne)
@@ -237,9 +262,12 @@ import ShakerScene
             buildStatus("A test jump failed. Return a number from −12 to 12.", error: true)
             return
         }
-        if link != .editor && draft != active.text {
+        if link != .editor && dirty {
             switch operation {
-            case .apply: redo.removeAll(); undo.append(active.text)
+            case .apply:
+                undoneDraft = nil
+                redo.removeAll()
+                undo.append(active.text)
             case .undo: _ = undo.popLast(); redo.append(active.text)
             case .redo: _ = redo.popLast(); undo.append(active.text)
             }
@@ -252,7 +280,7 @@ import ShakerScene
             installed = true
         }
         let label = link == .editor ? "Live · Air \(air) m/s · " : "Live · "
-        buildStatus(label + notice.value + " ms")
+        buildStatus(runningStatus(label + notice.value + " ms"))
         if let remix = pendingLink {
             pendingLink = nil
             close()
@@ -293,7 +321,7 @@ import ShakerScene
         platformView?.fileAction(action: action, name: "Gravity.swift", token: fromFile) == true
     }
 
-    func hideShare() { share = ""; message("Running") }
+    func hideShare() { share = ""; message(runningStatus()) }
 
     private func shareFragment(_ state: Flight) -> String? {
         guard canShare else { return nil }
@@ -329,7 +357,8 @@ import ShakerScene
             message("Apply this edit before exporting.", error: true)
             return
         }
-        message("Open Examples/Package.swift in Shaker or Xcode.")
+        message(projectSource == nil ? "Open Examples/Package.swift in Shaker or Xcode."
+                                     : "In Shaker, choose + → Open Orbit ZIP… to edit this copy.")
     }
 
     func update(lens: OrbitLens, world: Expedition) {
@@ -383,6 +412,7 @@ import ShakerScene
                 active = Version(text: original)
                 if link == .editor { continue }
                 draft = pendingLink?.source ?? original
+                if host.isProjectRun() { projectSource = draft }
                 if !problem { message(pendingLink == nil ? "Return a boost in m/s, from −12 to 12." : "Review this remix before running its Swift.") }
             case "unavailable" where requesting:
                 requesting = false

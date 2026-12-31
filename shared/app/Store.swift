@@ -332,8 +332,12 @@ final class WebProjectStore {
         do {
             try folder.register(named: project.name)
         } catch {
-            ShakerFiles.delete(folder.id)
-            folder.removeSources()
+            // The starter can already contain another tab’s edits. Its
+            // durable index lets Open Orbit retry a missing receipt.
+            if !folder.isOrbitStarter {
+                ShakerFiles.delete(folder.id)
+                folder.removeSources()
+            }
             throw BrowserSelection.Failure.storage
         }
         projects.append(project)

@@ -28,6 +28,45 @@ private let catalog = [
     OrbitOpeningSettings.path: "enum OpeningSettings { static let changes: [FlightTuning] = [] }",
 ]
 
+@MainActor @Test func openOrbitReusesTheStarterWithoutAdoptingOtherCopiesOrRefreshingEdits() async throws {
+    try await withFolder { root, storage in
+        let other = try await BrowserOrbit.copy(catalog, in: root, sources: storage)
+        try other.register(named: "Orbit")
+        var index: BrowserOrbit.Starter?
+        let first = try await BrowserOrbit.openStarter(in: root, sources: storage, catalog: { catalog }) { proposal, files in
+            guard let proposal else { return nil }
+            try await storage.create(proposal.id, files)
+            index = proposal
+            return proposal
+        }
+        #expect(first.id != other.id && first.isOrbitStarter && !other.isOrbitStarter)
+        #expect(first.path == FlightRemix.path)
+        try first.register(named: "Orbit (Example)")
+        #expect(await first.select(first.selected))
+        let stock = try await BrowserOrbit(in: first, catalog: catalog)
+        #expect(stock.fragment.isEmpty)
+        let edit = "// My saved boost\n" + (try #require(first.text))
+        first.edit(edit, slot: first.selected)
+        #expect(await first.retry())
+
+        let restored = BrowserFolder.registered(in: root, sources: storage).filter { $0.folder.isOrbitStarter }
+        #expect(restored.map { $0.folder.id } == [first.id])
+
+        // A second tab lacks the receipt. Even if the catalog has changed
+        // since installation, use the winning tab's paths and edited bytes.
+        let second = root.appendingPathComponent("second")
+        let reopened = try await BrowserOrbit.openStarter(in: second, sources: storage, catalog: {
+            Issue.record("Reopening Orbit requested the catalog")
+            return [:]
+        }) { _, _ in index }
+        #expect(reopened.id == first.id && reopened.paths == first.paths)
+        #expect(await reopened.select(reopened.selected))
+        #expect(reopened.text == edit)
+        #expect(await other.select(other.selected))
+        #expect(other.text == catalog[FlightRemix.path])
+    }
+}
+
 @MainActor @Test func browserOrbitOpensGravityAndCarriesSavedChangesIntoRun() async throws {
     try await withFolder { root, storage in
         let folder = try await BrowserOrbit.copy(catalog, in: root, sources: storage)

@@ -13,6 +13,7 @@ public protocol BrowserProjectService {
     func hasOrbit() -> Bool
     func takeOrbitLink() -> String
     func orbitSources() async throws -> String
+    func orbitStarter(index: String, text: String) async throws -> String
     func runOrbit(folder: String, fragment: String, session: String) -> Bool
     func reviseOrbit(session: String, revision: String, source: String) -> Bool
     func orbitStatus(session: String) async throws -> String
@@ -75,6 +76,19 @@ enum BrowserProjectHost {
             throw BrowserProgram.Issue("Orbit’s sources couldn’t load. Check your connection and try again.")
         }
         return catalog
+    }
+
+    static func openOrbit() async throws -> BrowserFolder {
+        guard let service, service.hasOrbit() else { throw BrowserSelection.Failure.storage }
+        return try await BrowserOrbit.openStarter(in: ShakerFiles.root, sources: .browser, catalog: orbitCatalog) { candidate, files in
+            do {
+                let index = try candidate.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+                let text = String(decoding: try JSONEncoder().encode(files), as: UTF8.self)
+                let saved = try await service.orbitStarter(index: index ?? "", text: text)
+                if saved.isEmpty { return nil }
+                return try JSONDecoder().decode(BrowserOrbit.Starter.self, from: Data(saved.utf8))
+            } catch { throw BrowserSelection.Failure.storage }
+        }
     }
 
     static func copyOrbit(link: String?) async throws -> BrowserFolder {

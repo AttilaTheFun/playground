@@ -81,6 +81,7 @@ import Testing
     try player.click("span", text: "Swift")
     try player.wait("\(hud)?.includes('Copy link')", for: "embedded Swift panel")
     #expect(try page.evaluate("!\(hud).includes('Open in Shaker')") as? Bool == true)
+    try player.checkDraftHistory(source: swift, downloads: work)
 
     // Both toggles used to remount the iframe and quietly throw away
     // this flight. A reload of the same URL would otherwise go unnoticed.
@@ -92,6 +93,8 @@ import Testing
     #expect(try page.evaluate("globalThis.flightDocument === \(player.document)") as? Bool == true)
     try editor.click(#"[aria-label="Stop"]"#)
     try editor.wait("!\(frame) && \(code)?.value.includes('gravityV1')", for: "Stop returning to Gravity.swift")
+    let saved = try #require(try page.evaluate("\(code).value") as? String)
+    #expect(saved.utf8.elementsEqual(swift.utf8))
     try editor.checkLiveOrbit(player: player, code: code, source: swift)
 
     // Editing any other file must yield a diagnostic, never a stock launch.
@@ -108,10 +111,84 @@ import Testing
     try editor.wait("document.body.innerText.includes('Orbit links cannot include edits to Orbit/SolarSystem.swift')",
                     for: "unsupported source diagnostic")
     #expect(try page.evaluate("!\(frame)") as? Bool == true)
+    try editor.checkOrbitStarter(code: code, frame: frame)
     #expect(!page.loaded.contains { $0.hasPrefix("app/toolchain/") })
 }
 
 private extension Editor {
+    func checkDraftHistory(source: String, downloads: URL) throws {
+        let field = #"\#(document).querySelector('textarea[aria-label="Gravity.swift"]')"#
+        let hud = "\(document).body.innerText"
+        func expectSource(_ expected: String) throws {
+            // The SwiftUI status can be drawn before the native text area
+            // reflects the binding. Wait for the actual editable contents.
+            let value = String(decoding: try JSONEncoder().encode(expected), as: UTF8.self)
+            try wait("\(field)?.value === \(value)", for: "exact Gravity.swift text after history change")
+            let actual = try #require(try page.evaluate("\(field).value") as? String)
+            #expect(actual.utf8.elementsEqual(expected.utf8))
+        }
+
+        let editing = "\(hud).includes('Draft · Apply')"
+        let temporary = "\(hud).includes('This flight only · Save with Swift ZIP')"
+        func enter(_ text: String) throws {
+            _ = try page.evaluate("\(field).focus(); \(field).select(); true")
+            try page.send("Input.insertText", ["text": text])
+            try wait(editing, for: "unapplied Swift draft")
+        }
+        func recover(_ draft: String, over active: String) throws {
+            try click("span", text: "Undo")
+            try wait(temporary, for: "undo draft")
+            try expectSource(active)
+            try click("span", text: "Redo")
+            try wait(editing, for: "redo draft without compiling")
+            try expectSource(draft)
+        }
+
+        // Leave the applied remix on Redo. An intervening draft must be
+        // restored as text, without installing either version.
+        let stockAir = "/Air\\s+0\\.00/.test(\(hud))"
+        let boosted = "/Air\\s+7\\.00/.test(\(hud))"
+        #expect(try page.evaluate(temporary) as? Bool == false)
+        try click("span", text: "Undo")
+        try wait(stockAir, for: "original gravity")
+        let stock = try #require(try page.evaluate("\(field).value") as? String)
+        let draft = source.replacingOccurrences(of: "return 4.0", with: "return 7.0") + "// cafe\u{301}  "
+        try enter(draft)
+        try recover(draft, over: stock)
+        #expect(try page.evaluate(stockAir) as? Bool == true)
+        try click("span", text: "Apply")
+        try wait(boosted, for: "explicit draft application")
+        try wait(temporary, for: "how to keep the in-flight edit")
+        try click("span", text: "Swift ZIP")
+        let zip = downloads.appendingPathComponent("Orbit-Swift.zip")
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: zip.path) {
+            guard Date() < deadline else { throw Failure("Missing Orbit Swift ZIP") }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        let package = try OrbitSourceArchive.read(Data(contentsOf: zip))
+        let exported = try #require(package[FlightRemix.path])
+        #expect(exported.utf8.elementsEqual(draft.utf8))
+
+        let broken = draft.replacingOccurrences(of: "return 7.0", with: "return (")
+        try enter(broken)
+        try click("span", text: "Apply")
+        try wait("\(hud).includes('Gravity.swift:')", for: "rejected draft")
+        try recover(broken, over: draft)
+        #expect(try page.evaluate(boosted) as? Bool == true)
+
+        try click("span", text: "Undo")
+        try wait(temporary, for: "return to applied gravity")
+        try click("span", text: "Undo")
+        try wait(stockAir, for: "undo applied gravity")
+        try click("span", text: "Redo")
+        try wait(boosted, for: "redo applied gravity")
+        try expectSource(draft)
+        try click("span", text: "Redo")
+        try wait(editing, for: "return to rejected draft")
+        try expectSource(broken)
+    }
+
     func checkLiveOrbit(player: Editor, code: String, source: String) throws {
         let hud = "\(player.document)?.body?.innerText"
         func approve() throws {
@@ -167,6 +244,7 @@ private extension Editor {
                 try player.click("span", text: "Edit")
                 try player.click("span", text: "Swift")
                 try player.wait("\(hud)?.includes('Swift ZIP')", for: "inline Swift reader")
+                #expect(try page.evaluate("\(hud)?.includes('This flight only')") as? Bool == false)
                 try player.click("span", text: "Done")
                 try player.wait("\(hud)?.includes('FROST') || \(hud)?.includes('Drag Move toward the bell')",
                                 for: "return to the flight")
@@ -186,5 +264,31 @@ private extension Editor {
         try wait("!\(player.document) && !\(live)", for: "reload ending live preview")
         #expect(try page.evaluate("\(code).value") as? String == boosted)
         #expect(try page.evaluate(#"!!document.querySelector('[aria-label="Preview Gravity.swift"]')"#) as? Bool == true)
+    }
+}
+
+private extension Editor {
+    func checkOrbitStarter(code: String, frame: String) throws {
+        try click("button, span", text: "Done")
+        try wait("!document.body.innerText.includes('Build failed')", for: "close diagnostics")
+        // There is already a link copy named Orbit in this browser.
+        let stock = "\(code)?.value.includes('gravityV1') && \(code).value.includes('return 0')"
+        let edited = "\(code)?.value.includes('starter edit')"
+        try click(#"[aria-label="Open Orbit"]"#)
+        try wait(stock, for: "stock Gravity.swift beside the remix")
+        #expect(try page.evaluate("!\(frame)") as? Bool == true)
+        try click(#"textarea[aria-label="Code"]"#)
+        try page.send("Input.insertText", ["text": "/* starter edit */"])
+        try wait(edited, for: "starter edit")
+        try click(#"[aria-label="Project Options"]"#)
+        try click("span", text: "New Orbit Project")
+        try wait("\(stock) && !\(edited)", for: "independent new Orbit")
+        _ = try page.evaluate("window.beforeReload = true")
+        try page.send("Page.reload")
+        try wait("!window.beforeReload && \(stock) && !\(edited)", for: "restore independent copy")
+        try click(#"[aria-label="Project Options"]"#)
+        try click("span", text: "Open Orbit")
+        try wait(edited, for: "Open Orbit returning to the edited starter")
+        #expect(try page.evaluate("!\(frame)") as? Bool == true)
     }
 }

@@ -136,6 +136,7 @@ final class BrowserFolder: Equatable {
 
     let id: String
     let items: [Item]
+    private(set) var isOrbitStarter = false
     private let directory: URL
     private let sources: BrowserSources
     let paths: [String]
@@ -206,17 +207,8 @@ final class BrowserFolder: Equatable {
                 else { throw BrowserSelection.Failure.encoding }
                 files.append(source)
             }
-            try JSONEncoder().encode(selection.sources.map(\.path))
-                .write(to: directory.appendingPathComponent("paths.json"))
-            if let initialFile {
-                guard let slot = selection.sources.firstIndex(where: { $0.path == initialFile }) else {
-                    throw BrowserSelection.Failure.invalid
-                }
-                try Data(String(slot).utf8).write(to: directory.appendingPathComponent("selected"))
-            }
-            guard let copy = restore(id: id, in: root, sources: sources), !copy.items.isEmpty else {
-                throw BrowserSelection.Failure.storage
-            }
+            let copy = try indexed(id: id, paths: selection.sources.map(\.path), initialFile: initialFile,
+                                   in: root, sources: sources)
             do { try await sources.create(id, files) }
             catch { throw BrowserSelection.Failure.storage }
             return copy
@@ -224,6 +216,33 @@ final class BrowserFolder: Equatable {
             try? FileManager.default.removeItem(at: directory)
             throw error
         }
+    }
+
+    /// A second tab may share the same sources with a different home
+    /// snapshot. Restore the original slot order, even across app updates.
+    static func orbitStarter(id: String, paths: [String], initialFile: String,
+                             in root: URL, sources: BrowserSources) throws -> BrowserFolder {
+        guard isFolderID(id) else { throw BrowserSelection.Failure.invalid }
+        let directory = root.appendingPathComponent(id, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let folder = try indexed(id: id, paths: paths, initialFile: initialFile, in: root, sources: sources)
+        folder.isOrbitStarter = true
+        return folder
+    }
+
+    private static func indexed(id: String, paths: [String], initialFile: String?,
+                                in root: URL, sources: BrowserSources) throws -> BrowserFolder {
+        let directory = root.appendingPathComponent(id, isDirectory: true)
+        try JSONEncoder().encode(paths).write(to: directory.appendingPathComponent("paths.json"))
+        let selected = directory.appendingPathComponent("selected")
+        if let initialFile, !FileManager.default.fileExists(atPath: selected.path) {
+            guard let slot = paths.firstIndex(of: initialFile) else { throw BrowserSelection.Failure.invalid }
+            try Data(String(slot).utf8).write(to: selected)
+        }
+        guard let copy = restore(id: id, in: root, sources: sources), !copy.items.isEmpty else {
+            throw BrowserSelection.Failure.storage
+        }
+        return copy
     }
 
     private static func isFolderID(_ id: String) -> Bool {
@@ -241,10 +260,11 @@ final class BrowserFolder: Equatable {
     private struct Receipt: Codable {
         let name: String
         let created: Date
+        let orbitStarter: Bool?
     }
 
     func register(named name: String) throws {
-        try JSONEncoder().encode(Receipt(name: name, created: Date()))
+        try JSONEncoder().encode(Receipt(name: name, created: Date(), orbitStarter: isOrbitStarter ? true : nil))
             .write(to: directory.appendingPathComponent("project.json"))
     }
 
@@ -258,8 +278,9 @@ final class BrowserFolder: Equatable {
         }
         .sorted { ($0.1.created, $0.0) < ($1.1.created, $1.0) }
         .map { id, receipt in
-            (BrowserFolder(id: id, directory: root.appendingPathComponent(id, isDirectory: true), sources: sources),
-             receipt.name)
+            let folder = BrowserFolder(id: id, directory: root.appendingPathComponent(id, isDirectory: true), sources: sources)
+            folder.isOrbitStarter = receipt.orbitStarter == true
+            return (folder, receipt.name)
         }
     }
 

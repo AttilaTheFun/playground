@@ -133,6 +133,7 @@ export function viewportHost() {
     return {
         ...swiftPreview(download, preview),
         ...replayIO(),
+        isProjectRun() { return !!folder && !preview; },
         readLocal(key) {
             if (preview || !key.startsWith("orbit-lost-chord-")) return "";
             try { return localStorage.getItem(key + "@" + gamePath) || ""; } catch { return ""; }

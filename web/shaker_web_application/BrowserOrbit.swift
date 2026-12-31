@@ -10,15 +10,46 @@ struct BrowserOrbit {
     private let revision: UUID
     private let inputs: [String]
 
-    static func copy(_ files: [String: String], in root: URL, sources: BrowserSources) async throws -> BrowserFolder {
+    private static func prepare(_ files: [String: String]) throws -> (BrowserSelection, [String]) {
         let swift = Array(files.filter { $0.key.hasSuffix(".swift") })
         let selection = try BrowserSelection(swift.map {
             .init(path: "Orbit/" + $0.key, size: $0.value.utf8.count)
         })
         guard selection.sources.count == swift.count else { throw BrowserSelection.Failure.invalid }
+        return (selection, swift.map { $0.value })
+    }
+
+    static func copy(_ files: [String: String], in root: URL, sources: BrowserSources) async throws -> BrowserFolder {
+        let (selection, text) = try prepare(files)
         return try await BrowserFolder.copy(selection, in: root, sources: sources, initialFile: FlightRemix.path) {
-            Data(swift[$0].value.utf8)
+            Data(text[$0].utf8)
         }
+    }
+
+    struct Starter: Codable {
+        let id: String
+        let paths: [String]
+    }
+
+    /// Only Open Orbit uses the shared starter. A link, ZIP or New
+    /// action always gets a fresh copy, regardless of the project name.
+    static func openStarter(in root: URL, sources: BrowserSources,
+                            catalog: () async throws -> [String: String],
+                            resolve: (Starter?, [String]) async throws -> Starter?) async throws -> BrowserFolder {
+        var starter = try await resolve(nil, [])
+        if starter == nil {
+            let files = try OrbitDocument.sources(catalog: await catalog(), remix: nil)
+            let (selection, text) = try prepare(files)
+            let paths = selection.sources.map(\.path)
+            guard paths.contains(FlightRemix.path), text.allSatisfy({ !$0.utf8.contains(0) }) else {
+                throw BrowserSelection.Failure.invalid
+            }
+            let candidate = Starter(id: "folder-" + UUID().uuidString, paths: paths)
+            starter = try await resolve(candidate, selection.sources.map { text[$0.index] })
+        }
+        guard let starter else { throw BrowserSelection.Failure.storage }
+        return try BrowserFolder.orbitStarter(id: starter.id, paths: starter.paths, initialFile: FlightRemix.path,
+                                              in: root, sources: sources)
     }
 
     /// Decide whether to fetch the catalog. The product name alone could
