@@ -6,7 +6,13 @@ can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
 edit its code and choose Run to compile `App.swift`
 and open the result full screen on the same page.
 
-## Open a folder in the browser
+## Create or open a browser project
+
+Choose **+ > New Project…** to start from Blank or a sample. The browser
+opens Sources/MyApp/App.swift in a new package with one executable. Blank
+includes a #Preview. Sample projects can use modules provided by Shaker’s
+browser SDK. Existing standalone apps and their saved history stay in their
+original editor.
 
 Choose **+ > Open…** to select a folder of Swift sources. Shaker copies
 the Swift files, including Package.swift, into this browser's project
@@ -17,20 +23,60 @@ creates another independent copy.
 Expand the project in the sidebar to edit a file. Changes and the selected
 file are saved in the browser. The original folder stays unchanged. Browser
 storage can be cleared or evicted, so keep important work outside the browser
-too. Choose **+ > New Project…** for a standalone template.
+too. **Delete Browser Copy** removes only the copy. Reload other tabs to
+refresh their project lists.
 
-**Run File** compiles just the selected SwiftUI app with an @main entry
-point. The browser does not run a package manifest or fetch package
-dependencies. It adds `import Isomer` to the build input when needed and
-preserves the source in the editor.
+Each folder edit checks the saved source and writes to IndexedDB in one transaction.
+If a different tab changed the file, autosave pauses with your draft still
+in the editor. Use **Save a Copy** to download your text, then **Reload**
+to reopen the saved version. A running app has its own files and settings.
+
+Use **Open Quickly** (⌘⇧O, or Ctrl+Shift+O) to find files by name, path
+or initials. **Reveal in Sidebar** (⌘⇧J, or Ctrl+Shift+J) expands the
+selected file’s folders. On phones, **Show Project Files** opens the same
+tree over your editor. Expand Package.swift to see declared dependencies
+and the products referenced from them. Click its name to edit the manifest.
+
+The product menu lists libraries and executables in declaration order. It
+remembers your choice and starts with the first product when none is saved.
+**No Product** means the folder has no products the literal manifest reader
+can identify. The browser never runs the manifest or fetches dependencies.
+
+**Run Product** builds a SwiftUI app from one local executable target with
+an @main entry point. Each Swift file retains its own imports and private
+declarations. Targets with dependencies or resources, more than 256 source
+files or over 4 MiB of Swift require SwiftPM. With no selected product,
+**Run File** can run a standalone SwiftUI app from the selected file.
+
+**Preview** runs a selected file-level #Preview beside the source. When
+the file belongs to the selected local target, its companion declarations
+are available too. For standalone apps, save App.swift to see **Preview**.
+**Run Product** and **Run project** ignore preview blocks and open the app
+in its own view with a close button and an inspector for logs and the view
+hierarchy. The editor keeps the original text and previews have their own
+app storage. Opening or restoring a folder never compiles it.
 
 With Chromium and `playwright-core` installed, check the actual picker,
-local edits, reload, compiler errors and development-server boundary.
+two-tab conflicts, downloads, reload, compiler errors and development-server
+boundary. The optional second test builds a trusted file-writing SwiftUI
+fixture with the local host SDK and loads it through the browser's template
+cache to verify that the app and editor have independent storage.
+The third test requires a staged browser toolchain. It builds an interactive
+two-file app and a named preview, exercises the phone and desktop controls,
+checks that a stale build cannot launch and runs both a new package and an
+existing standalone template. Pass a final output directory
+to save screenshots.
 
 ```sh
 bazel build -c opt //web/shaker_web_application:shaker_web_application_site
 node web/shaker_web_application/browser_folder_test.cjs \
   bazel-bin/web/shaker_web_application/shaker_web_application_site
+bazel build -c opt //apple/shaker_ios_application:shaker_sdk
+node web/shaker_web_application/browser_folder_run_test.cjs \
+  bazel-bin/web/shaker_web_application/shaker_web_application_site \
+  bazel-bin/apple/shaker_ios_application/shaker_sdk "$(bazel info output_base)"
+node web/shaker_web_application/browser_product_test.cjs \
+  bazel-bin/web/shaker_web_application/shaker_web_application_site /path/to/toolchain
 ```
 
 ## Upgrading a browser library

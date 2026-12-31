@@ -10,10 +10,16 @@ Try [import Furniture](docs/furniture.md) to build a living room in Swift, or ex
 
 Shaker runs on iOS, macOS, Android, the web, Linux and Windows with
 [Isomer](https://github.com/AttilaTheFun/isomer). Write and run SwiftUI
-locally without signing in. On Mac or Linux, **Settings → MCP Setup** lets
-a [desktop agent](docs/mac-agent.md) edit the same draft and use the same
-preview. You control Undo and Save. You can also use the [CLI](docs/automation.md)
-in a separate checkout.
+locally without signing in. On Mac, choose **File → New Project…** to
+start a SwiftUI app or **File → Open…** to select a Swift package folder.
+Choose **Project → Run** (⌘R) to open a supported app in its own window.
+See [preview and Run](docs/automation.md#preview-and-run-on-apple-platforms)
+and [project export](docs/project-export.md).
+
+On Mac or Linux, **Settings → MCP Setup** lets a [desktop agent](docs/mac-agent.md)
+work on the active Swift file. Shaker autosaves both your edits and the
+agent’s. Use Undo to reverse a change. You can also use the
+[CLI](docs/automation.md) in a separate checkout.
 
 Start with a bundled app such as Counter,
 [Living Typography](docs/shaker_web.md#living-typography), 2048,
@@ -22,8 +28,8 @@ Hacker News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, 
 
 | | Target | Renderer | Projects (compiler) | A run |
 | --- | --- | --- | --- | --- |
-| iOS | `//apple/shaker_ios_application` | SwiftUI; Metal for runs | swift-frontend and lld linked into the app | WasmView (WasmKit or a web view), or a web page in the app |
-| macOS | `//apple/shaker_macos_application` | SwiftUI | swift-frontend and wasm-ld in the app, run as processes | WasmView (WasmKit or a web view), or a web page in the app |
+| iOS | `//apple/shaker_ios_application` | SwiftUI or Metal | swift-frontend and lld linked into the app | Package products open in a sheet. SwiftUI builds run as Wasm. Orbit, Slalom and Reading Room run natively. |
+| macOS | `//apple/shaker_macos_application` | SwiftUI or Metal | swift-frontend and wasm-ld in the app, run as processes | Package products open in a separate window. SwiftUI builds run as Wasm. Orbit, Slalom and Reading Room run natively. |
 | Android | `//android/shaker_android_application` | Compose, OpenGL | swift-frontend and wasm-ld in the APK | its own window (WasmKit), or a web page in the app |
 | Web | `//web/shaker_web_application` | React, WebGPU | the compiler as WebAssembly, in a Worker | in the page |
 | Linux | `//linux/shaker_linux_application` | OpenGL | swift-frontend and wasm-ld beside the app, run as processes | its own window (WasmKit) |
@@ -40,7 +46,10 @@ how a large transcript scrolls and streams. The web app is published with a
 front page beside it (`//web/splash_web_application`, the whole site is its
 `:site`).
 
-[Orbit](docs/orbit.md) is a miniature solar system you can fly through, rewind and replay. On a Mac, run `swift run --package-path Examples Orbit`.
+[Orbit](docs/orbit.md) is a miniature solar system you can fly through,
+rewind and replay. On Mac, open **Orbit** in Shaker and click **Start Live
+Preview** to [change the jump impulse](docs/mac-agent.md), or run
+`swift run --package-path Examples Orbit` from a trusted checkout.
 
 ## Build
 
