@@ -6,15 +6,38 @@ import Darwin
 /// The enclosing directory records first launch even after the project
 /// is deleted. Never refresh an installed project from the bundle.
 public enum ExampleLibrary {
-    private static let seed = PackageSeed(parentName: "BundledProjects", name: "Examples",
-                                          markerName: ".shaker-examples", markerData: Data(), notices: [])
+    private static let seed = PackageSeed(
+        parentName: "BundledProjects", name: "Examples", markerName: ".shaker-examples",
+        markerData: Data(), hiddenData: nil, notices: [],
+        legacyPaths: ["Slalom/Main.swift", "Slalom/Sources/Slalom/SlalomApp.swift",
+                      "Slalom/Sources/SlalomGame/SlalomScene.swift",
+                      "ReadingRoom/Sources/ReadingRoom/main.swift", "ReadingRoom/Sources/ReadingRoom/Scene.swift"])
 
     public static func install(in root: URL, sources: () -> [String: String]) throws -> URL? {
-        try seed.install(in: root, sources: sources)
+        try seed.install(in: root, sources: sources).package
+    }
+
+    /// A prior, independently editable checkout. Never a fallback after removal.
+    public static func previous(in root: URL) throws -> URL? {
+        try seed.previous(in: root)
+    }
+
+    /// An explicit user request can undo deletion or obtain a fresh sibling
+    /// of a customized older layout. Never overwrite an existing directory.
+    public static func restore(in root: URL, sources: () -> [String: String]) throws -> URL {
+        guard let package = try seed.install(in: root, restoring: true, sources: sources).package
+        else { throw ProjectError.missing }
+        return package
+    }
+
+    /// Install a template in a new, unoccupied directory. The caller
+    /// supplies only a built-in catalog of Swift files and a manifest.
+    public static func create(_ sources: [String: String], at destination: URL) throws -> URL {
+        try seed.publish(to: destination) { sources }
     }
 
     public static func delete(in root: URL) throws {
-        if let package = try seed.existing(in: root) {
+        if let package = try seed.active(in: root)?.package {
             try FileManager.default.removeItem(at: package)
         }
     }
@@ -44,17 +67,30 @@ public enum OrbitExample: Equatable, Sendable {
         return nil
     }
 
-    private static let seed = PackageSeed(parentName: "BundledOrbit", name: "Orbit",
-                                          markerName: ".shaker-orbit", markerData: Data("visible\n".utf8),
-                                          notices: ["LICENSE", "OrbitCredits.txt"])
     private static let hidden = Data("removed\n".utf8)
+    private static let seed = PackageSeed(
+        parentName: "BundledOrbit", name: "Orbit", markerName: ".shaker-orbit",
+        markerData: Data("visible\n".utf8), hiddenData: hidden, notices: ["LICENSE", "OrbitCredits.txt"],
+        legacyPaths: ["Shaker/Package.swift", "Shaker/Sources/ShakerWorld/World.swift"])
 
     /// Read the resource only on first install, before publishing the package.
     /// If the folder was moved or deleted in Finder, never recreate it.
     public static func install(in root: URL, catalog: () throws -> Data) throws -> Self {
-        let package = try seed.install(in: root) { try bundledFiles(catalog()) }
-        guard let package else { return .missing }
-        return try state(of: package, in: root)
+        let installed = try seed.install(in: root) { try bundledFiles(catalog()) }
+        guard let package = installed.package else { return .missing }
+        return installed.hidden ? .removed : .available(package)
+    }
+
+    public static func previous(in root: URL) throws -> URL? {
+        try seed.previous(in: root)
+    }
+
+    /// Reopen a hidden checkout with its edits intact. Only a deleted
+    /// project or a pre-0.73 install requires a fresh copy of the catalog.
+    public static func restore(in root: URL, catalog: () throws -> Data) throws -> Self {
+        let installed = try seed.install(in: root, restoring: true) { try bundledFiles(catalog()) }
+        guard let package = installed.package else { throw ProjectError.missing }
+        return installed.hidden ? try setRemoved(false, in: root) : .available(package)
     }
 
     private static func bundledFiles(_ data: Data) throws -> [String: String] {
@@ -72,6 +108,138 @@ public enum OrbitExample: Equatable, Sendable {
     /// Export only on an explicit save to a new folder. The caller holds
     /// access to its parent. No library entry or installation marker is used.
     public static func saveFreshCopy(to destination: URL, catalog: () throws -> Data) throws -> URL {
+        try seed.publish(to: destination) { try bundledFiles(catalog()) }
+    }
+
+    /// The opt-out belongs to Shaker, outside the editable SwiftPM project.
+    /// Use restore(in:catalog:) to also handle a deletion or a legacy layout.
+    public static func setRemoved(_ removed: Bool, in root: URL) throws -> Self {
+        guard let installed = try seed.active(in: root), let package = installed.package
+        else { throw ProjectError.missing }
+        if installed.hidden != removed {
+            let data = removed ? hidden : seed.markerData
+            try data.write(to: seed.marker(installed.parent), options: .atomic)
+        }
+        return removed ? .removed : .available(package)
+    }
+}
+
+private struct PackageSeed: Sendable {
+    let parentName: String
+    let name: String
+    let markerName: String
+    let markerData: Data
+    let hiddenData: Data?
+    let notices: Set<String>
+    let legacyPaths: [String]
+
+    struct Installation: Equatable {
+        let parent: URL
+        let package: URL?
+        let hidden: Bool
+        let current: Bool
+    }
+
+    func container(_ root: URL, upgraded: Bool = false) -> URL {
+        root.appendingPathComponent(upgraded ? parentName + "-073" : parentName, isDirectory: true)
+    }
+
+    func marker(_ directory: URL) -> URL {
+        directory.appendingPathComponent(markerName)
+    }
+
+    /// Keep the original visibility marker readable on rollback. The format
+    /// belongs to the installation, outside the user's editable package.
+    private func format(_ parent: URL) -> URL {
+        parent.appendingPathComponent(".shaker-layout-073")
+    }
+
+    private func exists(_ item: URL, as type: FileAttributeType) throws -> Bool {
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: item.path)
+            guard attributes[.type] as? FileAttributeType == type else { throw ProjectError.unsafeFile }
+            return true
+        } catch CocoaError.fileReadNoSuchFile { return false }
+        catch CocoaError.fileNoSuchFile { return false }
+    }
+
+    private func installation(in root: URL, upgraded: Bool = false) throws -> Installation? {
+        guard root.isFileURL else { throw ProjectError.unsafeFile }
+        let parent = container(root, upgraded: upgraded)
+        guard try exists(parent, as: .typeDirectory) else { return nil }
+        let current = try exists(format(parent), as: .typeRegular)
+        let token = marker(parent)
+        guard (!upgraded || current), try exists(token, as: .typeRegular),
+              let size = try FileManager.default.attributesOfItem(atPath: token.path)[.size] as? NSNumber,
+              size.intValue == markerData.count || size.intValue == hiddenData?.count
+        else { throw ProjectError.unsafeFile }
+        let data = try Data(contentsOf: token)
+        guard data == markerData || data == hiddenData else { throw ProjectError.unsafeFile }
+        let package = parent.appendingPathComponent(name, isDirectory: true)
+        return Installation(parent: parent, package: try exists(package, as: .typeDirectory) ? package : nil,
+                            hidden: data == hiddenData, current: current)
+    }
+
+    /// Once a sibling has been published its own opt-out is authoritative.
+    func active(in root: URL) throws -> Installation? {
+        try installation(in: root, upgraded: true) ?? installation(in: root)
+    }
+
+    func previous(in root: URL) throws -> URL? {
+        guard let active = try installation(in: root, upgraded: true),
+              active.package != nil, !active.hidden else { return nil }
+        return try installation(in: root)?.package
+    }
+
+    /// Recognize the old file layout even if Package.swift has been edited.
+    /// Inspect a few known paths component by component, without following links.
+    private func legacy(_ package: URL) throws -> Bool {
+        lookup: for path in legacyPaths {
+            var url = package
+            var parts = path.split(separator: "/")
+            let filename = parts.removeLast()
+            for component in parts {
+                url.appendPathComponent(String(component), isDirectory: true)
+                guard try exists(url, as: .typeDirectory) else { continue lookup }
+            }
+            if try exists(url.appendingPathComponent(String(filename)), as: .typeRegular) { return true }
+        }
+        return false
+    }
+
+    func install(in root: URL, restoring: Bool = false,
+                 sources: () throws -> [String: String]) throws -> Installation {
+        let files = FileManager.default
+        let existing = try active(in: root)
+        if let existing {
+            if existing.current {
+                guard restoring, existing.package == nil else { return existing }
+                let target = existing.parent.resolvingSymlinksInPath().appendingPathComponent(name, isDirectory: true)
+                _ = try publish(to: target, entries: sources)
+                guard let restored = try active(in: root) else { throw ProjectError.missing }
+                return restored
+            }
+            if !restoring {
+                guard !existing.hidden, let package = existing.package, try legacy(package) else { return existing }
+            }
+        }
+
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        guard let directory = try PackageDirectory(opening: root) else { throw ProjectError.unsafeFile }
+        let parent = container(directory.url, upgraded: existing != nil)
+        let entries = try sources()
+        try stage(in: directory, to: parent) { staged in
+            try write(entries, to: staged.url.appendingPathComponent(name, isDirectory: true))
+            try markerData.write(to: marker(staged.url), options: .withoutOverwriting)
+            try Data().write(to: format(staged.url), options: .withoutOverwriting)
+            // A move or an opt-out during staging is a new user decision.
+            guard try active(in: root) == existing else { throw ProjectError.conflict }
+        }
+        guard let installed = try active(in: root) else { throw ProjectError.missing }
+        return installed
+    }
+
+    func publish(to destination: URL, entries load: () throws -> [String: String]) throws -> URL {
         let files = FileManager.default
         let name = destination.lastPathComponent
         let parent = destination.deletingLastPathComponent()
@@ -85,20 +253,29 @@ public enum OrbitExample: Equatable, Sendable {
         guard destination.path.utf8.elementsEqual(target.path.utf8) else { throw ProjectError.unsafeFile }
         guard (try? files.attributesOfItem(atPath: target.path)) == nil else { throw CocoaError(.fileWriteFileExists) }
 
-        let entries = try bundledFiles(catalog())
+        let entries = try load()
+        try stage(in: directory, to: target) { staged in
+            try write(entries, to: staged.url)
+            guard let index = try SwiftPackageFolder(opening: staged, includingResources: true),
+                  index.inventory?.resourcePaths == notices,
+                  Set(index.paths).union(notices) == Set(entries.keys)
+            else { throw ProjectError.unsafeFile }
+        }
+        return target
+    }
+
+    private func stage(in directory: PackageDirectory, to target: URL,
+                       populate: (PackageDirectory) throws -> Void) throws {
+        let files = FileManager.default
         try directory.check()
-        let staging = directory.url.appendingPathComponent(".orbit-" + UUID().uuidString, isDirectory: true)
+        let staging = directory.url.appendingPathComponent(".shaker-new-" + UUID().uuidString, isDirectory: true)
         try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         guard let staged = try PackageDirectory(opening: staging, matching: staging.path) else { throw ProjectError.unsafeFile }
         var published = false
         defer {
             if !published, (try? staged.check()) != nil { try? files.removeItem(at: staging) }
         }
-        try seed.write(entries, to: staging)
-        guard let index = try SwiftPackageFolder(opening: staged, includingResources: true),
-              index.inventory?.resourcePaths == seed.notices,
-              Set(index.paths).union(seed.notices) == Set(entries.keys)
-        else { throw ProjectError.unsafeFile }
+        try populate(staged)
         try directory.check()
         try staged.check()
         try Task.checkCancellation()
@@ -112,78 +289,6 @@ public enum OrbitExample: Equatable, Sendable {
         try files.moveItem(at: staging, to: target)
         #endif
         published = true
-        return target
-    }
-
-    /// The opt-out belongs to Shaker, outside the editable SwiftPM project.
-    /// Restore reopens exactly the same directory, even across app upgrades.
-    public static func setRemoved(_ removed: Bool, in root: URL) throws -> Self {
-        guard let package = try seed.existing(in: root) else { throw ProjectError.missing }
-        let next: Self = removed ? .removed : .available(package)
-        if try state(of: package, in: root) != next {
-            let data = removed ? hidden : seed.markerData
-            try data.write(to: seed.marker(seed.container(root)), options: .atomic)
-        }
-        return next
-    }
-
-    private static func state(of package: URL, in root: URL) throws -> Self {
-        let data = try Data(contentsOf: seed.marker(seed.container(root)))
-        if data == seed.markerData { return .available(package) }
-        if data == hidden { return .removed }
-        throw ProjectError.unsafeFile
-    }
-}
-
-private struct PackageSeed: Sendable {
-    let parentName: String
-    let name: String
-    let markerName: String
-    let markerData: Data
-    let notices: Set<String>
-
-    func container(_ root: URL) -> URL {
-        root.appendingPathComponent(parentName, isDirectory: true)
-    }
-
-    func marker(_ directory: URL) -> URL {
-        directory.appendingPathComponent(markerName)
-    }
-
-    func existing(in root: URL) throws -> URL? {
-        let files = FileManager.default
-        let parent = container(root)
-        let package = parent.appendingPathComponent(name, isDirectory: true)
-        for directory in [parent, package] {
-            do {
-                guard try files.attributesOfItem(atPath: directory.path)[.type] as? FileAttributeType == .typeDirectory
-                else { throw ProjectError.unsafeFile }
-            } catch CocoaError.fileReadNoSuchFile { return nil }
-            catch CocoaError.fileNoSuchFile { return nil }
-            // A coincidental folder name must never authorize deletion.
-            if directory == parent {
-                guard try files.attributesOfItem(atPath: marker(parent).path)[.type] as? FileAttributeType == .typeRegular
-                else { throw ProjectError.unsafeFile }
-            }
-        }
-        return package
-    }
-
-    func install(in root: URL, sources: () throws -> [String: String]) throws -> URL? {
-        let files = FileManager.default
-        guard root.isFileURL else { throw ProjectError.unsafeFile }
-        try files.createDirectory(at: root, withIntermediateDirectories: true)
-        let parent = container(root)
-        if files.fileExists(atPath: parent.path) { return try existing(in: root) }
-
-        let staging = root.appendingPathComponent(".seed-" + UUID().uuidString, isDirectory: true)
-        try files.createDirectory(at: staging, withIntermediateDirectories: false)
-        defer { try? files.removeItem(at: staging) }
-        let package = staging.appendingPathComponent(name, isDirectory: true)
-        try write(sources(), to: package)
-        try markerData.write(to: marker(staging), options: .withoutOverwriting)
-        try files.moveItem(at: staging, to: parent)
-        return try existing(in: root)
     }
 
     func write(_ entries: [String: String], to package: URL) throws {

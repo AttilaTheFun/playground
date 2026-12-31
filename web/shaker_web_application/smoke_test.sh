@@ -12,7 +12,7 @@ python3 "$SERVER" --site "$SITE" --sdk "$SDK" --output-base "$OUTPUT_BASE" --por
 SERVER_PID=$!
 trap 'kill $SERVER_PID 2>/dev/null' EXIT
 sleep 2
-RESULT="$(node "$EVAL" "http://127.0.0.1:$PORT/" 10 '(async () => { const h = window.__shakerHost; const src = await (await fetch("./assets/Counter.swift")).text(); const d = await h.compile(src); if (d) return "compile failed: " + d.slice(0, 300); await h.run(); await new Promise(r => setTimeout(r, 1500)); await h.tap("Tap me"); await new Promise(r => setTimeout(r, 600)); return h.uiTree().split("\n").filter(l => /Tapped/.test(l)).join(""); })()')"
+RESULT="$(node "$EVAL" "http://127.0.0.1:$PORT/" 10 '(async () => { const h = window.__shakerHost; const src = await (await fetch("./assets/Counter.swift")).text(); const d = await h.compile(src, "standalone"); if (d) return "compile failed: " + d.slice(0, 300); await h.run(); await new Promise(r => setTimeout(r, 1500)); await h.tap("Tap me"); await new Promise(r => setTimeout(r, 600)); return h.uiTree().split("\n").filter(l => /Tapped/.test(l)).join(""); })()')"
 echo "$RESULT"
 echo "$RESULT" | grep -q "Tapped 1 times" && echo PASS || { echo FAIL; echo "--- dev compile server log:"; tail -20 "$LOG"; exit 1; }
 

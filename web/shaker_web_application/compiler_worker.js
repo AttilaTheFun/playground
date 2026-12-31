@@ -121,7 +121,32 @@ async function compileInBrowser(source) {
   // swift-frontend.wasm with a WASI shim + virtual FS (resource dir, SDK
   // modules, work/main.swift), run `-frontend -c …`, then wasm-ld.wasm.
   const { compileWithToolchain } = await import("./toolchain_driver.js");
-  return compileWithToolchain(toolchain, source);
+  return invokeCompiler(compileWithToolchain, source);
+}
+
+// The driver requests each module just before using it. Distinguish a
+// download failure from a running compiler trap without exposing an error
+// message that might include the source, a local path or a stack trace.
+async function invokeCompiler(compile, source) {
+  let active;
+  const load = async name => {
+    active = undefined;
+    const module = await toolchain.modules[name]();
+    active = name;
+    return module;
+  };
+  const modules = { frontend: () => load("frontend"), linker: () => load("linker") };
+  try {
+    return await compile({ ...toolchain, modules }, source);
+  } catch (error) {
+    if (!active) throw error;
+    const reason = error?.name === "RangeError" || /out of memory|memory allocation/i.test(error?.message)
+      ? "The browser could not allocate enough memory."
+      : error?.name === "RuntimeError"
+        ? "The compiler hit a WebAssembly trap."
+        : active === "linker" ? "The linker closed unexpectedly." : "The compiler closed unexpectedly.";
+    return { ok: false, diagnostics: "The Swift compiler stopped. " + reason };
+  }
 }
 
 // --- Builds kept ---------------------------------------------------------------

@@ -5,10 +5,45 @@ import ShakerWorkspace
 /// the foreground UI attached. Closing a document leaves the listener idle.
 /// Turning access off retires the endpoint and every outstanding attachment.
 @MainActor public final class DesktopEditorEndpoint {
+  /// Read-only telemetry for a function already started by the person
+  /// editing this file. The agent cannot start or invoke it.
+  public struct LiveStatus: Sendable {
+    public let name: String
+    public let installed: String?
+    public let samples: [Float]
+    public let diagnostic: String?
+    public let compileMS: Double?
+    public let prepareMS: Double?
+    public let calls: Int?
+    public let lastValue: Float?
+
+    public init(name: String, installed: String?, samples: [Float], diagnostic: String?,
+                compileMS: Double? = nil, prepareMS: Double? = nil,
+                calls: Int? = nil, lastValue: Float? = nil) {
+      self.name = name
+      self.installed = installed
+      self.samples = samples
+      self.diagnostic = diagnostic
+      self.compileMS = compileMS
+      self.prepareMS = prepareMS
+      self.calls = calls
+      self.lastValue = lastValue
+    }
+  }
+
+  public typealias LiveReader = @MainActor @Sendable (String) -> LiveStatus?
+
   struct Attachment: Sendable {
     let id = UUID()
     let editor: EditorConnection
     let screen: EditorScreen?
+    let live: LiveReader?
+
+    /// Sample the draft and display in the same main actor turn.
+    @MainActor func inspect() throws -> (EditorConnection.Snapshot, LiveStatus?) {
+      let draft = try editor.inspect()
+      return (draft, live?(draft.revision))
+    }
   }
 
   nonisolated let preview: Bool
@@ -22,11 +57,12 @@ import ShakerWorkspace
   /// Give each document its own agent connection. The user can keep an
   /// independent connection to the same preview after the agent leaves.
   @discardableResult
-  public func attach(_ editor: EditorConnection, screen: EditorScreen? = nil) -> UUID? {
+  public func attach(_ editor: EditorConnection, screen: EditorScreen? = nil, live: LiveReader? = nil) -> UUID? {
     guard !disconnected else { return nil }
     if let current, current.editor === editor { return current.id }
     current?.editor.disconnect()
-    let next = Attachment(editor: editor, screen: preview ? screen : nil)
+    let next = Attachment(editor: editor, screen: preview ? screen : nil,
+                          live: preview && screen == nil ? live : nil)
     current = next
     return next.id
   }

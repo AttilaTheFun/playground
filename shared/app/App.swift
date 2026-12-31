@@ -370,7 +370,11 @@ public struct ShakerRoot: View {
     /// failed <name>: <diagnostics>"), then "[shaker] compiled all": what
     /// the e2e reads ("every project compiles").
     private func compileEveryProject() {
+        #if os(WASI)
+        let projects = store.projects.filter { $0.folder == nil }.map { ($0.name, store.source($0.id)) }
+        #else
         let projects = store.projects.map { ($0.name, store.source($0.id)) }
+        #endif
         Task { @MainActor in
             for (name, source) in projects {
                 do {
@@ -392,6 +396,8 @@ public struct ShakerRoot: View {
     @ViewBuilder private var searchableProjects: some View {
         #if (os(iOS) || os(macOS)) && !ISOMER_SWIFTUI
         projectList.searchable(text: $search, placement: .sidebar, prompt: "Search projects")
+        #elseif os(WASI)
+        ListSearchChrome(text: $search, prompt: "Search projects") { projectList }
         #else
         let compose: (() -> Void)? = hasProjects && compact ? { showNewProject = true } : nil
         ListSearchChrome(text: $search, prompt: "Search projects", composeLabel: "New Project",
@@ -460,6 +466,17 @@ public struct ShakerRoot: View {
                         .help("Settings")
                 }
             }
+            #if os(WASI)
+            if hasProjects {
+                ToolbarItem(placement: .primaryAction) {
+                    BrowserProjectMenu(create: { showNewProject = true }) { folder, name in
+                        try store.register(folder, named: name)
+                        search = ""
+                        selection = folder.id
+                    }
+                }
+            }
+            #else
             if hasProjects && (!compact || PlatformTraits.systemSearch) {
                 ToolbarItem(placement: .primaryAction) {
                     Button { showNewProject = true } label: { Image(systemName: "square.and.pencil") }
@@ -468,6 +485,7 @@ public struct ShakerRoot: View {
                         .help("New Project")
                 }
             }
+            #endif
             #if canImport(ShakerWorkspace)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
@@ -542,7 +560,18 @@ public struct ShakerRoot: View {
                         Text("Examples: " + error).font(.footnote)
                     }
                     #endif
+                    #if os(WASI)
                     ForEach(searchedProjects) { project in
+                        if let folder = project.folder {
+                            BrowserFolderRow(folder: folder, name: project.name, selected: selection == project.id,
+                                show: {
+                                    selection = project.id
+                                    if compact { compactColumn = .detail }
+                                }, delete: { deleting = project })
+                        }
+                    }
+                    #endif
+                    ForEach(searchedApps) { project in
                         Label(project.name, systemImage: "folder")
                             .tag(project.id)
                             // Delete as Visor's and Shireworks' rows have it:
@@ -616,6 +645,14 @@ public struct ShakerRoot: View {
         return store.projects.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    private var searchedApps: [WebProject] {
+        #if os(WASI)
+        searchedProjects.filter { $0.folder == nil }
+        #else
+        searchedProjects
+        #endif
+    }
+
     private func delete(project id: String) {
         store.delete(id)
         sessions[id] = nil
@@ -632,6 +669,22 @@ public struct ShakerRoot: View {
 
     @ViewBuilder
     private var page: some View {
+        #if os(WASI)
+        if let project = store.projects.first(where: { $0.id == selection }), let folder = project.folder {
+            Barred {
+                BrowserFolderPage(folder: folder) { selection == folder.id }
+                    .id(folder.id).navigationTitle(project.name).inlineTitle()
+            }
+        } else {
+            singleFilePage
+        }
+        #else
+        singleFilePage
+        #endif
+    }
+
+    @ViewBuilder
+    private var singleFilePage: some View {
         if let id = selection, let session = session(for: id) {
             Barred {
                 ProjectView(session: session,
@@ -873,7 +926,7 @@ struct ProjectView: View {
         Task { @MainActor in
             defer { if request == id { request = nil } }
             do {
-                let url = try await ProjectBuilds.shared.run(project: session.projectID, source: source, onWeb: onWeb) {
+                let url = try await ProjectBuilds.shared.run(project: session.projectID, source: source, onWeb: onWeb, standalone: true) {
                     request == id && session.store.source(session.projectID).utf8.elementsEqual(source.utf8)
                 }
                 guard request == id else { return }
