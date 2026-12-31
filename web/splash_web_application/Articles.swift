@@ -196,6 +196,40 @@ struct Article: View {
                 "Keep private information out of shared code. Some messaging apps shorten long links. Use Save to keep a copy of Main.swift."
             )
             source("Examples/Slalom/Main.swift")
+        case "orbit":
+            heading("Orbit", true)
+            paragraph(
+                "Leap between tiny planets and bring six voices home to restore the lost chord. Play in a browser with WebGPU."
+            )
+            Destination("Play Orbit →", site.url("orbit/"), filled: true)
+            heading("Fly to Frost")
+            paragraph(
+                "Choose Begin flight, then tap Jump or press Space to leave Meadow. Steer with the stick or WASD. On Frost, walk toward the beacon until you hear a new voice and see Jump to Tide."
+            )
+            heading("Give your jump a brake")
+            paragraph(
+                "Open Swift. In Gravity.swift, replace return 0 inside gravityV1 with this code."
+            )
+            code(
+                """
+                return airborne * energy
+                    * 5.0 * (12.0 - speed)
+                    / (12.0 + speed)
+                """)
+            paragraph(
+                "Choose Apply, then Done. Jump from a beacon, release Jump and tap it again in the air. Below 12 m/s you get a push. Above 12 m/s the same tap brakes your approach. Try holding forward as you fly."
+            )
+            paragraph(
+                "A compiler error leaves your last working code running. Open Swift and choose Undo to go back."
+            )
+            heading("Share or download your remix")
+            paragraph(
+                "After applying your edit, choose Copy link. Anyone with the link can read all of Gravity.swift and your inspector changes. They can review the code and choose Play remix or Original. Each starts a fresh flight."
+            )
+            paragraph(
+                "Choose Swift ZIP to download the game with your applied changes. Unzip it and open Examples/Package.swift in Shaker or Xcode. SwiftPM needs an internet connection to fetch Shaker the first time."
+            )
+            source("Examples/Orbit/Abilities/Gravity.swift")
         case "meridian":
             heading("Meridian", true)
             Picture(site: site, file: "meridian", label: "Open gold watch with a visible gear train", width: width)

@@ -39,6 +39,7 @@
 #      template then builds nothing in the browser (shaker#117).
 #   5. Writes the archive: the site at its root, with a .nojekyll, every file
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
+#   6. Checks that exact archive and writes the Orbit inventory beside it.
 #
 # Then, by hand: `gh release upload <tag> shaker-site.tar.gz` (before
 # the release is published, or `gh workflow run build.yml -f run=pages -f tag=<tag>` after). Run in
@@ -68,7 +69,8 @@ trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 cd "$ROOT"
 SITE_TARGET=//web/splash_web_application:site
 SDK_TARGET=//apple/shaker_ios_application:shaker_sdk
-bazel build -c opt "$SITE_TARGET" "$SDK_TARGET"
+bazel build -c opt "$SITE_TARGET" "$SDK_TARGET" //tools/shaker_game:release_inventory
+INVENTORY="$(bazel info -c opt bazel-bin)/tools/shaker_game/release_inventory"
 EXEC_ROOT="$(bazel info -c opt execution_root)"
 # A target's output holding `$2`. cquery can name a target's output in more
 # than one configuration (the SDK under the build's and under a transition's),
@@ -168,6 +170,22 @@ if tar --version | grep -q GNU; then
   tar --no-xattrs --numeric-owner --owner=0 --group=0 -czf "$OUT" -C "$WORK/site" .
 else
   tar --no-mac-metadata --no-xattrs --numeric-owner --uid 0 --gid 0 -czf "$OUT" -C "$WORK/site" .
+fi
+# Inspect the bytes the release will attach, including the original player
+# and its compilers. Keep the review inventory outside the public site.
+"$INVENTORY" --archive "$OUT" --manifest "$ROOT/tools/shaker_game/pages.sha256" \
+    --output "$OUT.orbit.tsv"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+        echo '### Orbit game and guide'
+        echo 'The 16 player and runtime files match pages.sha256.'
+        echo
+        echo '```'
+        sha256sum "$OUT" | cut -d' ' -f1 | sed 's/^/shaker-site.tar.gz SHA-256  /'
+        printf 'Path\tBytes\tSHA-256\n'
+        cat "$OUT.orbit.tsv"
+        echo '```'
+    } >> "$GITHUB_STEP_SUMMARY"
 fi
 largest="$(find "$WORK/site" -type f -exec wc -c {} + | grep -v ' total$' | sort -n | tail -1 | sed 's/^ *//')"
 echo "wrote $OUT: $(wc -c < "$OUT" | tr -d ' ') bytes, $(find "$WORK/site" -type f | wc -l | tr -d ' ') files"

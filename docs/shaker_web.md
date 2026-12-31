@@ -470,6 +470,21 @@ all player paths and file hashes against
 the sites. A conflict with either player directory fails the build.
 Review the exact changes to those files before updating the manifest.
 
+Orbit has its own game at `orbit/` and a guide at `examples/orbit/`.
+The release job checks the finished archive and writes the paths, byte
+counts and SHA-256 hashes of the game and guide to the job summary and
+`shaker-site.tar.gz.orbit.tsv`. The inventory stays outside the website.
+Packaging fails if a player or compiler differs from the reviewed list,
+the Orbit file list changes, or a capture or saved flight is included.
+Run the same check on a downloaded draft on Linux with this command.
+
+```sh
+bazel run -c opt //tools/shaker_game:release_inventory -- \
+    --archive "$PWD/shaker-site.tar.gz" \
+    --manifest "$PWD/tools/shaker_game/pages.sha256" \
+    --output "$PWD/orbit.tsv"
+```
+
 To test the final layout in Chromium without publishing, install Playwright
 Core and Chromium and run these commands on Linux. The test serves the
 built files at the intended URLs through a local request handler.
