@@ -1,8 +1,12 @@
-# A scene as a Swift package
+# Reading Room
 
-This is a client of Shaker. Edit [Scene.swift](Sources/ReadingRoom/Scene.swift) and use `swift run` in this directory to compile it. It runs as native code with your permissions. Only build trusted Swift. No Swift source from an existing project is executed.
+Open Package.swift in Xcode or run `swift run ReadingRoom` on macOS. Change the vase height, chair angle or weight, then choose **Push vase**. Drag the time slider to inspect the impact and rewind. A heavier vase can stay on the table. The controls come from the `@Editable` fields in [Scene.swift](Sources/ReadingRoom/Scene.swift).
 
-The program takes one JSON object on standard input and prints the resulting inspector fields. Each output must be a new file. These commands assume the [shaker CLI](../../docs/automation.md) is on your PATH.
+The checkout uses the neighboring Shaker package. The Examples folder installed by Shaker uses the same Swift sources under `Sources/ReadingRoom` and pins Shaker on GitHub. An external SwiftPM build may need the network to resolve that revision. Only build trusted Swift. It runs as native code with your permissions.
+
+## Export a document
+
+Pipe a JSON object to `swift run ReadingRoom` to export a document and print its inspector fields. For a delayed input stream, use `swift run ReadingRoom --export`. Each output must be a new file. These commands assume the [shaker CLI](../../docs/automation.md) is on your PATH.
 
 ```sh
 echo '{"output":"Room.shaker"}' | swift run ReadingRoom

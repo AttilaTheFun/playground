@@ -5,6 +5,25 @@ exports_files(["Main.swift"], visibility = ["//:__pkg__"])
 
 GAME_SOURCES = ["Main.swift", "Sources/SlalomGame/SlalomScene.swift"]
 
+# Same native scene used by SwiftPM, without a second application entry point.
+swift_library(
+    name = "apple_preview",
+    srcs = GAME_SOURCES,
+    copts = ["-parse-as-library"],
+    features = ["swift.enable_v6"],
+    module_name = "SlalomGame",
+    tags = ["manual"],
+    target_compatible_with = select({
+        "@platforms//os:ios": [],
+        "@platforms//os:macos": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = [
+        "//apple/shaker_ios_application:__pkg__",
+        "//apple/shaker_macos_application:__pkg__",
+    ],
+)
+
 swift_library(
     name = "SlalomGame",
     srcs = GAME_SOURCES,
