@@ -9,9 +9,10 @@ struct SwiftPanel: View {
     let w: CGFloat
     let h: CGFloat
     private var wide: Bool { w >= 920 }
+    private var compactReader: Bool { session.link == .editor && (w < 290 || h < 295) }
     private var width: CGFloat { min(525, wide ? w * 0.46 : w - 16) }
     private var height: CGFloat { min(580, h - (h > 650 ? 116 : 16)) }
-    private var textWidth: CGFloat { width - 26 }
+    private var textWidth: CGFloat { width - (compactReader ? 12 : 26) }
     private var showExchange: Bool {
         session.pendingLink == nil && session.link != .reviewing && session.link != .armed
     }
@@ -20,7 +21,8 @@ struct SwiftPanel: View {
         showOpenInShaker && (textWidth < 375 || session.selected != FlightRemix.path)
     }
     private var lines: CGFloat {
-        max(84, height - (session.browsing ? 130 : 235)) - (stackedTitle ? 27 : 0)
+        if compactReader { return max(38, h - (session.browsing ? 128 : 111)) }
+        return max(84, height - (session.browsing ? 130 : 235)) - (stackedTitle ? 27 : 0)
     }
 
     var body: some View {
@@ -29,16 +31,24 @@ struct SwiftPanel: View {
                 Color.black.opacity(0.44).frame(width: w, height: h).contentShape(Rectangle())
                     .onTapGesture {}
             }
-            VStack(spacing: 7) {
+            VStack(spacing: compactReader ? 4 : 7) {
                 header
                 if session.browsing {
                     browser
                 } else {
                     source
-                    footer
+                    // The inline editor already displays the compiler status.
+                    // Leave space for Done and sharing on a rotated phone.
+                    if !compactReader {
+                        footer
+                    } else if session.share.isEmpty {
+                        exchange
+                    } else {
+                        SmallButton("Back") { session.hideShare() }
+                    }
                 }
             }
-            .frame(width: textWidth).padding(13)
+            .frame(width: textWidth).padding(compactReader ? 6 : 13)
             .background(Paint.night.opacity(0.98)).cornerRadius(22)
             .offset(x: wide ? (width-w)/2 + 14 : 0)
         }.frame(width: w, height: h)
@@ -53,7 +63,7 @@ struct SwiftPanel: View {
     @ViewBuilder private var header: some View {
         HStack(spacing: 6) {
             SmallButton(session.browsing ? "Back" : "Files") { session.browsing.toggle() }
-            if !stackedTitle { title }
+            if !stackedTitle && (!compactReader || textWidth > 264) { title }
             Spacer(minLength: 0)
             // Tab reaches this action before the editor captures it for indentation.
             if showOpenInShaker {
@@ -142,6 +152,8 @@ struct SwiftPanel: View {
                     .font(.system(size: 12)).foregroundColor(Paint.cream)
             } else {
                 switch session.link {
+                case .editor:
+                    Text("Read only · Edit in Shaker").font(.system(size: 13)).foregroundColor(Paint.sea)
                 case .armed:
                     SmallButton("Choose file", highlight: true) { session.pick() }
                     SmallButton("Cancel") { session.disconnect() }
@@ -168,8 +180,8 @@ struct SwiftPanel: View {
 
     @ViewBuilder private var exchange: some View {
         HStack(spacing: 4) {
-            SmallButton("Copy link") { session.copy(world.state) }
-            SmallButton("Swift ZIP") { session.download(world.state) }
+            SmallButton("Copy link", inset: compactReader ? 7 : 12) { session.copy(world.state) }
+            SmallButton("Swift ZIP", inset: compactReader ? 7 : 12) { session.download(world.state) }
             if session.canLink && session.link == .disconnected {
                 SmallButton("Link file") { session.arm() }
             }

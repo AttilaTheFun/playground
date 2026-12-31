@@ -52,3 +52,6 @@ a shorter take with a different tool selected, switches takes twice, and
 resumes the branch. It also checks graphics submissions, stereo sound,
 storage names, and page requests. Chromium reads the site through a private
 DevTools pipe at a nested path. No HTTP server or npm install is needed.
+The checker opens a replay with 360 analog changes through the file picker,
+copies a compact link, and downloads the unpacked replay in a new profile.
+It checks every input and replays both formats with the native executable.

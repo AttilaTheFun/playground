@@ -1,4 +1,5 @@
 import Foundation
+import ShakerGeometry
 import ShakerWorld
 import Testing
 
@@ -17,6 +18,47 @@ import Testing
     #expect(world.tick < last && take.input(at: world.tick)?.jump == true)
     let malformed = Data("{\"orbit\":1,\"tickRate\":120,\"ticks\":4,\"controls\":[]}".utf8)
     #expect(throws: RecordingError.incompatible) { try FlightArchive.read(malformed) }
+}
+
+@Test func compactDirectorFramesTheTravelerAboveTheSharedReplayControls() {
+    let f = Flight()
+    let traveler = Pilot.mesh(PilotPose()).data
+    let director = TheaterRig(directed: true)
+    for (w, h) in [(390, 844), (320, 568), (358, 329)] {
+        let aspect = Float(w) / Float(h)
+        let shot = director.camera(f, aspect: aspect)
+        #expect(dot(shot.eye - f.position, f.forward) > 0)
+        // TheaterPanel reserves one button row above and a row plus the timeline below.
+        let inset = h > w ? 47 : 16
+        let clear = Float(inset + 42)...Float(h - inset - 150)
+        let scale = 2 * tan(shot.verticalFOV * 0.5)
+        let visible = stride(from: 0, to: traveler.count, by: 3).allSatisfy { i in
+            let p = traveler[i]
+            let ray = f.position - shot.eye + f.right * p.x + f.up * p.y - f.forward * p.z
+            let span = dot(ray, shot.forward) * scale
+            let y = Float(h) * (0.5 - dot(ray, shot.vertical) / span)
+            return clear.contains(y) && abs(dot(ray, shot.right)) < 0.5 * span * aspect
+        }
+        #expect(visible, "Traveler clipped at \(w)×\(h)")
+    }
+}
+
+@Test func compactDirectorRecoversTheSweepOnSeekAndFollowsTheFirstTourJump() {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    for input in FlightTour.inputs {
+        world.advance(input)
+        if world.state.ground == nil { break }
+    }
+    let launch = world.tick
+    let director = TheaterRig(directed: true)
+    for aspect: Float in [390 / 844, 320 / 568, 358 / 329] {
+        world.seek(to: launch / 2)
+        let sweep = director.camera(world.state, aspect: aspect)
+        world.seek(to: launch)
+        #expect(director.camera(world.state, aspect: aspect) == TheaterRig().camera(world.state, aspect: aspect))
+        world.seek(to: launch / 2)
+        #expect(director.camera(world.state, aspect: aspect) == sweep)
+    }
 }
 
 @Test func archiveRejectsLongOrDenseTakesBeforeSeeking() throws {

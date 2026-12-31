@@ -25,6 +25,7 @@ struct OrbitCheck: ParsableCommand {
         try BrowserFlight(page: browser, downloads: downloads).run(pilot: pilot, tour: tour)
         if pilot { try recordings.verifyLanding(in: downloads) }
         try recordings.verifyRemix(in: downloads)
+        try recordings.verifyAnalog(in: downloads)
     }
 }
 
@@ -79,7 +80,7 @@ struct RecordingCheck {
             throw Failure("The downloaded Swift ZIP is missing Orbit sources or inspector settings")
         }
 
-        let file = downloads.appendingPathComponent("Flight.orbit")
+        let file = downloads.appendingPathComponent("Remix.orbit")
         guard let take = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object,
               take["tickRate"] as? Int == 120, let ticks = take["ticks"] as? Int, ticks > 3,
               let controls = take["controls"] as? [Object] else { throw Failure("Invalid remix take") }
@@ -98,6 +99,14 @@ struct RecordingCheck {
             throw Failure("Orbit did not replay and rewind the downloaded remix")
         }
         print("Orbit's Swift ZIP, shared flight and replay kept gravity, orbit radius and walk speed.")
+    }
+
+    func verifyAnalog(in downloads: URL) throws {
+        let first = try run("--replay", downloads.appendingPathComponent("Analog.orbit"))
+        let packed = try run("--replay", downloads.appendingPathComponent("Packed.orbit"))
+        guard first == packed, first.contains("360 input changes") else {
+            throw Failure("Native replay of the packed flight differed from its original")
+        }
     }
 
     func verifyLanding(in downloads: URL) throws {

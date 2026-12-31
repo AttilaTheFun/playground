@@ -57,6 +57,30 @@ import Observation
         for tuning in pending { values.apply(tuning) }
     }
 
+    enum SettingsIssue: LocalizedError, Equatable {
+        case dragging, pending, stale, defaults
+
+        var errorDescription: String? {
+            switch self {
+            case .dragging: "Finish adjusting the slider before saving."
+            case .pending: "Wait for your adjustments to take effect. Resume the flight first if paused."
+            case .stale: "The flight settings changed. Reopen the inspector and try again."
+            case .defaults: "This flight uses the defaults. Adjust a planet or the traveler first."
+            }
+        }
+    }
+
+    /// Take one snapshot at the save gesture. Never drain the input queue
+    /// or export a value the simulation hasn't applied yet.
+    func openingSettings(for flight: Flight) throws -> Data {
+        guard !editing else { throw SettingsIssue.dragging }
+        guard pending.isEmpty else { throw SettingsIssue.pending }
+        let changes = flight.adjustments
+        guard changes == values.adjustments else { throw SettingsIssue.stale }
+        guard !changes.isEmpty else { throw SettingsIssue.defaults }
+        return Data(OrbitOpeningSettings.source(for: changes).utf8)
+    }
+
     var canUndo: Bool { !undo.isEmpty }
     var canRedo: Bool { !redo.isEmpty }
 

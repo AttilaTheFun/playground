@@ -12,11 +12,17 @@ import IsomerMetalWeb
 enum Stage { case title, exploring, paused, theater, complete }
 
 @MainActor @Observable final class OrbitLens {
-    var stage = Stage.title
+    var stage = Stage.title {
+        didSet {
+            controls.changeStage(theater: stage == .theater, menu: stage != .exploring && stage != .theater)
+            showMenu(nil)
+        }
+    }
     var keyboardControls = false
     var hasInspector = false
     var focused = false
     @ObservationIgnored let film = Theater()
+    @ObservationIgnored let replay = ReplaySession()
     @ObservationIgnored let editor = FlightEditor()
     private(set) var maximumDisplayScale = 1.5
     #if os(WASI)
@@ -26,7 +32,7 @@ enum Stage { case title, exploring, paused, theater, complete }
     fileprivate var singleSample: Bool { stage == .exploring && !editing && resolution.singleSample }
     #endif
     @ObservationIgnored private var previousStage: Stage = .paused
-    @ObservationIgnored private var jumpDown = false
+    private(set) var theaterControl = WalkControl.touch
     var muted = false {
         didSet { if muted { sound.stop() } }
     }
@@ -36,7 +42,7 @@ enum Stage { case title, exploring, paused, theater, complete }
     var notes = ""
     var hint = ""
     private(set) var stickBearing: SIMD2<Float>?
-    var mode = GravityTool.attract
+    private(set) var mode: GravityTool? = .attract
     var field = "Attract"
     var watching = false
     var expert = false
@@ -48,13 +54,18 @@ enum Stage { case title, exploring, paused, theater, complete }
     var releaseReady = false
     var bubbleTint = 0
     @ObservationIgnored private var log = FlightLog()
-    var savedOvertones: Set<PlanetID> { log.earned }
+    @ObservationIgnored var logbook = Logbook()
+    @ObservationIgnored var savesProgress = true
+    private(set) var saveIssue: FlightLog.SaveIssue?
+    var savedOvertones: Set<PlanetID> { replay.visiting ? [] : log.earned }
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var tour: [FlightInput] = []
     @ObservationIgnored private var tourRecovery = TourRecovery()
     @ObservationIgnored private var resumingTour = false
     @ObservationIgnored private var celebrated = false
-    @ObservationIgnored let controls = OrbitControls()
+    @ObservationIgnored let controls = OrbitControls(menu: true)
+    @ObservationIgnored private var menu: FlightMenu?
+    private(set) var padFocus: FlightMenu.Item?
     var opening: OrbitOpeningSettings?
     var openingSettings: [FlightTuning] { opening?.changes ?? OpeningSettings.changes }
     @ObservationIgnored var gravity: @MainActor (Float, Float, Float, Float) -> Float = gravityV1
@@ -67,13 +78,73 @@ enum Stage { case title, exploring, paused, theater, complete }
 
     func showFlights(_ visible: Bool) {
         controls.releaseAll()
+        showMenu(nil)
         showingFlights = visible
+    }
+
+    func showMenu(_ menu: FlightMenu?) {
+        self.menu = menu
+        if let menu, case .gamepad = controls.walkControl { padFocus = menu.select(padFocus) }
+        else { padFocus = nil }
+    }
+
+    func choose(_ item: FlightMenu.Item, in world: Expedition, fromPad: Bool = false) {
+        if !fromPad { controls.usedTouchControls() }
+        switch item {
+        case .begin: start(world, guided: false)
+        case .resumeSave: resume(world)
+        case .watch: start(world, guided: true)
+        case .flights: showFlights(true)
+        case .trials: start(world, guided: false, trials: true)
+        case .watchTrials: start(world, guided: true, trials: true)
+        case .back: showFlights(false)
+        case .listen:
+            world.advance(FlightInput(listen: world.state.trail == nil))
+            transition(.exploring)
+        case .retrySave: retrySave()
+        case .openNewerSave: openNewerSave(world)
+        case .resume, .explore: transition(.exploring)
+        case .checkpoint:
+            watching = false
+            transition(.exploring)
+            controls.reset()
+        case .countermelody: encore(world, trials: true)
+        case .encore: encore(world)
+        case .theater: openTheater(world)
+        case .mute: muted.toggle()
+        case .title: returnToTitle(world)
+        }
+    }
+
+    private func updateProgress() {
+        resumeName = log.location
+        unlocked = log.unlocked
+        saveIssue = savesProgress ? (logbook.conflict ? .conflict : log.saveIssue) : nil
+    }
+
+    func retrySave() {
+        guard savesProgress, !replay.visiting, saveIssue == .storage else { return }
+        log.retry { logbook.save($0) }
+        updateProgress()
+    }
+
+    /// Only an explicit choice adopts the other tab's checkpoint. Resume
+    /// keeps the current take in memory and leaves the write conflict in place.
+    private func openNewerSave(_ world: Expedition) {
+        guard savesProgress, !replay.visiting, saveIssue == .conflict else { return }
+        let newer = logbook.load()
+        guard !logbook.conflict else { return }
+        log = newer
+        updateProgress()
+        // The other tab may have completed a tour without saving a flight.
+        if resumeName.isEmpty { returnToTitle(world) }
+        else { resume(world) }
     }
 
     /// Confirm always follows the visible primary action. The list has
     /// several destinations and requires choosing one explicitly.
     func confirm(_ world: Expedition) {
-        guard !showingFlights else { return }
+        guard !showingFlights, !replay.presenting else { return }
         switch stage {
         case .title:
             if resumeName.isEmpty { start(world, guided: false) }
@@ -90,6 +161,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             resumeName = ""
             return
         }
+        saveIssue = nil
         film.clear()
         watching = false
         editor.reset()
@@ -103,6 +175,7 @@ enum Stage { case title, exploring, paused, theater, complete }
 
     func start(_ world: Expedition, guided: Bool, trials: Bool = false) {
         log.start(world, guided: guided, trials: trials, settings: openingSettings)
+        saveIssue = nil
         tour = guided ? (trials ? FlightTour.countermelody : FlightTour.inputs) : []
         film.clear()
         editor.reset()
@@ -117,7 +190,13 @@ enum Stage { case title, exploring, paused, theater, complete }
     }
 
     func encore(_ world: Expedition, trials: Bool = false) {
-        world.advance(log.opening(trials: trials, encore: true))
+        if replay.visiting {
+            let found = world.state.secrets
+            world.advance(FlightInput(encore: !trials, countermelody: trials ? true : nil,
+                                      overtones: found.isEmpty ? nil : Flight.mask(for: found)))
+        } else {
+            world.advance(log.opening(trials: trials, encore: true))
+        }
         celebrated = false
         watching = false
         portraitPass = PortraitPass()
@@ -129,13 +208,64 @@ enum Stage { case title, exploring, paused, theater, complete }
         guard world.recording.duration > 0, stage != .theater, stage != .title else { return }
         previousStage = stage
         film.open(world)
-        jumpDown = false
+        if stage == .complete { film.setDirector(true) }
         transition(.theater)
+    }
+
+    enum ReplayAction { case watch, beginning, play }
+
+    /// Playback uses the recorded impulses. Joining at the exact frame
+    /// gives control to this project's gravity function on the next tick.
+    func openReplay(_ world: Expedition, _ action: ReplayAction) {
+        guard stage == .title, let link = replay.offer else { return }
+        do { try world.load(link.recording) }
+        catch { replay.dismiss(); return }
+        replay.dismiss()
+        replay.visiting = true
+        film.clear()
+        editor.reset()
+        tour = []
+        intro = 0
+        pitch = 0
+        watching = false
+        celebrated = false
+        portraitPass = PortraitPass()
+        controls.resetView()
+        world.seek(to: action == .beginning ? 0 : link.start)
+        recent = world.recording.input(at: world.tick - 1) ?? FlightInput()
+        previousStage = .title
+        film.open(world)
+        film.setDirector(true)
+        transition(.theater)
+        // Use the same branch as Theater. Swap takes and guest isolation
+        // work even when the player goes straight from the link to flight.
+        if action == .play { closeTheater(world, resumeHere: true) }
+        else { film.toggle(world) }
+    }
+
+    func returnToTitle(_ world: Expedition) {
+        replay.dismiss()
+        replay.visiting = false
+        film.clear()
+        editor.reset()
+        world.restore(Flight())
+        intro = 1
+        pitch = 0
+        recent = FlightInput()
+        watching = false
+        celebrated = false
+        portraitPass = PortraitPass()
+        controls.resetView()
+        transition(.title)
     }
 
     func closeTheater(_ world: Expedition, resumeHere: Bool) {
         guard stage == .theater else { return }
         sound.stop()
+        if !resumeHere && previousStage == .title {
+            returnToTitle(world)
+            return
+        }
         film.close(world, resumeHere: resumeHere)
         recent = world.recording.input(at: world.tick - 1) ?? FlightInput()
         if resumeHere {
@@ -148,7 +278,16 @@ enum Stage { case title, exploring, paused, theater, complete }
         transition(resumeHere ? .exploring : previousStage)
     }
 
+    func dismissExport() {
+        replay.discard()
+        film.playing = false
+        sound.stop()
+        film.cancelExport()
+        controls.releaseAll()
+    }
+
     func transition(_ stage: Stage) {
+        replay.discard()
         tourRecovery = TourRecovery()
         resumingTour = watching && stage == .exploring
         if stage != .exploring {
@@ -158,11 +297,11 @@ enum Stage { case title, exploring, paused, theater, complete }
         }
         self.stage = stage
         showingFlights = false
-        controls.releaseAll()
     }
 
     func update(_ world: Expedition, at now: Double) {
-        let interval = now - (lastFrame ?? now)
+        let previous = lastFrame ?? now
+        let interval = now - previous
         let dt = Float(min(0.08, max(0, interval)))
         #if os(WASI)
         resolution.observe(interval: interval, playing: stage == .exploring, editing: editing)
@@ -170,21 +309,36 @@ enum Stage { case title, exploring, paused, theater, complete }
         #endif
         if !loaded {
             loaded = true
-            log = Logbook.load()
-            resumeName = log.location
-            unlocked = log.unlocked
+            #if os(WASI)
+            if platformView?.isEditorPreview() == true { savesProgress = false }
+            #elseif os(macOS)
+            if OrbitBenchmark.active != nil { savesProgress = false }
+            #endif
+            if savesProgress { log = logbook.load() }
+            updateProgress()
         }
         if stage == .title { time += dt }
         lastFrame = now
         #if os(WASI)
         pollWebDevices()
         swift.update(lens: self, world: world)
+        replay.poll(stage: stage, film: film)
         #endif
         controls.poll()
+        if let menu {
+            if case .gamepad = controls.walkControl {
+                if padFocus == nil { padFocus = menu.primary }
+            } else if padFocus != nil { padFocus = nil }
+        }
         #if os(macOS)
         if focused != controls.devices.focused { focused = controls.devices.focused }
         #endif
-        while let command = controls.nextCommand() {
+        while let command = controls.nextCommand(exporting: stage == .theater && film.exporting) {
+            if replay.presenting {
+                if command == .back { replay.dismiss() }
+                else if command == .confirm { openReplay(world, .watch) }
+                continue
+            }
             #if os(WASI)
             if swift.visible {
                 if command == .back {
@@ -196,12 +350,33 @@ enum Stage { case title, exploring, paused, theater, complete }
             switch command {
             case .pause, .back:
                 if showingFlights { showFlights(false) }
+                else if stage == .theater && film.exporting { dismissExport() }
                 else if stage == .theater { closeTheater(world, resumeHere: false) }
                 else if stage != .title { transition(stage == .exploring ? .paused : .exploring) }
             case .theater:
                 if stage == .theater { closeTheater(world, resumeHere: false) }
                 else { openTheater(world) }
-            case .confirm: confirm(world)
+            case .navigate(let step):
+                padFocus = menu?.select(padFocus, step: step)
+            case .confirm:
+                if case .gamepad = controls.walkControl, let menu {
+                    let choice = menu.select(padFocus)
+                    padFocus = choice
+                    choose(choice, in: world, fromPad: true)
+                } else if case .gamepad = controls.walkControl, stage == .exploring && watching {
+                    controls.releaseAll()
+                    watching = false
+                } else {
+                    confirm(world)
+                }
+            case .playPause: film.toggle(world)
+            case .lastJump:
+                sound.stop()
+                film.lastJump(world)
+            case .seek(let offset):
+                sound.stop()
+                film.scrub(world, to: world.tick + offset)
+            case .playHere: closeTheater(world, resumeHere: true)
             }
         }
         if stage == .exploring {
@@ -242,23 +417,22 @@ enum Stage { case title, exploring, paused, theater, complete }
                     didAdvance(flight)
                 }
             }
-            if log.capture(world, watching: watching) {
-                Logbook.save(log)
-                resumeName = log.location
-                unlocked = log.unlocked
+            if !replay.visiting && log.capture(world, watching: watching, save: { !savesProgress || logbook.save($0) }) {
+                updateProgress()
             }
             pitch += (controls.pitch-pitch) * min(1,dt*14)
         } else if stage == .theater {
-            let pad = controls.sample()
-            if pad.jump && !jumpDown { film.toggle(world) }
-            jumpDown = pad.jump
-            if pad.turn != 0 || pad.move != .zero { film.manual() }
-            if pad.turn != 0 { film.rig.rotate(pad.turn * dt * 212, 0) }
-            if pad.move != .zero { film.rig.fly(pad.move * dt * 450, around: world.state) }
-            film.advance(world, elapsed: Double(dt)) { flight in
+            if theaterControl != controls.walkControl { theaterControl = controls.walkControl }
+            if !film.exporting {
+                let pad = controls.theaterCamera
+                if pad.look != .zero || pad.move != .zero { film.manual() }
+                if pad.look != .zero { film.rig.rotate(pad.look.x * dt * 212, pad.look.y * dt * 212) }
+                if pad.move != .zero { film.rig.fly(pad.move * dt * 450, around: world.state) }
+            }
+            film.advance(world, from: previous, to: now) { flight in
                 if !muted && film.speed == 1 { sound.step(flight) }
             }
-            if !film.playing { sound.stop() }
+            if !film.playing && film.delivery != .recording { sound.stop() }
             recent = world.recording.input(at: world.tick - 1) ?? FlightInput()
         } else {
             world.resynchronize()
@@ -279,7 +453,8 @@ enum Stage { case title, exploring, paused, theater, complete }
         let tally = isExpert ? "✦ " + String(flight.countermelody?.cleared.count ?? 0) + "/6"
             : "♪ " + String(flight.lit.count) + "/6"
         if notes != tally { notes = tally }
-        if mode != flight.tool { mode = flight.tool }
+        let available = flight.switchableTool
+        if mode != available { mode = available }
         let walk: WalkControl = watching || editor.visible ? .watching : controls.walkControl
         let guide = flight.controlPrompt(keyboard: keyboardControls, trial: trial, walk: walk)
         let showBearing = stage == .exploring && !keyboardControls && walk == .touch && recent.move == .zero
@@ -319,6 +494,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             observation = WebMetalDeviceObservation(device: frame.device) { [weak lens, weak self] event in
                 guard case .deviceLost = event else { return }
                 self?.renderer = nil
+                lens?.film.cancelCapture()
                 lens?.stage = .paused
                 lens?.error = "Graphics connection interrupted."
             }
@@ -333,14 +509,23 @@ enum Stage { case title, exploring, paused, theater, complete }
         lens.update(world, at: ProcessInfo.processInfo.systemUptime)
         #if os(WASI)
         renderer?.preferSingleSample = lens.singleSample
+        let finishing = lens.stage == .theater && lens.film.prepareFinalMovieFrame(sound: lens.sound)
         #endif
         let focus = lens.stage == .exploring ? lens.editor.model(world.state, width: frame.texture.width,
                                                                  height: frame.texture.height) : nil
         try renderer?.draw(frame, flight: world.state, camera: focus?.camera ?? lens.shot(world.state, aspect: aspect),
                            titleTime: lens.time, input: lens.stage == .title ? FlightInput() : lens.recent,
-                           intro: Flight.smooth(lens.intro), walkingGuide: lens.stage == .exploring && !lens.watching,
+                           intro: lens.stage == .theater ? 0 : Flight.smooth(lens.intro),
+                           walkingGuide: lens.stage == .exploring && !lens.watching,
                            focus: focus)
         #if os(WASI)
+        if finishing {
+            guard renderer != nil, frame.texture.width > 0, frame.texture.height > 0 else {
+                lens.film.cancelCapture()
+                return
+            }
+            lens.film.submittedFinalMovieFrame()
+        }
         lens.swift.submitted(lens: lens, world: world)
         #endif
         #if os(macOS)
@@ -356,6 +541,9 @@ extension SolarSystem: ProjectedEntity {
         do {
             try display.render(frame, world: world, lens: lens)
         } catch {
+            #if os(WASI)
+            lens.film.cancelCapture()
+            #endif
             lens.error = String(describing: error)
             #if os(macOS)
             if let check = OrbitBenchmark.active { check.fail(String(describing: error)) }

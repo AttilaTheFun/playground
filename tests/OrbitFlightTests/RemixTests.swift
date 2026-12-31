@@ -70,6 +70,46 @@ private func download(_ catalog: [String: String], remix: FlightRemix) throws ->
     return files
 }
 
+@MainActor @Test func inspectorSavesOnlyAppliedSettingsAsTheSameSwiftAsTheBrowserZIP() throws {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    let editor = FlightEditor()
+    editor.synchronize(world.state)
+    @MainActor func export() throws -> Data { try editor.openingSettings(for: world.state) }
+    #expect(throws: FlightEditor.SettingsIssue.defaults) { try export() }
+
+    editor.planet = .frost
+    editor.begin(.orbitRadius)
+    editor.adjust(.orbitRadius, value: 2.25)
+    #expect(throws: FlightEditor.SettingsIssue.dragging) { try export() }
+    editor.end()
+    editor.adjust(.walkSpeed, value: 7)
+    editor.synchronize(world.state)
+    #expect(throws: FlightEditor.SettingsIssue.pending) { try export() }
+    #expect(world.tick == 0)
+
+    world.advance(FlightInput(tune: editor.action()))
+    #expect(throws: FlightEditor.SettingsIssue.pending) { try export() }
+    let traveler = try #require(editor.action())
+    #expect(throws: FlightEditor.SettingsIssue.stale) { try export() }
+    world.advance(FlightInput(tune: traveler))
+    let bytes = try export()
+    #expect(world.tick == 2 && editor.canUndo)
+    let remix = FlightRemix(source: "// private Gravity.swift", state: world.state)
+    let zip = try download(documentCatalog, remix: remix)
+    #expect(bytes == zip[OrbitOpeningSettings.path])
+    var original = documentCatalog
+    let imported = try #require(OrbitOpeningSettings.read(from: [OrbitOpeningSettings.path: bytes], comparingTo: &original))
+    #expect(imported.changes == [.init(property: .walkSpeed, value: 7),
+                                 .init(property: .orbitRadius, value: 2.25, planet: .frost)])
+
+    // A later Undo cannot change the document already in the system panel.
+    editor.applyHistory(back: true)
+    #expect(throws: FlightEditor.SettingsIssue.pending) { try export() }
+    world.advance(FlightInput(tune: editor.action()))
+    #expect(try export() != bytes)
+    #expect(bytes == Data(remix.setup.utf8))
+}
+
 @MainActor @Test func downloadedSettingsBecomeReplayableInputsOnlyOnANewFlight() throws {
     let settings = OrbitOpeningSettings.path
     let catalog = ["Package.swift": "// tools", FlightRemix.path: "// original",
@@ -239,8 +279,7 @@ private let documentCatalog = [
         draft[OrbitOpeningSettings.path] = FlightRemix(source: "// test", tuning: tuning).setup
         #expect(throws: (any Error).self) { try OrbitDocument.remix(catalog: documentCatalog, sources: draft) }
     }
-    // Escaping can exceed the link limit even within the source byte limit.
-    for source in ["", "\u{0}", String(repeating: "é", count: 4097), String(repeating: "\\", count: 8192)] {
+    for source in ["", "\u{0}", String(repeating: "é", count: 4097), String(repeating: "\\", count: 8193)] {
         draft = stock
         draft[FlightRemix.path] = source
         #expect(throws: (any Error).self) { try OrbitDocument.remix(catalog: documentCatalog, sources: draft) }
@@ -251,5 +290,108 @@ private let documentCatalog = [
         var incomplete = documentCatalog
         incomplete.removeValue(forKey: key)
         #expect(throws: (any Error).self) { try OrbitDocument.sources(catalog: incomplete, remix: nil) }
+    }
+}
+
+@Test func remixKeepsTheLastFittingJSONLinkAndSwitchesOnTheNextByte() throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    var remix = FlightRemix(source: "", tuning: [])
+    let room = (16_384 - "#orbit1.".utf8.count) / 4 * 3 - (try encoder.encode(remix)).count
+    remix.source = String(repeating: "\\", count: room / 2) + String(repeating: "a", count: room % 2)
+    let full = try #require(remix.fragment())
+    let legacy = try encoder.encode(remix).base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+    #expect(full.utf8.count == 16_384)
+    #expect(full == "#orbit1." + legacy)
+    #expect(FlightRemix.read(full) == remix)
+    remix.source.append("a")
+    let compact = try #require(remix.fragment())
+    #expect(compact.hasPrefix("#orbit2."))
+    #expect(FlightRemix.read(compact) == remix)
+}
+
+@Test func fullSizeGravityAndEverySettingSurviveTheLinkAndSwiftZIP() throws {
+    let comment = "// Cafe\u{301} 🪐 "
+    let code = "\npublic func gravityV1(_ s: Float, _ g: Float, _ e: Float, _ a: Float) -> Float { return e * a }\n"
+    let source = comment + String(repeating: "\\", count: 8192 - comment.utf8.count - code.utf8.count) + code
+    let settings = FlightTuning.changes { key, planet in
+        if key == .orbitRadius && planet == .eclipse { return nil }
+        return key.range.upperBound.nextDown
+    }
+    let remix = FlightRemix(source: source, tuning: settings)
+    let link = try #require(remix.fragment())
+    #expect(link.hasPrefix("#orbit2.") && link.utf8.count <= 16_384)
+    #expect(!link.contains("+") && !link.contains("/"))
+    let restored = try #require(FlightRemix.read(link))
+    #expect(restored.source.utf8.elementsEqual(source.utf8))
+    #expect(restored.tuning == settings)
+    let files = try OrbitDocument.sources(catalog: documentCatalog, remix: restored)
+    let zip = try download(documentCatalog, remix: restored)
+    #expect(zip[FlightRemix.path] == Data(source.utf8))
+    #expect(zip[OrbitOpeningSettings.path] == Data(remix.setup.utf8))
+    #expect(try OrbitDocument.remix(catalog: documentCatalog, sources: files).fragment() == link)
+}
+
+@Test func compactRemixRejectsAmbiguousOrDamagedPayloads() throws {
+    func link(_ bytes: Data) -> String {
+        "#orbit2." + bytes.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+    }
+    let raw = Data(repeating: 92, count: 6300)
+    let end = Data("\0[]".utf8)
+    let valid = link(raw + end)
+    #expect(FlightRemix.read(valid)?.source.utf8.elementsEqual(raw) == true)
+    #expect(FlightRemix.read("#orbit1." + valid.dropFirst(8)) == nil)
+    #expect(FlightRemix.read("#orbit3." + valid.dropFirst(8)) == nil)
+    #expect(FlightRemix.read(String(valid.dropLast(4))) == nil)
+    #expect(FlightRemix.read(valid + String(repeating: "A", count: 16_384)) == nil)
+    let escaped = link(raw + Data("???".utf8) + end)
+    #expect(escaped.contains("_") && FlightRemix.read(escaped) != nil)
+    #expect(FlightRemix.read(escaped.replacingOccurrences(of: "_", with: "/")) == nil)
+    for bytes in [end, raw, raw + Data([0xFF]) + end, raw + end + end, Data("x".utf8) + end,
+                  Data(repeating: 92, count: 8193) + end] {
+        #expect(FlightRemix.read(link(bytes)) == nil)
+    }
+    let entry = #"{"planet":1,"property":"gravity","value":4.25}"#
+    for settings in ["[", "[] ", "[\(entry),\(entry)]", #"[{"planet":1,"property":"gravity","value":41}]"#,
+                     #"[{"extra":0,"planet":1,"property":"gravity","value":4.25}]"#] {
+        #expect(FlightRemix.read(link(raw + Data(("\0" + settings).utf8))) == nil)
+    }
+}
+
+@Test func nativeOrbitReviewAcceptsOnlyTheTwoGeneratedManifestsAndRechecksSavedBytes() throws {
+    let header = "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(\n    name: "
+    let suffix = ",\n    targets: [.executableTarget(name: \"Orbit\")]\n)\n"
+    var catalog = documentCatalog
+    catalog["Package.swift"] = header + "\"Orbit\"" + suffix
+    let remix = FlightRemix(source: "// Café\u{202E}\n", tuning: [
+        .init(property: .walkSpeed, value: 6), .init(property: .gravity, value: 4, planet: .frost)
+    ])
+    var files = try OrbitDocument.sources(catalog: catalog, remix: remix).mapValues { Data($0.utf8) }
+    func review() throws -> OrbitDocument.Review { try OrbitDocument.Review(catalog: catalog, sources: files) }
+    let first = try review()
+    #expect(first.gravity == Data(remix.source.utf8))
+    #expect(first.settings == ["Traveler · walkSpeed · 6.0", "Frost · gravity · 4.0"])
+    let link = try first.link(ifCurrent: review()).absoluteString
+    #expect(link.hasPrefix(OrbitDocument.publishedAddress) && link.utf8.count == first.length)
+    #expect(FlightRemix.read(String(link.dropFirst(OrbitDocument.publishedAddress.count))) == remix)
+
+    files["Package.swift"] = Data((header + "\"Examples\"" + suffix).utf8)
+    let downloaded = try review()
+    #expect(try downloaded.link(ifCurrent: review()).absoluteString == link)
+    #expect(throws: (any Error).self) { try first.link(ifCurrent: downloaded) }
+    files[FlightRemix.path] = Data("// Cafe\u{301}\u{202E}\n".utf8)
+    #expect(throws: (any Error).self) { try downloaded.link(ifCurrent: review()) }
+    files[FlightRemix.path] = first.gravity
+    files[OrbitOpeningSettings.path] = Data("// original settings\n".utf8)
+    let defaults = try review()
+    #expect(defaults.settings.isEmpty)
+    #expect(throws: (any Error).self) { try downloaded.link(ifCurrent: defaults) }
+    for path in ["Package.swift", "Orbit/Café.swift", "Orbit/Extra.swift", OrbitOpeningSettings.path] {
+        let old = files[path]
+        files[path, default: Data()].append(Data("// unsupported".utf8))
+        #expect(throws: (any Error).self) { try review() }
+        files[path] = old
     }
 }

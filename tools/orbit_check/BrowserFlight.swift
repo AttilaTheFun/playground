@@ -1,7 +1,7 @@
 import Foundation
 
-/// Browser observations only. All movement, taps, branch decisions and
-/// time travel go through the real touch controls, never a game hook.
+/// Drive the browser's touch, keyboard and gamepad inputs. Read back the
+/// visible controls and timeline without consulting game state.
 struct BrowserFlight {
     let page: Chrome
     let downloads: URL
@@ -40,6 +40,23 @@ struct BrowserFlight {
         };
         """#
 
+    /// Oppose the controller's forward motion with a backward drag. When
+    /// the browser cancels that finger the unchanged stick must still walk.
+    private func cancelTouch(at stick: [Double]) throws {
+        try touch("touchStart", stick)
+        try touch("touchMove", [stick[0], stick[1] + 54])
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() =>
+                [{mapping:"standard", axes:[0,-1,0,0], buttons:[]}]}); true
+            """)
+        defer { _ = try? page.evaluate("delete navigator.getGamepads") }
+        try wait("Left stick toward the bell")
+        guard try !text().contains("Move") else { throw Failure("Touch stick did not move") }
+        try touch("touchCancel")
+        try wait("Move")
+        try wait("♪ 2/6")
+    }
+
     func run(pilot: Bool, tour: Bool) throws {
         try page.open(downloads: downloads)
         try page.send("Page.addScriptToEvaluateOnNewDocument", ["source": Self.observe])
@@ -47,8 +64,9 @@ struct BrowserFlight {
         try page.send("Page.navigate", ["url": Site.address])
         try wait("Begin flight", timeout: 45)
         guard try page.evaluate("!!window.orbitCheck") as? Bool == true else { throw Failure("No browser instrumentation") }
+        var tide: String?
         if pilot {
-            try journey()
+            tide = try journey()
             try checkFrameAndSound()
             try tap("Title screen")
             try tap("Flights")
@@ -64,16 +82,18 @@ struct BrowserFlight {
         try wait("FROST")
         try wait("Drag Move toward the bell")
         let stick = try center("Move")
-        try touch("touchStart", stick)
-        try touch("touchMove", [stick[0], stick[1] - 54])
+        try refuseCheckpoint()
+        try cancelTouch(at: stick)
+        try tap("Move")
         try wait("Jump to Tide")
-        try touch("touchEnd")
-        try wait("♪ 2/6")
+        try recoverCheckpoint()
         try tap("Switch")
         try wait("Repel")
         print("Orbit touch reached Frost, lit the beacon and switched tools.")
         try branch()
         try checkFrameAndSound()
+        let profile = try savedFlight()
+        if let tide { try staleCheckpoint(tide) }
         if tour {
             try pause()
             try tap("Title screen")
@@ -90,7 +110,9 @@ struct BrowserFlight {
             try wait("Six voices brought the sun back.")
             print("Orbit's guided flight completed in landscape.")
             try checkFrameAndSound()
-            try tap("Title screen")
+            let atDawn = try savedFlight()
+            try padMenus()
+            guard try savedFlight() == atDawn else { throw Failure("A menu press replaced Continue") }
             try tap("Flights")
             try tap("Watch flight")
             try wait("IN FLIGHT")
@@ -105,6 +127,54 @@ struct BrowserFlight {
             try pause()
         }
         try remix()
+        try shareReplay(keeping: profile)
+        try shareAnalogFlight(keeping: profile)
+    }
+
+    /// Start at Dawn. Keep Right down across Watch and Take over, and
+    /// check that neither Repel nor a jump slipped into the first live ticks.
+    private func padMenus() throws {
+        _ = try page.evaluate("""
+            (() => {
+                let mask = 0, polls = 0;
+                Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() => {
+                    polls++;
+                    return [{mapping:"standard", axes:[0,0,0,0],
+                             buttons:Array.from({length:17}, (_,i) => ({pressed:!!(mask & (1<<i))}))}];
+                }});
+                window.padSteps = async states => {
+                    for (const buttons of states) {
+                        mask = buttons;
+                        const target = polls + 2;
+                        for (let i=0; polls<target && i<100; i++) await new Promise(requestAnimationFrame);
+                        if (polls < target) return false;
+                    }
+                    return true;
+                };
+            })(); true
+            """)
+        defer { _ = try? page.evaluate("delete navigator.getGamepads; delete window.padSteps") }
+        func send(_ buttons: Int...) throws {
+            guard try page.evaluate("padSteps(\(buttons))") as? Bool == true else { throw Failure("Missing gamepad poll") }
+        }
+        let accept = 1, left = 1 << 14, right = 1 << 15, pause = 1 << 9
+        try send(left, 0, accept, 0)
+        try wait("Continue")
+        try send(right, 0, accept, 0)
+        try wait("Watch flight")
+        try send(right, 0, right, right | accept)
+        try wait("Take over")
+        try send(right, right | accept, 0)
+        try wait("Move")
+        let hud = try text()
+        guard hud.contains("Attract"), hud.contains("Jump to Frost · bottom button") else {
+            throw Failure("Controller menu input reached live flight: \(hud.prefix(12))")
+        }
+        try send(pause, 0)
+        try wait("Flight paused")
+        try send(left, 0, accept, 0)
+        try wait("Continue")
+        print("Orbit gamepad opened Flights, watched, took over and returned to title.")
     }
 
     private func interruptGuide() throws {
@@ -220,11 +290,350 @@ struct BrowserFlight {
         try wait("2.5 m")
         try tap("Traveler")
         try wait("1.0 m/s")
+        try tap("Planet")
+        try wait("Gravity")
+        try tap("Done")
+        try wait("Edit")
+        // A second launch in the same remix keeps both the planet and
+        // Traveler settings, even after the first take is discarded.
+        try key("p", "KeyP", 80)
+        try tap("Title screen")
+        try wait("Open replay")
+        if try text().contains("Flights") { try tap("Flights") }
+        try tap("Begin flight")
+        try tap("Edit")
+        try wait("40.0 m/s²")
+        try wait("2.5 m")
+        try tap("Traveler")
+        try wait("1.0 m/s")
         try tap("Done")
         try wait("Edit")
         try key("t", "KeyT", 84)
         try tap("Export")
         try download("Replay file", "Flight.orbit")
+    }
+
+    private func savedFlight() throws -> String {
+        guard let profile = try page.evaluate("localStorage.getItem('orbit-lost-chord-log-v1@/game/')") as? String,
+              !profile.isEmpty else { throw Failure("Missing checkpoint for replay comparison") }
+        return profile
+    }
+
+    /// The branch is approaching Frost again. Give a second tab the real
+    /// Tide checkpoint from the pilot, then finish this tab's older route.
+    private func staleCheckpoint(_ tide: String) throws {
+        try wait("FROST")
+        try wait("Drag Move toward the bell")
+        try pause()
+        // In side-by-side windows both documents may stay focused. Give a
+        // second player a turn without sending the first one a blur event.
+        let yielded = try page.evaluate("""
+            (async () => {
+                const slot = "orbit-lost-chord-log-v1@/game/";
+                const other = new BroadcastChannel(slot);
+                try {
+                    const state = await navigator.locks.query();
+                    if (!state.held.some(lock => lock.name === slot)) return false;
+                    const ready = navigator.locks.request(slot, { signal: AbortSignal.timeout(4000) }, () => true);
+                    other.postMessage("turn");
+                    return await ready;
+                } finally { other.close(); }
+            })()
+            """)
+        guard yielded as? Bool == true else { throw Failure("The focused game did not yield the writer") }
+        let data = try JSONEncoder().encode(tide)
+        let opened = try page.send("Runtime.evaluate", [
+            "userGesture": true, "returnByValue": true, "expression": """
+                (() => {
+                    const other = window.open("about:blank", "_blank");
+                    if (!other) return false;
+                    try {
+                        const key = "orbit-lost-chord-log-v1@/game/";
+                        const next = \(String(decoding: data, as: UTF8.self));
+                        if (!other.localStorage.getItem(key) || other.localStorage.getItem(key) === next) return false;
+                        other.localStorage.setItem(key, next);
+                        return true;
+                    } finally { other.close(); }
+                })()
+                """,
+        ])
+        try page.send("Page.bringToFront")
+        guard (opened["result"] as? Object)?["value"] as? Bool == true,
+              tide.contains("\nTide\n"), try savedFlight() == tide else {
+            throw Failure("The second tab did not save the Tide checkpoint")
+        }
+        try tap("Resume")
+        try hold("Move") { try wait("♪ 2/6") }
+        try pause()
+        guard try savedFlight() == tide else { throw Failure("A stale tab overwrote Tide at the Frost beacon") }
+        try wait("Another tab changed Continue.")
+        guard try !text().contains("Retry save") else { throw Failure("A conflict offered to overwrite Tide") }
+        try tap("Resume")
+        try wait("Jump to Tide")
+        try settle(1)
+        try tap("Jump")
+        try wait("TIDE")
+        try settle(0.85)
+        try hold("Move") { try wait("Hold Pull to catch the pearl") }
+        try hold("Pull") { try wait("♪ 3/6") }
+        try wait("Jump to Ember")
+        try settle(1)
+        try tap("Jump")
+        try wait("EMBER")
+        try pause()
+        try wait("Another tab changed Continue.")
+        guard try savedFlight() == tide else { throw Failure("Resuming authorized a later stale checkpoint") }
+        try tap("Open newer save")
+        try wait("TIDE")
+        try wait("♪ 3/6")
+        guard try savedFlight() == tide else { throw Failure("Opening the newer save rewrote Continue") }
+        print("Orbit protected Tide across two stale checkpoints and opened the other tab’s save from Ember.")
+    }
+
+    private func refuseCheckpoint() throws {
+        _ = try page.evaluate("""
+            (() => {
+                const key = "orbit-lost-chord-log-v1@/game/";
+                const save = Storage.prototype.setItem;
+                const test = window.saveCheck = {prior:localStorage.getItem(key), attempts:[], retained:[]};
+                // Removing a project does not remove the player's profile.
+                // Those keys still occupy space and must survive quota recovery.
+                const old = test.prior || "2\\n0\\n0\\n\\n";
+                for (let i = 0; i < 3; i++) {
+                    const other = key + "shaker-folder-" + crypto.randomUUID();
+                    save.call(localStorage, other, old);
+                    test.retained.push([other, old]);
+                }
+                test.intact = () => test.retained.every(([name, bytes]) => localStorage.getItem(name) === bytes);
+                Storage.prototype.setItem = function(k, value) {
+                    if (this === localStorage && k === key) {
+                        test.attempts.push(value);
+                        if (test.attempts.length <= 2) throw new DOMException("Full", "QuotaExceededError");
+                        Storage.prototype.setItem = save;
+                    }
+                    return save.call(this, k, value);
+                };
+            })()
+            """)
+    }
+
+    private func recoverCheckpoint() throws {
+        try pause()
+        try wait("Couldn’t save progress.")
+        try tap("Retry save")
+        let unchanged = try page.evaluate("""
+            saveCheck.attempts.length === 2 && saveCheck.intact() &&
+                saveCheck.prior === localStorage.getItem("orbit-lost-chord-log-v1@/game/")
+            """)
+        guard unchanged as? Bool == true else { throw Failure("A failed save changed Continue or retried automatically") }
+        try tap("Retry save")
+        let profile = try savedFlight()
+        guard let attempts = try page.evaluate("saveCheck.attempts") as? [String],
+              attempts == [profile, profile, profile], profile.contains("\nFrost\n"),
+              try page.evaluate("saveCheck.intact()") as? Bool == true,
+              try !text().contains("Retry save") else { throw Failure("Retry did not save the original Frost checkpoint") }
+        try tap("Resume")
+        try wait("Jump to Tide")
+        print("Orbit retained the previous profile after two refused saves and retried the exact Frost checkpoint.")
+    }
+
+    /// The sender played a Swift remix. The recipient only needs the
+    /// downloaded inputs. Their existing Continue slot must stay theirs.
+    private func shareReplay(keeping profile: String) throws {
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator.clipboard, "writeText",
+                {value: async value => { window.copiedReplay = value; }}); true
+            """)
+        try tap("Copy replay link")
+        try wait("Replay link copied")
+        let remix = downloads.appendingPathComponent("Remix.orbit")
+        try FileManager.default.moveItem(at: downloads.appendingPathComponent("Flight.orbit"), to: remix)
+        let file = try Data(contentsOf: remix)
+        let encoded = file.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+        let link = Site.address + "#take1." + encoded + ".0"
+        guard try page.evaluate("window.copiedReplay") as? String == link else {
+            throw Failure("Copy replay link disagrees with the downloaded flight")
+        }
+
+        try page.open(downloads: downloads)
+        try size(390, 844, initial: true)
+        let data = try JSONEncoder().encode(profile)
+        try page.send("Page.addScriptToEvaluateOnNewDocument", [
+            "source": """
+                if (location.protocol === "https:") {
+                    localStorage.setItem("orbit-lost-chord-log-v1@/game/", \(String(decoding: data, as: UTF8.self)));
+                }
+                """
+        ])
+        try page.send("Page.navigate", ["url": link])
+        try wait("Shared flight", timeout: 45)
+        try tap("Watch replay")
+        try wait("THEATER")
+        try tap("Last jump")
+        try tap("Play here")
+        try wait("Edit")
+        try tap("Jump")
+        try wait("IN FLIGHT")
+        try pause("Replay paused")
+        try tap("Title screen")
+        try wait("Continue")
+        guard try savedFlight() == profile else { throw Failure("Playing from a replay replaced Continue") }
+        print("Orbit copied a replay from a Swift remix, branched it and preserved the receiving profile.")
+    }
+
+    /// Open a normal, too-large-for-a-link file with the browser's picker.
+    /// The recipient gets just the URL. Check every tick after reopening it.
+    private func shareAnalogFlight(keeping profile: String) throws {
+        let controls: [Object] = (0..<360).map { tick in
+            let input: Object = [
+                "move": [Double(tick % 48) / 64, -Double(tick % 13) / 32],
+                "turn": Double(tick % 32) / 32, "jump": tick == 18,
+                "action": false, "reset": false, "encore": false,
+            ]
+            return ["time": tick, "value": input]
+        }
+        let take: Object = ["orbit": 1, "tickRate": 120, "ticks": controls.count, "controls": controls]
+        let original = try JSONSerialization.data(withJSONObject: take)
+        let file = downloads.appendingPathComponent("Analog.orbit")
+        try original.write(to: file, options: .withoutOverwriting)
+        try page.send("Page.setInterceptFileChooserDialog", ["enabled": true])
+        try tap("Open replay")
+        guard let root = try page.send("DOM.getDocument")["root"] as? Object,
+              let document = root["nodeId"] as? Int,
+              let field = try page.send("DOM.querySelector", [
+                "nodeId": document, "selector": "input[type=file][accept*='.orbit']",
+              ])["nodeId"] as? Int, field > 0 else { throw Failure("No Orbit replay picker") }
+        try page.send("DOM.setFileInputFiles", ["nodeId": field, "files": [file.path]])
+        try tap("Watch replay")
+        try wait("Play")
+        _ = try timeline { $0 == [3, 3] }
+        try tap("Export")
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator.clipboard, "writeText",
+                {value: async value => { window.copiedReplay = value; }}); true
+            """)
+        try tap("Copy replay link")
+        try wait("Replay link copied")
+        let prefix = Site.address + "#take1."
+        guard let link = try page.evaluate("window.copiedReplay") as? String,
+              link.hasPrefix(prefix), link.hasSuffix(".0"),
+              link.utf8.count <= Site.address.utf8.count + 16_384 else {
+            throw Failure("No compact replay link")
+        }
+        let payload = link.dropFirst(prefix.count).dropLast(2)
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        guard let bytes = Data(base64Encoded: payload), bytes.count < original.count,
+              let packed = try JSONSerialization.jsonObject(with: bytes) as? Object,
+              packed["orbit"] as? Int == 2 else { throw Failure("Expected a packed flight") }
+        try bytes.write(to: downloads.appendingPathComponent("Packed.orbit"), options: .withoutOverwriting)
+        guard try savedFlight() == profile else { throw Failure("Opening an analog file replaced Continue") }
+
+        try page.open(downloads: downloads)
+        try page.send("Page.addScriptToEvaluateOnNewDocument", ["source": BrowserMovie.observe])
+        try size(390, 844, initial: true)
+        try page.send("Page.navigate", ["url": link])
+        try wait("Shared flight", timeout: 45)
+        try tap("Watch replay")
+        try wait("Play")
+        try tap("Export")
+        let output = downloads.appendingPathComponent("Flight.orbit")
+        try download("Replay file", "Flight.orbit")
+        let received = try Data(contentsOf: output)
+        let decoded = try JSONSerialization.jsonObject(with: received)
+        let unpacked = try JSONSerialization.data(withJSONObject: decoded, options: .sortedKeys)
+        let expected = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: original),
+                                                  options: .sortedKeys)
+        guard unpacked == expected else {
+            let index = zip(unpacked, expected).prefix { $0.0 == $0.1 }.count
+            let a = String(decoding: expected.dropFirst(index).prefix(70), as: UTF8.self)
+            let b = String(decoding: unpacked.dropFirst(index).prefix(70), as: UTF8.self)
+            throw Failure("Analog replay link differed at byte \(index), expected \(a), got \(b)")
+        }
+        print("Orbit kept all \(controls.count) analog samples in \(link.utf8.count) URL bytes from \(original.count) bytes of JSON.")
+        try movie()
+        try joinFlight(at: String(link.dropLast()) + "120")
+    }
+
+    private func joinFlight(at url: String) throws {
+        // The saved jump is at tick 18. Enter one second in, during the
+        // jump, without first watching a movie or advancing the playhead.
+        try page.open(downloads: downloads)
+        try size(320, 568, initial: true)
+        try page.send("Page.navigate", ["url": url])
+        try wait("Shared flight", timeout: 45)
+        try wait("Watch from start")
+        try tap("Play here")
+        try wait("IN FLIGHT")
+        // A recipient can steer the new take before returning to Theater.
+        try tap("Switch")
+        try wait("Repel")
+        try key("t", "KeyT", 84)
+        try wait("Swap takes")
+        let branch = try timeline()
+        guard branch[1] >= 1, branch[1] < 3 else { throw Failure("Joined the wrong frame at \(branch)") }
+        try tap("Swap takes")
+        _ = try timeline { $0[1] == 3 }
+        guard try page.evaluate("localStorage.getItem('orbit-lost-chord-log-v1@/game/') === null") as? Bool == true else {
+            throw Failure("Joining a replay wrote the visitor's checkpoint")
+        }
+        print("Orbit joined a shared jump, branched at \(branch[1])s and retained the original three-second flight.")
+    }
+
+    private func movie() throws {
+        let proof = BrowserMovie(page: page, downloads: downloads)
+        // Pick a frame away from both ends. The recorder needs normal
+        // speed even while the player is studying this jump in slow motion.
+        try tap("Close")
+        try wait("Play")
+        for second in [2.0, 1.0] {
+            try key("j", "KeyJ", 74)
+            _ = try timeline { $0 == [second, 3] }
+        }
+        try tap("1×")
+        try wait("¼×")
+        try tap("+")
+        func checkSelection() throws {
+            try wait("Play")
+            let position = try timeline()
+            guard position == [1, 3], try text().contains("¼×") else {
+                throw Failure("Movie changed the paused frame or playback speed at \(position)")
+            }
+        }
+
+        try tap("Export")
+        try tap("Movie")
+        try proof.waitForAudio()
+        try tap("Cancel")
+        try checkSelection()
+        try tap("Export")
+        try tap("Movie")
+        try wait("Save movie", timeout: 25)
+        try proof.checkStop(2)
+        try tap("Save movie")
+        try proof.checkDownload()
+
+        try tap("Close")
+        try checkSelection()
+        try tap("Export")
+        // A context can still report running with a stopped audio clock.
+        // The last buffer must time out, with no stale movie to download.
+        _ = try page.evaluate("window.movieCheck.freeze = true")
+        try tap("Movie")
+        try wait("Recording was interrupted", timeout: 20)
+        try wait("Movie from 1.0s to 3.0s")
+        guard try page.evaluate("movieCheck.recovered") as? Bool == true,
+              try !text().contains("Save movie") else { throw Failure("Stuck movie still offered for download") }
+        try tap("Close")
+        try checkSelection()
+        try tap("Export")
+        try tap("Movie")
+        try proof.waitForAudio()
+        try tap("Finish movie")
+        try wait("Save movie")
+        try proof.checkStop(4)
+        try tap("Close")
+        try checkSelection()
     }
 
     private func slider(_ name: String, _ number: Int, row: Int = 0) throws {
@@ -320,7 +729,7 @@ struct BrowserFlight {
 
     /// Follow the same hints as a player. Each landing and interaction
     /// must show the expected body, prompt and number of restored voices.
-    private func journey() throws {
+    private func journey() throws -> String {
         func see(_ place: String, _ voices: Int, _ prompts: String...) throws {
             let end = Date().addingTimeInterval(30)
             repeat {
@@ -349,13 +758,17 @@ struct BrowserFlight {
         try see("TIDE", 2, "Walk to the beacon")
         try settle(0.85)
         try hold("Move") { try see("TIDE", 2, "Hold Pull to catch the pearl") }
+        try checkLocalAction("Pull")
         try hold("Pull") { try see("TIDE", 3, "Jump to Ember") }
+        try wait("Switch")
+        let tide = try savedFlight()
 
         try settle(1)
         try tap("Jump")
         try see("EMBER", 3, "Walk into the glowing arch")
         try settle(1.25)
         try hold("Move") { try see("EMBER", 3, "Tap Flip to walk the ceiling") }
+        try checkLocalAction("Flip")
         try settle(0.3)
         try tap("Flip")
         try see("EMBER", 3, "Walk the ceiling to the bell")
@@ -373,6 +786,7 @@ struct BrowserFlight {
         try see("CHIME", 4, "Walk to the beacon")
         try settle(0.85)
         try hold("Move") { try see("CHIME", 4, "Wait for the bubble", "Tap Ring now") }
+        try checkLocalAction("Ring")
         // The first visible pulse might be ending as we release the stick.
         // A missed press must wait for another pulse, just like the player.
         let ring = try center("Ring")
@@ -393,6 +807,7 @@ struct BrowserFlight {
         try wait("Dawn returns", timeout: 30)
         try wait("Six voices brought the sun back.")
         print("Orbit touch pilot reached dawn with all six voices.")
+        return tide
     }
 
     /// Orbit emits a stereo block every few simulation ticks. Count the
@@ -426,6 +841,74 @@ struct BrowserFlight {
         try touch("touchEnd")
     }
 
+    private func refocusController(at launch: [Double]) throws {
+        // Hold the bottom button in another window. Wait for actual device
+        // polls so a slow renderer can't skip either the hold or the release.
+        let ready = try page.evaluate("""
+            (async () => {
+                const button = {pressed:false};
+                let polls = 0;
+                Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() => {
+                    polls++;
+                    return [{mapping:"standard", axes:[0,0,0,0], buttons:[button]}];
+                }});
+                async function sampled() {
+                    const target = polls + 3;
+                    for (let i = 0; polls < target && i < 100; i++) await new Promise(requestAnimationFrame);
+                    return polls >= target;
+                }
+                if (!await sampled()) return false;
+                window.dispatchEvent(new Event("blur"));
+                button.pressed = true;
+                window.dispatchEvent(new Event("focus"));
+                if (!await sampled()) return false;
+                button.pressed = false;
+                return sampled();
+            })()
+            """)
+        guard ready as? Bool == true else { throw Failure("Orbit stopped polling the controller on refocus") }
+        guard try text().contains("Play"), try timeline() == launch else {
+            throw Failure("A button held outside Orbit started playback on refocus")
+        }
+    }
+
+    private func theaterControls(at launch: [Double]) throws {
+        // The clock displays tenths. Compare a one-second seek against
+        // the frame selected by tapping Last jump, including the duration.
+        let nextSecond = (launch[0] * 10).rounded() + 10
+        try key("l", "KeyL", 76)
+        _ = try timeline { ($0[0] * 10).rounded() == nextSecond && $0[1] == launch[1] }
+        try key("j", "KeyJ", 74)
+        _ = try timeline { $0 == launch }
+
+        // A fresh press after refocus should still give us one Play
+        // edge, and Space should pause the same take partway through.
+        do {
+            defer { _ = try? page.evaluate("delete navigator.getGamepads") }
+            try refocusController(at: launch)
+            _ = try page.evaluate("navigator.getGamepads()[0].buttons[0].pressed = true")
+            try wait("Pause")
+            _ = try timeline { $0[0] > launch[0] }
+            try key(" ", "Space", 32)
+            try wait("Play")
+        }
+        let paused = try timeline()
+        guard launch[0] < paused[0], paused[0] < paused[1], paused[1] == launch[1] else {
+            throw Failure("Expected controller playback and Space to pause inside the original take, saw \(paused)")
+        }
+
+        try tap("Export")
+        try wait("Replay file")
+        try key("l", "KeyL", 76)
+        try key("f", "KeyF", 70)
+        try key("Escape", "Escape", 27)
+        try wait("Last jump")
+        guard try timeline() == paused else { throw Failure("Theater shortcuts changed the take during export") }
+        try key("r", "KeyR", 82)
+        _ = try timeline { $0 == launch }
+        print("Orbit Theater checked J/L, gamepad Play, Space, Escape from Export and R to rewind.")
+    }
+
     private func branch() throws {
         try pause()
         try tap("Theater")
@@ -434,6 +917,7 @@ struct BrowserFlight {
         guard end[0] == end[1], end[0] > 0 else { throw Failure("Theater did not open at the live frame") }
         try tap("Last jump")
         let launch = try timeline { $0[0] < end[0] }
+        try theaterControls(at: launch)
         try tap("Play")
         try wait("Pause")
         _ = try timeline { $0[0] >= launch[0] + 0.4 }
@@ -509,6 +993,13 @@ struct BrowserFlight {
         }
     }
 
+    private func checkLocalAction(_ label: String) throws {
+        let hud = try text()
+        guard hud.contains(label), !hud.contains("Switch") else {
+            throw Failure("A local \(label) action must replace the gravity tool and its Switch button")
+        }
+    }
+
     private func text() throws -> [String] {
         let value = try page.evaluate("document.body?.innerText || ''") as? String ?? ""
         return value.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -572,10 +1063,10 @@ struct BrowserFlight {
         try touch("touchEnd")
     }
 
-    private func pause() throws {
+    private func pause(_ expected: String = "Flight paused") throws {
         // Center of the icon-only pause button at this portrait size.
         try tap(at: [347, 79])
-        try wait("Flight paused")
+        try wait(expected)
     }
 
     private func picture() throws -> String {

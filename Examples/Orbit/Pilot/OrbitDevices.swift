@@ -20,19 +20,39 @@ import AppKit
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { controls?.releaseAll() }
-        if !embedded { window?.makeFirstResponder(self) }
+        guard let window else {
+            controls?.loseFocus()
+            return
+        }
+        if embedded {
+            guard let devices = controls?.devices, devices.initialFocusRequested else { return }
+            // Consume even if another control already has focus. Reattaching
+            // the viewport or opening the inspector must never reclaim it.
+            devices.initialFocusRequested = false
+            let responder = window.firstResponder
+            guard window.attachedSheet == nil,
+                  responder == nil || responder === window || responder === window.contentView else { return }
+        }
+        window.makeFirstResponder(self)
     }
 
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
-        controls?.releaseAll()
+        controls?.loseFocus()
         return true
+    }
+
+    private func keyCode(_ event: NSEvent) -> String? {
+        if controls?.inTheater == true {
+            if event.keyCode == 37 { return "KeyL" }
+            if event.keyCode == 38 { return "KeyJ" }
+        }
+        return OrbitDevices.keyCodes[event.keyCode]
     }
 
     override func keyDown(with event: NSEvent) {
         guard focused, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-              let code = OrbitDevices.keyCodes[event.keyCode] else {
+              let code = keyCode(event) else {
             super.keyDown(with: event)
             return
         }
@@ -40,7 +60,7 @@ import AppKit
     }
 
     override func keyUp(with event: NSEvent) {
-        guard focused, let code = OrbitDevices.keyCodes[event.keyCode] else {
+        guard focused, let code = keyCode(event) else {
             super.keyUp(with: event)
             return
         }
@@ -89,7 +109,7 @@ import GameController
             forName: NSWindow.didResignKeyNotification, object: nil, queue: .main
         ) { [weak self, weak controls] _ in
             MainActor.assumeIsolated {
-                if self?.focused != true { controls?.releaseAll() }
+                if self?.focused != true { controls?.loseFocus() }
             }
         }
         #endif
@@ -111,7 +131,7 @@ import GameController
         // A system panel can suspend input without the viewport resigning
         // first responder. Its key-up events belong to the panel.
         let accepting = focused
-        if wasFocused && !accepting { controls.releaseAll() }
+        if wasFocused && !accepting { controls.loseFocus() }
         wasFocused = accepting
         guard accepting else { return }
         #endif
@@ -144,6 +164,7 @@ import GameController
 
     #if os(macOS)
     weak var region: OrbitInputView?
+    var initialFocusRequested = false
     var focused: Bool { region?.focused == true }
     private var wasFocused = false
     private var monitor: Any?

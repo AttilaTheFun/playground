@@ -222,12 +222,26 @@ struct Article: View {
             paragraph(
                 "A compiler error leaves your last working code running. Open Swift and choose Undo to go back."
             )
-            heading("Share or download your remix")
+            heading("Share your remix")
             paragraph(
-                "After applying your edit, choose Copy link. Anyone with the link can read all of Gravity.swift and your inspector changes. They can review the code and choose Play remix or Original. Each starts a fresh flight."
+                "After applying your edit, choose Swift → Copy link. Anyone with the link can read all of Gravity.swift and your inspector changes. They can review the code and choose Play remix or Original."
+            )
+            heading("Edit a copy in Shaker")
+            paragraph(
+                "On a site that bundles Orbit and Shaker, choose Swift → Open in Shaker, then Create Copy in the new tab. Or download Swift ZIP from Orbit and choose + → Open Orbit ZIP… in Shaker. Each route opens a separate browser copy at Gravity.swift."
             )
             paragraph(
-                "Choose Swift ZIP to download the game with your applied changes. Unzip it and open Examples/Package.swift in Shaker or Xcode. SwiftPM needs an internet connection to fetch Shaker the first time."
+                "Choose Run Product beside Orbit. Shaker rechecks the saved Swift files before opening the bundled game with your Gravity.swift and inspector settings. Review the edits and choose Play remix when prompted. For changes to other game files, unzip the Swift ZIP and build Examples/Package.swift with SwiftPM."
+            )
+            heading("Share a flight")
+            paragraph(
+                "On the web, pause and open Theater. Move the playhead to a jump, then choose Export → Copy replay link. The link includes the whole flight and opens at the playhead. Copy at the end to start at the beginning."
+            )
+            paragraph(
+                "For a file, choose Export → Replay file. Choose Open replay on the title screen and select the .orbit file. Replays contain only flight inputs. Watching a shared flight or choosing Play here leaves Continue untouched. Export your new take to keep it."
+            )
+            paragraph(
+                "Orbit can reopen flights up to five minutes long. Files can be up to 1,000,000 bytes. If the URL fragment exceeds 16,384 characters, use Replay file."
             )
             source("Examples/Orbit/Abilities/Gravity.swift")
         case "meridian":

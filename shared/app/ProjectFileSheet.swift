@@ -10,7 +10,7 @@ import ReadingRoom
 private struct InstalledExample: Sendable {
     // Use the immutable catalogs shipped with this app. The copies in the
     // project directory are user files and may have been edited or replaced.
-    private static let orbit = Result { try OrbitExample.bundledFiles(WebProjectStore.orbitCatalog()) }
+    static let orbit = Result { try OrbitExample.bundledFiles(WebProjectStore.orbitCatalog()) }
 
     let edits: ProjectProgram.ExampleEdits?
     let opening: OrbitOpeningSettings?
@@ -94,7 +94,9 @@ struct ProjectFileSheet: View {
     @State private var diskChoice: ProjectFile?
     @State private var rescanManifest = false
     #if canImport(Orbit) && (os(macOS) || os(iOS))
-    @State private var orbitSession = OrbitSession()
+    // Exploring an inline preview must not replace the running game's
+    // Continue checkpoint. Run creates a separate, persistent session.
+    @State private var orbitSession = OrbitSession(savesProgress: false)
     @State private var webRun: URL?
     @State private var orbitFolder: String?
     @State private var exampleNotice: (editor: UUID, product: String, message: String)?
@@ -154,8 +156,58 @@ struct ProjectFileSheet: View {
     #endif
     #if canImport(ShakerSourceLinks)
     @State private var showingLink = false
+    @State private var orbitLinkEditor: UUID?
+
+    @ViewBuilder private var fileLink: some View {
+        if let file = project, file.isPlayerSource {
+            SourceLinkSheet(projectName: package?.summary?.name ?? file.file.deletingPathExtension().lastPathComponent,
+                            fileName: package == nil ? file.file.lastPathComponent : selectedPath) {
+                file.savedPlayerSource(matching: text)
+            }
+        }
+    }
     #endif
     @State private var runID = UUID().uuidString
+
+    #if canImport(ShakerSourceLinks) && canImport(Orbit) && (os(iOS) || os(macOS))
+    @ViewBuilder private var shareAction: some View {
+        if project?.isPlayerSource == true {
+            let source = Button {
+                if flushEdits() { orbitLinkEditor = nil; showingLink = true }
+            } label: { Label("Share Swift Source", systemImage: "square.and.arrow.up") }
+            if product == "Orbit", package?.paths.contains("Orbit/Abilities/Gravity.swift") == true {
+                Menu {
+                    Button {
+                        if flushEdits() { orbitLinkEditor = editID; showingLink = true }
+                    } label: { Label("Share Orbit Remix", systemImage: "globe.americas") }
+                    .accessibilityIdentifier("share-orbit-remix")
+                    source
+                } label: { Label("Share Orbit or Swift Source", systemImage: "square.and.arrow.up") }
+                .help("Share Orbit or Swift source").disabled(compiling || indexing)
+            } else {
+                source.help("Share Swift source").disabled(compiling)
+            }
+        }
+    }
+
+    private func readOrbitLink() async throws -> OrbitDocument.Review {
+        guard let folder = package, let file = project else { throw ProjectProgram.Issue.changed }
+        let revision = draft.revision
+        let source = text
+        @MainActor func current() -> Bool {
+            orbitLinkEditor == editID && product == "Orbit" && revision == draft.revision &&
+                package?.directory.identity == folder.directory.identity && project?.file == file.file &&
+                !indexing && !conflict && saves.pending == nil && unsavedCount == 0
+        }
+        guard current() else { throw ProjectProgram.Issue.changed }
+        let review = try await Task.detached(priority: .userInitiated) {
+            let saved = try ProjectExport.savedSwiftSources(in: folder, editor: file, text: source)
+            return try OrbitDocument.Review(catalog: InstalledExample.orbit.get(), sources: saved)
+        }.value
+        guard current() else { throw ProjectProgram.Issue.changed }
+        return review
+    }
+    #endif
 
     private func fileLabel(_ file: ProjectFile) -> String {
         if package != nil { return selectedPath }
@@ -269,7 +321,7 @@ struct ProjectFileSheet: View {
             ProjectRunWindow.shared.stop()
         }
         liveRunID = nil
-        if live != nil { orbitSession = OrbitSession(opening: orbitSession.opening) }
+        if live != nil { orbitSession = OrbitSession(opening: orbitSession.opening, savesProgress: false) }
         #endif
         live = nil
         manualRevision = nil
@@ -489,13 +541,8 @@ struct ProjectFileSheet: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if DesktopAgentAccess.shared.enabled { ActiveMCPButton() }
-            #if canImport(ShakerSourceLinks)
-            if let file = project, file.isPlayerSource {
-                Button {
-                    if flushEdits() { showingLink = true }
-                } label: { Label("Share Swift Source", systemImage: "square.and.arrow.up") }
-                .help("Share Swift source").disabled(compiling)
-            }
+            #if canImport(ShakerSourceLinks) && canImport(Orbit)
+            shareAction
             #endif
             Button {
                 previewVisible.toggle()
@@ -810,11 +857,7 @@ struct ProjectFileSheet: View {
                     }
                     .accessibilityIdentifier("toggle-preview")
                     #if canImport(ShakerSourceLinks)
-                    if let file = project, file.isPlayerSource {
-                        Button { if flushEdits() { showingLink = true } } label: {
-                            Label("Share Swift Source", systemImage: "square.and.arrow.up")
-                        }.disabled(compiling)
-                    }
+                    shareAction
                     #endif
                 }
             }
@@ -922,12 +965,15 @@ struct ProjectFileSheet: View {
         #endif
         #if canImport(ShakerSourceLinks)
         .sheet(isPresented: $showingLink) {
-            if let file = project, file.isPlayerSource {
-                SourceLinkSheet(projectName: package?.summary?.name ?? file.file.deletingPathExtension().lastPathComponent,
-                                fileName: package == nil ? file.file.lastPathComponent : selectedPath) {
-                    file.savedPlayerSource(matching: text)
-                }
+            #if canImport(Orbit) && (os(macOS) || os(iOS))
+            if orbitLinkEditor != nil {
+                SourceLinkSheet(readOrbit: readOrbitLink)
+            } else {
+                fileLink
             }
+            #else
+            fileLink
+            #endif
         }
         #endif
         #if os(iOS) && canImport(Orbit)
@@ -1521,7 +1567,7 @@ struct ProjectFileSheet: View {
 
     private func prepareOrbit(in folder: SwiftPackageFolder, opening: OrbitOpeningSettings?) {
         if orbitFolder != folder.directory.identity {
-            orbitSession = OrbitSession(opening: opening)
+            orbitSession = OrbitSession(opening: opening, savesProgress: false)
             orbitFolder = folder.directory.identity
         } else if orbitSession.opening != opening {
             orbitSession.opening = opening
@@ -1642,13 +1688,16 @@ struct ProjectFileSheet: View {
                 exampleNotice = edits.map { (request, selected, $0.notice) }
                 switch wasm == nil ? program.example : nil {
                 case .orbit:
-                    let session = OrbitSession(opening: installed.opening)
+                    guard let folder else { throw ProjectProgram.Issue.changed }
+                    let session = OrbitSession(opening: installed.opening, directory: folder.directory.identity,
+                                               builtIn: store.orbitIdentity)
                     let content: AnyView
                     #if os(macOS) && canImport(ShakerMCP)
                     if let entry = liveProduct, let worker = LiveEditorAgent.worker,
-                       let bytes = program.sources[entry.source], let folder {
+                       let bytes = program.sources[entry.source] {
                         let evaluator = live ?? LiveFunctionEditor(executable: worker, spec: entry.function)
-                        let input = selectedPath == entry.source ? draft : SourceDraft(String(decoding: bytes, as: UTF8.self))
+                        let sourceURL = folder.root.appendingPathComponent(entry.source)
+                        let input = selectedPath == entry.source ? draft : evaluator.stagedDraft(bytes, at: sourceURL)
                         guard input.text.utf8.elementsEqual(bytes) else { throw ProjectProgram.Issue.changed }
                         let result = await evaluator.update(input) {
                             request == editID && selected == product && revision == draft.revision
@@ -1661,7 +1710,6 @@ struct ProjectFileSheet: View {
                             diagnostics = "\(entry.fileName)\n\n\(message)"
                             return
                         }
-                        let sourceURL = folder.root.appendingPathComponent(entry.source)
                         agent.approve(sourceURL)
                         live = evaluator
                         content = AnyView(OrbitScreen(session: session) { speed, gravity, energy, airborne in

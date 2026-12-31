@@ -21,6 +21,33 @@ extension ProjectExport {
         return data
     }
 
+    /// A remix must account for every indexed Swift file, even those
+    /// outside the executable or added since opening the package.
+    public static func savedSwiftSources(in package: SwiftPackageFolder, editor: ProjectFile,
+                                         text: String) throws -> [String: Data] {
+        guard package.unsavedCount == 0, !editor.hasUnsavedChanges,
+              editor.packageDirectory?.identity == package.directory.identity,
+              editor.savedPlayerSource(matching: text) != nil else { throw ProjectProgram.Issue.changed }
+        let scan = try package.refreshed(includingResources: false)
+        guard scan.paths.count <= 256 else { throw ProjectProgram.Issue.tooLarge }
+        var sources = [String: Data]()
+        var remaining = 4 * 1_024 * 1_024
+        var found = false
+        for path in scan.paths {
+            let bytes: Data
+            do { bytes = try read(path, in: scan.directory, limit: remaining) }
+            catch ProjectExportError.tooLarge { throw ProjectProgram.Issue.tooLarge }
+            if editor.file == scan.root.appendingPathComponent(path) {
+                guard editor.original == bytes else { throw ProjectProgram.Issue.changed }
+                found = true
+            }
+            sources[path] = bytes
+            remaining -= bytes.count
+        }
+        guard found else { throw ProjectProgram.Issue.changed }
+        return sources
+    }
+
     /// A single-file selection never authorizes reading sibling files.
     public static func sourceZIP(_ project: ProjectFile) throws -> Data {
         guard !project.hasUnsavedChanges else { throw ProjectExportError.changed }

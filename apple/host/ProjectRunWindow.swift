@@ -190,6 +190,7 @@ private struct RunInspector: View {
 
     func present(_ next: ProjectInstance) {
         stop()
+        next.orbit?.requestInitialFocus()
         let delegate = CloseDelegate()
         let id = next.id
         let scene = RunningProject(instance: next) { [weak self] in

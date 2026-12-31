@@ -6,10 +6,8 @@ import AppKit
 #endif
 
 extension Theater {
-    var range: ClosedRange<Int> {
-        let first = playhead == duration ? 0 : playhead
-        let end = min(duration, first + 60 * Flight.tickRate)
-        return first...end
+    private var range: ClosedRange<Int> {
+        TheaterClock.clip(playhead: playhead, duration: duration)
     }
 
     var rangeLabel: String {
@@ -23,6 +21,7 @@ extension Theater {
         if delivery == .recording || delivery == .saving || delivery == .ready {
             _ = platformView?.finishVideo(keep: false)
         }
+        restoreMovieSelection()
         #elseif os(macOS) || os(iOS)
         writeTask?.cancel()
         writeTask = nil
@@ -67,7 +66,7 @@ extension Theater {
     }
 
     func saveTake(_ world: Expedition) {
-        do { try save(FlightArchive(world.recording).data(), named: "Flight.orbit") }
+        do { try save(FlightArchive(world.recording).data(preferring: FlightLink.fileLimit), named: "Flight.orbit") }
         catch { message = "Couldn’t encode the replay." }
     }
 
@@ -89,14 +88,17 @@ extension Theater {
     func beginExport(_ world: Expedition, sound: Bool) {
         guard duration > 0 && delivery == .none else { return }
         let clip = range
-        startTick = clip.lowerBound
         playing = false
         #if os(WASI)
         guard platformView?.captureVideo(sound: sound) == true else {
             message = "Video unavailable here. Save the input replay instead."
             return
         }
-        scrub(world, to: startTick)
+        // Web capture borrows the visible world. The chosen frame may
+        // be the very end of the take, even when the movie starts earlier.
+        movieSelection = (world, playhead, speed)
+        scrub(world, to: clip.lowerBound)
+        movie = MovieCapture(clip)
         speed = 1
         delivery = .recording
         message = "Recording the viewport"
@@ -127,17 +129,49 @@ extension Theater {
     }
 
     #if os(WASI)
+    private func restoreMovieSelection() {
+        guard let saved = movieSelection else { return }
+        movieSelection = nil
+        speed = saved.speed
+        scrub(saved.world, to: saved.tick)
+    }
+
+    /// A failed draw cannot reach the end of the clip or submit another frame.
+    func cancelCapture() {
+        guard delivery == .recording || delivery == .saving else { return }
+        playing = false
+        cancelExport()
+    }
+
     func captureEnded(ok: Bool) {
         guard delivery == .saving || delivery == .recording else { return }
+        restoreMovieSelection()
         delivery = ok ? .ready : .none
         playing = false
         message = ok ? "Your movie is ready" : "Recording was interrupted"
     }
 
-    func finishMovie() {
+    func finishMovie(at tick: Int) {
         guard delivery == .recording else { return }
-        playing = false
+        movie.finish(at: tick)
+    }
+
+    // The audio queue can be full when playback freezes. On the first
+    // successful retry, queue the fade before drawing the final frame.
+    func prepareFinalMovieFrame(sound: AudioOutput) -> Bool {
+        guard delivery == .recording, !playing else { return false }
+        if sound.flushFade() { return true }
+        if movie.fadeTimedOut(at: ProcessInfo.processInfo.systemUptime) {
+            _ = platformView?.finishVideo(keep: false)
+            captureEnded(ok: false)
+        }
+        return false
+    }
+
+    func submittedFinalMovieFrame() {
+        guard delivery == .recording, !playing else { return }
         delivery = .saving
+        message = "Finishing movie…"
         if platformView?.finishVideo(keep: true) != true { captureEnded(ok: false) }
     }
 
@@ -146,6 +180,19 @@ extension Theater {
         else { message = "Download unavailable" }
     }
     #elseif os(iOS) || os(macOS)
+    func prepareReplayLink(_ world: Expedition) {
+        guard exporting, delivery == .none else { return }
+        do {
+            item = try FlightLink.shareURL(world.recording, playhead: playhead)
+            let start = FlightLink.firstTick(playhead: playhead, duration: world.recording.duration)
+            message = String(format: "Full replay · Starts at %.1fs\nNo Swift code or profile",
+                             Double(start) / Double(Flight.tickRate))
+            delivery = .ready
+        } catch {
+            message = (error as? FlightLink.Failure)?.errorDescription ?? "Couldn’t create a link. Use Replay file instead."
+        }
+    }
+
     private func destination(_ name: String) throws -> URL? {
         #if os(macOS)
         let panel = NSSavePanel()

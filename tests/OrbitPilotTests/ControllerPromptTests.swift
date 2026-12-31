@@ -16,10 +16,10 @@ private extension Flight {
         var held = false
         for sample in FlightTour.inputs {
             let buttons: UInt32 = sample.jump ? 1 : sample.action ? button : 0
-            controls.gamepad(left: .zero, right: .zero, buttons: buttons)
-            var input = controls.sample(for: flight)
-            input.move = sample.move
+            controls.gamepad(left: [sample.move.x, -sample.move.y], right: .zero, buttons: buttons)
+            let input = controls.sample(for: flight)
             if input.jump {
+                #expect(controls.nextCommand() == .confirm)
                 #expect(flight.prompt(controls.walkControl).contains("bottom button"))
                 jumps += 1
             }
@@ -37,6 +37,63 @@ private extension Flight {
         #expect(jumps == 6 && actions == ["Pull", "Flip", "Ring"])
         #expect(flight.won && flight.failures == 0)
     }
+}
+
+@MainActor @Test func directionalPressesSelectVisibleFlightsWithoutSwitchingToolsOrJumping() {
+    let controls = OrbitControls(menu: true)
+    let right: UInt32 = 1 << 15
+    func pad(_ mask: UInt32) {
+        controls.gamepad(left: .zero, right: .zero, buttons: mask)
+    }
+    let fresh = FlightMenu.title(saved: false, unlocked: false, compact: false, list: false)
+    let saved = FlightMenu.title(saved: true, unlocked: true, compact: false, list: false)
+    let list = FlightMenu.title(saved: true, unlocked: true, compact: false, list: true)
+    #expect(fresh.items == [.begin, .watch])
+    #expect(saved.items == [.resumeSave, .flights])
+    #expect(list.items == [.resumeSave, .begin, .watch, .trials, .watchTrials, .back])
+    #expect(FlightMenu.title(saved: false, unlocked: false, compact: true, list: false).items == [.begin, .flights])
+    #expect(FlightMenu.title(saved: false, unlocked: false, compact: true, list: true).items == [.begin, .watch, .back])
+    #expect(saved.select(nil) == .resumeSave)
+    #expect(saved.select(nil, step: 1) == .flights)
+    #expect(list.select(.resumeSave, step: -1) == .back)
+
+    for (button, step) in [(12, -1), (13, 1), (14, -1), (15, 1)] {
+        pad(0)
+        for _ in 0..<4 { pad(1 << button) }
+        #expect(controls.nextCommand() == .navigate(step))
+        #expect(controls.nextCommand() == nil)
+        #expect(controls.sample() == FlightInput())
+    }
+    pad(right | 1)
+    #expect(controls.nextCommand() == .confirm)
+    controls.changeStage(theater: false)
+    pad(right | 1)
+    #expect(controls.nextCommand() == nil)
+    #expect(controls.sample() == FlightInput())
+    pad(0)
+    pad(right | 1)
+    #expect(controls.sample() == FlightInput(jump: true, tool: .repel))
+}
+
+@Test func pauseAndDawnOfferOnlyAvailableChoicesAndRetainTheirPrimaryAction() {
+    let pause = FlightMenu.pause(complete: false, listen: true, issue: .storage, theater: true)
+    #expect(pause.items == [.listen, .retrySave, .resume, .checkpoint, .theater, .mute, .title])
+    #expect(pause.select(nil) == .resume)
+    #expect(pause.select(nil, step: -1) == .retrySave)
+    let conflict = FlightMenu.pause(complete: false, listen: true, issue: .conflict, theater: true)
+    #expect(conflict.items == [.listen, .openNewerSave, .resume, .checkpoint, .theater, .mute, .title])
+    #expect(conflict.select(.retrySave) == .resume)
+    #expect(conflict.select(nil, step: -1) == .openNewerSave)
+    let saved = FlightMenu.pause(complete: false, listen: true, issue: nil, theater: true)
+    #expect(saved.select(.retrySave) == .resume)
+    #expect(saved.select(nil, step: -1) == .listen)
+    let opening = FlightMenu.pause(complete: false, listen: false, issue: nil, theater: false)
+    #expect(opening.items == [.resume, .checkpoint, .mute, .title])
+    let dawn = FlightMenu.pause(complete: true, listen: true, issue: nil, theater: true)
+    #expect(dawn.items == [.countermelody, .encore, .explore, .theater, .mute, .title])
+    #expect(dawn.select(nil) == .countermelody)
+    #expect(dawn.select(nil, step: -1) == .title)
+    #expect(dawn.select(.title, step: 1) == .countermelody)
 }
 
 @MainActor @Test func controllerNamesFollowTheActiveButtonAcrossACombinedHold() {

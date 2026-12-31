@@ -2,6 +2,26 @@ import Testing
 
 private enum DeviceFailure: Error { case unavailable }
 
+@Test func aFullMovieQueueRetriesThePartialBufferAndFadeExactlyOnce() {
+    var startup = AudioStartup()
+    _ = startup.begin(at: 0) {}
+    var score = OrbitScore()
+    score.follow(Flight())
+    var pcm = [Int16]()
+    score.render(frames: 3 * OrbitScore.framesPerTick, into: &pcm)
+    let partial = pcm
+    startup.prepareFade(score: &score, pcm: &pcm)
+    #expect(pcm.starts(with: partial))
+    #expect(pcm.count == partial.count + 2 * AudioStartup.framesPerBuffer)
+    #expect(pcm.suffix(200).allSatisfy { $0 == 0 })
+    let queued = pcm
+    startup.prepareFade(score: &score, pcm: &pcm)
+    #expect(pcm == queued)
+    pcm.removeAll()
+    startup.prepareFade(score: &score, pcm: &pcm)
+    #expect(pcm.isEmpty)
+}
+
 @Test func webAudioStaysQueuedAcrossSlowFlightFrames() {
     // Recorded (zero-based accepted buffer, elapsed 128-frame device quanta)
     // at 44.1 kHz. A 76 ms render left three buffers at quantum 1320. Counting
@@ -83,4 +103,27 @@ private enum DeviceFailure: Error { case unavailable }
     _ = startup.stop()
     let retried = startup.begin(at: 301) {}
     #expect(retried)
+}
+
+@Test func anEngineThatStopsAfterStartingUsesTheSameBoundedBackoff() {
+    var startup = AudioStartup()
+    var starts = 0
+    for time in [0.0, 0.25, 0.75, 1.75] {
+        let ready = startup.begin(at: time) { starts += 1 }
+        #expect(ready && startup.live)
+        startup.lostDevice(at: time)
+        #expect(!startup.live)
+        // Late notices and catch-up ticks cannot restart a failed device.
+        startup.lostDevice(at: time + 0.01)
+        let early = startup.begin(at: time + 0.24) { starts += 1 }
+        #expect(!early)
+    }
+    let exhausted = startup.begin(at: 300) { starts += 1 }
+    #expect(!exhausted && starts == 4)
+    // An explicit suspension ends that session. Only a fresh tick can
+    // start another, even if the hardware is already available.
+    let stopped = startup.stop()
+    #expect(stopped && !startup.live)
+    let resumed = startup.begin(at: 301) { starts += 1 }
+    #expect(resumed && starts == 5)
 }

@@ -9,6 +9,13 @@ struct FlightLog {
     private(set) var earned: Set<PlanetID> = []
     private(set) var last: Data?
     private(set) var location = ""
+    enum SaveIssue { case storage, conflict, tooLarge }
+    private var pending: (take: Data?, location: String)?
+    private var tooLarge = false
+    var saveIssue: SaveIssue? {
+        if pending != nil { return .storage }
+        return tooLarge ? .tooLarge : nil
+    }
     private var stamp: Stamp?
     private struct Stamp: Equatable {
         var beacon: PlanetID
@@ -83,11 +90,15 @@ struct FlightLog {
         begin(world.state)
     }
 
-    mutating func begin(_ state: Flight) { stamp = Stamp(state) }
+    mutating func begin(_ state: Flight) {
+        stamp = Stamp(state)
+        pending = nil
+        tooLarge = false
+    }
 
     /// Called only for live play. A tour or a detached replay should never
     /// replace the user's route, even when it passes a later beacon.
-    mutating func capture(_ world: Expedition, watching: Bool) -> Bool {
+    mutating func capture(_ world: Expedition, watching: Bool, save: (FlightLog) -> Bool = { _ in true }) -> Bool {
         let state = world.state
         let current = Stamp(state)
         guard stamp != current else { return false }
@@ -97,12 +108,30 @@ struct FlightLog {
         if live { earned.formUnion(current.secrets) }
         let changed = current.dawn && !unlocked || before != earned
         if current.dawn { unlocked = true }
-        guard live, world.tick <= Flight.tickRate * 3600, world.recording.controls.count < 12_000,
-              let value = try? FlightArchive(world.recording).data(),
-              value.count <= Self.limit else { return changed }
-        last = value
-        location = String(describing: current.beacon).capitalized
+        guard live || changed else { return false }
+        if live, let value = try? FlightArchive(world.recording).data(preferring: Self.limit),
+           value.count <= Self.limit {
+            tooLarge = false
+            pending = (value, String(describing: current.beacon).capitalized)
+        } else {
+            // A tour can unlock trials, and a long flight can earn notes.
+            // Save those changes alongside the last confirmed checkpoint.
+            tooLarge = live
+            pending = changed ? (last, location) : nil
+        }
+        retry(save: save)
         return true
+    }
+
+    /// Retry the failed checkpoint exactly, even if the pilot has moved on.
+    /// Continue must always match the last successful write.
+    mutating func retry(save: (FlightLog) -> Bool) {
+        guard let pending else { return }
+        var next = self
+        next.last = pending.take
+        next.location = pending.location
+        next.pending = nil
+        if save(next) { self = next }
     }
 
     mutating func resume(_ world: Expedition) throws {
@@ -111,6 +140,6 @@ struct FlightLog {
         guard take.duration > 0 else { throw RecordingError.incompatible }
         try world.load(take)
         world.seek(to: take.duration)
-        stamp = Stamp(world.state)
+        begin(world.state)
     }
 }

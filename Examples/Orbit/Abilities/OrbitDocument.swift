@@ -85,6 +85,7 @@ struct FlightTuning: Codable, Equatable, Sendable {
 /// It carries no progress, local files, assets or compiled code.
 struct FlightRemix: Codable, Equatable {
     static let key = "#orbit1."
+    private static let compactKey = "#orbit2."
     static let path = "Orbit/Abilities/Gravity.swift"
     static let symbol = "gravityV1"
     static let maxSize = 8192
@@ -96,19 +97,44 @@ struct FlightRemix: Codable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard valid, let data = try? encoder.encode(self) else { return nil }
-        let value = Self.key + data.base64EncodedString()
+        // Keep existing readers and links working whenever the JSON fits.
+        // Only escaped text can overflow. Version 2 stores the original UTF-8
+        // followed by a NUL (forbidden in source) and the tuning array as JSON.
+        if let link = Self.link(Self.key, data) { return link }
+        guard let settings = try? encoder.encode(tuning) else { return nil }
+        var compact = Data(source.utf8)
+        compact.append(0)
+        compact.append(settings)
+        return Self.link(Self.compactKey, compact)
+    }
+
+    private static func link(_ prefix: String, _ data: Data) -> String? {
+        guard prefix.utf8.count + (data.count + 2) / 3 * 4 <= linkLimit else { return nil }
+        return prefix + data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
-        return value.utf8.count <= Self.linkLimit ? value : nil
     }
 
     static func read(_ value: String) -> Self? {
-        guard value.hasPrefix(key), value.utf8.count <= linkLimit else { return nil }
-        let encoded = value.dropFirst(key.count)
+        let prefix = value.hasPrefix(compactKey) ? compactKey : key
+        guard value.utf8.count <= linkLimit, value.hasPrefix(prefix) else { return nil }
+        let encoded = value.dropFirst(prefix.count)
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
-        guard let data = Data(base64Encoded: encoded),
-              let result = try? JSONDecoder().decode(Self.self, from: data), result.valid else { return nil }
+        guard let data = Data(base64Encoded: encoded) else { return nil }
+        if prefix == compactKey {
+            guard let end = data.firstIndex(of: 0), (1...maxSize).contains(end) else { return nil }
+            let bytes = data.prefix(end)
+            let source = String(decoding: bytes, as: UTF8.self)
+            guard source.utf8.elementsEqual(bytes),
+                  let tuning = try? JSONDecoder().decode([FlightTuning].self, from: data.dropFirst(end + 1))
+            else { return nil }
+            let result = Self(source: source, tuning: tuning)
+            // Require a valid remix, canonical metadata and a single spelling
+            // of the payload. A short JSON link must still use version 1.
+            return result.fragment() == value ? result : nil
+        }
+        guard let result = try? JSONDecoder().decode(Self.self, from: data), result.valid else { return nil }
         return result
     }
 
@@ -169,7 +195,7 @@ public struct OrbitOpeningSettings: Equatable, Sendable {
         return Self(changes: changes)
     }
 
-    fileprivate static func source(for tuning: [FlightTuning]) -> String {
+    static func source(for tuning: [FlightTuning]) -> String {
         let entries = tuning.map {
             "        .init(property: .\($0.property.rawValue), value: \($0.value), planet: .\($0.planet)),"
         }.joined(separator: "\n")
@@ -187,7 +213,46 @@ public struct OrbitOpeningSettings: Equatable, Sendable {
 
 /// The web editor sees a complete Swift package. A link can carry one
 /// function and its opening settings. Never silently drop other edits.
-enum OrbitDocument {
+public enum OrbitDocument {
+    public static let publishedAddress = "https://attilathefun.github.io/shaker/orbit/"
+
+    /// A native review owns the saved Swift bytes, including files that
+    /// don't go into the link. Creating it never executes the project.
+    public struct Review: Sendable {
+        public let gravity: Data
+        public let settings: [String]
+        public var length: Int { OrbitDocument.publishedAddress.utf8.count + fragment.utf8.count }
+        private let fragment: String
+        private let saved: [String: Data]
+
+        public init(catalog: [String: String], sources: [String: Data]) throws {
+            var files = [String: String]()
+            for (path, bytes) in sources {
+                let text = String(decoding: bytes, as: UTF8.self)
+                guard text.utf8.elementsEqual(bytes) else { throw Issue("Check the UTF-8 in \(path).") }
+                files[path] = text
+            }
+
+            let remix = try OrbitDocument.remix(catalog: catalog, sources: files)
+            guard let encoded = remix.fragment() else { throw Issue("Shorten Gravity.swift and try again.") }
+            fragment = encoded
+            saved = sources
+            gravity = Data(remix.source.utf8)
+            settings = remix.tuning.map { change in
+                let scope = change.property.perPlanet ? String(describing: change.planet).capitalized : "Traveler"
+                return "\(scope) · \(change.property.rawValue) · \(change.value)"
+            }
+        }
+
+        public func link(ifCurrent latest: Self) throws -> URL {
+            guard saved == latest.saved, fragment == latest.fragment else {
+                throw Issue("The saved project changed. Review it again to create a link.")
+            }
+            guard let url = URL(string: OrbitDocument.publishedAddress + fragment) else { throw Issue("Couldn’t create the Orbit link.") }
+            return url
+        }
+    }
+
     private struct Issue: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }

@@ -149,10 +149,18 @@ final class WebProjectStore {
 
     #if os(macOS) || os(iOS)
     private var orbitExample: OrbitExample = .missing
+    private(set) var orbitIdentity: String?
     private(set) var previousOrbit: URL?
     private(set) var orbitError: String?
     var orbit: URL? { orbitExample.url }
     var orbitRemoved: Bool { orbitExample == .removed }
+
+    // Remember the installed directory when we identify it. A later folder
+    // at the same path must not inherit its Continue slot.
+    private func setOrbit(_ example: OrbitExample) {
+        orbitExample = example
+        orbitIdentity = example.url.flatMap { try? PackageDirectory(opening: $0)?.identity }
+    }
 
     nonisolated static func orbitCatalog() throws -> Data {
         guard let catalog = Bundle.main.url(forResource: "OrbitProject", withExtension: "json")
@@ -162,7 +170,7 @@ final class WebProjectStore {
 
     func removeOrbit() {
         do {
-            orbitExample = try OrbitExample.setRemoved(true, in: ShakerFiles.root)
+            setOrbit(try OrbitExample.setRemoved(true, in: ShakerFiles.root))
             previousOrbit = nil
             orbitError = nil
         } catch { orbitError = error.localizedDescription }
@@ -170,7 +178,7 @@ final class WebProjectStore {
 
     func restoreOrbit() {
         do {
-            orbitExample = try OrbitExample.restore(in: ShakerFiles.root, catalog: Self.orbitCatalog)
+            setOrbit(try OrbitExample.restore(in: ShakerFiles.root, catalog: Self.orbitCatalog))
             previousOrbit = try OrbitExample.previous(in: ShakerFiles.root)
             orbitError = nil
         } catch { orbitError = error.localizedDescription }
@@ -212,7 +220,7 @@ final class WebProjectStore {
         }
         #if os(macOS) || os(iOS)
         do {
-            orbitExample = try OrbitExample.install(in: ShakerFiles.root, catalog: Self.orbitCatalog)
+            setOrbit(try OrbitExample.install(in: ShakerFiles.root, catalog: Self.orbitCatalog))
             previousOrbit = try OrbitExample.previous(in: ShakerFiles.root)
         } catch { orbitError = error.localizedDescription }
         #endif
@@ -328,13 +336,29 @@ final class WebProjectStore {
     }
 
     func register(_ folder: BrowserFolder, named name: String) throws {
-        let project = WebProject(id: folder.id, name: uniqueName(for: name), folder: folder)
+        let previous = folder.isOrbitStarter ? projects.lastIndex { $0.folder?.isOrbitStarter == true } : nil
+        let title = previous.map { projects[$0].name } ?? uniqueName(for: name)
+        let project = WebProject(id: folder.id, name: title, folder: folder)
         do {
             try folder.register(named: project.name)
         } catch {
-            ShakerFiles.delete(folder.id)
-            folder.removeSources()
+            // The starter can already contain another tab’s edits. Its
+            // durable index lets Open Orbit retry a missing receipt.
+            if !folder.isOrbitStarter {
+                ShakerFiles.delete(folder.id)
+                folder.removeSources()
+            }
             throw BrowserSelection.Failure.storage
+        }
+        // A different tab removed this starter. Retire only the stale
+        // sidebar row and keep any unsaved text reachable for Save a Copy.
+        if let previous, let old = projects[previous].folder {
+            if old.text != nil && !old.saved {
+                old.retireOrbitStarter()
+                projects[previous].name = uniqueName(for: "Orbit (Removed)")
+            } else {
+                projects.remove(at: previous)
+            }
         }
         projects.append(project)
         select(folder.id)

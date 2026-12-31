@@ -19,8 +19,23 @@ the first launch. **Orbit** in the sidebar is your editable copy. The
 
 Updates keep your files. To try the latest source without disturbing your
 copy, Control-click **Orbit** on Mac and choose **Save Fresh Copy of Orbit…**.
+Your current project stays open. Select the new folder in the sidebar
+(**Orbit Copy** by default), then choose **Project → Run**.
 On iPhone or iPad, choose **+ → New Project…**, pick the **Orbit** template
-and give the new project a different name.
+and give the new project a different name. Tap **Run** in the new project.
+
+Each folder has its own **Continue** in Shaker on that device. To find a
+checkpoint from before the update, select the original **Orbit** in the Mac
+sidebar or in **Projects** on iPhone or iPad and choose **Run**.
+Inline previews keep progress temporarily.
+
+In a browser, two tabs playing the same copy can reach different bells.
+If another tab saved first, pause and choose **Open newer save** to leave
+your current flight and fly from its checkpoint. **Resume** keeps this
+flight in memory without replacing the other save. You can still export
+it from Theater. Removing a browser project leaves its checkpoint in
+site storage, where it still counts against the limit. If storage is
+full, free some space and choose **Retry save** to save the missed checkpoint.
 
 Choose **Begin flight**. If you see **Continue**, choose **Flights → Begin
 flight** to start on the Meadow. At **Jump to Frost**, click inside the
@@ -64,8 +79,34 @@ function is still active. Fix the error or undo the edit.
 
 Only `gravityV1` updates live. Preview and Run use the built-in game and
 warn when they leave out changes to other Swift files. To run those edits,
-Control-click **Orbit** in the sidebar, choose **Show in Finder** and open
-that folder’s `Package.swift` in Xcode, or run `swift run Orbit` in the folder.
+Control-click the project you edited in the sidebar and choose **Show in
+Finder**. Open its `Package.swift` in Xcode or run `swift run Orbit` in the folder.
+
+## Edit a browser copy
+
+On a site that bundles Orbit and Shaker, choose **Swift → Open in Shaker**
+in Orbit, then **Create Copy** in the new tab. You can also download
+**Swift ZIP** from Orbit and choose **+ → Open Orbit ZIP…** in Shaker.
+Each opens a separate browser copy at `Gravity.swift`. To start fresh
+in Shaker, choose **+ → New Orbit Project**.
+
+To fly beside your code, select the eye (**Preview Gravity.swift**) and
+choose **Start Live Preview**. Begin a flight, then replace `return 0` with
+`return 4.0 * energy * airborne`. Wait for **Live · Air 4.0** and press
+Jump again in midair. The time beside **Live** measures compilation and
+preparation of the new function. It excludes autosave and drawing.
+
+While previewing, saved edits to this function take effect automatically.
+A failed edit leaves the last working function in place. Use Undo in the
+editor to restore the previous text. Opening a file from storage, even
+the same one, ends the preview. The preview leaves **Continue** untouched.
+Use **Edit → Swift → Copy link** or **Swift ZIP** in the game to share
+the working version and its current settings.
+
+**Run Product** rechecks the saved Swift files before opening the bundled
+game with your `Gravity.swift` and inspector settings. Review the edits and
+choose **Play remix** when prompted. For structural changes, unzip the
+download and build `Examples/Package.swift` with SwiftPM.
 
 ## Try the jump again
 
@@ -74,6 +115,33 @@ or drag the timeline, then drag the scene to change the camera. **Back**
 returns to the moment you opened Theater. **Play here** lets you fly from
 the selected moment. After taking a different path, reopen Theater and
 choose **Swap takes** to compare it with the original.
+
+## Share a flight
+
+On the web, choose **Theater → Export → Copy replay link**. The link
+includes the whole flight and opens at the playhead. Copy at the end to
+start at the beginning. To share a file, choose **Export → Replay file**.
+On the title screen, choose **Open replay** and select the `.orbit` file.
+
+Choose **Watch replay** to see the sender's flight, or **Play here** to
+take the controls at the shared moment. Open **Theater → Swap takes** to
+compare your path with the original.
+
+Replays contain only flight inputs. Watching a shared flight or choosing
+**Play here** leaves **Continue** untouched. Export your take to keep it.
+The game can reopen flights up to five minutes long. Files can be up to
+1,000,000 bytes. If the URL fragment exceeds 16,384 characters, use a file.
+
+Short recordings keep their original JSON format. When a replay or a
+checkpoint would be too big, Orbit packs the button changes and exact
+stick values automatically. Open these compact recordings with the same
+version of Orbit or a newer one. **Continue** keeps the most recent
+checkpoint that fits in 900,000 bytes.
+
+If the browser cannot save progress, pause the flight and choose **Retry
+save** after freeing some storage. Orbit keeps the previous checkpoint
+until the write succeeds. Try again before leaving the flight. Inline
+editor previews have their own temporary progress.
 
 ## Save a missed landing as a test
 
@@ -118,9 +186,9 @@ swift run --package-path Examples Orbit --replay Dawn.orbit
 ```
 
 A take stores changes to the controls at 120 ticks per second. A replay
-starts from the same initial world. Shared takes can span up to one hour
-and contain up to 72,000 control changes in 16 MiB. The recorded camera
-is independent of the angle you choose to watch from in Theater.
+starts from the same initial world. Command-line replays can span up to
+one hour and contain up to 72,000 control changes in 16 MiB. Moving the
+camera in Theater leaves the recorded flight unchanged.
 
 The repository’s Examples workspace builds against its parent package.
 Shaker bundles the same game sources with a standalone `Package.swift`

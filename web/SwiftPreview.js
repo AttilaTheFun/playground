@@ -7,7 +7,7 @@ const contract = Uint8Array.of(
     2, 9, 1, 3, 101, 110, 118, 1, 102, 0, 0
 );
 
-export function swiftPreview(download) {
+export function swiftPreview(download, editorPreview = null) {
     const notices = [];
     const tracing = new URL(location.href).searchParams.has("traceEdits");
     const mark = (kind, detail) => {
@@ -47,7 +47,9 @@ export function swiftPreview(download) {
             const worker = compiler;
             const entry = {name, parameters: Array(4).fill("Float"), result:"Float"};
             // The deadline also covers loading the compiler on a cold link.
-            timer = setTimeout(() => worker.close(Error("The compiler took too long. Try again.")), 25000);
+            timer = setTimeout(() => {
+                if (latest === token) worker.close(Error("The compiler took too long. Try again."));
+            }, 25000);
             const {wasm, diagnostic} = await worker.compile(source, {entry, fuel:512, fuelPerCall:true});
             if (latest !== token) return;
             if (!wasm) throw Error(diagnostic || "The edit did not compile.");
@@ -78,7 +80,10 @@ export function swiftPreview(download) {
         markEdit(stage, detail) {
             try { mark(stage, JSON.parse(detail)); return true; } catch { return false; }
         },
-        previewEvent() { return notices.shift() || ""; },
+        // Deliver an edit or invalidation ahead of any pending compiler reply.
+        isEditorPreview() { return !!editorPreview; },
+        reportEditor(token, text) { return editorPreview?.report(token, text) ?? false; },
+        previewEvent() { return editorPreview?.next() || notices.shift() || ""; },
         sourceCatalog() { return catalog || ""; },
         requestSources() {
             if (catalog) send("sources");
@@ -115,7 +120,10 @@ export function swiftPreview(download) {
             try { return functions.get(token)(a, b, c, d); }
             catch { return 1e30; }
         },
-        linkFragment() { return location.hash.length <= 16384 ? location.hash : "#invalid"; },
+        linkFragment() {
+            if (location.hash.length <= 16384) return location.hash;
+            return location.hash.startsWith("#take") ? "#take" : "#invalid";
+        },
         copyFragment(fragment) {
             if (!fragment.startsWith("#") || fragment.length > 16384) return "";
             const url = new URL(location.href);
@@ -129,7 +137,8 @@ export function swiftPreview(download) {
         },
         canOpenShaker,
         openShaker(fragment) {
-            if (!canOpenShaker() || !fragment.startsWith("#orbit1.") || fragment.length > 16384) return false;
+            if (!canOpenShaker() || fragment.length > 16384 ||
+                !/^#orbit[12]\.[A-Za-z0-9_-]+={0,2}$/.test(fragment)) return false;
             try {
                 const url = new URL(editor, location.href);
                 url.hash = fragment;

@@ -10,12 +10,20 @@ public protocol ViewportService {
     func events() -> String
     func readLocal(key: String) -> String
     func writeLocal(key: String, text: String) -> Bool
+    func localConflict() -> Bool
     func saveSession(text: String, name: String) -> Bool
+    func chooseReplay() -> Bool
+    func copyReplay(fragment: String) -> Bool
+    func replayEvent() -> String
+    func discardReplay() -> Bool
     func captureVideo(sound: Bool) -> Bool
     func finishVideo(keep: Bool) -> Bool
     func saveVideo(name: String) -> Bool
     func submit(samples: String, rate: Double, lead: Double, limit: Double) -> Bool
     func previewEvent() -> String
+    func isProjectRun() -> Bool
+    func isEditorPreview() -> Bool
+    func reportEditor(token: String, text: String) -> Bool
     func traceEdits() -> Bool
     func markEdit(stage: String, detail: String) -> Bool
     func sourceCatalog() -> String
@@ -54,7 +62,11 @@ extension OrbitLens {
             case "%": film.captureEnded(ok: value == "ready")
             case ":": break
             default:
-                controls.releaseAll()
+                // SwiftUI resets the canceled drag. Only the secondary
+                // mouse button is handled outside the gesture system.
+                if line == "cancel" { controls.release(.secondary) }
+                else if line == "blur" || line == "unfocus" { controls.loseFocus() }
+                else { controls.releaseAll() }
                 if line == "blur", stage == .exploring { transition(.paused) }
             }
         }

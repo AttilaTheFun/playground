@@ -1,6 +1,9 @@
 #if canImport(SwiftUI) && canImport(Metal)
 import SwiftUI
 import ShakerWorld
+#if os(macOS) || os(iOS)
+import UniformTypeIdentifiers
+#endif
 #if os(macOS)
 import AppKit
 
@@ -48,9 +51,24 @@ struct OrbitApp: App {
         set { lens.opening = newValue }
     }
 
-    public init(opening: OrbitOpeningSettings? = nil) {
+    public init(opening: OrbitOpeningSettings? = nil, savesProgress: Bool = true) {
         lens.opening = opening
+        lens.savesProgress = savesProgress
     }
+
+    /// Shaker passes the identities of the open package and its installed example.
+    public convenience init(opening: OrbitOpeningSettings?, directory: String, builtIn: String?) {
+        self.init(opening: opening)
+        lens.logbook = Logbook(directory: directory, builtIn: builtIn)
+    }
+
+    #if os(macOS)
+    /// Call before presenting a dedicated player window. Inline previews
+    /// leave the source editor in control until the player clicks the game.
+    public func requestInitialFocus() {
+        lens.controls.devices.initialFocusRequested = true
+    }
+    #endif
 }
 
 public struct OrbitScreen: View {
@@ -111,6 +129,13 @@ private struct FlightSurface: View {
         #if os(macOS)
         .background(OrbitInputRegion(controls: lens.controls, embedded: embedded))
         #endif
+        #if os(macOS) || os(iOS)
+        .fileImporter(isPresented: Binding(
+            get: { lens.replay.choosing }, set: { lens.replay.choosing = $0 }
+        ), allowedContentTypes: [.data]) { result in
+            if lens.stage == .title { lens.replay.read(result) }
+        }
+        #endif
         .onAppear {
             // An embedded session on a phone still needs both touch pads.
             #if os(macOS)
@@ -120,6 +145,7 @@ private struct FlightSurface: View {
             lens.controls.activate()
         }
         .onDisappear {
+            lens.replay.discard()
             lens.controls.deactivate()
             lens.sound.stop()
             lens.gravity = gravityV1

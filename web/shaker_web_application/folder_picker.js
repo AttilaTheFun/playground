@@ -107,11 +107,29 @@ function folderSources() {
             }
         });
     }
+    function insert(store, folder, files) {
+        files.forEach((source, slot) => store.add(source, [folder, slot]));
+    }
+    // A string key cannot collide with the [folder, slot] keys. Two tabs
+    // can both fetch the catalog, but only one can install a starter.
+    const starterKey = "orbit-starter";
     return {
         async createSources(folder, text) {
             const files = JSON.parse(text);
-            return transaction("readwrite", store => {
-                files.forEach((source, slot) => store.add(source, [folder, slot]));
+            return transaction("readwrite", store => insert(store, folder, files));
+        },
+        async orbitStarter(index, text) {
+            const candidate = index && JSON.parse(index);
+            const files = index && JSON.parse(text);
+            return transaction(index ? "readwrite" : "readonly", (store, finish) => {
+                const request = store.get(starterKey);
+                request.onsuccess = () => {
+                    if (request.result) return finish(JSON.stringify(request.result));
+                    if (!candidate) return finish("");
+                    insert(store, candidate.id, files);
+                    store.add(candidate, starterKey);
+                    finish(index);
+                };
             });
         },
         async readSources(folder, selection) {
@@ -142,6 +160,10 @@ function folderSources() {
         async removeSources(folder) {
             return transaction("readwrite", store => {
                 store.delete(IDBKeyRange.bound([folder], [folder, []], false, true));
+                const request = store.get(starterKey);
+                request.onsuccess = () => {
+                    if (request.result?.id === folder) store.delete(starterKey);
+                };
             });
         },
         downloadSource(name, text) {

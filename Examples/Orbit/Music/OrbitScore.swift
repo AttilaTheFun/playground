@@ -49,7 +49,9 @@ struct OrbitScore: Audio {
         trials = flight.countermelody?.cleared.count ?? 0
         follow(flight)
         if nextPulse * Self.pulse > Int(localFrame) {
-            let bar = nextPulse / LostChord.pulsesPerBar % LostChord.phrases.count
+            // Prime the current bar. In its last subdivision, nextPulse
+            // already belongs to the following bar, even at the loop seam.
+            let bar = (nextPulse - 1) / LostChord.pulsesPerBar
             if let first = LostChord.phrases[bar].first { sound(first.value) }
         }
     }
@@ -58,7 +60,9 @@ struct OrbitScore: Audio {
         guard playing else { return }
         let offset = flight.objectiveTarget - flight.position
         bearing = dot(offset.normalized(), flight.right)
-        beacon = 0.029 / (1 + 0.054 * offset.length)
+        // Dawn completes the main route, but Listen can still lead the
+        // traveler to the last overtone and back to Meadow’s bell.
+        beacon = flight.won && flight.objective != .overtone ? 0 : 0.029 / (1 + 0.054 * offset.length)
         proximity = flight.secretProximity
         if proximity > 0, let id = flight.ground, let note = flight.secretLocation(id) {
             let fromVisor = note - flight.position - flight.normal * 0.9
@@ -156,6 +160,31 @@ struct OrbitScore: Audio {
         renderPCM16(frames: count, into: &pcm)
     }
 
+    /// Four 120 Hz simulation ticks accompany one 30 fps movie frame.
+    /// Match live playback by observing the state after each input.
+    mutating func movieFrame(_ music: Expedition, through end: Int, sound: Bool, into pcm: inout [Int16]) {
+        pcm.removeAll(keepingCapacity: true)
+        let short = Int(frames) / Self.framesPerTick + end - music.tick <= 5
+        for _ in 0..<4 {
+            guard sound, music.tick < end else {
+                pcm.append(contentsOf: repeatElement(Int16(0), count: Self.framesPerTick * 2))
+                continue
+            }
+            music.seek(to: music.tick + 1)
+            follow(music.state)
+            if !short && end - music.tick < 5 { fadeOut() }
+            render(frames: Self.framesPerTick, into: &pcm)
+            // The normal release would suppress the very first attack of a
+            // short clip. Taper its final tick with equal gain in both ears.
+            if short && music.tick == end {
+                for i in 0..<(Self.framesPerTick * 2) {
+                    let index = pcm.count - 1 - i
+                    pcm[index] = Int16(Int(pcm[index]) * (i / 2) / Self.framesPerTick)
+                }
+            }
+        }
+    }
+
     mutating func sample() -> StereoFrame {
         if localFrame >= Double(nextPulse * Self.pulse) {
             if nextPulse == LostChord.length {
@@ -187,7 +216,7 @@ struct OrbitScore: Audio {
         let phrase = LostChord.phrases[bar]
         for event in phrase where event.time == beat { sound(event.value) }
         // An occasional high reflection gives the next objective a bearing.
-        if !home, bar.isMultiple(of: 2), beat == 4, let anchor = phrase.first {
+        if beacon > 0, bar.isMultiple(of: 2), beat == 4, let anchor = phrase.first {
             bell(anchor.value.key + 24, after: 0, gain: beacon, pan: bearing)
         }
         // Hidden overtones shimmer in pairs. Closing the distance doubles

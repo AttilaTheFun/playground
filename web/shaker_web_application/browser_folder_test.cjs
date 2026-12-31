@@ -10,6 +10,28 @@ const site = path.resolve(process.argv[2]);
 const devWorker = fs.readFileSync(path.resolve(__dirname, "../../tools/shaker/dev_compile_worker.js"), "utf8");
 const sample = "import SwiftUI\n@main struct Sample: App { var body: some Scene { WindowGroup { Text(\"Leaf\") } } }\n";
 
+// Two independent app snapshots can both reach the first Open Orbit.
+async function checkOrbitStarter(page, peer) {
+  const claim = (tab, id) => tab.evaluate(async id => {
+    const { createFolderPicker } = await import("./folder_picker.js");
+    const picker = window.testPicker = createFolderPicker();
+    const index = JSON.stringify({ id, paths: ["Package.swift"] });
+    return JSON.parse(await picker.orbitStarter(index, JSON.stringify([id]))).id;
+  }, id);
+  const [a, b] = await Promise.all([claim(page, "folder-a"), claim(peer, "folder-b")]);
+  assert.equal(a, b);
+  const winner = a === "folder-a" ? page : peer;
+  await winner.evaluate(async id => {
+    const picker = window.testPicker;
+    await picker.createSources("folder-other", '["Other"]');
+    await picker.removeSources("folder-other");
+    if (JSON.parse(await picker.orbitStarter("", "")).id !== id) throw Error("Lost Orbit starter");
+    if (JSON.parse(await picker.readSources(id, "[0]"))[0] !== id) throw Error("Wrong Orbit sources");
+    await picker.removeSources(id);
+  }, a);
+  assert.equal(await peer.evaluate(() => window.testPicker.orbitStarter("", "")), "");
+}
+
 async function exercise(browser, root, dev) {
   const desktop = { width: 1220, height: 800 };
   const context = await browser.newContext({ viewport: desktop, hasTouch: true, serviceWorkers: "block" });
@@ -73,6 +95,7 @@ async function exercise(browser, root, dev) {
       peer.on("pageerror", error => errors.push(error.message));
       await peer.goto(page.url());
       await peer.getByText("Edit source", { exact: true }).first().waitFor();
+      await checkOrbitStarter(page, peer);
       await page.bringToFront();
     }
     await choose();

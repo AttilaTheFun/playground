@@ -342,18 +342,37 @@ public struct ShakerRoot: View {
     #endif
 
     #if os(WASI)
-    private func openOrbitCopy() {
-        let link = orbitLink
-        orbitLink = ""
-        guard !link.isEmpty, !openingOrbit else { return }
+    private var orbitStarter: WebProject? {
+        store.projects.last { $0.folder?.isOrbitStarter == true }
+    }
+
+    private var canReviewOrbit: Bool {
+        hasProjects && !reviewingOrbit && !openingOrbit && creationError == nil
+    }
+
+    private func reviewOrbitLink() {
+        guard canReviewOrbit, let link = BrowserProjectHost.service?.takeOrbitLink(), !link.isEmpty else { return }
+        orbitLink = link
+        reviewingOrbit = true
+    }
+
+    private func openOrbit(link: String? = nil) {
+        guard !openingOrbit else { return }
         openingOrbit = true
         Task { @MainActor in
             defer { openingOrbit = false }
             do {
-                let copy = try await BrowserProjectHost.copyOrbit(link: link)
-                try store.register(copy, named: "Orbit")
+                let copy: BrowserFolder
+                if let link {
+                    copy = try await BrowserProjectHost.copyOrbit(link: link)
+                    try store.register(copy, named: "Orbit")
+                } else {
+                    copy = try await BrowserProjectHost.openOrbit(reusing: orbitStarter?.folder)
+                    if copy.id != orbitStarter?.id { try store.register(copy, named: "Orbit (Example)") }
+                }
                 search = ""
                 selection = copy.id
+                if compact { compactColumn = .detail }
             } catch {
                 creationError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             }
@@ -431,8 +450,15 @@ public struct ShakerRoot: View {
         .overlay {
             if openingOrbit { ProgressView("Opening Orbit…") }
         }
+        .onOpenURL { _ in reviewOrbitLink() }
+        .onChange(of: canReviewOrbit) { ready in
+            if ready { reviewOrbitLink() }
+        }
         .alert("Open Orbit in Shaker?", isPresented: $reviewingOrbit) {
-            Button("Create Copy") { openOrbitCopy() }
+            Button("Create Copy") {
+                openOrbit(link: orbitLink)
+                orbitLink = ""
+            }
             Button("Cancel", role: .cancel) { orbitLink = "" }
         } message: {
             Text("Create a project in this browser with the link’s Gravity.swift and inspector settings. Review the code before you run it.")
@@ -467,10 +493,7 @@ public struct ShakerRoot: View {
             updateProjectCommands(selection)
             openFirstPageIfWide()
             #if os(WASI)
-            if hasProjects, let link = BrowserProjectHost.service?.takeOrbitLink(), !link.isEmpty {
-                orbitLink = link
-                reviewingOrbit = true
-            }
+            reviewOrbitLink()
             #endif
             startLaunchRun()
         }
@@ -690,7 +713,8 @@ public struct ShakerRoot: View {
             #if os(WASI)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
-                    BrowserProjectMenu(create: { showNewProject = true }) { folder, name in
+                    BrowserProjectMenu(create: { showNewProject = true },
+                                       reopenOrbit: orbitStarter == nil ? nil : { openOrbit() }) { folder, name in
                         try store.register(folder, named: name)
                         search = ""
                         selection = folder.id
@@ -779,6 +803,12 @@ public struct ShakerRoot: View {
                     linkedPackages
                     #endif
                     #if os(WASI)
+                    if matchesExamples {
+                        Button { openOrbit() } label: { Label("Open Orbit", systemImage: "globe.americas") }
+                            .accessibilityLabel("Open Orbit")
+                            .accessibilityIdentifier("open-orbit")
+                            .disabled(openingOrbit)
+                    }
                     ForEach(searchedProjects) { project in
                         if let folder = project.folder {
                             BrowserFolderRow(folder: folder, name: project.name, selected: selection == project.id,
@@ -899,6 +929,10 @@ public struct ShakerRoot: View {
         #if os(iOS) && canImport(ShakerProjectLibrary)
         return listedOrbit != nil || listedPreviousOrbit != nil || listedExamples != nil || listedPreviousExamples != nil
             || mobileShelf.projects.contains { matchesMobileProject($0.name) }
+        #elseif os(WASI)
+        let query = search.trimmingCharacters(in: .whitespaces)
+        return orbitStarter == nil && BrowserProjectHost.service?.hasOrbit() == true
+            && (query.isEmpty || "Open Orbit".localizedCaseInsensitiveContains(query))
         #elseif canImport(ShakerWorkspace)
         let query = search.trimmingCharacters(in: .whitespaces)
         return store.examples != nil && (query.isEmpty || "Examples (Previous)".localizedCaseInsensitiveContains(query))

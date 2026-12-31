@@ -1,6 +1,35 @@
 import Foundation
 import Testing
 
+@MainActor @Test func canceledTouchesReleaseOnlyTheirOwnControls() {
+    let c = OrbitControls()
+    c.setMove([0, -1])
+    c.setAction(true)
+    c.gamepad(left: [0, -1], right: .zero, buttons: 1 << 7)
+    #expect(c.sample() == FlightInput(action: true))
+
+    // The pointer cancellation notice can precede SwiftUI's gesture reset.
+    // No new pad event arrives while the stick and trigger are steady.
+    c.release(.secondary)
+    #expect(c.sample() == FlightInput(action: true))
+    c.release(.move)
+    c.release(.gravity)
+    for _ in 0..<4 { #expect(c.sample() == FlightInput(move: [0, 1], action: true)) }
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    #expect(c.sample() == FlightInput())
+
+    c.key("KeyW", down: true)
+    c.key("MouseRight", down: true)
+    c.setAction(true)
+    #expect(c.sample() == FlightInput(move: [0, 1], action: true))
+    c.release(.secondary)
+    #expect(c.sample() == FlightInput(move: [0, 1], action: true))
+    c.release(.gravity)
+    #expect(c.sample() == FlightInput(move: [0, 1]))
+    c.key("KeyW", down: false)
+    #expect(c.sample() == FlightInput())
+}
+
 @MainActor @Test func orbitHoldsControlsPerDeviceAndCatchesShortTaps() {
     let c = OrbitControls()
     c.setJump(true)
@@ -90,6 +119,48 @@ import Testing
         #expect(c.nextCommand() != nil)
         c.releaseAll()
     }
+}
+
+@MainActor @Test func controllerRefocusRequiresANewPressToBranchAndNeutralSticksToMove() {
+    let c = OrbitControls()
+    c.changeStage(theater: true)
+    c.loseFocus()
+    let face: UInt32 = 1 << 2
+    c.gamepad(left: [0, -1], right: [1, 0], buttons: face)
+    #expect(c.nextCommand() == nil)
+    #expect(c.theaterCamera.move == .zero && c.theaterCamera.look == .zero)
+
+    // A fresh seek, a centered stick and a held button are independent.
+    c.gamepad(left: [0, -0.05], right: [0.8, 0], buttons: face | (1 << 15))
+    #expect(c.nextCommand() == .seek(120))
+    c.gamepad(left: [0, -1], right: [0.9, 0], buttons: face)
+    #expect(c.theaterCamera.move == [0, 1] && c.theaterCamera.look == .zero)
+    #expect(c.nextCommand() == nil)
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    c.gamepad(left: .zero, right: [1, 0], buttons: face)
+    #expect(c.theaterCamera.look == [1, 0])
+    #expect(c.nextCommand() == .playHere)
+}
+
+@MainActor @Test func refocusingIntoPauseSuppressesHeldConfirmWithoutBlockingOtherDevices() {
+    let c = OrbitControls()
+    c.loseFocus()
+    c.changeStage(theater: false)
+    c.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(c.nextCommand() == nil)
+    #expect(c.sample() == FlightInput())
+    c.key("Enter", down: true)
+    #expect(c.nextCommand() == .confirm)
+    c.changeStage(theater: false)
+    c.setJump(true)
+    #expect(c.sample().jump)
+    c.setJump(false)
+    c.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(c.sample() == FlightInput())
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    c.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(c.nextCommand() == .confirm)
+    #expect(c.sample().jump)
 }
 
 @MainActor @Test func orbitTapAndSpaceLaunchTheSameFlight() {
@@ -206,6 +277,7 @@ import Testing
     var flight = Flight()
     var actions = [String]()
     var held = false
+    #expect(flight.switchableTool == .attract)
     for sample in FlightTour.inputs {
         controls.key("Space", down: sample.jump)
         controls.key("KeyF", down: sample.action)
@@ -217,11 +289,83 @@ import Testing
             #expect(keys.text.contains(" F "))
             #expect(touch.text.contains(touch.action))
             #expect(keys.action == touch.action)
+            #expect(flight.switchableTool == nil)
             actions.append(keys.action)
         }
         held = input.action
         flight.step(input)
     }
     #expect(actions == ["Pull", "Flip", "Ring"])
+    #expect(flight.switchableTool == flight.tool)
     #expect(flight.won && flight.failures == 0)
+}
+
+@MainActor @Test func theaterTransportUsesOneEdgePerPressOnEitherDevice() {
+    let controls = OrbitControls()
+    controls.changeStage(theater: true)
+    let bindings: [(String, UInt32, OrbitCommand)] = [
+        ("KeyJ", 1 << 14, .seek(-120)), ("KeyL", 1 << 15, .seek(120)),
+        ("KeyR", 1 << 3, .lastJump), ("Space", 1, .playPause), ("KeyF", 1 << 2, .playHere),
+    ]
+    for (key, button, command) in bindings {
+        for _ in 0..<4 { controls.key(key, down: true) }
+        controls.key(key, down: false)
+        #expect(controls.nextCommand() == command)
+        #expect(controls.nextCommand() == nil)
+        for _ in 0..<4 { controls.gamepad(left: .zero, right: .zero, buttons: button) }
+        controls.gamepad(left: .zero, right: .zero, buttons: 0)
+        #expect(controls.nextCommand() == command)
+        #expect(controls.nextCommand() == nil)
+    }
+    #expect(controls.sample() == FlightInput())
+}
+
+@MainActor @Test func theaterKeepsHeldAndCancelledCommandsOutOfTheNextFlight() {
+    let controls = OrbitControls()
+    let face: UInt32 = 1 << 2
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    controls.changeStage(theater: true)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.nextCommand() == nil)
+    controls.gamepad(left: .zero, right: .zero, buttons: 0)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.nextCommand() == .playHere)
+    controls.changeStage(theater: false)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.sample() == FlightInput())
+    controls.gamepad(left: .zero, right: .zero, buttons: 0)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.sample().action)
+
+    controls.changeStage(theater: true)
+    for key in ["KeyR", "KeyL", "Space", "KeyF", "KeyT"] { controls.key(key, down: true) }
+    #expect(controls.nextCommand(exporting: true) == nil)
+    #expect(controls.nextCommand() == nil)
+    controls.key("Escape", down: true)
+    controls.gamepad(left: .zero, right: .zero, buttons: 1 << 3)
+    #expect(controls.nextCommand(exporting: true) == .back)
+    #expect(controls.nextCommand() == nil)
+    controls.key("KeyJ", down: true)
+    controls.releaseAll()
+    #expect(controls.nextCommand() == nil)
+    controls.key("KeyR", down: true)
+    #expect(controls.nextCommand() == .lastJump)
+}
+
+@MainActor @Test func theaterLooksOnBothAxesWithoutChangingFlightPitch() {
+    let controls = OrbitControls()
+    controls.look(by: [0, 80])
+    let pitch = controls.pitch
+    controls.changeStage(theater: true)
+    controls.gamepad(left: [0, -1], right: [0, 1], buttons: 0)
+    #expect(controls.theaterCamera.move == [0, 1])
+    #expect(controls.theaterCamera.look == [0, 1])
+    controls.gamepad(left: .zero, right: [0.01, 0.02], buttons: 0)
+    #expect(controls.theaterCamera.look == .zero)
+    controls.key("ArrowUp", down: true)
+    controls.key("KeyD", down: true)
+    #expect(controls.theaterCamera.look == [0, -1])
+    #expect(controls.theaterCamera.move == [1, 0])
+    controls.changeStage(theater: false)
+    #expect(controls.pitch == pitch && controls.sample() == FlightInput())
 }

@@ -615,8 +615,7 @@ private final class Controls {
         }
     }
 
-    // Explicit --visual alternative for a test runner already approved for
-    // recording and posting events. No display-wide images or global events.
+    // Post only to the app in this disposable home, never globally.
     private func post(_ event: CGEvent) throws {
         guard process.isRunning, CGPreflightPostEventAccess() else { throw Failure("Event posting unavailable") }
         event.postToPid(process.processIdentifier)
@@ -775,6 +774,49 @@ private extension Controls {
             guard let focused = value(app, "AXFocusedWindow"), CFEqual(focused, window) else { return nil }
             return window
         }
+    }
+
+    // No clicks, AXRaise or focus assignment in the new window. Keyboard
+    // commands and gamepad polling share the viewport's first-responder gate.
+    func checkRunFocus() throws {
+        let source = try editor(fixture.original)
+        guard let owner = value(source, "AXWindow"), CFGetTypeID(owner) == AXUIElementGetTypeID()
+        else { throw Failure("Cannot identify the Gravity.swift editor window") }
+        let host = owner as! AXUIElement
+        let orbit = try runSelectedProduct(title: "Orbit", editor: host)
+        let play = try waitFor("Orbit title in the focused Run window") {
+            guard let focused = value(app, "AXFocusedWindow"), CFEqual(focused, orbit) else { return nil }
+            return find(.begin, in: orbit) ?? find(.resume, in: orbit)
+        }
+        if CGPreflightPostEventAccess() {
+            try key(36) // Return
+            _ = try button(.jump, in: orbit)
+            try key(35) // P
+            _ = try button(.resumeFlight, in: orbit)
+            try report.note("Return began Orbit and P paused it without a click in the Run window.")
+        } else {
+            try axPress(play, name: "Start Orbit")
+            _ = try waitFor("active keyboard controls in Orbit") {
+                first(in: orbit) { text in
+                    ["AXValue", "AXTitle", "AXDescription"].contains {
+                        (value(text, $0) as? String)?.hasPrefix("WASD ") == true
+                    }
+                }
+            }
+            try report.note("Orbit showed active keyboard controls. Event posting unavailable.")
+        }
+        try finishProduct(orbit, editor: host, close: true)
+
+        // Closing Run returns the preview to the editor. AXPress invokes
+        // the SwiftUI action without sending a mouse-down to the viewport.
+        try button(.begin, in: host)()
+        _ = try locate("Click to use the keyboard", in: host)
+        try report.note("Inline Orbit left keyboard focus with the editor.")
+        let stop = try waitFor("inline Orbit Stop") {
+            first(in: host) { value($0, "AXIdentifier") as? String == "stop-live-preview" }
+        }
+        try axPress(stop, name: "Stop live preview")
+        _ = try button(.live, in: host)
     }
 
     // Start with no evaluator and no inline preview. Keep the original AX
@@ -1230,6 +1272,7 @@ private func recovery(_ source: String, in fixture: Fixture) throws {
 // A terminated test process and a previously completed save prove neither.
 private func checkQuit(_ ui: Controls, fixture: Fixture, report: Report) throws {
     _ = try ui.button(.live, seconds: 25)
+    try ui.checkRunFocus()
     let gravity = fixture.installed
     let settings = gravity.deletingLastPathComponent().appendingPathComponent("OpeningSettings.swift")
     let opening = try String(contentsOf: settings, encoding: .utf8)

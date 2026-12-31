@@ -44,15 +44,35 @@ struct AudioStartup {
             try start()
             live = true
         } catch {
-            if failures < Self.delays.count { retryAt = now + Self.delays[failures] }
-            failures += 1
+            failed(at: now)
         }
         return live
+    }
+
+    /// The engine can stop without a transport change. Charge that loss
+    /// to the same retry budget as a start that throws.
+    mutating func lostDevice(at now: Double) {
+        guard live else { return }
+        live = false
+        failed(at: now)
+    }
+
+    private mutating func failed(at now: Double) {
+        if failures < Self.delays.count { retryAt = now + Self.delays[failures] }
+        failures += 1
     }
 
     /// Even a failed start can leave the native mixer attached.
     mutating func stop() -> Bool {
         defer { self = AudioStartup() }
         return live || failures > 0
+    }
+
+    /// A catch-up frame can fill the web queue. If the last buffer needs
+    /// another draw to fit, keep the exact tail including any partial tick batch.
+    mutating func prepareFade(score: inout OrbitScore, pcm: inout [Int16]) {
+        guard stop() else { return }
+        score.fadeOut()
+        score.render(frames: Self.framesPerBuffer, into: &pcm)
     }
 }

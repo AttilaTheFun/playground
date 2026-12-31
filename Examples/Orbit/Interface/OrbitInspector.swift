@@ -2,11 +2,31 @@
 import Foundation
 import ShakerWorld
 import SwiftUI
+import UniformTypeIdentifiers
+
+private struct SettingsDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [.swiftSource] }
+    let bytes: Data
+
+    init(_ bytes: Data) { self.bytes = bytes }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        self.bytes = bytes
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: bytes)
+    }
+}
 
 /// A native inspector for an embedded game. The same editor as the in-game
 /// panel coalesces slider drags and records each change in the input stream.
 @MainActor public struct OrbitInspector: View {
     private let session: OrbitSession
+    @State private var document: SettingsDocument?
+    @State private var exporting = false
+    @State private var saveIssue: String?
 
     public init(session: OrbitSession) { self.session = session }
 
@@ -68,9 +88,32 @@ import SwiftUI
                     }.help("Redo Adjustment").disabled(!editor.canRedo)
                 }.labelStyle(.iconOnly).controlSize(.small).disabled(!editable)
                 Text(tuningHelp).font(.caption).foregroundStyle(.secondary)
+                if editable {
+                    Button("Save Initial Settings…", systemImage: "square.and.arrow.down") {
+                        guard editable, !exporting else { return }
+                        do {
+                            document = SettingsDocument(try editor.openingSettings(for: world.state))
+                            exporting = true
+                        } catch { saveIssue = error.localizedDescription }
+                    }
+                    .accessibilityIdentifier("save-orbit-settings")
+                    Text("Use OpeningSettings.swift in a fresh copy’s Orbit/Abilities folder. It sets only the starting values for a new flight.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
+        .fileExporter(isPresented: $exporting, document: document, contentType: .swiftSource,
+                      defaultFilename: "OpeningSettings.swift") { result in
+            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
+                saveIssue = error.localizedDescription
+            }
+        }
+        .alert("Save Initial Settings", isPresented: Binding(
+            get: { saveIssue != nil }, set: { if !$0 { saveIssue = nil } }
+        )) { Button("OK") { saveIssue = nil } } message: {
+            Text(verbatim: saveIssue ?? "")
+        }
         .onAppear {
             lens.hasInspector = true
             editor.visible = false

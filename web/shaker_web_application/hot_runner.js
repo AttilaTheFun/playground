@@ -115,7 +115,7 @@ export function createRunner({ dependencies, projectHost, onStop }) {
   // Orbit carries a complete Isomer runtime and owns its Metal surface,
   // animation clock, audio and compiler worker. Keep them in one document
   // for the life of the Run and let the browser release it all on Stop.
-  function runOrbit(url, folder) {
+  function runOrbit(url, folder, session) {
     if (loading) return false;
     stop();
     const frame = document.createElement("iframe");
@@ -124,18 +124,114 @@ export function createRunner({ dependencies, projectHost, onStop }) {
     frame.referrerPolicy = "no-referrer";
     frame.style.cssText = "display:block;border:0;width:100%;height:100%";
     frame.src = url.href;
+    const preview = session ? orbitPreview(frame, url, session) : null;
+    const viewport = preview ? mountPreview(frame) : null;
     handle = {
-      _resize() {},
+      preview,
+      _resize() { viewport?.place(); },
       tree: () => ({ k: "viewport", view: "Orbit" }),
-      stop: () => frame.remove()
+      stop() { preview?.close(); viewport?.remove(); frame.remove(); }
     };
     lines = ["Orbit uses the built-in flight with this project's Gravity.swift and opening settings.",
              "Use Edit to inspect planets. Changes made in flight stay in the game unless you export a copy."];
-    container.replaceChildren(frame);
+    if (!viewport) container.replaceChildren(frame);
     if (!surface) fallbackTimer = setTimeout(() => {
       fallbackTimer = null;
       if (handle && !surface) showFallback();
     }, 800);
+    return true;
+  }
+
+  // The split view can rebuild the entire detail column on rotation. Even
+  // reattaching the very same iframe reloads its document. Keep it mounted
+  // and use the inline surface only to measure its current place.
+  function mountPreview(frame) {
+    const layer = document.createElement("div");
+    layer.className = "run-host";
+    layer.style.position = "fixed";
+    layer.hidden = true;
+    layer.append(frame);
+    document.body.append(layer);
+    function place() {
+      const { left, top, width, height } = container.getBoundingClientRect();
+      layer.hidden = !width || !height;
+      if (!layer.hidden) Object.assign(layer.style, {
+        left: left + "px", top: top + "px", width: width + "px", height: height + "px"
+      });
+    }
+    const size = new ResizeObserver(place);
+    size.observe(container);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return { place, remove() {
+      size.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      layer.remove();
+    } };
+  }
+
+  // A preview has one reader in the bundled game and one in the editor.
+  // Keep just the latest change in either direction. A stopped or replaced
+  // frame cannot deliver a candidate to the next session.
+  function orbitPreview(frame, url, session) {
+    let edit = "", revision = "", status = "", waiting;
+    function notify(value) {
+      if (waiting) { const send = waiting; waiting = null; send(value); }
+      else status = value;
+    }
+    const current = () => {
+      try { return handle?.preview?.session === session && frame.contentWindow.location.href === url.href; }
+      catch { return false; }
+    };
+    frame.shakerOrbit = {
+      next() {
+        if (!edit || !current()) return "";
+        const value = edit;
+        edit = "";
+        return value;
+      },
+      report(token, text) {
+        if (!token || token !== revision || !current()) return false;
+        notify(token + "\n" + text.slice(0, 512));
+        return true;
+      }
+    };
+    return {
+      session,
+      revise(token, value) {
+        if (!token || value.length > 8192) return false;
+        revision = token;
+        status = "";
+        edit = JSON.stringify({ event: "editor", token, value });
+        return true;
+      },
+      async read() {
+        if (status) { const value = status; status = ""; return value; }
+        if (waiting) return "";
+        return new Promise(resolve => { waiting = resolve; });
+      },
+      close() {
+        delete frame.shakerOrbit;
+        revision = edit = "";
+        notify("");
+      }
+    };
+  }
+
+  function reviseOrbit(session, revision, source) {
+    const preview = handle?.preview;
+    return !!preview && preview.session === session && preview.revise(revision, source);
+  }
+
+  async function orbitStatus(session) {
+    const preview = handle?.preview;
+    return preview && preview.session === session ? preview.read() : "";
+  }
+
+  function stopOrbit(session) {
+    if (!session || handle?.preview?.session !== session) return false;
+    stop();
     return true;
   }
 
@@ -223,5 +319,6 @@ export function createRunner({ dependencies, projectHost, onStop }) {
     return "error: unknown action";
   }
 
-  return { run, runOrbit, stop, mount, uiTree, drive, logs: () => (lines.length ? lines.join("\n") : "(no log output yet)") };
+  return { run, runOrbit, reviseOrbit, orbitStatus, stopOrbit, stop, mount, uiTree, drive,
+           logs: () => (lines.length ? lines.join("\n") : "(no log output yet)") };
 }

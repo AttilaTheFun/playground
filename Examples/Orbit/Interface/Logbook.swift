@@ -1,29 +1,45 @@
-#if canImport(SwiftUI) && canImport(Metal)
 import Foundation
 
 /// The browser host only stores text in this game's local namespace.
-@MainActor enum Logbook {
-    private static let key = "orbit-lost-chord-log-v1"
+@MainActor struct Logbook {
+    var directory: String?
+    var builtIn: String?
+    #if !os(WASI)
+    var defaults = UserDefaults.standard
+    #endif
 
-    static func load() -> FlightLog {
+    // Only the installed example and standalone game retain the original
+    // key. Never seed a new folder from a different flight.
+    private var key: String {
+        let original = "orbit-lost-chord-log-v1"
+        guard let directory, directory != builtIn else { return original }
+        return original + ":" + directory
+    }
+
+    var conflict: Bool {
+        #if os(WASI)
+        platformView?.localConflict() == true
+        #else
+        false
+        #endif
+    }
+
+    func load() -> FlightLog {
         #if os(WASI)
         let body = platformView?.readLocal(key: key)
         #else
-        let body = UserDefaults.standard.string(forKey: key)
+        let body = defaults.string(forKey: key)
         #endif
         return FlightLog(profile: body)
     }
 
-    static func save(_ log: FlightLog) {
-        #if os(macOS)
-        if OrbitBenchmark.active != nil { return }
-        #endif
+    func save(_ log: FlightLog) -> Bool {
         let body = log.profile
         #if os(WASI)
-        _ = platformView?.writeLocal(key: key, text: body)
+        return platformView?.writeLocal(key: key, text: body) == true
         #else
-        UserDefaults.standard.set(body, forKey: key)
+        defaults.set(body, forKey: key)
+        return true
         #endif
     }
 }
-#endif

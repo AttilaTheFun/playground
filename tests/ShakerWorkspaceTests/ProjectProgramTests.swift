@@ -226,3 +226,29 @@ private func workspace(_ test: (URL) throws -> Void) throws {
                 ["Orbit/Extra.swift", "Orbit/Music/Score.swift", orbit])
     }
 }
+
+@Test func sharingReadsTheSavedManifestAndCompanionsAndRefusesDraftsOrStaleSource() throws {
+    try workspace { base in
+        let gravity = "Sources/Orbit/Gravity.swift"
+        let files = [
+            "Package.swift": "import PackageDescription\nlet package = Package(name: \"Orbit\")",
+            gravity: "// gravity", "Sources/Orbit/Other.swift": "// other",
+        ]
+        let root = try ExampleLibrary.create(files, at: base.appendingPathComponent("Orbit"))
+        var package = try #require(try SwiftPackageFolder(opening: root))
+        let editor = try package.open(gravity)
+        func snapshot() throws -> [String: Data] {
+            try ProjectExport.savedSwiftSources(in: package, editor: editor, text: "// gravity")
+        }
+        #expect(try snapshot() == files.mapValues { Data($0.utf8) })
+        try Data("// added".utf8).write(to: root.appendingPathComponent("Extra.swift"))
+        #expect(try snapshot()["Extra.swift"] == Data("// added".utf8))
+        try Data("// external".utf8).write(to: editor.file)
+        #expect(throws: ProjectProgram.Issue.changed) { try snapshot() }
+        try editor.original.write(to: editor.file)
+        var other = try package.open("Sources/Orbit/Other.swift")
+        other.draft = Data("// draft".utf8)
+        try package.storeDraft(other, at: "Sources/Orbit/Other.swift")
+        #expect(throws: ProjectProgram.Issue.changed) { try snapshot() }
+    }
+}

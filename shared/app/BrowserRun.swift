@@ -37,13 +37,26 @@ struct BrowserPreviewButton: View {
 struct BrowserPreviewLayout<Content: View>: View {
     @Binding var title: String?
     let content: Content
+    var liveFlight = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        if sizeClass == .compact {
-            VStack { content; panel }
-        } else {
-            HStack { content; panel }
+        GeometryReader { box in
+            let size = box.size
+            let flying = liveFlight && title != nil
+            let landscape = flying && size.width >= 530 && size.height < 400
+            let stacked = sizeClass == .compact && !landscape
+            let layout = stacked ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+            // A 50/50 split can leave less than 200 points for the game,
+            // clipping the inspector's Done button. Leave space for the
+            // flight controls while retaining several lines of source.
+            let short = flying && stacked && size.height < 720
+            let height = short ? max(86, size.height - 360) : nil
+            layout {
+                content.frame(height: height)
+                panel
+            }
+            .frame(width: size.width, height: size.height)
         }
     }
 
@@ -51,7 +64,7 @@ struct BrowserPreviewLayout<Content: View>: View {
         if let title {
             Divider()
             VStack {
-                Text(title).font(.headline).lineLimit(1)
+                Text(title).font(.headline).lineLimit(2).help(title)
                 RunSurfaceView { self.title = nil }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

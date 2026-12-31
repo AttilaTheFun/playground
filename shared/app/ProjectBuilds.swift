@@ -33,7 +33,7 @@ final class ProjectBuilds {
     #if os(WASI)
     /// Open the shipped Orbit viewport under the same ownership rules as a
     /// compiler launch. Only the validated remix goes to the game.
-    func runOrbit(in folder: BrowserFolder, current: () -> Bool) async throws {
+    func runOrbit(in folder: BrowserFolder, session: String = "", current: () -> Bool) async throws -> BrowserOrbit {
         let revision = folder.revision
         let catalog = try await BrowserProjectHost.orbitCatalog()
         try validate { current() && folder.revision == revision }
@@ -43,9 +43,11 @@ final class ProjectBuilds {
         try validate { current() && build.isCurrent(in: folder) }
         try await build.validate(in: folder)
         try validate { current() && build.isCurrent(in: folder) }
-        guard BrowserProjectHost.service?.runOrbit(folder: folder.id, fragment: build.fragment) == true else {
+        guard BrowserProjectHost.service?.runOrbit(folder: folder.id, fragment: build.fragment,
+                                                   session: session) == true else {
             throw Problem(description: "Orbit couldn’t start. Return to the project and try Run again.")
         }
+        return build
     }
     #endif
 

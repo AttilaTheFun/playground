@@ -33,6 +33,7 @@ swift_test(
         "Site.swift",
         "StageSite.swift",
         "//Examples/Orbit:Abilities/OrbitDocument.swift",
+        "//web/shaker_web_application:OrbitSourceArchive.swift",
     ],
     data = ["//web/splash_web_application:site"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
