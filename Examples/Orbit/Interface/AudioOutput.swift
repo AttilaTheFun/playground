@@ -22,14 +22,14 @@ import Foundation
         }
         score.follow(flight)
         score.render(frames: OrbitScore.framesPerTick, into: &pcm)
-        if pcm.count >= 8 * OrbitScore.framesPerTick { send() }
+        if pcm.count >= 2 * AudioStartup.framesPerBuffer { send() }
     }
 
     func stop() {
         guard startup.stop() else { return }
         #if os(WASI)
         score.fadeOut()
-        score.render(frames: OrbitScore.framesPerTick * 4, into: &pcm)
+        score.render(frames: AudioStartup.framesPerBuffer, into: &pcm)
         send()
         #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
         player.stop()
@@ -40,7 +40,11 @@ import Foundation
     private func send() {
         #if os(WASI)
         let samples = pcm.withUnsafeBytes { Data($0).base64EncodedString() }
-        _ = platformView?.submit(samples: samples, rate: Double(OrbitScore.sampleRate))
+        let limit = AudioStartup.webStartLimit(frames: pcm.count / 2)
+        if platformView?.submit(samples: samples, rate: Double(OrbitScore.sampleRate),
+                                lead: startup.webLead, limit: limit) == true {
+            startup.submittedWebBuffer()
+        }
         #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
         player.submit(pcm)
         #endif

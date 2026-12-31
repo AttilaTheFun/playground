@@ -19,7 +19,7 @@ import Testing
     let page = try Chrome(path: Chrome.executable(), site: site, work: work,
                           missing: [Site.address + "toolchain/manifest.json"])
     defer { page.close() }
-    try page.open()
+    try page.open(downloads: work)
     try page.send("Emulation.setDeviceMetricsOverride", [
         "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false,
     ])

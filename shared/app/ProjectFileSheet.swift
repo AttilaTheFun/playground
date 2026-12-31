@@ -7,16 +7,21 @@ import Orbit
 import SlalomGame
 import ReadingRoom
 
-private enum InstalledExample {
+private struct InstalledExample: Sendable {
     // Use the immutable catalogs shipped with this app. The copies in the
     // project directory are user files and may have been edited or replaced.
     private static let orbit = Result { try OrbitExample.bundledFiles(WebProjectStore.orbitCatalog()) }
 
-    static func edits(_ program: ProjectProgram, liveGravity: Bool,
-                      draft: (path: String, text: String)? = nil) throws -> ProjectProgram.ExampleEdits? {
-        guard let sample = program.example else { return nil }
-        let catalog = sample == .orbit ? try orbit.get() : StarterPackage.files
-        return program.exampleEdits(comparedTo: catalog, liveGravity: liveGravity, draft: draft)
+    let edits: ProjectProgram.ExampleEdits?
+    let opening: OrbitOpeningSettings?
+
+    init(_ program: ProjectProgram, liveGravity: Bool, allowSettings: Bool = true,
+         draft: (path: String, text: String)? = nil) throws {
+        guard let sample = program.example else { edits = nil; opening = nil; return }
+        var catalog = sample == .orbit ? try Self.orbit.get() : StarterPackage.files
+        opening = sample == .orbit && allowSettings
+            ? OrbitOpeningSettings.read(from: program.sources, comparingTo: &catalog) : nil
+        edits = program.exampleEdits(comparedTo: catalog, liveGravity: liveGravity, draft: draft)
     }
 }
 #endif
@@ -73,7 +78,6 @@ struct ProjectFileSheet: View {
     @State private var initiallyRevealed: String?
     @State private var indexedItems: [ProjectTreeItem] = []
     @State private var askingToLeave = false
-    @State private var orbitSession = OrbitSession()
     @State private var liveRunID: UUID?
     #endif
     @Environment(\.dismiss) private var dismiss
@@ -90,7 +94,9 @@ struct ProjectFileSheet: View {
     @State private var diskChoice: ProjectFile?
     @State private var rescanManifest = false
     #if canImport(Orbit) && (os(macOS) || os(iOS))
+    @State private var orbitSession = OrbitSession()
     @State private var webRun: URL?
+    @State private var orbitFolder: String?
     @State private var exampleNotice: (editor: UUID, product: String, message: String)?
     #endif
     #if os(iOS) || os(macOS)
@@ -263,7 +269,7 @@ struct ProjectFileSheet: View {
             ProjectRunWindow.shared.stop()
         }
         liveRunID = nil
-        if live != nil { orbitSession = OrbitSession() }
+        if live != nil { orbitSession = OrbitSession(opening: orbitSession.opening) }
         #endif
         live = nil
         manualRevision = nil
@@ -582,7 +588,7 @@ struct ProjectFileSheet: View {
             switch sample {
             case .slalom: SlalomScene()
             case .readingRoom: ReadingRoomView()
-            case .orbit: OrbitScreen()
+            case .orbit: OrbitScreen(session: orbitSession)
             }
         } else if let manifest = package?.summary, !manifest.dependencies.isEmpty,
                   !OrbitExample.usesBundledShaker(manifest) {
@@ -738,7 +744,7 @@ struct ProjectFileSheet: View {
     @ViewBuilder private var mobileCanvas: some View {
         if let example = ProjectProgram.example(in: package, product: product) {
             switch example {
-            case .orbit: OrbitScreen()
+            case .orbit: OrbitScreen(session: orbitSession)
             case .readingRoom: ReadingRoomView()
             case .slalom: SlalomScene()
             }
@@ -1490,37 +1496,62 @@ struct ProjectFileSheet: View {
     private struct CheckExample: Equatable {
         let editor: UUID
         let product, revision: String
-        let active, liveGravity: Bool
+        let active, liveGravity, allowSettings, dirty: Bool
+    }
+
+    private var allowPreviewSettings: Bool {
+        #if os(macOS) && canImport(ShakerMCP)
+        if let package { return !agent.needsReview(package.root.appendingPathComponent(OrbitOpeningSettings.path)) }
+        #endif
+        return true
+    }
+
+    private func prepareOrbit(in folder: SwiftPackageFolder, opening: OrbitOpeningSettings?) {
+        if orbitFolder != folder.directory.identity {
+            orbitSession = OrbitSession(opening: opening)
+            orbitFolder = folder.directory.identity
+        } else if orbitSession.opening != opening {
+            orbitSession.opening = opening
+        }
     }
 
     // Inline examples stay native. Comparing against the installed *copy*
     // would hide edits, and a file list alone cannot identify original bytes.
     private func checkedPreview<Content: View>(_ content: Content) -> some View {
         let check = CheckExample(editor: editID, product: product, revision: draft.revision,
-                                 active: phase == .active, liveGravity: liveGravityAvailable)
+                                 active: phase == .active, liveGravity: liveGravityAvailable,
+                                 allowSettings: allowPreviewSettings, dirty: dirty)
+        let sample = ProjectProgram.example(in: package, product: check.product)
         return VStack(spacing: 0) {
             if let issue = exampleNotice, issue.product == check.product, issue.editor == check.editor {
                 ExampleNotice(message: issue.message)
             }
-            content
+            if sample == .orbit && orbitFolder != package?.directory.identity {
+                ProgressView("Opening Orbit…")
+            } else {
+                content
+            }
         }
         .task(id: check) {
             guard check.active else { return }
-            guard let folder = package, ProjectProgram.example(in: folder, product: check.product) != nil else {
+            guard let folder = package, let sample else {
                 exampleNotice = nil
                 return
             }
-            let selection = dirty ? (path: selectedPath, text: text) : nil
+            let selection = check.dirty ? (path: selectedPath, text: text) : nil
             do {
                 if selection != nil { try await Task.sleep(for: .milliseconds(250)) }
-                let message = try await Task.detached(priority: .utility) {
+                let installed = try await Task.detached(priority: .utility) {
                     let program = try ProjectProgram(package: folder, product: check.product, file: nil)
-                    return try InstalledExample.edits(program, liveGravity: check.liveGravity, draft: selection)?.notice
+                    return try InstalledExample(program, liveGravity: check.liveGravity,
+                                                allowSettings: check.allowSettings, draft: selection)
                 }.value
                 guard !Task.isCancelled else { return }
-                exampleNotice = message.map { (check.editor, check.product, $0) }
+                if sample == .orbit { prepareOrbit(in: folder, opening: installed.opening) }
+                exampleNotice = installed.edits.map { (check.editor, check.product, $0.notice) }
             } catch {
                 guard !Task.isCancelled else { return }
+                if sample == .orbit { prepareOrbit(in: folder, opening: nil) }
                 exampleNotice = (check.editor, check.product, "Playing the built-in version. Refresh files to check for changes.")
             }
         }
@@ -1578,10 +1609,10 @@ struct ProjectFileSheet: View {
         Task { @MainActor in
             defer { compiling = false }
             do {
-                let (program, edits, wasm) = try await Task.detached(priority: .userInitiated) {
+                let (program, installed, wasm) = try await Task.detached(priority: .userInitiated) {
                     let program = try ProjectProgram(package: folder, product: selected, file: file)
-                    let edits = try InstalledExample.edits(program, liveGravity: liveGravity)
-                    let build = program.example == nil || edits?.canBuild == true
+                    let installed = try InstalledExample(program, liveGravity: liveGravity)
+                    let build = program.example == nil || installed.edits?.canBuild == true
                     let wasm = build ? try ProjectCompiler.build(program) : nil
                     if let legacyID {
                         let checked = try ProjectCopies.savedFile(id: legacyID, in: ShakerFiles.root)
@@ -1589,15 +1620,16 @@ struct ProjectFileSheet: View {
                             throw ProjectProgram.Issue.changed
                         }
                     }
-                    return (program, edits, wasm)
+                    return (program, installed, wasm)
                 }.value
                 guard request == editID, selected == product, revision == draft.revision else { return }
                 let paths = program.sources.keys.sorted()
                 let next: ProjectInstance
+                let edits = installed.edits
                 exampleNotice = edits.map { (request, selected, $0.notice) }
                 switch wasm == nil ? program.example : nil {
                 case .orbit:
-                    let session = OrbitSession()
+                    let session = OrbitSession(opening: installed.opening)
                     let content: AnyView
                     #if os(macOS) && canImport(ShakerMCP)
                     if let entry = liveProduct, let worker = LiveEditorAgent.worker,

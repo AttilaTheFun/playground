@@ -72,9 +72,14 @@ struct FlightLog {
                     overtones: earned.isEmpty ? nil : Flight.mask(for: earned))
     }
 
-    mutating func start(_ world: Expedition, guided: Bool, trials: Bool) {
+    mutating func start(_ world: Expedition, guided: Bool, trials: Bool, settings: [FlightTuning] = []) {
         world.restore(Flight())
-        if !guided && (trials || !earned.isEmpty) { world.advance(opening(trials: trials)) }
+        if !guided {
+            if trials || !earned.isEmpty { world.advance(opening(trials: trials)) }
+            // Opening adjustments are part of this take. Resume and Theater
+            // restore those inputs, and a guided tour has its own recording.
+            for change in settings { world.advance(FlightInput(tune: change)) }
+        }
         begin(world.state)
     }
 

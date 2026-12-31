@@ -18,8 +18,10 @@ enum Stage { case title, exploring, paused, theater, complete }
     var focused = false
     @ObservationIgnored let film = Theater()
     @ObservationIgnored let editor = FlightEditor()
+    private(set) var maximumDisplayScale = 1.5
     #if os(WASI)
     @ObservationIgnored let swift = SwiftSession()
+    @ObservationIgnored private var resolution = FlightResolution()
     #endif
     @ObservationIgnored private var previousStage: Stage = .paused
     @ObservationIgnored private var jumpDown = false
@@ -46,6 +48,8 @@ enum Stage { case title, exploring, paused, theater, complete }
     @ObservationIgnored private var tour: [FlightInput] = []
     @ObservationIgnored private var celebrated = false
     @ObservationIgnored let controls = OrbitControls()
+    var opening: OrbitOpeningSettings?
+    var openingSettings: [FlightTuning] { opening?.changes ?? OpeningSettings.changes }
     @ObservationIgnored var gravity: @MainActor (Float, Float, Float, Float) -> Float = gravityV1
     @ObservationIgnored var recent = FlightInput()
     @ObservationIgnored var time: Float = 0
@@ -91,13 +95,11 @@ enum Stage { case title, exploring, paused, theater, complete }
     }
 
     func start(_ world: Expedition, guided: Bool, trials: Bool = false) {
-        log.start(world, guided: guided, trials: trials)
-        if !guided {
-            for change in OpeningSettings.changes { world.advance(FlightInput(tune: change)) }
-        }
+        log.start(world, guided: guided, trials: trials, settings: openingSettings)
         tour = guided ? (trials ? FlightTour.countermelody : FlightTour.inputs) : []
         film.clear()
         editor.reset()
+        editor.synchronize(world.state)
         intro = trials ? 0 : 1
         watching = guided
         celebrated = false
@@ -151,7 +153,12 @@ enum Stage { case title, exploring, paused, theater, complete }
     }
 
     func update(_ world: Expedition, at now: Double) {
-        let dt = Float(min(0.08, max(0, now - (lastFrame ?? now))))
+        let interval = now - (lastFrame ?? now)
+        let dt = Float(min(0.08, max(0, interval)))
+        #if os(WASI)
+        resolution.observe(interval: interval, playing: stage == .exploring)
+        if maximumDisplayScale != resolution.scale { maximumDisplayScale = resolution.scale }
+        #endif
         if !loaded {
             loaded = true
             log = Logbook.load()
@@ -194,7 +201,7 @@ enum Stage { case title, exploring, paused, theater, complete }
                 portraitPass.advance(flight, turn: recent.turn, pitch: controls.pitch)
                 if !muted { sound.step(flight) }
             }) {
-                let command = controls.sample()
+                let command = controls.sample(for: watching ? nil : world.state)
                 if watching && world.tick < tour.count {
                     recent = tour[world.tick]
                 } else {

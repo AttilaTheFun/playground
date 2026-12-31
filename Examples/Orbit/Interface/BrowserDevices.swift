@@ -14,7 +14,7 @@ public protocol ViewportService {
     func captureVideo(sound: Bool) -> Bool
     func finishVideo(keep: Bool) -> Bool
     func saveVideo(name: String) -> Bool
-    func submit(samples: String, rate: Double) -> Bool
+    func submit(samples: String, rate: Double, lead: Double, limit: Double) -> Bool
     func previewEvent() -> String
     func traceEdits() -> Bool
     func markEdit(stage: String, detail: String) -> Bool

@@ -4,6 +4,7 @@ import Foundation
 /// time travel go through the real touch controls, never a game hook.
 struct BrowserFlight {
     let page: Chrome
+    let downloads: URL
 
     private static let observe = #"""
         const check = window.orbitCheck = {frames:0, draws:0, starts:0, seconds:0, peak:0, errors:[]};
@@ -32,7 +33,7 @@ struct BrowserFlight {
         """#
 
     func run(pilot: Bool, tour: Bool) throws {
-        try page.open()
+        try page.open(downloads: downloads)
         try page.send("Page.addScriptToEvaluateOnNewDocument", ["source": Self.observe])
         try size(390, 844)
         try page.send("Page.navigate", ["url": Site.address])
@@ -46,6 +47,7 @@ struct BrowserFlight {
         }
         try tap("Begin flight")
         try wait("Jump to Frost")
+        try checkListing()
         try tap("Jump")
         try wait("IN FLIGHT")
         try wait("FROST")
@@ -75,7 +77,150 @@ struct BrowserFlight {
             try wait("Six voices brought the sun back.")
             print("Orbit's guided flight completed in landscape.")
             try checkFrameAndSound()
+        } else {
+            try pause()
         }
+        try remix()
+    }
+
+    /// A stopped pilot and a finished tour both have a Title screen button.
+    /// No crossings are needed to test two settings and the very first ticks.
+    private func remix() throws {
+        try tap("Title screen")
+        try wait("Flights")
+        try size(1160, 706)
+        try tap("Flights")
+        try tap("Begin flight")
+        try tap("Edit")
+        try wait("Gravity")
+        try slider("End", 35)
+        try wait("40.0 m/s²")
+        try tap("Traveler")
+        try wait("Run")
+        try slider("Home", 36)
+        try wait("1.0 m/s")
+        try tap("Swift")
+        try wait("Return a boost in m/s, from −12 to 12.")
+        try download("Swift ZIP", "Orbit-Swift.zip")
+
+        // Keep the public Copy link action off the machine's clipboard.
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator.clipboard, "writeText",
+                {value: async value => { window.copiedOrbit = value; }}); true
+            """)
+        try tap("Copy link")
+        try wait("Link copied · Includes Gravity.swift and settings")
+        guard let link = try page.evaluate("window.copiedOrbit") as? String,
+              link.hasPrefix(Site.address + "#orbit1."), link.utf8.count <= Site.address.utf8.count + 16_384 else {
+            throw Failure("Expected an Orbit remix link on the same site")
+        }
+
+        try page.open(downloads: downloads)
+        try size(1160, 706, initial: true)
+        try page.send("Page.navigate", ["url": link])
+        try wait("2 inspector changes", timeout: 45)
+        try wait("Review this remix before running its Swift.")
+        guard !page.loaded.contains("ftls.wasm") else { throw Failure("Compiler loaded before accepting the remix") }
+        try tap("Play remix")
+        try wait("Edit", timeout: 35)
+        guard page.loaded.contains("ftls.wasm") else { throw Failure("Remix did not load the compiler") }
+        try tap("Edit")
+        try wait("40.0 m/s²")
+        try tap("Traveler")
+        try wait("1.0 m/s")
+        try tap("Done")
+        try wait("Edit")
+        try key("t", "KeyT", 84)
+        try tap("Export")
+        try download("Replay file", "Flight.orbit")
+    }
+
+    private func slider(_ name: String, _ number: Int) throws {
+        let focused = try page.evaluate("""
+            document.querySelector('input[type=range]')?.focus();
+            document.activeElement.matches('input[type=range]')
+            """)
+        guard focused as? Bool == true else { throw Failure("Missing inspector slider") }
+        try key(name, name, number)
+    }
+
+    private func key(_ name: String, _ code: String, _ number: Int) throws {
+        for type in ["rawKeyDown", "keyUp"] {
+            try page.send("Input.dispatchKeyEvent", [
+                "type": type, "key": name, "code": code, "windowsVirtualKeyCode": number,
+            ])
+        }
+    }
+
+    private func download(_ label: String, _ name: String) throws {
+        try tap(label)
+        let deadline = Date().addingTimeInterval(12)
+        while !FileManager.default.fileExists(atPath: downloads.appendingPathComponent(name).path) {
+            guard Date() < deadline else { throw Failure("Missing Orbit download \(name)") }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+    }
+
+    private func checkListing() throws {
+        func draft() throws -> String {
+            let deadline = Date().addingTimeInterval(10)
+            repeat {
+                if let text = try page.evaluate("document.querySelector('textarea')?.value") as? String,
+                   !text.isEmpty { return text }
+                Thread.sleep(forTimeInterval: 0.08)
+            } while Date() < deadline
+            throw Failure("Missing Gravity.swift draft")
+        }
+        try tap("Swift")
+        let original = try draft()
+        defer { _ = try? page.send("Emulation.setEmulatedMedia", ["features": []]) }
+        for scheme in ["light", "dark"] {
+            try page.send("Emulation.setEmulatedMedia", [
+                "features": [["name": "prefers-color-scheme", "value": scheme]],
+            ])
+            try tap("Files")
+            try tap("OpeningSettings.swift")
+            try wait("Read only")
+            // Measure a plain identifier, keyword and type against the actual
+            // translucent layers of the listing and panel, in paint order.
+            let ratios = try page.evaluate(#"""
+                (() => {
+                    if (!matchMedia('(prefers-color-scheme: \#(scheme))').matches) return [];
+                    const spans = [...document.querySelectorAll('span')].filter(
+                        s => !s.childElementCount && s.getBoundingClientRect().width);
+                    const tokens = ['changes:', 'enum', 'FlightTuning'].map(
+                        part => spans.find(s => s.textContent.includes(part)));
+                    if (tokens.some(t => !t)) return [];
+                    const colors = tokens.map(t => getComputedStyle(t).color);
+                    if (new Set(colors).size !== 3) return [];
+                    function over(bg, css) {
+                        const [r,g,b,a=1] = css.match(/[\d.]+/g).map(Number);
+                        return [r,g,b].map((v,i) => v*a + bg[i]*(1-a));
+                    }
+                    function luminance(rgb) {
+                        const [r,g,b] = rgb.map(v => v/255).map(v =>
+                            v <= 0.04045 ? v/12.92 : ((v+0.055)/1.055)**2.4);
+                        return 0.2126*r + 0.7152*g + 0.0722*b;
+                    }
+                    const layers = [];
+                    for (let e=tokens[0]; e; e=e.parentElement) layers.push(getComputedStyle(e).backgroundColor);
+                    const bg = layers.reverse().reduce(over, [255,255,255]);
+                    const base = luminance(bg) + 0.05;
+                    return colors.map(c => {
+                        const ink = luminance(over(bg,c)) + 0.05;
+                        return Math.max(base, ink) / Math.min(base, ink);
+                    });
+                })()
+                """#) as? [Double] ?? []
+            guard ratios.count == 3, ratios.allSatisfy({ $0 >= 4.5 }) else {
+                throw Failure("OpeningSettings.swift \(scheme) contrast for identifier, keyword and type: \(ratios)")
+            }
+            try tap("Gravity.swift")
+            guard try draft() == original else { throw Failure("Browsing Swift changed the Gravity.swift draft") }
+        }
+        try tap("Done")
+        try wait("Jump to Frost")
+        print("Orbit checked read-only Swift contrast in light and dark mode and preserved the draft.")
     }
 
     /// Follow the same hints as a player. Each landing and interaction
@@ -240,14 +385,14 @@ struct BrowserFlight {
         print("Orbit Theater rewound \(end[1])s, moved the frozen camera and exchanged the \(branch[1])s branch with the original.")
     }
 
-    private func size(_ width: Int, _ height: Int) throws {
+    private func size(_ width: Int, _ height: Int, initial: Bool = false) throws {
         try page.send("Emulation.setDeviceMetricsOverride", [
             "width": width, "height": height, "deviceScaleFactor": 1, "mobile": true,
         ])
         // CDP acknowledges the override before the old portrait surface
         // has necessarily been laid out again. Observe the actual canvas
         // before asking for the center of a button in the new orientation.
-        if width > height {
+        if width > height && !initial {
             let ready = try page.evaluate("""
                 (async () => {
                     let stable = 0;
@@ -348,7 +493,8 @@ struct BrowserFlight {
 
     private func checkFrameAndSound() throws {
         let snapshot = try page.evaluate("""
-            (async () => ({...orbitCheck, saved:!!localStorage.getItem("orbit-lost-chord-log-v1"),
+            (async () => ({...orbitCheck, saved:!!localStorage.getItem("orbit-lost-chord-log-v1@/game/")
+                    && localStorage.getItem("orbit-lost-chord-log-v1") === null,
                 storage:[...Object.keys(localStorage), ...Object.keys(sessionStorage), ...await caches.keys()],
                 databases:await indexedDB.databases()}))()
             """)

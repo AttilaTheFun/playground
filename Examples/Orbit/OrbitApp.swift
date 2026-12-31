@@ -41,7 +41,16 @@ struct OrbitApp: App {
     let world = World { SolarSystem() }
     let lens = OrbitLens()
 
-    public init() {}
+    /// A preview refresh can change the next flight's settings without
+    /// resetting the pilot, replay or current inspector adjustments.
+    public var opening: OrbitOpeningSettings? {
+        get { lens.opening }
+        set { lens.opening = newValue }
+    }
+
+    public init(opening: OrbitOpeningSettings? = nil) {
+        lens.opening = opening
+    }
 }
 
 public struct OrbitScreen: View {
@@ -93,7 +102,7 @@ private struct FlightSurface: View {
                     Button("Try again") { lens.error = nil }
                 }
             } else {
-                Viewport(world, camera: lens, maximumDisplayScale: 1.5)
+                Viewport(world, camera: lens, maximumDisplayScale: CGFloat(lens.maximumDisplayScale))
                 GeometryReader { geo in
                     FlightDeck(world: world, lens: lens, w: geo.size.width, h: geo.size.height)
                 }
