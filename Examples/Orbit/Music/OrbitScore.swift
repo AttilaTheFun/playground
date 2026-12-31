@@ -49,7 +49,9 @@ struct OrbitScore: Audio {
         trials = flight.countermelody?.cleared.count ?? 0
         follow(flight)
         if nextPulse * Self.pulse > Int(localFrame) {
-            let bar = nextPulse / LostChord.pulsesPerBar % LostChord.phrases.count
+            // Prime the current bar. In its last subdivision, nextPulse
+            // already belongs to the following bar, even at the loop seam.
+            let bar = (nextPulse - 1) / LostChord.pulsesPerBar
             if let first = LostChord.phrases[bar].first { sound(first.value) }
         }
     }
@@ -58,7 +60,9 @@ struct OrbitScore: Audio {
         guard playing else { return }
         let offset = flight.objectiveTarget - flight.position
         bearing = dot(offset.normalized(), flight.right)
-        beacon = 0.029 / (1 + 0.054 * offset.length)
+        // Dawn completes the main route, but Listen can still lead the
+        // traveler to the last overtone and back to Meadow’s bell.
+        beacon = flight.won && flight.objective != .overtone ? 0 : 0.029 / (1 + 0.054 * offset.length)
         proximity = flight.secretProximity
         if proximity > 0, let id = flight.ground, let note = flight.secretLocation(id) {
             let fromVisor = note - flight.position - flight.normal * 0.9
@@ -212,7 +216,7 @@ struct OrbitScore: Audio {
         let phrase = LostChord.phrases[bar]
         for event in phrase where event.time == beat { sound(event.value) }
         // An occasional high reflection gives the next objective a bearing.
-        if !home, bar.isMultiple(of: 2), beat == 4, let anchor = phrase.first {
+        if beacon > 0, bar.isMultiple(of: 2), beat == 4, let anchor = phrase.first {
             bell(anchor.value.key + 24, after: 0, gain: beacon, pan: bearing)
         }
         // Hidden overtones shimmer in pairs. Closing the distance doubles

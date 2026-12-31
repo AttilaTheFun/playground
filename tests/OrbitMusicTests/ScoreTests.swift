@@ -153,3 +153,53 @@ private func render(_ score: inout OrbitScore, frames: Int) -> [Int16] {
     }
     #expect(left > 10_000 && right > 10_000)
 }
+
+@Test func listeningAfterDawnRestoresTheDirectionalBellBeforeTheHiddenToneIsInRange() {
+    var flight = Flight()
+    flight.goal = .meadow
+    flight.won = true
+    flight.lit = Set(PlanetID.allCases)
+    flight.secrets = [.frost, .tide, .ember, .chime]
+    flight.step(.init(listen: true))
+    #expect(flight.won && flight.objective == .overtone && flight.secretProximity == 0)
+
+    func listen(_ state: Flight) -> [Int16] {
+        var score = OrbitScore()
+        score.reset(to: state)
+        return render(&score, frames: OrbitScore.sampleRate + 2_000)
+    }
+    var idle = flight
+    idle.trail = nil
+    let dawn = listen(idle)
+    let towards = flight.objectiveTarget - flight.position
+    for sign: Float in [-1, 1] {
+        flight.forward = cross(flight.up, towards).normalized() * sign
+        let guided = listen(flight)
+        let before = 2 * (OrbitScore.sampleRate - 2 * OrbitScore.framesPerTick)
+        #expect(dawn.prefix(before) == guided.prefix(before))
+        var delta = SIMD2<Int>.zero
+        for i in before..<guided.count { delta[i % 2] += abs(Int(guided[i]) - Int(dawn[i])) }
+        let louder = sign > 0 ? 1 : 0
+        #expect(delta[louder] > 3 * delta[1 - louder] && delta[louder] > 10_000)
+    }
+}
+
+@Test func seekingIntoTheLastSubdivisionDoesNotAnticipateTheNextBar() {
+    var flight = Flight()
+    func seek(_ tick: Int) -> [Int16] {
+        while flight.tick < tick { flight.step(.init()) }
+        var score = OrbitScore()
+        score.reset(to: flight)
+        return render(&score, frames: OrbitScore.framesPerTick * 20)
+    }
+    // The idle opening has no attack at pulse 11. Seeks half a pulse
+    // before 11 and 12 should differ only once the next bar actually hits.
+    let pulse = Flight.tickRate / 4
+    for boundary in [LostChord.pulsesPerBar, LostChord.length] {
+        let earlier = seek((boundary - 1) * pulse - pulse / 2)
+        let last = seek(boundary * pulse - pulse / 2)
+        let before = 2 * (pulse / 2 - 1) * OrbitScore.framesPerTick
+        #expect(earlier.prefix(before) == last.prefix(before))
+        #expect(earlier != last)
+    }
+}

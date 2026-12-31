@@ -7,12 +7,15 @@ import Foundation
     private var pcm = [Int16]()
     private var startup = AudioStartup()
     #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-    private let player = OrbitPlayer()
+    private lazy var player = OrbitPlayer { [weak self] in self?.stop() }
     #endif
 
     var webReady: Bool { startup.webReady }
 
     func step(_ flight: Flight, tour: Bool = false, interval: Double = 0) {
+        #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+        guard player.available else { return }
+        #endif
         if !startup.live {
             guard startup.begin(at: ProcessInfo.processInfo.systemUptime, start: {
                 #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
@@ -57,7 +60,11 @@ import Foundation
         startup.submittedWebBuffer(accepted: accepted == true)
         if keepOnFailure && accepted != true { return }
         #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-        player.submit(pcm)
+        do { try player.submit(pcm) }
+        catch {
+            startup.lostDevice(at: ProcessInfo.processInfo.systemUptime)
+            player.stop()
+        }
         #endif
         pcm.removeAll(keepingCapacity: true)
     }

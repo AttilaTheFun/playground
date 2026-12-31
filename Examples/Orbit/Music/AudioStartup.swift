@@ -44,10 +44,22 @@ struct AudioStartup {
             try start()
             live = true
         } catch {
-            if failures < Self.delays.count { retryAt = now + Self.delays[failures] }
-            failures += 1
+            failed(at: now)
         }
         return live
+    }
+
+    /// The engine can stop without a transport change. Charge that loss
+    /// to the same retry budget as a start that throws.
+    mutating func lostDevice(at now: Double) {
+        guard live else { return }
+        live = false
+        failed(at: now)
+    }
+
+    private mutating func failed(at now: Double) {
+        if failures < Self.delays.count { retryAt = now + Self.delays[failures] }
+        failures += 1
     }
 
     /// Even a failed start can leave the native mixer attached.
