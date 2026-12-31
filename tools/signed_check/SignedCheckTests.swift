@@ -155,6 +155,7 @@ func assessBothCopies(_ artifact: Artifact) throws {
     for path in paths {
         for invalid in [
             stale,
+            pin.replacingOccurrences(of: version, with: "0.73.1"),
             #".package(url: "\#(remote)", revision: "\#(OrbitExample.shakerRevision)")"#,
             pin.replacingOccurrences(of: "exact:", with: "from:"),
             pin.replacingOccurrences(of: remote, with: "https://example.org/shaker.git"),

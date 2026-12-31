@@ -62,6 +62,24 @@ ground as it moves, and a jump carries that motion into space. Set the
 radius to zero to stop the moon on its path. **Spin** still turns the
 surface. Eclipse stays at a fixed point for the slingshot.
 
+## Use the current source after an upgrade
+
+Shaker keeps your existing Orbit folder, including edits. Preview and Run
+play the built-in game, which may be newer than that folder. A remix link
+requires matching game files. To get them, create a separate project.
+
+- On Mac, choose **File → New Project…**, enter a new folder name and
+  location, click **Next**, choose **Orbit** and click **Create**.
+- On iPhone or iPad, return to **Projects** and tap **+ → New Project…**.
+  Tap **Choose Folder…**, enter a new name, select **Orbit** under
+  **Template** and tap **Create**.
+
+Copy your edits from the old `Gravity.swift` into the new project’s
+`Orbit/Abilities/Gravity.swift`. Wait for the save, then choose **Share Orbit
+Remix**. The link includes that file and supported opening settings.
+On iPhone and iPad, Run uses the built-in gravity function. You can try
+your edited function using the remix link in a browser.
+
 ## Add a midair boost on Mac
 
 1. In the editor, choose **File → Open Quickly…** (⇧⌘O) and open

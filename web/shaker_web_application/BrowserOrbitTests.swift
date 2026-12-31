@@ -8,7 +8,7 @@ let package = Package(
     name: "Examples",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [.executable(name: "Orbit", targets: ["Orbit"])],
-    dependencies: [.package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.73.1")],
+    dependencies: [.package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.74.1")],
     targets: [.executableTarget(name: "Orbit", dependencies: [
         .product(name: "ShakerWorld", package: "shaker"),
         .product(name: "ShakerGeometry", package: "shaker"),
@@ -145,7 +145,7 @@ private let catalog = [
         #expect(FlightRemix.read(run.fragment)?.source == edit)
         #expect(folder.manifest == native)
 
-        for changed in [native + " ", native.replacingOccurrences(of: "0.73.1", with: "0.72.1"),
+        for changed in [native + " ", native.replacingOccurrences(of: "0.74.1", with: "0.73.1"),
                         orbitManifest.replacingOccurrences(of: "Examples", with: "Custom")] {
             files["Package.swift"] = changed
             let other = try await BrowserOrbit.copy(files, in: root, sources: storage)

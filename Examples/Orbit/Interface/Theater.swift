@@ -84,7 +84,9 @@ import ShakerWorld
         }
         if resumeHere {
             if world.tick < world.recording.duration {
-                original = world.recording
+                // A quick return to Theater can precede the next simulation
+                // tick. The new take must already end at the chosen frame.
+                original = world.branch()
                 hasOriginal = true
             }
         } else if let (take, tick) = entry {

@@ -218,9 +218,9 @@ Run uses the app’s `@main` entry and omits preview blocks.
 The bundled compiler builds supported SwiftUI source as WebAssembly,
 either from a standalone file or from one executable target with up to
 256 files and 4 MiB of Swift source. It never fetches dependencies.
-Only the exact Shaker GitHub URL and version used by the templates qualify
-for the bundled package. The previous templates’ pinned revision remains
-supported. Use SwiftPM in a trusted checkout for other
+The bundled package requires the exact Shaker GitHub URL. New templates
+pin 0.74.1. Existing projects pinned to 0.73.1 or the original template
+revision can also run offline. Use SwiftPM in a trusted checkout for other
 dependencies, multiple local targets, resources or unsupported APIs.
 
 On Mac, choose **File → Examples → Show Examples** to try Slalom or

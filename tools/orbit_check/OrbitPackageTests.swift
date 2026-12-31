@@ -236,6 +236,58 @@ private func androidID(_ job: ProjectExportJob) throws -> String {
     try program.validate()
 }
 
+@Test func untouchedSlalom073UsesNativePlayWithoutChangingSavedOrExportedBytes() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    defer { try? files.removeItem(at: root) }
+    let app = "Sources/Slalom/SlalomApp.swift"
+    let course = "Sources/Slalom/Course.swift"
+    var previous = StarterPackage.files
+    let manifest = try #require(previous["Package.swift"])
+    previous["Package.swift"] = manifest.replacingOccurrences(of: OrbitExample.shakerVersion, with: "0.73.1")
+    let current = try #require(previous[app])
+    #expect(!current.contains("import SlalomGame"))
+    let old = current.replacingOccurrences(of: "import SwiftUI\n", with: """
+    #if !SWIFT_PACKAGE && canImport(SlalomGame)
+    import SlalomGame
+    #endif
+    import SwiftUI
+
+    """)
+    #expect(old != current)
+    previous[app] = old
+    let installed = try #require(try ExampleLibrary.install(in: root) { previous })
+    #expect(try ExampleLibrary.install(in: root) { StarterPackage.files } == installed)
+    let folder = try #require(try SwiftPackageFolder(opening: installed))
+    let appURL = installed.appendingPathComponent(app)
+    func stage() throws -> ProjectProgram {
+        let program = try ProjectProgram(package: folder, product: "Slalom", file: nil)
+        #expect(program.example == .slalom)
+        return program
+    }
+    let stock = try stage()
+    #expect(stock.exampleEdits(comparedTo: StarterPackage.files, liveGravity: false) == nil)
+    #expect(stock.sources[app] == Data(old.utf8))
+    #expect(throws: ProjectExportError.self) {
+        try ProjectExportInput.validateDirectBuild(ProjectExportInput.appleApplications(stock))
+    }
+    #expect(try Data(contentsOf: appURL) == Data(old.utf8))
+
+    let edited = old + " "
+    let draft = stock.exampleEdits(comparedTo: StarterPackage.files, liveGravity: false, draft: (app, edited))
+    #expect(draft?.paths == [app] && draft?.canBuild == true)
+    for change in [edited, old.replacingOccurrences(of: "import SlalomGame", with: "import Other")] {
+        try Data(change.utf8).write(to: appURL)
+        let program = try stage()
+        #expect(program.exampleEdits(comparedTo: StarterPackage.files, liveGravity: false)?.paths == [app])
+        #expect(program.exampleEdits(comparedTo: StarterPackage.files, liveGravity: false, draft: (app, old)) == nil)
+    }
+    try Data(old.utf8).write(to: appURL)
+    try Data("// my gates".utf8).write(to: installed.appendingPathComponent(course))
+    let changed = try stage().exampleEdits(comparedTo: StarterPackage.files, liveGravity: false)
+    #expect(changed?.paths == [course] && changed?.canBuild == true)
+}
+
 private func orbitRunfiles() throws -> URL {
     let env = ProcessInfo.processInfo.environment
     let runfiles = try #require(env["TEST_SRCDIR"])

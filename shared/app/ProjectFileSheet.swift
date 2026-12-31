@@ -207,6 +207,7 @@ struct ProjectFileSheet: View {
                 !indexing && !conflict && saves.pending == nil && unsavedCount == 0
         }
         guard current() else { throw ProjectProgram.Issue.changed }
+        if let earlier = ProjectProgram.EarlierOrbit(in: folder, product: product) { throw earlier }
         let review = try await Task.detached(priority: .userInitiated) {
             let saved = try ProjectExport.savedSwiftSources(in: folder, editor: file, text: source)
             return try OrbitDocument.Review(catalog: InstalledExample.orbit.get(), sources: saved)

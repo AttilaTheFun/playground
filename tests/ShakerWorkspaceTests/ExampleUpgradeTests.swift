@@ -24,16 +24,40 @@ private let orbitBuild7 = [
     "BundledOrbit/Orbit/Shaker/Sources/ShakerWorld/World.swift": "// my world",
 ]
 
+private let dependency073 = #".package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.73.1")"#
+
 private let examples073 = [
-    "Package.swift": "// examples",
+    "Package.swift": """
+    import PackageDescription
+    let package = Package(name: "Examples", dependencies: [\(dependency073)], targets: [
+        .executableTarget(name: "Slalom"),
+        .executableTarget(name: "ReadingRoom", dependencies: [.product(name: "Furniture", package: "shaker")])
+    ])
+    """,
     "Sources/Slalom/SlalomApp.swift": "// @main",
+    "Sources/Slalom/Course.swift": "// course",
+    "Sources/Slalom/SlalomScene.swift": "// scene",
     "Sources/ReadingRoom/ReadingRoomApp.swift": "// @main",
+    "Sources/ReadingRoom/ReadingRoomView.swift": "// view",
+    "Sources/ReadingRoom/Scene.swift": "// scene",
 ]
 
+private let gravity073 = """
+public func gravityV1(_ speed: Float, _ gravity: Float, _ energy: Float, _ airborne: Float) -> Float {
+    return 0
+}
+"""
+
 private func orbit073() throws -> Data {
-    try JSONEncoder().encode(["Package.swift": "// GitHub pin", "Orbit/OrbitApp.swift": "// app",
-                              "Orbit/Abilities/Gravity.swift": "// stock", "LICENSE": "license",
-                              "OrbitCredits.txt": "credits"])
+    let manifest = """
+    import PackageDescription
+    let package = Package(name: "Orbit", dependencies: [\(dependency073)], targets: [
+        .executableTarget(name: "Orbit", dependencies: [.product(name: "ShakerWorld", package: "shaker")], path: "Orbit")
+    ])
+    """
+    return try JSONEncoder().encode(["Package.swift": manifest, "Orbit/OrbitApp.swift": "// app",
+                                     "Orbit/SolarSystem.swift": "// worlds", "Orbit/Abilities/Gravity.swift": gravity073,
+                                     "LICENSE": "license", "OrbitCredits.txt": "credits"])
 }
 
 private func installed(_ fixture: [String: String], test: (URL) throws -> Void) throws {
@@ -48,6 +72,83 @@ private func installed(_ fixture: [String: String], test: (URL) throws -> Void) 
     try test(root)
     for (path, text) in fixture {
         #expect(try Data(contentsOf: root.appendingPathComponent(path)) == Data(text.utf8))
+    }
+}
+
+@Test(arguments: [false, true])
+func native073ProjectsKeepTheirOriginalPinAndEditsAcrossUpgrade(from072: Bool) throws {
+    let earlier = examples072.merging(orbitBuild7) { first, _ in first }
+    try installed(from072 ? earlier : [:]) { root in
+        let examples = try #require(try ExampleLibrary.install(in: root) { examples073 })
+        let orbit = try OrbitExample.install(in: root, catalog: orbit073)
+        let game = try #require(orbit.url)
+        let gravity = "Orbit/Abilities/Gravity.swift"
+        let scene = "Sources/ReadingRoom/Scene.swift"
+        let course = "Sources/Slalom/Course.swift"
+        let products: [(ProjectProgram.Example, URL, String)] = [
+            (.orbit, game, gravity), (.slalom, examples, course), (.readingRoom, examples, scene)
+        ]
+        let stock = try OrbitExample.bundledFiles(orbit073())
+        for edited in [false, true] {
+            #expect(try ExampleLibrary.install(in: root) { [:] } == examples)
+            #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == orbit)
+            for (product, directory, path) in products {
+                let original = product == .orbit ? stock : examples073
+                let folder = try #require(try SwiftPackageFolder(opening: directory))
+                let program = try ProjectProgram(package: folder, product: product.rawValue, file: nil)
+                #expect(program.example == product)
+                #expect(folder.summary?.dependencies.first?.matches(url: OrbitExample.shakerURL, exact: "0.73.1") == true)
+                let saved = try #require(original[path])
+                let edit = product == .orbit
+                    ? Data(saved.replacingOccurrences(of: "return 0", with: "return airborne * 4.0").utf8)
+                    : Data((saved + "\n// my changes\r\n").utf8)
+                #expect(edit != Data(saved.utf8))
+                #expect(program.sources[path] == (edited ? edit : Data(saved.utf8)))
+                let changes = program.exampleEdits(comparedTo: original, liveGravity: false)
+                #expect((changes?.paths ?? []) == (edited ? [path] : []))
+                if product == .orbit {
+                    #expect(folder.openingSource(for: "Orbit") == gravity)
+                    #expect(program.exampleEdits(comparedTo: original, liveGravity: true) == nil)
+                }
+                if !edited { try edit.write(to: directory.appendingPathComponent(path)) }
+            }
+        }
+    }
+}
+
+@Test func earlierOrbitExplainsHowToCarryAnEditIntoMatchingSources() throws {
+    try installed([:]) { root in
+        let original = try #require(try OrbitExample.install(in: root, catalog: orbit073).url)
+        let gravity = "Orbit/Abilities/Gravity.swift"
+        let boost = Data(gravity073.replacingOccurrences(of: "return 0", with: "return airborne * 4.0").utf8)
+        try boost.write(to: original.appendingPathComponent(gravity))
+        let folder = try #require(try SwiftPackageFolder(opening: original))
+        let program = try ProjectProgram(package: folder, product: "Orbit", file: nil)
+        let issue = try #require(ProjectProgram.EarlierOrbit(in: folder, product: "Orbit"))
+        #expect(issue.localizedDescription.contains("New Project"))
+        #expect(issue.localizedDescription.contains("Gravity.swift"))
+        #expect(!issue.localizedDescription.contains("Restore"))
+
+        var catalog = try OrbitExample.bundledFiles(orbit073())
+        let manifest = try #require(catalog["Package.swift"])
+        catalog["Package.swift"] = manifest.replacingOccurrences(of: "0.73.1", with: OrbitExample.shakerVersion)
+        catalog["Orbit/Abilities/OrbitDocument.swift"] = "// Added after 0.73"
+        for live in [false, true] {
+            let edits = try #require(program.exampleEdits(comparedTo: catalog, liveGravity: live))
+            #expect(edits.paths.contains(gravity) == !live)
+            #expect(edits.notice.contains("New Project"))
+            #expect(edits.notice.contains(live ? "gravityV1" : "Gravity.swift"))
+            #expect(!edits.notice.contains("OrbitDocument.swift"))
+        }
+
+        let copy = try OrbitExample.saveFreshCopy(to: root.appendingPathComponent("New Orbit")) {
+            try JSONEncoder().encode(catalog)
+        }
+        let fresh = try #require(try SwiftPackageFolder(opening: copy))
+        #expect(ProjectProgram.EarlierOrbit(in: fresh, product: "Orbit") == nil)
+        #expect(try Data(contentsOf: copy.appendingPathComponent(gravity)) == Data(gravity073.utf8))
+        #expect(try Data(contentsOf: original.appendingPathComponent(gravity)) == boost)
+        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing }.url == original)
     }
 }
 
@@ -82,7 +183,7 @@ private func installed(_ fixture: [String: String], test: (URL) throws -> Void) 
         try FileManager.default.removeItem(at: game)
         #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == .missing)
         #expect(try OrbitExample.restore(in: root, catalog: orbit073) == orbit)
-        #expect(try Data(contentsOf: gravity) == Data("// stock".utf8))
+        #expect(try Data(contentsOf: gravity) == Data(gravity073.utf8))
     }
 }
 

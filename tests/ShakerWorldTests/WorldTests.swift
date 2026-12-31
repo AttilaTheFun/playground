@@ -48,6 +48,36 @@ private struct CounterScene: Entity {
     }
 }
 
+@Test func takingControlBranchesBeforeTheFirstNewFrame() throws {
+    let world = World { CounterScene() }
+    for tick in 0..<720 { world.advance(tick < 240 ? 1 : 3) }
+    world.seek(to: 240)
+    let original = world.branch()
+    #expect(world.recording.duration == 240)
+    #expect(world.recording.input(at: 240) == nil)
+    #expect(world.recording.controls.count == 1)
+    #expect(world.tick == 240)
+    #expect(world.state.count == 240)
+    #expect(original.duration == 720)
+    #expect(original.input(at: 240) == 3)
+    // Immediate seek, then go past a checkpoint from the discarded future.
+    world.seek(to: 720)
+    #expect(world.tick == 240)
+    #expect(world.advance(at: 123) { 2 } == 0)
+    for _ in 0..<280 { world.advance(2) }
+    world.seek(to: 0)
+    world.seek(to: 520)
+    #expect(world.state.count == 800)
+    try world.load(original)
+    world.seek(to: original.duration)
+    #expect(world.state.count == 1680)
+    world.seek(to: 0)
+    #expect(world.branch().duration == 720)
+    #expect(world.recording.duration == 0)
+    #expect(world.recording.controls.isEmpty)
+    try world.load(world.recording)
+}
+
 @Test func aTakeMustStartAtZeroAndMoveStrictlyForward() {
     for times in [[1], [0, 1, 1], [0, 3, 2], [0, 4], []] {
         #expect(throws: RecordingError.incompatible) {
