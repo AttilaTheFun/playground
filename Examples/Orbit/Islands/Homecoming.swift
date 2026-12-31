@@ -45,12 +45,18 @@ extension OrbitMesh {
             let size = (0.65 + spread * 0.38) * Flight.smooth(age * 4)
             paperBird(at: bird, forward: heading, right: bank, up: cross(bank, heading),
                       flap: flap, size: size, wing: wing)
+            // Echo the two tones of the trail sparks just beyond the folded
+            // tail. The fifth note also lights the gold bird from Eclipse.
+            let overtone = world == .eclipse ? flight.allSecrets : flight.secrets.contains(world)
             for j in 1...5 {
                 let tail = Float(j) * 0.20
                 let trail = bird - heading * (tail * 1.34) - bank * (tail * tail * 0.37)
                 let width = size * (1.14 - tail) * 0.061
+                var color = wing
+                if overtone && j == 2 { color = tint(0xff78b5) }
+                if overtone && j == 3 { color = tint(0xffd9ed) }
                 quad(trail + sky.x * width, trail + up * width * 1.8,
-                     trail - sky.x * width, trail - up * width * 1.8, wing, glow: 0.93)
+                     trail - sky.x * width, trail - up * width * 1.8, color, glow: 0.93)
             }
         }
         let bloom = Flight.smooth((flight.dawn - 0.55) / 0.15)

@@ -143,6 +143,42 @@ private func walkToNextPrompt(_ start: Flight) -> Flight {
     }
 }
 
+@Test func exploreAfterDawnRevealsMeadowsLastTrailOnlyOnRequest() throws {
+    var flight = Flight()
+    flight.step(.init(overtones: Flight.mask(for: [.frost, .tide, .ember, .chime])))
+    for sample in FlightTour.inputs.dropFirst() {
+        flight.step(sample)
+        if flight.dawn == 1 { break }
+    }
+    try #require(flight.dawn == 1 && flight.clueWorld == .meadow)
+    func sparks() -> OrbitMesh {
+        var mesh = OrbitMesh()
+        mesh.overtoneSparks(flight, time: flight.localTime)
+        return mesh
+    }
+    #expect(sparks().data.isEmpty && WalkingGuide.bearing(flight) == nil)
+    flight.step(.init(listen: true))
+    #expect(sparks().data.contains(SIMD4(tint(0xff78b5), 1)))
+    flight.step(.init(listen: false))
+    #expect(sparks().data.isEmpty && WalkingGuide.bearing(flight) == nil)
+    flight.step(.init(listen: true))
+
+    // Follow only the visible paper folds, including the turn at the note.
+    let aspect: Float = 390 / 844
+    var paper = OrbitMesh()
+    for _ in 0..<160 where flight.objective == .overtone {
+        let camera = FollowCamera.shot(flight, aspect: aspect, intro: 0, pitch: 0, time: flight.localTime)
+        let guide = WalkingGuide(flight, camera: camera, aspect: aspect)
+        if let guide { paper.paperArrow(guide, time: flight.localTime) }
+        let move = guide?.stick ?? [0, 1]
+        for _ in 0..<12 { flight.step(.init(move: move)) }
+    }
+    #expect(paper.data.contains(SIMD4(tint(0xff78b5), 1)))
+    #expect(paper.data.contains(SIMD4(tint(0x83ffeb), 1)))
+    #expect(flight.allSecrets && flight.objective == .dawn && flight.trail == nil)
+    #expect(sparks().data.isEmpty && WalkingGuide.bearing(flight) == nil)
+}
+
 @Test func aChanceEncounterLeavesRoseTracksTowardTheNoteInsteadOfThePad() throws {
     var f = Flight()
     for _ in 0..<310 { f.step(.init(move: [0.94, 0.34])) }

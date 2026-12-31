@@ -21,7 +21,9 @@ enum Stage { case title, exploring, paused, theater, complete }
     private(set) var maximumDisplayScale = 1.5
     #if os(WASI)
     @ObservationIgnored let swift = SwiftSession()
-    @ObservationIgnored private var resolution = FlightResolution()
+    @ObservationIgnored fileprivate var resolution = FlightResolution()
+    private var editing: Bool { editor.visible || hasInspector || swift.visible }
+    fileprivate var singleSample: Bool { stage == .exploring && !editing && resolution.singleSample }
     #endif
     @ObservationIgnored private var previousStage: Stage = .paused
     @ObservationIgnored private var jumpDown = false
@@ -163,7 +165,7 @@ enum Stage { case title, exploring, paused, theater, complete }
         let interval = now - (lastFrame ?? now)
         let dt = Float(min(0.08, max(0, interval)))
         #if os(WASI)
-        resolution.observe(interval: interval, playing: stage == .exploring)
+        resolution.observe(interval: interval, playing: stage == .exploring, editing: editing)
         if maximumDisplayScale != resolution.scale { maximumDisplayScale = resolution.scale }
         #endif
         if !loaded {
@@ -326,8 +328,12 @@ enum Stage { case title, exploring, paused, theater, complete }
         let aspect = Float(frame.texture.width) / Float(max(frame.texture.height, 1))
         #if os(WASI)
         lens.swift.aspect = aspect
+        lens.resolution.canReduceSamples = renderer?.canReduceSamples == true
         #endif
         lens.update(world, at: ProcessInfo.processInfo.systemUptime)
+        #if os(WASI)
+        renderer?.preferSingleSample = lens.singleSample
+        #endif
         let focus = lens.stage == .exploring ? lens.editor.model(world.state, width: frame.texture.width,
                                                                  height: frame.texture.height) : nil
         try renderer?.draw(frame, flight: world.state, camera: focus?.camera ?? lens.shot(world.state, aspect: aspect),

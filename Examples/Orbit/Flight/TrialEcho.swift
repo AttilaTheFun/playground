@@ -1,10 +1,17 @@
 import ShakerGeometry
 
+struct TrialEcho: Equatable, Sendable {
+    let position: Vector3
+    let up: Vector3
+    let right: Vector3
+    let forward: Vector3
+}
+
 extension Flight {
     /// A collected overtone remembers where to stand and aim the device.
     /// It previews the right glove on the next beat without applying input.
     /// The complete set also reveals the outer line around Eclipse.
-    var trialEcho: Vector3? {
+    var trialEcho: TrialEcho? {
         guard let id = trialWorld, id == .eclipse ? allSecrets : secrets.contains(id),
               let track = countermelody, let cue = trialPresentation else { return nil }
         let body = planet(id)
@@ -58,9 +65,13 @@ extension Flight {
             aim = active.normal
         }
 
-        let tangent = (aim - axis * dot(aim, axis)).normalized(or: forward)
-        let hand = cross(tangent, axis).normalized(or: right)
+        // A target straight above the glove has no bearing. Even there,
+        // choose a tangent independent of which way the pilot is looking.
+        let reference = abs(axis.y) < 0.9 ? Vector3(0, 1, 0) : Vector3(0, 0, -1)
+        let hand = cross(aim, axis).normalized(or: cross(reference, axis).normalized())
+        let tangent = cross(axis, hand).normalized()
         let lift: Float = cue.ready ? 0.92 : 0.68 + 0.12 * cue.progress
-        return spot + axis * lift + hand * 0.21 + tangent * 0.36
+        let position = spot + axis * lift + hand * 0.21 + tangent * 0.36
+        return TrialEcho(position: position, up: axis, right: hand, forward: tangent)
     }
 }

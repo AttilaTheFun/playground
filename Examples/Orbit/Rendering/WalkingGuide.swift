@@ -26,7 +26,10 @@ struct WalkingGuide {
     }
 
     static func bearing(_ f: Flight) -> SIMD2<Float>? {
-        guard let id = f.ground, !f.won, f.countermelody == nil else { return nil }
+        // Explore can start Meadow's trail after either dawn. The ordinary
+        // .dawn objective still falls through without a guide.
+        guard let id = f.ground,
+              f.countermelody == nil || (id == .meadow && f.trail?.planet == id) else { return nil }
         switch f.objective {
         case .returnToPad where nearbyOvertone(f) != nil: return nil
         case .beacon, .home, .cave, .ceiling, .returnToPad, .overtone: break

@@ -5,8 +5,9 @@ extension OrbitMesh {
     /// Small rose sparks climb over the horizon. They share the existing
     /// signal mesh and point along the same local path that guides the ear.
     mutating func overtoneSparks(_ flight: Flight, time: Float) {
-        guard let id = flight.ground, id != .meadow,
-              flight.trail?.planet == id || flight.clueWorld == id else { return }
+        // Meadow's last trail appears only when the player asks to listen.
+        guard let id = flight.ground,
+              flight.trail?.planet == id || (id != .meadow && flight.clueWorld == id) else { return }
         let body = flight.planet(id)
         let path = OvertoneTrail.path(id)
         guard path.count >= 3 else { return }
