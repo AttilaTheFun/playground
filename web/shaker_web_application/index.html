@@ -49,6 +49,7 @@
     import { boot } from "./runtime/boot.js";
     import { Dependencies } from "./app_bridge.js";
     import { createRunner } from "./hot_runner.js";
+    import { createFolderPicker } from "./folder_picker.js";
     import { projectKeychain, removeSharedKeychain } from "./run_services.js";
 
     // --- Platform services (docs/wasm_di.md): browser implementations ----
@@ -266,11 +267,13 @@
 
     // Dev hook: headless verification drives the host directly.
     window.__shakerHost = host;
+    const sourceFolder = createFolderPicker();
     const dependencies = {
       analytics: runDependencies.analytics,
       configuration: runDependencies.configuration,
       imagePicker: Dependencies.imagePickerService(() => imagePicker),
       host: Dependencies.shakerHostService(() => host),
+      sourceFolder: Dependencies.sourceFolderService(() => sourceFolder),
     };
     if (Dependencies.profileService) {
       const {createStudioService} = await import("./StudioBridge.js");
