@@ -95,7 +95,8 @@ public enum OrbitExample: Equatable, Sendable {
         return installed.hidden ? try setRemoved(false, in: root) : .available(package)
     }
 
-    private static func bundledFiles(_ data: Data) throws -> [String: String] {
+    /// Parse the same catalog for installation and comparison with an editable checkout.
+    public static func bundledFiles(_ data: Data) throws -> [String: String] {
         guard data.count < 2_000_000 else { throw ProjectError.oversized }
         let files = try JSONDecoder().decode([String: String].self, from: data)
         let required = seed.notices.union(["Package.swift", "Orbit/OrbitApp.swift",

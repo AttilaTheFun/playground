@@ -1,5 +1,5 @@
 #if canImport(SwiftUI)
-#if !SWIFT_PACKAGE
+#if !SWIFT_PACKAGE && canImport(SlalomGame)
 import SlalomGame
 #endif
 import SwiftUI
