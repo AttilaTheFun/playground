@@ -170,13 +170,27 @@ public final class World<Root: Entity> where Root.Body: Simulation {
         return count
     }
 
-    /// Recording a new control after seeking branches at the current tick.
-    /// Keep a copy of recording before editing to retain the original take.
-    public func advance(_ input: Input) {
+    /// Start a take at the current tick and return the full previous take.
+    /// The world stays at this instant, even if the next frame is paused.
+    @discardableResult
+    public func branch() -> Recording<State> {
+        let previous = recording
+        trimFuture()
+        resynchronize()
+        return previous
+    }
+
+    private func trimFuture() {
         if tick < recording.duration {
             recording.controls.removeAll { $0.time >= tick }
             checkpoints.removeAll { $0.time > tick }
+            recording.duration = tick
         }
+    }
+
+    /// Recording a new control after seeking also branches at the current tick.
+    public func advance(_ input: Input) {
+        trimFuture()
         if recording.controls.last?.value != input {
             recording.controls.append(Timed(input, at: tick))
         }
