@@ -87,12 +87,17 @@ struct TheaterPanel: View {
         VStack(spacing: 9) {
             if film.delivery == .none {
                 Text(film.rangeLabel).font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
+                SmallButton("Test first missed landing") { film.findMiss(world) }
             }
             HStack(spacing: 6) {
                 switch film.delivery {
                 case .none:
                     SmallButton("Movie", highlight: true) { film.beginExport(world, sound: !lens.muted) }
                     SmallButton("Replay file") { film.saveTake(world) }
+                case .checking:
+                    ProgressView()
+                case .testReady:
+                    SmallButton("Save test", highlight: true) { film.saveTest() }
                 case .recording:
                     #if os(WASI)
                     SmallButton("Finish movie", highlight: true) { film.finishMovie() }
@@ -106,7 +111,7 @@ struct TheaterPanel: View {
                 case .saving:
                     Text("…").foregroundColor(Paint.gold)
                 }
-                SmallButton(film.delivery == .ready || film.delivery == .none ? "Close" : "Cancel") {
+                SmallButton(film.delivery == .ready || film.delivery == .none || film.delivery == .testReady ? "Close" : "Cancel") {
                     film.playing = false
                     lens.sound.stop()
                     film.cancelExport()

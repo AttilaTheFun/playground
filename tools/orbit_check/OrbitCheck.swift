@@ -23,6 +23,7 @@ struct OrbitCheck: ParsableCommand {
         let browser = try Chrome(path: chrome ?? Chrome.executable(), site: Site(root: URL(fileURLWithPath: site)), work: work)
         defer { browser.close() }
         try BrowserFlight(page: browser, downloads: downloads).run(pilot: pilot, tour: tour)
+        if pilot { try recordings.verifyLanding(in: downloads) }
         try recordings.verifyRemix(in: downloads)
     }
 }
@@ -97,11 +98,25 @@ struct RecordingCheck {
         print("Orbit's Swift ZIP, shared flight and replay kept the two inspector settings.")
     }
 
-    private func run(_ operation: String, _ file: URL) throws -> String {
+    func verifyLanding(in downloads: URL) throws {
+        let landing = downloads.appendingPathComponent("Landing.orbit")
+        let input = downloads.appendingPathComponent("Overshoot.orbit")
+        let capture = downloads.appendingPathComponent("Headless.orbit")
+        let report = try run("--check-landing", landing)
+        _ = try run("--capture-landing", input, [capture.path])
+        guard report.contains("tide@"), report.contains("landing verified"),
+              try Data(contentsOf: landing) == Data(contentsOf: capture),
+              try run("--replay", landing).contains("0 falls") else {
+            throw Failure("Theater and the headless check disagreed on the landing")
+        }
+        print("Browser and headless landing tests match. \(report.trimmingCharacters(in: .whitespacesAndNewlines))")
+    }
+
+    private func run(_ operation: String, _ file: URL, _ arguments: [String] = []) throws -> String {
         let process = Process()
         let output = Pipe()
         process.executableURL = executable
-        process.arguments = [operation, file.path]
+        process.arguments = [operation, file.path] + arguments
         process.standardOutput = output
         process.standardInput = FileHandle.nullDevice
         try process.run()

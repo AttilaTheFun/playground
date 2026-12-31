@@ -44,6 +44,9 @@ struct BrowserFlight {
             try checkFrameAndSound()
             try tap("Title screen")
             try tap("Flights")
+            try missedLanding()
+            try tap("Title screen")
+            try tap("Flights")
         }
         try tap("Begin flight")
         try wait("Jump to Frost")
@@ -81,6 +84,43 @@ struct BrowserFlight {
             try pause()
         }
         try remix()
+    }
+
+    private func missedLanding() throws {
+        try tap("Begin flight")
+        try wait("Jump to Frost")
+        // Launch and hold right on the very same frame, independent of
+        // renderer speed. Overshooting Frost lands on Tide with zero falls.
+        _ = try page.evaluate("""
+            for (const [type, code] of [["keydown","Space"], ["keyup","Space"], ["keydown","KeyD"]]) {
+                window.dispatchEvent(new KeyboardEvent(type, {code, bubbles:true, cancelable:true}));
+            }
+            true
+            """)
+        try wait("IN FLIGHT")
+        try wait("Retry from your last beacon")
+        try page.send("Input.dispatchKeyEvent", ["type": "keyUp", "key": "d", "code": "KeyD", "windowsVirtualKeyCode": 68])
+        try wait("TIDE")
+        try key("t", "KeyT", 84)
+        try wait("Last jump")
+        let original = try timeline()
+        try tap("Export")
+        try download("Replay file", "Flight.orbit")
+        try FileManager.default.moveItem(at: downloads.appendingPathComponent("Flight.orbit"),
+                                         to: downloads.appendingPathComponent("Overshoot.orbit"))
+        try tap("Test first missed landing")
+        try download("Save test", "Landing.orbit")
+        try tap("Close")
+        guard try timeline() == original else { throw Failure("Export changed the frozen playhead") }
+        try tap("Last jump")
+        _ = try timeline { $0[0] < original[0] }
+        try tap("Play here")
+        try wait("Jump to Frost")
+        try tap("Jump")
+        try wait("FROST")
+        try wait("Walk to the beacon")
+        try pause()
+        print("Orbit saved a missed landing on Tide and landed on Frost after rewinding.")
     }
 
     /// A stopped pilot and a finished tour both have a Title screen button.

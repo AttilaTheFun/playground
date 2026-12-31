@@ -222,9 +222,17 @@ enum OrbitLight {
         float s = d.y + 0.13*d.x;
         float3 sky = mix(dusk,night,smoothstep(-0.03,0.55,s));
         sky = mix(sky,light,1.0-smoothstep(-0.69,-0.03,s));
-        float ribbon = s-0.095+0.11*sin(d.x*3.6+d.z*1.8);
-        float haze = 1.0-smoothstep(0.0,0.345,abs(ribbon));
-        sky += float3(0.137,0.11,0.24)*haze*haze;
+        // One fold in the sky, seen through the same lens as the stars.
+        // The blue-green lower edge falls off sharply towards the horizon.
+        // Above it the violet crest draws close, then opens away again.
+        float ribbon = s-0.105+0.13*sin(d.x*4.75-d.z*1.8);
+        float haze = max(0.0,1.0-10.5*ribbon*ribbon);
+        float edge = ribbon+0.073;
+        float veil = max(0.0,1.0+6.5*edge-11.5*abs(edge));
+        float crest = max(0.0,1.0-abs(12.0*(ribbon-0.045)+1.15*d.x*d.z));
+        sky += float3(0.109,0.070,0.193)*(haze*haze);
+        sky += float3(-0.089,0.174,0.005)*(veil*veil);
+        sky += float3(0.146,0.055,0.097)*(crest*crest);
         float2 cell = float2(d.x+d.z*0.47,d.y-d.z*0.46);
         float stars = pinlights(cell,36.0,t);
         float cluster = pinlights(float2(d.x-d.y*0.26,d.z+d.y*0.84),83.0,0.8*t);

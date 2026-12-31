@@ -4,6 +4,18 @@ import ShakerWorld
 
 @main
 struct OrbitEntry {
+    static let usage = """
+        Orbit --verify | --record Flight.orbit | --replay Flight.orbit
+        Orbit --capture-landing Flight.orbit Miss.orbit
+        Orbit --check-landing Miss.orbit [--expect-arrival]
+        Capture the first missed landing, then run the printed check.
+        Add --expect-arrival to require a safe landing by the end of the take.
+        """
+
+    struct InvalidArguments: Error, CustomStringConvertible {
+        var description: String { OrbitEntry.usage }
+    }
+
     @MainActor static func main() async {
         do {
             try await run()
@@ -19,6 +31,29 @@ struct OrbitEntry {
 
     @MainActor static func run() async throws {
         var args = Array(CommandLine.arguments.dropFirst())
+        if args == ["--help"] { print(usage); return }
+        if args.first == "--capture-landing" {
+            guard args.count == 3 else { throw InvalidArguments() }
+            let take = try FlightArchive.read(from: URL(fileURLWithPath: args[1]))
+            let test = try LandingTest.replay(take)
+            try test.fixture.write(to: URL(fileURLWithPath: args[2]), options: .withoutOverwriting)
+            let file = args[2].replacingOccurrences(of: "'", with: "'\\''")
+            let package = FileManager.default.fileExists(atPath: "Examples/Orbit/OrbitCommandLine.swift")
+                ? " --package-path Examples" : ""
+            print("Launch \(test.launch)  •  snapshot \(test.approach)  •  \(test.outcome)  •  replay verified")
+            print("swift run\(package) Orbit --check-landing '\(file)'")
+            print("To test a fix, add --expect-arrival.")
+            return
+        }
+        if args.first == "--check-landing" {
+            guard args.count == 2 || (args.count == 3 && args[2] == "--expect-arrival") else {
+                throw InvalidArguments()
+            }
+            let file = try FlightArchive.readFile(URL(fileURLWithPath: args[1]))
+            let test = try LandingTest.check(file, requireArrival: args.count == 3)
+            print("Launch \(test.launch)  •  snapshot \(test.approach)  •  \(test.outcome)  •  landing verified")
+            return
+        }
         #if os(macOS)
         var movie: URL?
         if let i = args.firstIndex(of: "--movie") {
@@ -47,8 +82,7 @@ struct OrbitEntry {
                 try FlightArchive(take).data().write(to: URL(fileURLWithPath: args[1]), options: .withoutOverwriting)
             }
         } else {
-            print("Orbit --verify | --record Flight.orbit | --replay Flight.orbit")
-            return
+            throw InvalidArguments()
         }
         let world = World(clock: .init(.manual)) { SolarSystem() }
         try world.load(take)

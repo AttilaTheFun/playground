@@ -11,10 +11,12 @@ import ShakerWorld
     var speed = 1.0
     var hasOriginal = false
     var message = ""
-    enum Delivery { case none, recording, saving, ready }
+    enum Delivery { case none, checking, testReady, recording, saving, ready }
     var delivery = Delivery.none
     var exporting = false
     @ObservationIgnored var startTick = 0
+    @ObservationIgnored var search: LandingTest.Search?
+    @ObservationIgnored var testFile: Data?
     #if os(iOS) || os(macOS)
     var item: URL?
     @ObservationIgnored var writeTask: Task<Void, Never>?
@@ -106,6 +108,7 @@ import ShakerWorld
     }
 
     func advance(_ world: Expedition, elapsed: Double, didStep: (Flight) -> Void) {
+        if delivery == .checking { checkNextApproach(); return }
         guard playing else { return }
         clock.speed = speed
         let n = min(duration - world.tick, clock.steps(elapsed: elapsed))

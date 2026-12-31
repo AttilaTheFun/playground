@@ -33,7 +33,8 @@ extension OrbitMesh {
                     paperArrow(guide, time: t)
                     break
                 }
-                let offset = f.objectiveTarget - pilot
+                let nearby = WalkingGuide.nearbyOvertone(f)
+                let offset = (nearby ?? f.objectiveTarget) - pilot
                 let n = f.normal
                 let ahead = (offset - dot(offset,n)*n).normalized(or: f.forward)
                 let side = cross(ahead,n).normalized()
@@ -41,7 +42,7 @@ extension OrbitMesh {
                     let step = 1.0 + Float(i)*0.35
                     let tip = pilot + n*(0.11 - step*step/(2*planet.radius)) + ahead*step
                     let tail = tip - ahead * 0.245
-                    let outward = f.trail?.returning == false
+                    let outward = nearby != nil || f.trail?.returning == false
                     let color = outward ? tint(i == 0 ? 0xff78b5 : 0xffd9ed) : (i == 0 ? gold : mint)
                     quad(tip + side*0.035, tail + side*0.28, tail + side*0.12, tip - side*0.05, color, glow: 0.98)
                     quad(tip - side*0.035, tail - side*0.28, tail - side*0.12, tip + side*0.05, color, glow: 0.98)
