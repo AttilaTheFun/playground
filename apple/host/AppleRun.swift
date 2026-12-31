@@ -252,6 +252,7 @@ final class AppleRun {
 struct AppleRunSurface: View {
     let onStopped: () -> Void
     private let run: AppleRun
+    @State private var failure: (id: UUID, message: String)?
     /// Settings' "Show timings": off unless asked for, so a run's pictures
     /// don't carry numbers that change from run to run.
     @AppStorage("shaker.showTimings") private var showTimings = false
@@ -263,7 +264,10 @@ struct AppleRunSurface: View {
 
     var body: some View {
         Group {
-            if let current = run.current, let model = run.model {
+            if let failure, failure.id == run.current?.id {
+                ContentUnavailableView("Couldn’t Start App", systemImage: "exclamationmark.triangle",
+                                       description: Text(verbatim: failure.message))
+            } else if let current = run.current, let model = run.model {
                 WasmView(
                     model: model,
                     provider: DataBundleProvider(wasm: current.wasm, label: current.label),
@@ -276,6 +280,10 @@ struct AppleRunSurface: View {
                 ) { status in
                     NSLog("[shaker] run status: %@", status)
                     run.append("[status] " + status)
+                    if run.editorGuest, current.id == run.current?.id,
+                       let message = EditorGuestLaunch.failureMessage(status) {
+                        failure = (current.id, message)
+                    }
                 }
                 .id(current.id)
                 .overlay(alignment: .bottom) {

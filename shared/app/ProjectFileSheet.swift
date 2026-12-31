@@ -58,6 +58,9 @@ struct ProjectFileSheet: View {
     var savedProjectID: String? = nil
     @State private var openedInitialFolder = false
     let select: (String) -> Void
+    #if (os(macOS) || os(iOS)) && canImport(ShakerProjectLibrary)
+    var takeStartupRun: ((String) -> Bool)? = nil
+    #endif
     #if os(macOS) && canImport(ShakerProjectLibrary)
     var embedded: EmbeddedProject? = nil
     @State private var editorOwner = UUID()
@@ -86,6 +89,7 @@ struct ProjectFileSheet: View {
     @State private var diskChoice: ProjectFile?
     @State private var rescanManifest = false
     #if canImport(Orbit) && (os(macOS) || os(iOS))
+    @State private var webRun: URL?
     @State private var exampleNotice: (editor: UUID, product: String, message: String)?
     #endif
     #if os(iOS) || os(macOS)
@@ -289,8 +293,10 @@ struct ProjectFileSheet: View {
                     .disabled(indexing || LiveEditorAgent.worker == nil || (selectedPath == entry.source && conflict))
                     .accessibilityIdentifier("start-live-preview")
                 #if os(macOS)
-                Text("Play the built-in \(entry.product) with edits to \(entry.fileName). Other source changes require a rebuild.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("The built-in \(entry.product) preview uses \(entry.function.name) from \(entry.fileName). To try edits to other files, build the package in Xcode or with SwiftPM.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 340, alignment: .leading)
                 #else
                 Text("Check \(entry.function.name) on sample inputs as you edit.").font(.footnote)
                 #endif
@@ -451,6 +457,7 @@ struct ProjectFileSheet: View {
             } else {
                 Button(action: launchProduct) { Label("Run", systemImage: "play.fill") }
                     .accessibilityIdentifier("run-product").help("Run (⌘R)").disabled(!canRunProduct)
+                    .contextMenu { webRunAction }
             }
         }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -661,11 +668,20 @@ struct ProjectFileSheet: View {
         }
     }
 
+    // Back clears the compact selection. Keep the draft open so the same
+    // file can be picked again without loading it from disk.
+    private var mobileSelection: Binding<String?> {
+        Binding(get: {
+            guard let project, mobileSize != .compact || mobileColumn == .detail else { return nil }
+            return package == nil ? project.file.lastPathComponent : selectedPath
+        }, set: { path in
+            if let path { chooseMobileFile(path) }
+            else if mobileSize == .compact { mobileColumn = .sidebar }
+        })
+    }
+
     private var mobileList: some View {
-        List(selection: Binding<String?>(
-            get: { project != nil ? (package == nil ? project?.file.lastPathComponent : selectedPath) : nil },
-            set: { if let path = $0 { chooseMobileFile(path) } }
-        )) {
+        List(selection: mobileSelection) {
             if indexing && mobileItems.isEmpty { ProgressView("Opening package…") }
             else if package == nil && !status.isEmpty { Text(status) }
             else {
@@ -758,6 +774,7 @@ struct ProjectFileSheet: View {
                         Button(action: launchProduct) { Label("Run", systemImage: "play.fill") }
                             .disabled(!canRunProduct)
                             .accessibilityIdentifier("run-product")
+                            .contextMenu { webRunAction }
                     }
                     Button { mobilePreview.toggle() } label: {
                         Label(mobilePreview ? "Hide Preview" : "Show Preview", systemImage: "rectangle.righthalf.inset.filled")
@@ -869,6 +886,11 @@ struct ProjectFileSheet: View {
         .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
             BuildDiagnosticsSheet(diagnostics: diagnostics ?? "")
         }
+        #if canImport(Orbit) && (os(macOS) || os(iOS))
+        .sheet(isPresented: Binding(get: { webRun != nil }, set: { if !$0 { webRun = nil } })) {
+            WebRunSheet(url: webRun, title: store.projects.first { $0.id == savedProjectID }?.name ?? "Project")
+        }
+        #endif
         #if canImport(ShakerSourceLinks)
         .sheet(isPresented: $showingLink) {
             if let file = project, file.isPlayerSource {
@@ -894,12 +916,18 @@ struct ProjectFileSheet: View {
         .task {
             if let savedProjectID, !openedInitialFolder {
                 openedInitialFolder = true
+                #if (os(macOS) || os(iOS)) && canImport(ShakerProjectLibrary) && canImport(Orbit)
+                let runOnOpen = takeStartupRun?(savedProjectID) == true
+                #endif
                 do {
                     let file = try ProjectCopies.savedFile(id: savedProjectID, in: ShakerFiles.root)
                     edit(file, savedID: savedProjectID)
                     #if os(iOS) && canImport(Orbit)
                     mobileItems = ProjectTreeItem.tree(paths: [file.file.lastPathComponent])
                     mobileColumn = .detail
+                    #endif
+                    #if (os(macOS) || os(iOS)) && canImport(ShakerProjectLibrary) && canImport(Orbit)
+                    if runOnOpen { launchProduct() }
                     #endif
                 } catch {
                     status = "Couldn’t open this project’s App.swift. " + String(describing: error)
@@ -1480,6 +1508,35 @@ struct ProjectFileSheet: View {
             return package.summary?.executableTargets[product] != nil && (selectedPath != "Package.swift" || !dirty)
         }
         return project?.isPlayerSource == true
+    }
+
+    /// Keep the saved app's existing browser run available without a second editor.
+    @ViewBuilder private var webRunAction: some View {
+        if savedProjectID != nil, package == nil, ShakerHost.service?.supports("web-run") == true {
+            Button(action: runSavedAppOnWeb) { Label("Run on the web", systemImage: "globe") }
+                .accessibilityIdentifier("run-web")
+        }
+    }
+
+    private func runSavedAppOnWeb() {
+        guard let owner = savedProjectID, owner == runID, package == nil, canRunProduct,
+              flushEdits(), let file = project else { return }
+        let request = editID
+        let source = text
+        compiling = true
+        Task { @MainActor in
+            defer { compiling = false }
+            do {
+                let program = try ProjectPreview.application(source)
+                let url = try await ProjectBuilds.shared.run(project: owner, source: program, onWeb: true) {
+                    request == editID && owner == savedProjectID && !conflict
+                        && text.utf8.elementsEqual(source.utf8) && file.savedPlayerSource(matching: source) != nil
+                }
+                if request == editID { webRun = url }
+            } catch {
+                if request == editID { diagnostics = String(describing: error) }
+            }
+        }
     }
 
     private func launchProduct() {

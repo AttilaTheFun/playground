@@ -551,25 +551,26 @@ def macos(review, archive):
         macos_slot(review, archive)
 
 
-# A process's main window on this Mac's screen, from CoreGraphics' window
-# list (its owners and numbers need no permission): its number, the largest
-# of its windows at the normal level, or nothing.
+# CoreGraphics lists windows front to back. A separate Run window is
+# smaller than the editor behind it. Use the first visible normal window
+# at least as large as ProjectRunWindow's minimum, including single-window runs.
 MAC_WINDOW_JS = r"""
 ObjC.import('CoreGraphics');
 function run(argv) {
   const pid = Number(argv[0]);
   const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0));
-  let number = '', area = 0;
   for (let i = 0; i < list.count; i++) {
     const w = list.objectAtIndex(i);
     if (ObjC.unwrap(w.objectForKey('kCGWindowOwnerPID')) !== pid) continue;
     if (ObjC.unwrap(w.objectForKey('kCGWindowLayer')) !== 0) continue;
+    if (ObjC.unwrap(w.objectForKey('kCGWindowAlpha')) === 0) continue;
     const b = w.objectForKey('kCGWindowBounds');
-    const a = ObjC.unwrap(b.objectForKey('Width')) * ObjC.unwrap(b.objectForKey('Height'));
-    if (a > area) { area = a; number = String(ObjC.unwrap(w.objectForKey('kCGWindowNumber'))); }
+    if (ObjC.unwrap(b.objectForKey('Width')) < 380 || ObjC.unwrap(b.objectForKey('Height')) < 360) continue;
+    const number = ObjC.unwrap(w.objectForKey('kCGWindowNumber'));
+    if (number > 0) return String(number);
   }
-  return number;
+  return '';
 }
 """
 

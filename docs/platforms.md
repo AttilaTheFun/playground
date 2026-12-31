@@ -25,6 +25,11 @@ web and Linux. On Mac, the SwiftUI shell provides the package editor and
 desktop MCP. If the Metal shell is selected, choose **Settings → Rendering
 → SwiftUI** and reopen Shaker to use the desktop editor.
 
+In the Apple editor, opening a saved single-file app from the sidebar or
+at launch shows the same editor as opening a package. Its Run button also
+offers **Run on the web** in the context menu when the host supports it.
+Returning to Projects on a phone keeps the list open until you choose a row.
+
 ### Presentation and input
 
 - `App.swift` uses the system sidebar style on Mac and an inset grouped
@@ -52,6 +57,7 @@ desktop MCP. If the Metal shell is selected, choose **Settings → Rendering
 | `ProjectCanvas.swift`, `ProjectCompiler.swift` | **Resume** builds a supported `#Preview` with the rest of the selected target. **Run** builds the app’s entry point. See [supported projects](automation.md#preview-and-run-on-apple-platforms). |
 | `ProjectRunWindow.swift` | On Mac, **Project → Run** (⌘R) opens a separate window. **Show Inspector** (⌥⌘I) belongs to that window. Close it or use **Project → Stop** (⌘.). iOS presents the running product in a sheet. |
 | `ProjectInstance`, `AppleRun.swift` | Folder builds, single-file builds and source previews get fresh isolated Wasm runtimes. Only an explicit Run of a verified saved library app uses its existing storage identity. The linked examples run natively. |
+| `EditorGuestLaunch.swift`, `TimedEngine.swift` | An editor guest registers the Swift task executor without access to host services. If a required entry point is missing, the running window shows the launch error. |
 | `WebViewEngine.swift` | The offscreen web view lives in a `UIWindow` on iOS and an `NSWindow` on Mac. |
 | `ShakeRelay.swift` | On iPhone the relay distributes a shake to Isomer’s `onShake`, the running app’s device motion and the issue reporter. Mac has no shake gesture. |
 
