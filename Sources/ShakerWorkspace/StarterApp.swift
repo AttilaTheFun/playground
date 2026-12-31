@@ -5,7 +5,8 @@ import Foundation
 public enum StarterApp {
     public static let entry = "Sources/MyApp/Counter.swift"
 
-    public enum Failure: Error, CustomStringConvertible {
+    public enum Failure: Error, CustomStringConvertible, LocalizedError {
+        public var errorDescription: String? { description }
         case invalidName, exists, noTemplate
         public var description: String {
             switch self {
@@ -17,12 +18,44 @@ public enum StarterApp {
     }
 
     public static func create(named input: String, in directory: URL, counter: String) throws -> URL {
+        guard counter.contains("struct CounterScreen: View"), counter.contains("@main") else { throw Failure.noTemplate }
+        let source = counter.replacingOccurrences(of: "import Isomer\n", with: "")
+        return try publish(named: input, in: directory, entry: entry, source: source)
+    }
+
+    public static let appEntry = "Sources/MyApp/main.swift"
+
+    public static func create(named input: String, in directory: URL) throws -> URL {
+        try publish(named: input, in: directory, entry: appEntry, source: """
+        import SwiftUI
+
+        @main
+        struct MyApp: App {
+            var body: some Scene {
+                WindowGroup { ContentView() }
+            }
+        }
+
+        struct ContentView: View {
+            var body: some View {
+                Text("Hello, world!")
+                    .padding()
+            }
+        }
+
+        #Preview {
+            ContentView()
+        }
+
+        """)
+    }
+
+    private static func publish(named input: String, in directory: URL, entry: String, source: String) throws -> URL {
         let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard directory.isFileURL, !name.isEmpty, !name.hasPrefix("."), name.utf8.count <= 180,
               name.rangeOfCharacter(from: .controlCharacters) == nil,
               !name.contains(where: { "/\\\":".contains($0) })
         else { throw Failure.invalidName }
-        guard counter.contains("struct CounterScreen: View"), counter.contains("@main") else { throw Failure.noTemplate }
         let manifest = """
         // swift-tools-version: 6.2
         import PackageDescription
@@ -31,7 +64,7 @@ public enum StarterApp {
             name: "\(name)",
             platforms: [.macOS(.v14), .iOS(.v17)],
             products: [.executable(name: "MyApp", targets: ["MyApp"])],
-            dependencies: [.package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.68.1")],
+            dependencies: [.package(url: "\(OrbitExample.shakerURL)", revision: "\(OrbitExample.shakerRevision)")],
             targets: [
                 .executableTarget(name: "MyApp", dependencies: [
                     .product(name: "ShakerScene", package: "shaker")
@@ -40,20 +73,11 @@ public enum StarterApp {
         )
 
         """
-        // The embedded app template also imports the portable host module.
-        // Apple SwiftUI supplies everything this sample uses on its own.
-        let source = counter.replacingOccurrences(of: "import Isomer\n", with: "")
-        let files = FileManager.default
         let destination = directory.appendingPathComponent(name, isDirectory: true)
-        guard !files.fileExists(atPath: destination.path) else { throw Failure.exists }
-        let staging = directory.appendingPathComponent(".shaker-" + UUID().uuidString, isDirectory: true)
-        try files.createDirectory(at: staging, withIntermediateDirectories: false)
-        defer { try? files.removeItem(at: staging) }
-        let file = staging.appendingPathComponent(entry)
-        try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(manifest.utf8).write(to: staging.appendingPathComponent("Package.swift"), options: .withoutOverwriting)
-        try Data(source.utf8).write(to: file, options: .withoutOverwriting)
-        try files.moveItem(at: staging, to: destination)
-        return destination
+        do {
+            return try ExampleLibrary.create(["Package.swift": manifest, entry: source], at: destination)
+        } catch CocoaError.fileWriteFileExists {
+            throw Failure.exists
+        }
     }
 }

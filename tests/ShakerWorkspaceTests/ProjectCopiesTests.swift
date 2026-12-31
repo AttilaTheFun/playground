@@ -413,3 +413,21 @@ private func orbitCatalog(adding path: String? = nil) throws -> Data {
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["My first app"])
     }
 }
+
+@Test func swiftUIApplicationTemplateUsesAStandaloneManifestAndAnEditablePreview() throws {
+    try library { root in
+        let url = try StarterApp.create(named: "My App", in: root)
+        let folder = try #require(try SwiftPackageFolder(opening: url))
+        #expect(folder.paths == ["Package.swift", StarterApp.appEntry])
+        let summary = try #require(folder.summary)
+        #expect(summary.products.map(\.name) == ["MyApp"])
+        #expect(OrbitExample.usesBundledShaker(summary))
+        let app = try folder.open(StarterApp.appEntry)
+        let source = String(decoding: app.original, as: UTF8.self)
+        #expect(source.contains("@main\nstruct MyApp: App"))
+        #expect(source.contains("#Preview {"))
+        #expect(throws: StarterApp.Failure.exists) { try StarterApp.create(named: "My App", in: root) }
+        #expect(throws: (any Error).self) { try ExampleLibrary.create(["Package.swift": "other"], at: url) }
+        #expect(try folder.open(StarterApp.appEntry).original == app.original)
+    }
+}
