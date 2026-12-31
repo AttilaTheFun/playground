@@ -9,6 +9,11 @@ public enum BrowserProjectKey: String { case projectHost }
 @ExportedInterface(namespace: "shaker_web")
 public protocol BrowserProjectService {
     func choose() -> Bool
+    func chooseOrbitZIP() -> Bool
+    func hasOrbit() -> Bool
+    func takeOrbitLink() -> String
+    func orbitSources() async throws -> String
+    func runOrbit(folder: String, fragment: String) -> Bool
     func listing() async throws -> String
     func read(index: Int32) async throws -> String
     func releaseSelection()
@@ -29,11 +34,24 @@ enum BrowserProjectHost {
             ?? dependencies[BrowserProjectKey.projectHost] as? any BrowserProjectService
     }()
 
-    static func collect(_ picker: any BrowserProjectService) async throws -> (BrowserFolder, String)? {
+    static func collect(_ picker: any BrowserProjectService, archive: Bool = false) async throws -> (BrowserFolder, String)? {
         defer { picker.releaseSelection() }
         let result = try await picker.listing()
         guard !result.isEmpty else { return nil }
         let entries = try JSONDecoder().decode([BrowserSelection.Entry].self, from: Data(result.utf8))
+        if archive {
+            guard entries.count == 1, let entry = entries.first else { throw OrbitSourceArchive.Failure.invalid }
+            guard (0...OrbitSourceArchive.byteLimit).contains(entry.size) else {
+                throw OrbitSourceArchive.Failure.tooLarge
+            }
+            let data = try await picker.read(index: 0)
+            guard let bytes = Data(base64Encoded: data), bytes.count == entry.size else {
+                throw OrbitSourceArchive.Failure.invalid
+            }
+            let files = try OrbitSourceArchive.read(bytes)
+            let folder = try await BrowserOrbit.copy(files, in: ShakerFiles.root, sources: .browser)
+            return (folder, "Orbit")
+        }
         let selection = try BrowserSelection(entries)
         let folder = try await BrowserFolder.copy(selection, in: ShakerFiles.root, sources: .browser) { index in
             let bytes = try await picker.read(index: Int32(index))
@@ -41,6 +59,31 @@ enum BrowserProjectHost {
             return data
         }
         return (folder, selection.title)
+    }
+
+    /// A cold launch and ordinary packages do not load the game or its sources.
+    static func orbitCatalog() async throws -> [String: String] {
+        guard let service, service.hasOrbit() else {
+            throw BrowserProgram.Issue("This copy of Shaker doesn’t include Orbit. Open the package on the full Shaker site or build it with SwiftPM.")
+        }
+        guard let text = try? await service.orbitSources(), !text.isEmpty,
+              text.utf8.count <= 8 * 1024 * 1024,
+              let catalog = try? JSONDecoder().decode([String: String].self, from: Data(text.utf8)) else {
+            throw BrowserProgram.Issue("Orbit’s sources couldn’t load. Check your connection and try again.")
+        }
+        return catalog
+    }
+
+    static func copyOrbit(link: String?) async throws -> BrowserFolder {
+        var remix: FlightRemix?
+        if let link {
+            guard let value = FlightRemix.read(link) else {
+                throw BrowserProgram.Issue("This Orbit link is incomplete. Copy it again from the game.")
+            }
+            remix = value
+        }
+        let files = try OrbitDocument.sources(catalog: await orbitCatalog(), remix: remix)
+        return try await BrowserOrbit.copy(files, in: ShakerFiles.root, sources: .browser)
     }
 }
 

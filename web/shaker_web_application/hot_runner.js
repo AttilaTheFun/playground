@@ -112,6 +112,33 @@ export function createRunner({ dependencies, projectHost, onStop }) {
     }
   }
 
+  // Orbit carries a complete Isomer runtime and owns its Metal surface,
+  // animation clock, audio and compiler worker. Keep them in one document
+  // for the life of the Run and let the browser release it all on Stop.
+  function runOrbit(url, folder) {
+    if (loading) return false;
+    stop();
+    const frame = document.createElement("iframe");
+    frame.title = "Orbit";
+    frame.name = "shaker-" + folder;
+    frame.referrerPolicy = "no-referrer";
+    frame.style.cssText = "display:block;border:0;width:100%;height:100%";
+    frame.src = url.href;
+    handle = {
+      _resize() {},
+      tree: () => ({ k: "viewport", view: "Orbit" }),
+      stop: () => frame.remove()
+    };
+    lines = ["Orbit uses the built-in flight with this project's Gravity.swift and opening settings.",
+             "Use Edit to inspect planets. Changes made in flight stay in the game unless you export a copy."];
+    container.replaceChildren(frame);
+    if (!surface) fallbackTimer = setTimeout(() => {
+      fallbackTimer = null;
+      if (handle && !surface) showFallback();
+    }, 800);
+    return true;
+  }
+
   function stop() {
     stops += 1;
     if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
@@ -196,5 +223,5 @@ export function createRunner({ dependencies, projectHost, onStop }) {
     return "error: unknown action";
   }
 
-  return { run, stop, mount, uiTree, drive, logs: () => (lines.length ? lines.join("\n") : "(no log output yet)") };
+  return { run, runOrbit, stop, mount, uiTree, drive, logs: () => (lines.length ? lines.join("\n") : "(no log output yet)") };
 }

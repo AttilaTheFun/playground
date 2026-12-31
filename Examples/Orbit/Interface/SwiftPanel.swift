@@ -12,7 +12,16 @@ struct SwiftPanel: View {
     private var width: CGFloat { min(525, wide ? w * 0.46 : w - 16) }
     private var height: CGFloat { min(580, h - (h > 650 ? 116 : 16)) }
     private var textWidth: CGFloat { width - 26 }
-    private var lines: CGFloat { max(84, height - (session.browsing ? 130 : 235)) }
+    private var showExchange: Bool {
+        session.pendingLink == nil && session.link != .reviewing && session.link != .armed
+    }
+    private var showOpenInShaker: Bool { session.canOpenShaker && !session.browsing && showExchange }
+    private var stackedTitle: Bool {
+        showOpenInShaker && (textWidth < 375 || session.selected != FlightRemix.path)
+    }
+    private var lines: CGFloat {
+        max(84, height - (session.browsing ? 130 : 235)) - (stackedTitle ? 27 : 0)
+    }
 
     var body: some View {
         ZStack {
@@ -35,19 +44,29 @@ struct SwiftPanel: View {
         }.frame(width: w, height: h)
     }
 
-    private var header: some View {
+    private var title: some View {
+        Text(session.browsing ? "Examples" : (session.pendingLink == nil ? session.fileName : "Shared remix"))
+            .font(.system(size: width < 350 ? 14 : 16, weight: .bold))
+            .lineLimit(1).foregroundColor(Paint.cream)
+    }
+
+    @ViewBuilder private var header: some View {
         HStack(spacing: 6) {
             SmallButton(session.browsing ? "Back" : "Files") { session.browsing.toggle() }
-            Text(session.browsing ? "Examples" : (session.pendingLink == nil ? session.fileName : "Shared remix"))
-                .font(.system(size: width < 350 ? 14 : 16, weight: .bold))
-                .lineLimit(1).foregroundColor(Paint.cream)
+            if !stackedTitle { title }
             Spacer(minLength: 0)
+            // Tab reaches this action before the editor captures it for indentation.
+            if showOpenInShaker {
+                SmallButton("Open in Shaker") { session.openInShaker(world.state) }
+                    .opacity(session.canShare ? 1 : 0.5).disabled(!session.canShare)
+            }
             if session.pendingLink == nil {
                 SmallButton("Done") { session.close() }
             } else {
                 SmallButton("Original") { session.decline() }
             }
         }
+        if stackedTitle { title.frame(width: textWidth, height: 20) }
     }
 
     @ViewBuilder private var browser: some View {
@@ -109,9 +128,7 @@ struct SwiftPanel: View {
                 }
                 actions
             }
-            if session.pendingLink == nil && session.link != .reviewing && session.link != .armed {
-                exchange
-            }
+            if showExchange { exchange }
         }.frame(width: textWidth)
     }
 
@@ -121,7 +138,7 @@ struct SwiftPanel: View {
                 SmallButton("Back") { session.hideShare() }
             } else if let remix = session.pendingLink {
                 SmallButton("Play remix", highlight: true) { session.apply() }.disabled(!session.loaded || session.busy)
-                Text(String(remix.tuning.count) + " inspector changes")
+                Text(remix.tuning.count == 1 ? "1 inspector change" : "\(remix.tuning.count) inspector changes")
                     .font(.system(size: 12)).foregroundColor(Paint.cream)
             } else {
                 switch session.link {

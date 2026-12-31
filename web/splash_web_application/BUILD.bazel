@@ -129,6 +129,7 @@ combine_sites(
 site_with_player(
     name = "site",
     site = ":base_site",
+    visibility = ["//tools/browser_check:__pkg__"],
     player = select({
         "@platforms//os:linux": "//tools/shaker_game:pages",
         "//conditions:default": None,

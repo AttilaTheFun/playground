@@ -139,3 +139,117 @@ private func download(_ catalog: [String: String], remix: FlightRemix) throws ->
     let opening = try #require(OrbitOpeningSettings.read(from: [key: Data(legacy.utf8)], comparingTo: &comparison))
     #expect(opening.changes.isEmpty)
 }
+
+private let documentCatalog = [
+    "Package.swift": "// tools\n",
+    FlightRemix.path: "// stock\n",
+    OrbitOpeningSettings.path: "// original settings\n",
+    "Orbit/Café.swift": "// Café\n",
+    "LICENSE": "license", "OrbitCredits.txt": "credits",
+]
+
+@Test func orbitDocumentOpensAnExistingLinkAndMatchesTheDownloadedSwiftBytes() throws {
+    let link = "#orbit1.eyJzb3VyY2UiOiIvLyBLaWNrIiwidHVuaW5nIjpbeyJwbGFuZXQiOjEsInByb3BlcnR5IjoiZ3Jhdml0eSIsInZhbHVlIjo0LjI1fV19"
+    let remix = try #require(FlightRemix.read(link))
+    #expect(remix.fragment() == link)
+    let expected = """
+    // Recorded from the Orbit inspector. Each change becomes a replayable input.
+    enum OpeningSettings {
+        static let changes: [FlightTuning] = [
+            .init(property: .gravity, value: 4.25, planet: .frost),
+        ]
+    }
+
+    """
+    let files = try OrbitDocument.sources(catalog: documentCatalog, remix: remix)
+    #expect(files[FlightRemix.path] == "// Kick")
+    #expect(files[OrbitOpeningSettings.path] == expected)
+    let zip = try download(documentCatalog, remix: remix)
+    #expect(files.mapValues { Data($0.utf8) } == zip.filter { $0.key.hasSuffix(".swift") })
+    let restored = try OrbitDocument.remix(catalog: documentCatalog, sources: files)
+    #expect(restored.fragment() == link)
+}
+
+@Test func originalAndLegacyEmptySettingsOpenAsTheSamePlainDocument() throws {
+    let stock = try OrbitDocument.sources(catalog: documentCatalog, remix: nil)
+    #expect(stock == documentCatalog.filter { $0.key.hasSuffix(".swift") })
+    let plain = try OrbitDocument.remix(catalog: documentCatalog, sources: stock)
+    #expect(plain.tuning.isEmpty)
+    var old = stock
+    old[OrbitOpeningSettings.path] = plain.setup
+    #expect(old != stock)
+    let restored = try OrbitDocument.remix(catalog: documentCatalog, sources: old)
+    #expect(restored == plain)
+    #expect(try OrbitDocument.sources(catalog: documentCatalog, remix: restored) == stock)
+}
+
+@Test func orbitDocumentRefusesUnsupportedPathsAndUnicodeEquivalentEdits() throws {
+    let stock = try OrbitDocument.sources(catalog: documentCatalog, remix: nil)
+    func refused(_ files: [String: String], mentioning path: String) {
+        do {
+            _ = try OrbitDocument.remix(catalog: documentCatalog, sources: files)
+            Issue.record("Accepted an unrepresentable edit to \(path)")
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription
+            #expect(reason?.contains(path) == true)
+        }
+    }
+    for path in stock.keys {
+        var missing = stock
+        missing.removeValue(forKey: path)
+        refused(missing, mentioning: path)
+    }
+    for path in ["Package.swift", "Orbit/New.swift", "LICENSE", "../outside.swift"] {
+        var files = stock
+        files[path] = "// extra"
+        refused(files, mentioning: path)
+    }
+    var equivalent = stock
+    equivalent["Orbit/Café.swift"] = "// Cafe\u{301}\n"
+    #expect(equivalent == stock)
+    refused(equivalent, mentioning: "Café.swift")
+    var renamed = stock
+    renamed.removeValue(forKey: "Orbit/Café.swift")
+    renamed["Orbit/Cafe\u{301}.swift"] = stock["Orbit/Café.swift"]
+    #expect(renamed == stock)
+    refused(renamed, mentioning: "Café.swift")
+}
+
+@Test func orbitDocumentChecksCanonicalSettingsAndTheEncodedLinkBudget() throws {
+    let stock = try OrbitDocument.sources(catalog: documentCatalog, remix: nil)
+    let a = FlightTuning(property: .gravity, value: 4.25, planet: .frost)
+    let b = FlightTuning(property: .spin, value: -0.5, planet: .chime)
+    var draft = stock
+    draft[FlightRemix.path] = "func incomplete("
+    draft[OrbitOpeningSettings.path] = FlightRemix(source: "// test", tuning: [a, b]).setup
+    let remix = try OrbitDocument.remix(catalog: documentCatalog, sources: draft)
+    #expect(remix.source == "func incomplete(" && remix.tuning == [a, b])
+    let defaults = Flight()
+    for planet in PlanetID.allCases {
+        for key in FlightTuning.Property.allCases {
+            #expect(key.initial(on: planet) == defaults.value(for: key, planet: planet))
+        }
+    }
+    let invalid: [[FlightTuning]] = [
+        [b, a], [a, a], [.init(property: .gravity, value: 12, planet: .frost)],
+        [.init(property: .orbitRadius, value: 1, planet: .eclipse)],
+        [.init(property: .toolPower, value: 21, planet: .frost)], [.init(property: .spin, value: .nan)],
+    ]
+    for tuning in invalid {
+        draft[OrbitOpeningSettings.path] = FlightRemix(source: "// test", tuning: tuning).setup
+        #expect(throws: (any Error).self) { try OrbitDocument.remix(catalog: documentCatalog, sources: draft) }
+    }
+    // Escaping can exceed the link limit even within the source byte limit.
+    for source in ["", "\u{0}", String(repeating: "é", count: 4097), String(repeating: "\\", count: 8192)] {
+        draft = stock
+        draft[FlightRemix.path] = source
+        #expect(throws: (any Error).self) { try OrbitDocument.remix(catalog: documentCatalog, sources: draft) }
+        let bad = FlightRemix(source: source, tuning: [])
+        #expect(throws: (any Error).self) { try OrbitDocument.sources(catalog: documentCatalog, remix: bad) }
+    }
+    for key in ["Package.swift", FlightRemix.path, OrbitOpeningSettings.path] {
+        var incomplete = documentCatalog
+        incomplete.removeValue(forKey: key)
+        #expect(throws: (any Error).self) { try OrbitDocument.sources(catalog: incomplete, remix: nil) }
+    }
+}

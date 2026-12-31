@@ -60,6 +60,7 @@ import ShakerScene
     private(set) var link = Link.disconnected
     private(set) var pendingLink: FlightRemix?
     private(set) var canLink = false
+    private(set) var canOpenShaker = false
     private var undo: [String] = []
     private var redo: [String] = []
     private var compiling = ""
@@ -88,6 +89,7 @@ import ShakerScene
     func open() {
         visible = true
         canLink = platformView?.canLinkFile() == true
+        canOpenShaker = platformView?.canOpenShaker() == true
         if catalog.isEmpty && !requesting {
             requesting = platformView?.requestSources() == true
             message(requesting ? "Opening the Swift package…" : "Could not load the package.", error: !requesting)
@@ -251,13 +253,30 @@ import ShakerScene
 
     func hideShare() { share = ""; message("Running") }
 
+    private func shareFragment(_ state: Flight) -> String? {
+        guard canShare else { return nil }
+        return FlightRemix(source: active.text, state: state).fragment()
+    }
+
     func copy(_ state: Flight) {
-        guard canShare, let hash = FlightRemix(source: active.text, state: state).fragment(),
+        guard let hash = shareFragment(state),
               let link = platformView?.copyFragment(fragment: hash), !link.isEmpty else {
             message("Apply this edit before sharing.", error: true)
             return
         }
         message("Copying link…")
+    }
+
+    func openInShaker(_ state: Flight) {
+        guard canOpenShaker, let hash = shareFragment(state) else {
+            message("Apply this edit before opening Shaker.", error: true)
+            return
+        }
+        guard platformView?.openShaker(fragment: hash) == true else {
+            message("Couldn’t open Shaker. Try Swift ZIP.", error: true)
+            return
+        }
+        message("Shaker opens in a new tab. Allow pop-ups if blocked.")
     }
 
     func download(_ state: Flight) {

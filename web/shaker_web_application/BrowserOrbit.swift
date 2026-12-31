@@ -1,0 +1,82 @@
+import Foundation
+
+/// A Run request for Orbit's linked game. Every Swift file in the editor
+/// must be accounted for, even if the manifest doesn't list it as a source.
+@MainActor
+struct BrowserOrbit {
+    let fragment: String
+    private let revision: UUID
+    private let inputs: [String]
+
+    static func copy(_ files: [String: String], in root: URL, sources: BrowserSources) async throws -> BrowserFolder {
+        let swift = Array(files.filter { $0.key.hasSuffix(".swift") })
+        let selection = try BrowserSelection(swift.map {
+            .init(path: "Orbit/" + $0.key, size: $0.value.utf8.count)
+        })
+        guard selection.sources.count == swift.count else { throw BrowserSelection.Failure.invalid }
+        return try await BrowserFolder.copy(selection, in: root, sources: sources, initialFile: FlightRemix.path) {
+            Data(swift[$0].value.utf8)
+        }
+    }
+
+    /// Decide whether to fetch the catalog. The product name alone could
+    /// belong to an unrelated project. Only the full comparison permits Run.
+    static func matches(_ action: BrowserProgram.Action, in folder: BrowserFolder) -> Bool {
+        guard action == .product("Orbit"), folder.product == "Orbit", let package = folder.package,
+              package.products.count == 1, package.targets.count == 1, package.dependencies.count == 1,
+              package.executableTargets["Orbit"] == "Orbit", let target = package.targets["Orbit"],
+              target.path == "Orbit", target.sources == nil, target.exclude.isEmpty, target.resources.isEmpty,
+              target.productsByPackage["shaker"] == ["ShakerWorld", "ShakerGeometry", "ShakerScene"]
+        else { return false }
+        return ["Orbit/OrbitApp.swift", "Orbit/SolarSystem.swift", FlightRemix.path, OrbitOpeningSettings.path]
+            .allSatisfy(folder.paths.contains)
+    }
+
+    init(in folder: BrowserFolder, catalog: [String: String]) async throws {
+        guard folder.saved, let text = folder.text else {
+            throw BrowserProgram.Issue(folder.error ?? "Wait for the file to finish saving and run Orbit again.")
+        }
+        guard Self.matches(.product("Orbit"), in: folder), let manifest = folder.manifest,
+              let root = folder.paths.firstIndex(of: "Package.swift") else { throw BrowserProgram.Issue.changed }
+        revision = folder.revision
+        inputs = try await Self.snapshot(folder)
+        guard folder.revision == revision, folder.saved,
+              inputs[folder.selected].utf8.elementsEqual(text.utf8), inputs[root].utf8.elementsEqual(manifest.utf8)
+        else { throw BrowserProgram.Issue.changed }
+
+        let files = Dictionary(uniqueKeysWithValues: zip(folder.paths, inputs))
+        let remix: FlightRemix
+        do { remix = try OrbitDocument.remix(catalog: catalog, sources: files) }
+        catch {
+            let message = (error as? LocalizedError)?.errorDescription
+            throw BrowserProgram.Issue(message ?? "Reopen the original Orbit Swift ZIP and try again.")
+        }
+        // A stock launch skips the remix prompt only for byte-identical
+        // inputs. A generated empty settings list can still be a changed file.
+        if [FlightRemix.path, OrbitOpeningSettings.path].allSatisfy({ path in
+            guard let source = files[path], let original = catalog[path] else { return false }
+            return source.utf8.elementsEqual(original.utf8)
+        }) {
+            fragment = ""
+        } else {
+            guard let link = remix.fragment() else {
+                throw BrowserProgram.Issue("Shorten Gravity.swift or remove some inspector changes to run Orbit.")
+            }
+            fragment = link
+        }
+    }
+
+    func isCurrent(in folder: BrowserFolder) -> Bool { folder.revision == revision && folder.saved }
+
+    func validate(in folder: BrowserFolder) async throws {
+        guard isCurrent(in: folder) else { throw BrowserProgram.Issue.changed }
+        let current = try await Self.snapshot(folder)
+        guard isCurrent(in: folder), inputs.elementsEqual(current, by: { $0.utf8.elementsEqual($1.utf8) })
+        else { throw BrowserProgram.Issue.changed }
+    }
+
+    private static func snapshot(_ folder: BrowserFolder) async throws -> [String] {
+        do { return try await folder.read(Array(folder.paths.indices)) }
+        catch { throw BrowserProgram.Issue("Couldn’t read all Orbit files. Reopen the browser copy and try again.") }
+    }
+}

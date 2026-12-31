@@ -62,7 +62,7 @@ private final class TestSources {
 }
 
 @MainActor
-private func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws {
+func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }

@@ -57,7 +57,10 @@ swift_test(
 
 swift_test(
     name = "OrbitTests",
-    srcs = ["//Examples/Orbit:headless"] + glob([
+    srcs = [
+        "//Examples/Orbit:headless",
+        "//web/shaker_web_application:OrbitSourceArchive.swift",
+    ] + glob([
         "tests/OrbitArtTests/*.swift",
         "tests/OrbitFlightTests/*.swift",
         "tests/OrbitMusicTests/*.swift",

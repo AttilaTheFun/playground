@@ -269,8 +269,33 @@
 
     // Dev hook: headless verification drives the host directly.
     window.__shakerHost = host;
+    // Only the assembled Shaker site has a sibling game. A link supplies
+    // source in a fragment, never the location of an executable or catalog.
+    const playerPath = document.head.querySelector('meta[name="shaker-orbit"][content="../orbit/"]')?.content;
+    const orbit = playerPath ? new URL(playerPath, location.href) : null;
     const projectHost = {
       ...createFolderPicker(),
+      hasOrbit() { return !!orbit; },
+      takeOrbitLink() {
+        const link = location.hash;
+        if (!orbit || !link.startsWith("#orbit1.")) return "";
+        history.replaceState(history.state, "", location.pathname + location.search);
+        return link.length <= 16384 ? link : "#invalid";
+      },
+      async orbitSources() {
+        if (!orbit) return "";
+        const reply = await fetch(new URL("assets/OrbitSource.json", orbit), {
+          mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-cache"
+        });
+        return reply.ok ? reply.text() : "";
+      },
+      runOrbit(folder, fragment) {
+        if (!orbit || !/^folder-[a-f0-9-]{36}$/i.test(folder) || fragment.length > 16384 ||
+            (fragment && !/^#orbit1\.[A-Za-z0-9_-]+={0,2}$/.test(fragment))) return false;
+        const url = new URL(orbit);
+        url.hash = fragment;
+        return runner.runOrbit(url, folder);
+      },
       compileStandalone: source => host.compile(source, "standalone"),
       async compileTarget(sources) {
         if (useFTLS) return "Remove ?compiler=ftls to build a multi-file target with the standard Swift compiler.";

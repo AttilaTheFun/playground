@@ -59,9 +59,9 @@ struct Flight: Codable, Equatable, Sendable {
     var drifting: Bool { airTime > max(4, flightDuration + 1) && orbiting == nil }
     var landingAge: Float = 10
     var walkDistance: Float = 0
-    var walkSpeed: Float = 5.8
-    var jumpSpeed: Float = 5.2
-    var steering: Float = 3.5
+    var walkSpeed = FlightTuning.Property.walkSpeed.initial()
+    var jumpSpeed = FlightTuning.Property.jumpSpeed.initial()
+    var steering = FlightTuning.Property.steering.initial()
     var speed: Float { ground == nil ? velocity.length : strip?.speed ?? stride.length }
     var destination: Vector3 { planet(goal).beacon }
     var pearlCharge: Float = 0
@@ -71,7 +71,7 @@ struct Flight: Codable, Equatable, Sendable {
     private(set) var chimeSustainUntil: Int?
     var actionLock = false
     var tool: GravityTool = .attract
-    var toolPower: Float = 20
+    var toolPower = FlightTuning.Property.toolPower.initial()
     var energy: Float = 1
     var toolTarget: Vector3?
     var toolAcceleration = Vector3.zero

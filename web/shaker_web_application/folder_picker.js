@@ -3,41 +3,46 @@
 export function createFolderPicker() {
     let pending, files;
     let reveal = 0;
-    return {
-        ...folderSources(),
-        choose() {
-            if (pending || navigator.userActivation?.isActive === false) return false;
-            const input = document.createElement("input");
+    function choose(archive) {
+        if (pending || navigator.userActivation?.isActive === false) return false;
+        const input = document.createElement("input");
+        input.type = "file";
+        if (archive) input.accept = ".zip,application/zip";
+        else {
             if (!("webkitdirectory" in input)) return false;
-            input.type = "file";
             input.webkitdirectory = true;
             input.multiple = true;
-            input.hidden = true;
-            pending = new Promise(resolve => {
-                const finish = selected => {
-                    input.remove();
-                    resolve(selected);
-                };
-                input.oncancel = () => finish(null);
-                input.onchange = () => finish(Array.from(input.files || [])
-                    .filter(file => file.name.toLowerCase().endsWith(".swift")));
-            });
-            document.body.appendChild(input);
-            try {
-                // Called synchronously by the Open menu action.
-                if (input.showPicker) input.showPicker();
-                else input.click();
-                return true;
-            } catch {
+        }
+        input.hidden = true;
+        pending = new Promise(resolve => {
+            const finish = selected => {
                 input.remove();
-                pending = undefined;
-                return false;
-            }
-        },
+                resolve(selected);
+            };
+            input.oncancel = () => finish(null);
+            input.onchange = () => finish(Array.from(input.files || [])
+                .filter(file => archive || file.name.toLowerCase().endsWith(".swift")));
+        });
+        document.body.appendChild(input);
+        try {
+            // Called synchronously by the Open menu action.
+            if (input.showPicker) input.showPicker();
+            else input.click();
+            return true;
+        } catch {
+            input.remove();
+            pending = undefined;
+            return false;
+        }
+    }
+    return {
+        ...folderSources(),
+        choose() { return choose(false); },
+        chooseOrbitZIP() { return choose(true); },
         async listing() {
             files = await pending;
             if (!files) return "";
-            return JSON.stringify(files.map(file => ({ path: file.webkitRelativePath, size: file.size })));
+            return JSON.stringify(files.map(file => ({ path: file.webkitRelativePath || file.name, size: file.size })));
         },
         async read(index) {
             const file = files?.[index];
