@@ -47,9 +47,10 @@ front page beside it (`//web/splash_web_application`, the whole site is its
 `:site`).
 
 [Orbit](docs/orbit.md) is a miniature solar system you can fly through,
-rewind and replay. On Mac, open **Orbit** in Shaker and click **Start Live
-Preview** to [change the jump impulse](docs/mac-agent.md), or run
-`swift run --package-path Examples Orbit` from a trusted checkout.
+rewind and replay. On Mac, select **Orbit** in Shaker’s sidebar and choose
+**Project → Run** (⌘R). Try [adding a midair boost](docs/orbit.md#add-a-midair-boost-on-mac)
+in the editor or [make the edit with a local agent](docs/mac-agent.md).
+From a trusted checkout, run `swift run --package-path Examples Orbit`.
 
 ## Build
 
