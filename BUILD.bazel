@@ -55,6 +55,18 @@ swift_test(
     deps = [":ShakerWorld"],
 )
 
+swift_test(
+    name = "OrbitTests",
+    srcs = ["//Examples/Orbit:headless"] + glob([
+        "tests/OrbitArtTests/*.swift",
+        "tests/OrbitFlightTests/*.swift",
+        "tests/OrbitMusicTests/*.swift",
+        "tests/OrbitPilotTests/*.swift",
+    ]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerWorld"],
+)
+
 swift_library(
     name = "ShakerGeometry",
     srcs = glob(["Sources/ShakerGeometry/*.swift"]),
@@ -356,7 +368,8 @@ swift_test(
     deps = [":Furniture", ":ShakerGeometry", ":ShakerMaterials", ":ShakerScene", ":ShakerRendering"],
 )
 
-exports_files(["LICENSE"], visibility = ["//studio:__pkg__"])
+exports_files(["web/ViewportHost.js", "web/SwiftPreview.js"], visibility = ["//Examples/Orbit:__pkg__"])
+exports_files(["LICENSE"], visibility = ["//Examples/Orbit:__pkg__", "//studio:__pkg__"])
 
 # Only this explicit list can reach the standalone Pages player.
 filegroup(
@@ -427,6 +440,6 @@ swift_test(
 
 filegroup(
     name = "starter_sources",
-    srcs = ["Examples/Package.swift"] + glob(["Examples/ReadingRoom/Sources/ReadingRoom/*.swift"]),
+    srcs = ["Examples/StarterPackage.swift.fixture"] + glob(["Examples/ReadingRoom/Sources/ReadingRoom/*.swift"]),
     visibility = ["//shared/app:__pkg__"],
 )

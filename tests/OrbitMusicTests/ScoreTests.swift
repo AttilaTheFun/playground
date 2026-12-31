@@ -1,0 +1,107 @@
+import Foundation
+import ShakerGeometry
+import Testing
+
+private func render(_ score: inout OrbitScore, frames: Int) -> [Int16] {
+    var pcm: [Int16] = []
+    score.render(frames: frames, into: &pcm)
+    return pcm
+}
+
+@Test func orbitAudioFollowsTheFirstJumpWithoutDependingOnBufferSize() {
+    var flight = Flight()
+    var whole = OrbitScore()
+    var split = OrbitScore()
+    var a: [Int16] = []
+    var b: [Int16] = []
+    var slow: Float = 1
+    a.reserveCapacity(160_000)
+    b.reserveCapacity(160_000)
+    for tick in 0..<390 {
+        flight.step(.init(move: tick > 290 ? [0, 1] : .zero, jump: tick == 0))
+        slow = min(slow, flight.timeScale)
+        whole.follow(flight)
+        split.follow(flight)
+        whole.render(frames: OrbitScore.framesPerTick, into: &a)
+        split.render(frames: 57, into: &b)
+        split.render(frames: OrbitScore.framesPerTick - 57, into: &b)
+    }
+    #expect(flight.lit.contains(.frost))
+    #expect(slow < 0.7)
+    #expect(a == b)
+    #expect(a.count == 390 * 2 * OrbitScore.framesPerTick)
+    #expect(a.contains { $0 != 0 })
+    #expect(OrbitScore.sampleRate == 120 * OrbitScore.framesPerTick)
+}
+
+@Test func orbitEveryWorldAddsANewVoiceAndTheFinaleLeavesHeadroom() {
+    var flight = Flight()
+    var previous: [Int16] = []
+    for world: PlanetID in [.meadow, .frost, .tide, .ember, .chime, .meadow] {
+        flight.won = world == .meadow && flight.lit.count == 5
+        flight.lit.insert(world)
+        var score = OrbitScore()
+        score.reset(to: flight)
+        let sample = render(&score, frames: OrbitScore.sampleRate * 2)
+        #expect(previous != sample)
+        #expect(sample.allSatisfy { abs(Int($0)) < 30_000 })
+        previous = sample
+    }
+    #expect(flight.won)
+}
+
+@Test func orbitSeekDropsStaleTriggersAndFadeReachesSilence() {
+    var flight = Flight()
+    var a = OrbitScore()
+    var b = OrbitScore()
+    flight.won = true
+    a.follow(flight)
+    _ = render(&a, frames: 3_000)
+    flight = Flight()
+    for tick in 0..<130 { flight.step(.init(jump: tick == 0)) }
+    a.reset(to: flight)
+    b.reset(to: flight)
+    #expect(render(&a, frames: 12_000) == render(&b, frames: 12_000))
+    a.fadeOut()
+    let tail = render(&a, frames: 4 * OrbitScore.framesPerTick)
+    #expect(tail.suffix(200).allSatisfy { $0 == 0 })
+}
+
+@Test func orbitSecretCueLocatesTheNoteAndStopsAfterCollection() throws {
+    var flight = Flight()
+    let note = try #require(flight.secretLocation(.meadow))
+    flight.position = note - flight.normal * 0.9 - Vector3(2, 0, 0)
+    #expect(flight.secretProximity > 0.6)
+    var a = OrbitScore()
+    a.reset(to: flight)
+    let near = render(&a, frames: 4_800)
+    flight.secrets.insert(.meadow)
+    var b = OrbitScore()
+    b.reset(to: flight)
+    let gone = render(&b, frames: 4_800)
+    var delta = SIMD2<Int>.zero
+    for i in near.indices { delta[i % 2] += abs(Int(near[i]) - Int(gone[i])) }
+    #expect(delta.y > 4 * delta.x && delta.x > 0)
+    #expect(flight.secretProximity == 0)
+}
+
+@Test func orbitDirectionCueMovesWithTheCamera() {
+    func heading(_ sign: Float) -> [Int16] {
+        var flight = Flight()
+        flight.forward = [sign, 0, 0]
+        var score = OrbitScore()
+        score.follow(flight)
+        return render(&score, frames: OrbitScore.sampleRate + 2_000)
+    }
+    let a = heading(-1)
+    let b = heading(1)
+    #expect(a.prefix(OrbitScore.sampleRate * 2) == b.prefix(OrbitScore.sampleRate * 2))
+    #expect(a != b)
+    var left = 0
+    var right = 0
+    for i in stride(from: OrbitScore.sampleRate * 2, to: a.count, by: 2) {
+        left += abs(Int(a[i]) - Int(b[i]))
+        right += abs(Int(a[i + 1]) - Int(b[i + 1]))
+    }
+    #expect(left > 10_000 && right > 10_000)
+}

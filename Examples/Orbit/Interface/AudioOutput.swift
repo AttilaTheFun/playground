@@ -1,0 +1,48 @@
+import Foundation
+
+/// Runtime-owned voices and a single stream of PCM. Transport, device and
+/// the flight timeline can stop independently (e.g. a silent theater seek).
+@MainActor final class AudioOutput {
+    private var score = OrbitScore()
+    private var pcm = [Int16]()
+    private var live = false
+    #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+    private let player = OrbitPlayer()
+    #endif
+
+    func step(_ flight: Flight) {
+        if !live {
+            #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+            try? player.start()
+            #endif
+            live = true
+            if flight.tick <= 1 { score = OrbitScore() } else { score.reset(to: flight) }
+        }
+        score.follow(flight)
+        score.render(frames: OrbitScore.framesPerTick, into: &pcm)
+        if pcm.count >= 8 * OrbitScore.framesPerTick { send() }
+    }
+
+    func stop() {
+        guard live else { return }
+        live = false
+        #if os(WASI)
+        score.fadeOut()
+        score.render(frames: OrbitScore.framesPerTick * 4, into: &pcm)
+        send()
+        #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+        player.stop()
+        #endif
+        pcm.removeAll(keepingCapacity: true)
+    }
+
+    private func send() {
+        #if os(WASI)
+        let samples = pcm.withUnsafeBytes { Data($0).base64EncodedString() }
+        _ = platformView?.submit(samples: samples, rate: Double(OrbitScore.sampleRate))
+        #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+        player.submit(pcm)
+        #endif
+        pcm.removeAll(keepingCapacity: true)
+    }
+}

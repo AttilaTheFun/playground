@@ -1,0 +1,111 @@
+import Foundation
+import ShakerWorld
+
+/// Keep the same validated controller stream used by Theater. A checkpoint
+/// can be replayed and branched after a restart, with no saved GPU resources.
+struct FlightLog {
+    private static let limit = 900_000
+    private(set) var unlocked = false
+    private(set) var earned: Set<PlanetID> = []
+    private(set) var last: Data?
+    private(set) var location = ""
+    private var stamp: Stamp?
+    private struct Stamp: Equatable {
+        var beacon: PlanetID
+        var secrets: Set<PlanetID>
+        var trials: Int?
+        var dawn: Bool
+        init(_ flight: Flight) {
+            beacon = flight.checkpoint
+            secrets = flight.secrets
+            trials = flight.countermelody?.cleared.count
+            dawn = flight.won && flight.dawn >= 1
+        }
+    }
+
+    init() {}
+
+    init(take: Data?, unlocked: Bool, location: String) {
+        self.unlocked = unlocked
+        guard let take, take.count <= Self.limit, !take.isEmpty,
+              PlanetID.allCases.contains(where: { String(describing: $0).capitalized == location }) else { return }
+        last = take
+        self.location = location
+    }
+
+    /// Version one stored only the most recent flight. Recover its notes
+    /// before a new route can replace it. New profiles keep the mask
+    /// beside the take so launch no longer needs to replay the old route.
+    init(profile: String?) {
+        guard let profile, !profile.isEmpty, profile.utf8.count < 920_000 else { self.init(); return }
+        let current = profile.hasPrefix("2\n")
+        let lines = profile.split(separator: "\n", maxSplits: current ? 4 : 2, omittingEmptySubsequences: false)
+        if current {
+            guard lines.count == 5, let mask = UInt8(lines[2]), mask <= Flight.overtoneMask else {
+                self.init()
+                return
+            }
+            self.init(take: Data(lines[4].utf8), unlocked: lines[1] == "1", location: String(lines[3]))
+            earned = Flight.notes(in: mask)
+        } else {
+            guard lines.count == 3, lines[0] == "0" || lines[0] == "1" else { self.init(); return }
+            self.init(take: Data(lines[2].utf8), unlocked: lines[0] == "1", location: String(lines[1]))
+            if let last, let take = try? FlightArchive.read(last), take.controls.count < 12_000 {
+                let previous = World(clock: .init(.manual)) { SolarSystem() }
+                if (try? previous.load(take)) != nil {
+                    previous.seek(to: take.duration)
+                    earned = previous.state.secrets
+                }
+            }
+        }
+    }
+
+    var profile: String {
+        var body = "2\n" + (unlocked ? "1" : "0") + "\n" + String(Flight.mask(for: earned)) + "\n"
+        body += location + "\n"
+        if let last { body += String(decoding: last, as: UTF8.self) }
+        return body
+    }
+
+    func opening(trials: Bool, encore: Bool = false) -> FlightInput {
+        FlightInput(encore: encore && !trials, countermelody: trials ? true : nil,
+                    overtones: earned.isEmpty ? nil : Flight.mask(for: earned))
+    }
+
+    mutating func start(_ world: Expedition, guided: Bool, trials: Bool) {
+        world.restore(Flight())
+        if !guided && (trials || !earned.isEmpty) { world.advance(opening(trials: trials)) }
+        begin(world.state)
+    }
+
+    mutating func begin(_ state: Flight) { stamp = Stamp(state) }
+
+    /// Called only for live play. A tour or a detached replay should never
+    /// replace the user's route, even when it passes a later beacon.
+    mutating func capture(_ world: Expedition, watching: Bool) -> Bool {
+        let state = world.state
+        let current = Stamp(state)
+        guard stamp != current else { return false }
+        stamp = current
+        let live = !watching && world.tick == world.recording.duration && world.tick > 0
+        let before = earned
+        if live { earned.formUnion(current.secrets) }
+        let changed = current.dawn && !unlocked || before != earned
+        if current.dawn { unlocked = true }
+        guard live, world.tick <= Flight.tickRate * 3600, world.recording.controls.count < 12_000,
+              let value = try? FlightArchive(world.recording).data(),
+              value.count <= Self.limit else { return changed }
+        last = value
+        location = String(describing: current.beacon).capitalized
+        return true
+    }
+
+    mutating func resume(_ world: Expedition) throws {
+        guard let last else { throw RecordingError.incompatible }
+        let take = try FlightArchive.read(last)
+        guard take.duration > 0 else { throw RecordingError.incompatible }
+        try world.load(take)
+        world.seek(to: take.duration)
+        stamp = Stamp(world.state)
+    }
+}

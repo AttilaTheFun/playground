@@ -32,4 +32,8 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-exports_files(["LICENSE"])
+exports_files([
+    "LICENSE",
+    "Tools/BrowserWorker/compiler.js",
+    "Tools/BrowserWorker/worker.js",
+])

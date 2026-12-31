@@ -1,0 +1,191 @@
+#if canImport(SwiftUI) && canImport(Metal)
+import Foundation
+import SwiftUI
+
+struct Cockpit: View {
+    let world: Expedition
+    let lens: OrbitLens
+    let w: CGFloat
+    let h: CGFloat
+    @State private var previous = CGSize.zero
+
+    var body: some View {
+        let narrow = w < 670
+        let u: CGFloat = min(1, min(w / 369, h / 424))
+        let margin = min(w * 0.05, 40)
+        let upper: CGFloat = h > w ? max(50, h * 0.067) : h < 460 ? 10 : 22
+        let side = w / 2 - margin
+        let base = h / 2 - (h > w ? 39 : 22)
+        return ZStack {
+            Color.clear.frame(width: w, height: h).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                    let d = event.translation
+                    lens.controls.look(by: [Float(d.width - previous.width), Float(d.height - previous.height)])
+                    previous = d
+                }.onEnded { _ in previous = .zero })
+            HStack(spacing: 8) {
+                Text(lens.status).tracking(1.15).font(.system(size: 13, weight: .heavy))
+                    .foregroundColor(Paint.cream)
+                Text(lens.notes).font(.system(size: 14, weight: .heavy)).foregroundColor(Paint.gold)
+            }.padding(.horizontal, 16).frame(height: 44).background(Paint.night.opacity(0.77))
+                .cornerRadius(22).frame(width: 200, alignment: .leading)
+                .offset(x: 100 - side, y: upper + 22 - h / 2).allowsHitTesting(false)
+            Button(action: { lens.transition(.paused) }) {
+                HStack(spacing: 5) {
+                    Paint.cream.frame(width: 5, height: 16).cornerRadius(1.5)
+                    Paint.cream.frame(width: 5, height: 16).cornerRadius(1.5)
+                }.frame(width: 46, height: 46).background(Paint.night.opacity(0.75)).cornerRadius(23)
+            }.buttonStyle(.plain).accessibilityLabel("Pause")
+                .offset(x: side - 23, y: upper + 22 - h / 2)
+            if !lens.watching && !lens.editor.visible && !lens.hasInspector {
+                SmallButton("Edit") {
+                    lens.controls.releaseAll()
+                    lens.editor.show(world.state)
+                }.offset(x: side - 85, y: upper + 22 - h / 2)
+                #if os(WASI)
+                if w >= 382 {
+                    SmallButton(lens.swift.link == .watching ? "Linked" : "Swift", highlight: lens.swift.live) {
+                        lens.controls.releaseAll()
+                        lens.swift.open()
+                    }.offset(x: side - 153, y: upper + 22 - h / 2)
+                }
+                #endif
+            }
+            if !lens.hint.isEmpty && (!lens.editor.visible || h > 480) {
+                let trial = !lens.trialName.isEmpty
+                VStack(spacing: 5) {
+                    if trial && h > 440 {
+                        Text(lens.trialName.uppercased()).tracking(1.3)
+                            .font(.system(size: 11, weight: .heavy)).foregroundColor(Paint.gold)
+                    }
+                    Text(lens.hint).font(.system(size: narrow ? 14 : 15, weight: .semibold))
+                        .foregroundColor(lens.releaseReady ? Paint.sea : Paint.cream).multilineTextAlignment(.center)
+                    if trial {
+                        ZStack(alignment: .leading) {
+                            Paint.cream.opacity(0.23).frame(width: 156, height: 5)
+                            (lens.releaseReady ? Paint.sea : Paint.gold).frame(width: CGFloat(lens.charge) * 3.9, height: 5)
+                        }.frame(width: 156, height: 5).cornerRadius(3)
+                    }
+                }.padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Paint.night.opacity(0.84)).cornerRadius(19)
+                    .frame(maxWidth: narrow ? w - 24 : min(w * 0.48, 490))
+                    .offset(x: narrow ? 0 : 34, y: upper + (narrow ? (trial ? 92 : 80) : (trial ? 34 : 22)) - h / 2)
+                    .allowsHitTesting(false)
+            }
+            if lens.editor.visible {
+                let wide = w > 685
+                let width = min(351, w - 24)
+                PlanetInspector(editor: lens.editor, width: width, code: {
+                    #if os(WASI)
+                    lens.editor.end()
+                    lens.editor.visible = false
+                    lens.swift.open()
+                    #endif
+                })
+                    .offset(x: wide ? 0.5 * width - side : 0, y: wide ? 24 : base - 128)
+            } else if lens.watching {
+                FlightButton("Take over", main: true) {
+                    lens.controls.releaseAll()
+                    lens.watching = false
+                }.offset(y: base - 33)
+            } else if lens.embedded {
+                let movement = w < 380 ? "WASD move · Space jump" : "WASD to move · Space to jump"
+                let tools = "Drag to look · F to " + lens.field.lowercased()
+                let keys = movement + (w < 570 ? "\n" : " · ") + tools
+                Text(lens.focused ? keys : "Click to use the keyboard")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(lens.focused ? Paint.cream : Paint.gold)
+                    .multilineTextAlignment(.center).frame(maxWidth: min(410, max(94, w - 160)))
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Paint.night.opacity(0.78)).cornerRadius(20)
+                    .offset(x: -50, y: h / 2 - 38).allowsHitTesting(false)
+                FlightButton("Jump", main: true) {
+                    lens.controls.setJump(true)
+                    lens.controls.setJump(false)
+                }.offset(x: w / 2 - 63, y: h / 2 - 38)
+            } else {
+                Stick(controls: lens.controls, r: u * 70)
+                    .offset(x: 73 * u - side, y: base - 74 * u)
+                GravityPad(lens: lens, unit: u, recovery: world.state.objective == .recover || world.state.drifting)
+                    .offset(x: side - 90 * u, y: base - 73 * u)
+            }
+        }.frame(width: w, height: h)
+    }
+}
+
+private struct Stick: View {
+    let controls: OrbitControls
+    let r: CGFloat
+    @State private var travel = CGSize.zero
+    var body: some View {
+        ZStack {
+            Circle().fill(Paint.night.opacity(0.56)).frame(width: r * 2, height: r * 2)
+            Circle().stroke(Color.white.opacity(0.44), lineWidth: 1.5).frame(width: r * 1.82, height: r * 1.82)
+            Circle().fill(Paint.sea.opacity(0.18)).frame(width: r * 1.44, height: r * 1.44)
+            Circle().fill(Paint.cream.opacity(0.92)).frame(width: 0.76 * r, height: 0.76 * r)
+                .offset(x: travel.width, y: travel.height)
+            if travel == .zero {
+                Text("Move").font(.system(size: r * 0.18, weight: .bold)).foregroundColor(Paint.night)
+            }
+        }.frame(width: r * 2, height: r * 2).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                let x = event.location.x - r
+                let y = event.location.y - r
+                let k = max(0.59 * r, (x * x + y * y).squareRoot())
+                travel = CGSize(width: x / k * r * 0.59, height: y / k * r * 0.59)
+                controls.setMove([Float(x / k), -Float(y / k)])
+            }.onEnded { _ in release() })
+            .onDisappear { release() }.accessibilityLabel("Move")
+    }
+
+    func release() {
+        controls.setMove(.zero)
+        travel = .zero
+    }
+}
+
+private struct GravityPad: View {
+    let lens: OrbitLens
+    let unit: CGFloat
+    let recovery: Bool
+    @State private var active = false
+
+    var body: some View {
+        let u = unit
+        let d = u * 92
+        let s = u * 80
+        let retry = recovery || !lens.trialName.isEmpty
+        return ZStack {
+            Button(action: {
+                lens.controls.setJump(true)
+                lens.controls.setJump(false)
+            }) {
+                Text("Jump").font(.system(size: 17 * u, weight: .heavy))
+                    .foregroundColor(Paint.night)
+                    .frame(width: d, height: d)
+                    .background(Paint.gold).cornerRadius(d / 2)
+            }.buttonStyle(.plain).offset(x: 42 * u, y: 17 * u)
+            Text(lens.field).font(.system(size: 14 * u, weight: .bold))
+                .foregroundColor(active ? Paint.night : Paint.sea)
+                .frame(width: s, height: s).background(active ? Paint.sea : Paint.night.opacity(0.83))
+                .cornerRadius(s / 2).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in
+                    active = true
+                    lens.controls.setAction(true)
+                }.onEnded { _ in
+                    lens.controls.setAction(false)
+                    active = false
+                }).offset(x: -42 * u, y: -27 * u)
+            Button(action: {
+                if retry { lens.controls.reset(); return }
+                let all = GravityTool.allCases
+                let i = all.firstIndex(of: lens.mode) ?? 0
+                lens.controls.select(all[(i + 1) % all.count])
+            }) {
+                Text(retry ? "Retry" : "Switch").font(.system(size: u * 13, weight: .bold)).foregroundColor(.white)
+                    .frame(width: u * 72, height: u * 44).background(Paint.night.opacity(0.73)).cornerRadius(22)
+            }.buttonStyle(.plain).offset(x: -45 * u, y: 43 * u)
+        }.frame(width: 180 * u, height: 146 * u)
+    }
+}
+#endif

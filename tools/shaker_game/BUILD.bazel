@@ -19,8 +19,22 @@ swift_binary(
     deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
 )
 
+exports_files(
+    ["Swift-LICENSE.txt", "WASI-LICENSES.txt"],
+    visibility = ["//Examples/Orbit:__pkg__"],
+)
+
+genrule(
+    name = "ftls_license",
+    srcs = ["@shaker_ftls//:LICENSE"],
+    outs = ["FTLS-LICENSE.txt"],
+    cmd = "cp $< $@",
+    visibility = ["//Examples/Orbit:__pkg__"],
+)
+
 browser_reactor(
     name = "browser_compiler",
+    visibility = ["//Examples/Orbit:__pkg__"],
     builder = ":build_reactor",
     srcs = ["@shaker_ftls//:browser_sources"],
     target_compatible_with = ["@platforms//os:linux"],

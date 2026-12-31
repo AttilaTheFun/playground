@@ -1,0 +1,169 @@
+// Browser platform services shared by standalone Shaker viewports. The Swift
+// executable interprets physical device codes, mixes audio and owns all state.
+import {swiftPreview} from "./SwiftPreview.js";
+
+export function viewportHost() {
+    const typing = e => e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.nodeName);
+    const events = [];
+    let active = true, context, end = 0, lastPad = "", input = "";
+    let recorder, output, mix, ticket = 0;
+    function download(data, name) {
+        if (!data?.size) return false;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(data);
+        link.download = name;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+        return true;
+    }
+    function closeCapture() {
+        if (recorder?.state === "recording") recorder.stop();
+        recorder?.stream.getTracks().forEach(track => track.stop());
+        recorder = undefined;
+        mix = undefined;
+    }
+    const write = entry => {
+        if (events.length >= 128) events.splice(0, events.length, "blur");
+        events.push(entry);
+    };
+    function unlock() {
+        if (!context && window.AudioContext) {
+            try { context = new AudioContext({latencyHint: "interactive"}); } catch {}
+        }
+        if (context && context.state !== "running") context.resume().catch(() => {});
+    }
+    function suspend() {
+        events.length = 0;
+        write("blur");
+        active = false;
+        lastPad = "";
+        if (context) context.suspend().catch(() => {});
+    }
+    window.addEventListener("blur", suspend);
+    window.addEventListener("focus", () => { active = true; });
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden) suspend();
+        else active = true;
+    });
+    window.addEventListener("contextmenu", e => { if (!typing(e)) e.preventDefault(); });
+    window.addEventListener("pointerdown", e => {
+        unlock();
+        active = true;
+        input = e.pointerType;
+        if (e.button === 2 && !typing(e)) write("+MouseRight");
+    }, true);
+    window.addEventListener("pointerup", e => {
+        if (e.button === 2) write("-MouseRight");
+    }, true);
+    window.addEventListener("pointercancel", () => write("cancel"), true);
+    window.addEventListener("touchend", unlock, {passive: true, capture: true});
+    window.addEventListener("keydown", e => {
+        if (typing(e) || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.key === "Tab") return;
+        if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+        if (e.repeat) return;
+        input = "keys";
+        active = true;
+        unlock();
+        write("+" + e.code);
+    }, true);
+    window.addEventListener("keyup", e => write("-" + e.code), true);
+    return {
+        ...swiftPreview(download),
+        readLocal(key) {
+            if (!key.startsWith("orbit-lost-chord-")) return "";
+            try { return localStorage.getItem(key) || ""; } catch { return ""; }
+        },
+        writeLocal(key, text) {
+            if (!key.startsWith("orbit-lost-chord-") || text.length > 1000000) return false;
+            try { localStorage.setItem(key, text); return true; } catch { return false; }
+        },
+        events() {
+            if (active && navigator.getGamepads) {
+                let pad;
+                try { pad = Array.from(navigator.getGamepads()).find(p => p?.mapping === "standard"); } catch {}
+                const current = pad ? [
+                    ...[0, 1, 2, 3].map(i => pad.axes[i] || 0),
+                    pad.buttons.slice(0, 31).reduce((v, b, i) => b.pressed ? v | (1 << i) : v, 0)
+                ].join(",") : "";
+                if (current !== lastPad) {
+                    lastPad = current;
+                    write("@" + (current || "0,0,0,0,0"));
+                }
+            }
+            if (input) { write(":" + input); input = ""; }
+            return events.length ? events.splice(0).join("\n") : "";
+        },
+        saveSession(text, name) {
+            return download(new Blob([text], {type: "application/json"}), name);
+        },
+        captureVideo(sound) {
+            const view = Array.from(document.querySelectorAll("canvas")).find(c => c.id !== "canvas" && c.width > 0);
+            if (!view?.captureStream || !window.MediaRecorder || recorder) return false;
+            const id = ++ticket;
+            output = undefined;
+            try {
+                const stream = view.captureStream(30);
+                if (sound && context && context.state === "running") {
+                    mix = context.createMediaStreamDestination();
+                    stream.addTrack(mix.stream.getAudioTracks()[0]);
+                }
+                const type = ["video/mp4;codecs=avc1.42001f,mp4a.40.2", "video/webm;codecs=vp8,opus", "video/mp4", "video/webm"]
+                    .find(t => MediaRecorder.isTypeSupported(t));
+                recorder = new MediaRecorder(stream, {mimeType: type || "", videoBitsPerSecond: 7200000});
+                const parts = [];
+                const mimeType = recorder.mimeType;
+                recorder.ondataavailable = e => { if (e.data.size > 0) parts.push(e.data); };
+                recorder.onerror = () => {
+                    if (id !== ticket) return;
+                    ++ticket;
+                    closeCapture();
+                    write("%failed");
+                };
+                recorder.onstop = () => {
+                    if (id !== ticket) return;
+                    output = new Blob(parts, {type: mimeType});
+                    closeCapture();
+                    write(output.size ? "%ready" : "%failed");
+                };
+                recorder.start(1000);
+                return true;
+            } catch {
+                closeCapture();
+                return false;
+            }
+        },
+        finishVideo(keep) {
+            if (!keep) { ++ticket; output = undefined; closeCapture(); return true; }
+            if (recorder?.state !== "recording") return false;
+            recorder.stop();
+            return true;
+        },
+        saveVideo(name) {
+            return download(output, name + (output?.type.includes("mp4") ? ".mp4" : ".webm"));
+        },
+        submit(samples, rate) {
+            if (context?.state !== "running" || !active || end > context.currentTime + 0.125) return false;
+            const bytes = atob(samples);
+            if (bytes.length % 4 || !bytes.length) return false;
+            const count = bytes.length / 4;
+            const buffer = context.createBuffer(2, count, rate);
+            for (let ch = 0; ch < 2; ch++) {
+                const out = buffer.getChannelData(ch);
+                for (let i = 0, k = ch * 2; i < count; i++, k += 4) {
+                    const value = bytes.charCodeAt(k) | bytes.charCodeAt(k + 1) << 8;
+                    out[i] = (value >= 32768 ? value - 65536 : value) / 32768;
+                }
+            }
+            const source = context.createBufferSource();
+            source.buffer = buffer;
+            source.connect(context.destination);
+            if (mix) source.connect(mix);
+            if (end < context.currentTime + 0.002) end = context.currentTime + 0.048;
+            source.start(end);
+            end += count / rate;
+            return true;
+        }
+    };
+}
