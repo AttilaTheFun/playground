@@ -2,6 +2,43 @@ import Foundation
 import ShakerWorld
 import Testing
 
+@MainActor @Test func orbitCopiesKeepIndependentCheckpointsAndTheOriginalContinue() throws {
+    let suite = "OrbitTests-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let installed = "1:12:20:1"
+    let copy = "1:13:20:1"
+    let replacement = "1:13:20:2" // Same device and inode, new birth time.
+    let key = "orbit-lost-chord-log-v1"
+    let world = World(clock: .init(.manual)) { SolarSystem() }
+    world.advance(.init(jump: true))
+    let earlier = world.recording
+    let bytes = try FlightArchive(earlier).data()
+    let previous = "1\nMeadow\n" + String(decoding: bytes, as: UTF8.self)
+    defaults.set(previous, forKey: key)
+
+    let book = Logbook(directory: copy, builtIn: installed, defaults: defaults)
+    var log = book.load()
+    #expect(log.last == nil && !log.unlocked)
+    log.start(world, guided: false, trials: false)
+    for input in FlightTour.inputs {
+        world.advance(input)
+        if log.capture(world, watching: false, save: { book.save($0) }) { break }
+    }
+    try #require(log.location == "Frost")
+    let newer = world.recording
+    #expect(defaults.string(forKey: key) == previous)
+    #expect(Logbook(directory: replacement, builtIn: installed, defaults: defaults).load().last == nil)
+    var original = Logbook(directory: installed, builtIn: installed, defaults: defaults).load()
+    #expect(original.unlocked && original.last == bytes)
+    try original.resume(world)
+    #expect(world.recording == earlier)
+    var reopened = Logbook(directory: copy, builtIn: nil, defaults: defaults).load()
+    try reopened.resume(world)
+    #expect(world.recording == newer)
+    #expect(Logbook(defaults: defaults).load().last == bytes)
+}
+
 @Test func beaconSurvivesRestartAndReplayCannotReplaceIt() throws {
     let live = World(clock: .init(.manual)) { SolarSystem() }
     var log = FlightLog()

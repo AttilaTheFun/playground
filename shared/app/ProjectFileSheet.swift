@@ -1688,11 +1688,13 @@ struct ProjectFileSheet: View {
                 exampleNotice = edits.map { (request, selected, $0.notice) }
                 switch wasm == nil ? program.example : nil {
                 case .orbit:
-                    let session = OrbitSession(opening: installed.opening)
+                    guard let folder else { throw ProjectProgram.Issue.changed }
+                    let session = OrbitSession(opening: installed.opening, directory: folder.directory.identity,
+                                               builtIn: store.orbitIdentity)
                     let content: AnyView
                     #if os(macOS) && canImport(ShakerMCP)
                     if let entry = liveProduct, let worker = LiveEditorAgent.worker,
-                       let bytes = program.sources[entry.source], let folder {
+                       let bytes = program.sources[entry.source] {
                         let evaluator = live ?? LiveFunctionEditor(executable: worker, spec: entry.function)
                         let sourceURL = folder.root.appendingPathComponent(entry.source)
                         let input = selectedPath == entry.source ? draft : evaluator.stagedDraft(bytes, at: sourceURL)

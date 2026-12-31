@@ -149,10 +149,18 @@ final class WebProjectStore {
 
     #if os(macOS) || os(iOS)
     private var orbitExample: OrbitExample = .missing
+    private(set) var orbitIdentity: String?
     private(set) var previousOrbit: URL?
     private(set) var orbitError: String?
     var orbit: URL? { orbitExample.url }
     var orbitRemoved: Bool { orbitExample == .removed }
+
+    // Remember the installed directory when we identify it. A later folder
+    // at the same path must not inherit its Continue slot.
+    private func setOrbit(_ example: OrbitExample) {
+        orbitExample = example
+        orbitIdentity = example.url.flatMap { try? PackageDirectory(opening: $0)?.identity }
+    }
 
     nonisolated static func orbitCatalog() throws -> Data {
         guard let catalog = Bundle.main.url(forResource: "OrbitProject", withExtension: "json")
@@ -162,7 +170,7 @@ final class WebProjectStore {
 
     func removeOrbit() {
         do {
-            orbitExample = try OrbitExample.setRemoved(true, in: ShakerFiles.root)
+            setOrbit(try OrbitExample.setRemoved(true, in: ShakerFiles.root))
             previousOrbit = nil
             orbitError = nil
         } catch { orbitError = error.localizedDescription }
@@ -170,7 +178,7 @@ final class WebProjectStore {
 
     func restoreOrbit() {
         do {
-            orbitExample = try OrbitExample.restore(in: ShakerFiles.root, catalog: Self.orbitCatalog)
+            setOrbit(try OrbitExample.restore(in: ShakerFiles.root, catalog: Self.orbitCatalog))
             previousOrbit = try OrbitExample.previous(in: ShakerFiles.root)
             orbitError = nil
         } catch { orbitError = error.localizedDescription }
@@ -212,7 +220,7 @@ final class WebProjectStore {
         }
         #if os(macOS) || os(iOS)
         do {
-            orbitExample = try OrbitExample.install(in: ShakerFiles.root, catalog: Self.orbitCatalog)
+            setOrbit(try OrbitExample.install(in: ShakerFiles.root, catalog: Self.orbitCatalog))
             previousOrbit = try OrbitExample.previous(in: ShakerFiles.root)
         } catch { orbitError = error.localizedDescription }
         #endif

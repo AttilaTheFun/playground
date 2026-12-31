@@ -56,6 +56,12 @@ struct OrbitApp: App {
         lens.savesProgress = savesProgress
     }
 
+    /// Shaker passes the identities of the open package and its installed example.
+    public convenience init(opening: OrbitOpeningSettings?, directory: String, builtIn: String?) {
+        self.init(opening: opening)
+        lens.logbook = Logbook(directory: directory, builtIn: builtIn)
+    }
+
     #if os(macOS)
     /// Call before presenting a dedicated player window. Inline previews
     /// leave the source editor in control until the player clicks the game.

@@ -19,8 +19,15 @@ the first launch. **Orbit** in the sidebar is your editable copy. The
 
 Updates keep your files. To try the latest source without disturbing your
 copy, Control-click **Orbit** on Mac and choose **Save Fresh Copy of Orbit…**.
+Your current project stays open. Select the new folder in the sidebar
+(**Orbit Copy** by default), then choose **Project → Run**.
 On iPhone or iPad, choose **+ → New Project…**, pick the **Orbit** template
-and give the new project a different name.
+and give the new project a different name. Tap **Run** in the new project.
+
+Each folder has its own **Continue** in Shaker on that device. To find a
+checkpoint from before the update, select the original **Orbit** in the Mac
+sidebar or in **Projects** on iPhone or iPad and choose **Run**.
+Inline previews keep progress temporarily.
 
 Choose **Begin flight**. If you see **Continue**, choose **Flights → Begin
 flight** to start on the Meadow. At **Jump to Frost**, click inside the
@@ -64,8 +71,8 @@ function is still active. Fix the error or undo the edit.
 
 Only `gravityV1` updates live. Preview and Run use the built-in game and
 warn when they leave out changes to other Swift files. To run those edits,
-Control-click **Orbit** in the sidebar, choose **Show in Finder** and open
-that folder’s `Package.swift` in Xcode, or run `swift run Orbit` in the folder.
+Control-click the project you edited in the sidebar and choose **Show in
+Finder**. Open its `Package.swift` in Xcode or run `swift run Orbit` in the folder.
 
 ## Edit a browser copy
 

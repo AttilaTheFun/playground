@@ -13,7 +13,7 @@ exports_files(
 
 filegroup(
     name = "headless",
-    srcs = glob(
+    srcs = ["Interface/Logbook.swift"] + glob(
         ["**/*.swift"],
         exclude = [
             "Export/*.swift",

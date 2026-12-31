@@ -54,6 +54,7 @@ enum Stage { case title, exploring, paused, theater, complete }
     var releaseReady = false
     var bubbleTint = 0
     @ObservationIgnored private var log = FlightLog()
+    @ObservationIgnored var logbook = Logbook()
     @ObservationIgnored var savesProgress = true
     private(set) var saveIssue: FlightLog.SaveIssue?
     var savedOvertones: Set<PlanetID> { replay.visiting ? [] : log.earned }
@@ -122,7 +123,7 @@ enum Stage { case title, exploring, paused, theater, complete }
 
     func retrySave() {
         guard savesProgress, !replay.visiting else { return }
-        log.retry { Logbook.save($0) }
+        log.retry { logbook.save($0) }
         updateProgress()
     }
 
@@ -294,8 +295,12 @@ enum Stage { case title, exploring, paused, theater, complete }
         #endif
         if !loaded {
             loaded = true
-            savesProgress = savesProgress && Logbook.persistent
-            if savesProgress { log = Logbook.load() }
+            #if os(WASI)
+            if platformView?.isEditorPreview() == true { savesProgress = false }
+            #elseif os(macOS)
+            if OrbitBenchmark.active != nil { savesProgress = false }
+            #endif
+            if savesProgress { log = logbook.load() }
             updateProgress()
         }
         if stage == .title { time += dt }
@@ -398,7 +403,7 @@ enum Stage { case title, exploring, paused, theater, complete }
                     didAdvance(flight)
                 }
             }
-            if !replay.visiting && log.capture(world, watching: watching, save: { !savesProgress || Logbook.save($0) }) {
+            if !replay.visiting && log.capture(world, watching: watching, save: { !savesProgress || logbook.save($0) }) {
                 updateProgress()
             }
             pitch += (controls.pitch-pitch) * min(1,dt*14)
