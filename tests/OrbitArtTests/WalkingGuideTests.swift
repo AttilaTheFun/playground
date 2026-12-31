@@ -96,3 +96,65 @@ private func walkToNextPrompt(_ start: Flight) -> Flight {
     }
     #expect(f.won)
 }
+
+@MainActor @Test func thePaperGuideFollowsTheSparksOutAndBackOnFrostAndTide() throws {
+    var flight = Flight()
+    let controls = OrbitControls()
+    func walk(_ ticks: Int, _ move: SIMD2<Float> = .zero) {
+        controls.setMove(move)
+        for _ in 0..<ticks { flight.step(controls.sample(for: flight)) }
+    }
+
+    walk(100)
+    for id in [PlanetID.frost, .tide] {
+        controls.setJump(true)
+        walk(8)
+        controls.setJump(false)
+        walk(330)
+        try #require(flight.ground == id)
+        for _ in 0..<40 where flight.objective == .beacon { walk(18, [0, 1]) }
+        walk(120)
+        if id == .tide {
+            try #require(flight.objective == .pearl)
+            controls.setAction(true)
+            walk(110)
+            controls.setAction(false)
+            walk(100)
+        }
+        try #require(flight.canLaunch && flight.canListen)
+        #expect(WalkingGuide.bearing(flight) == nil)
+        flight.step(.init(listen: true))
+
+        // Use only the visible arrow. Aiming from the underlying target
+        // would let this pass even when the next spark is offscreen.
+        var paper = OrbitMesh()
+        for _ in 0..<100 where flight.objective == .overtone {
+            let aspect: Float = 390 / 772
+            let camera = FollowCamera.shot(flight, aspect: aspect, intro: 0, pitch: 0, time: flight.localTime)
+            let guide = WalkingGuide(flight, camera: camera, aspect: aspect)
+            if let guide { paper.paperArrow(guide, time: flight.localTime) }
+            walk(18, guide?.stick ?? [0, 1])
+        }
+        #expect(paper.data.contains(SIMD4(tint(0xff78b5), 1)))
+        #expect(paper.data.contains(SIMD4(tint(0x83ffeb), 1)))
+        #expect(flight.secrets.contains(id))
+        #expect(flight.trail == nil && flight.canLaunch)
+        walk(230)
+    }
+}
+
+@Test func aChanceEncounterLeavesRoseTracksTowardTheNoteInsteadOfThePad() throws {
+    var f = Flight()
+    for _ in 0..<310 { f.step(.init(move: [0.94, 0.34])) }
+    try #require(f.objective == .returnToPad && f.secretProximity > 0.45)
+    #expect(WalkingGuide.bearing(f) == nil)
+    let star = try #require(f.secretLocation(.meadow))
+    var mesh = OrbitMesh()
+    mesh.signals(f, time: f.localTime)
+    let rose = SIMD4(tint(0xff78b5), Float(0.98))
+    let i = try #require(mesh.data.dropFirst(2).firstIndex(of: rose))
+    let tip = mesh.data[i - 2]
+    let direction = Vector3(tip.x, tip.y, tip.z) - f.position
+    #expect(dot(direction, star - f.position) > 0)
+    #expect(dot(direction, f.objectiveTarget - f.position) < 0)
+}

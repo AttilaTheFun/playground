@@ -27,7 +27,11 @@ The pilot taps “Begin flight” in a fresh portrait session and uses the
 stick, Jump, Pull, Flip and Ring. Each step logs the location, voice
 count and hint. The pilot waits for Chime’s pulse and follows the swing
 past Eclipse back to the Meadow. The check requires “Dawn returns” and
-all six voices. Camera pauses use the duration of stereo audio submitted
+all six voices. In a separate flight the pilot holds right at launch,
+overshoots Frost and saves both the take and a landing test in Theater.
+The checker regenerates the test from the downloaded take on Linux,
+compares the two files byte for byte and checks the restored approach.
+Camera pauses use the duration of stereo audio submitted
 by the game so slow frames have time to settle. The regular Theater
 check then runs on a new flight.
 Add `--tour` with or without `--pilot` to watch a separate guided flight

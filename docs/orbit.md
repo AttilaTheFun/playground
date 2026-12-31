@@ -68,6 +68,33 @@ returns to the moment you opened Theater. **Play here** lets you fly from
 the selected moment. After taking a different path, reopen Theater and
 choose **Swap takes** to compare it with the original.
 
+## Save a missed landing as a test
+
+Jump toward Frost and hold right to overshoot it. In **Theater → Export**,
+choose **Test first missed landing**, then **Save test**. Orbit searches
+the current take from the start. It keeps your camera and playhead still.
+The file includes just the inputs through the first miss and the expected
+result. Try **Last jump → Play here** and jump again without steering.
+
+From the standalone Orbit folder, check the saved file on Mac or Linux.
+
+```sh
+swift run Orbit --check-landing Landing.orbit
+swift run Orbit --replay Landing.orbit
+```
+
+The check repeats the jump without a display, serializes a snapshot of the
+approach and restores it in a second world with a manual clock. Both worlds
+must agree at impact. Add `--expect-arrival` to require that a physics change
+lets the original inputs reach the destination by the end of the take.
+Changing the controls tests a different attempt.
+
+For an existing replay, use
+`swift run Orbit --capture-landing Flight.orbit Landing.orbit`.
+From the repository root, use `swift run --package-path Examples Orbit`
+in place of `swift run Orbit`. Use the same revision for capture and replay
+unless you are deliberately testing a change.
+
 ## Build outside Shaker
 
 On Mac, run `swift run --package-path Examples Orbit` from a trusted

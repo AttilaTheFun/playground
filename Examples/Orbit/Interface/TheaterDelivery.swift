@@ -20,30 +20,70 @@ extension Theater {
 
     func cancelExport() {
         #if os(WASI)
-        if delivery != .none { _ = platformView?.finishVideo(keep: false) }
+        if delivery == .recording || delivery == .saving || delivery == .ready {
+            _ = platformView?.finishVideo(keep: false)
+        }
         #elseif os(macOS) || os(iOS)
         writeTask?.cancel()
         writeTask = nil
         item = nil
         #endif
         delivery = .none
+        search = nil
+        testFile = nil
         exporting = false
         message = ""
     }
 
-    func saveTake(_ world: Expedition) {
+    func findMiss(_ world: Expedition) {
+        guard delivery == .none else { return }
         do {
-            let bytes = try FlightArchive(world.recording).data()
-            #if os(WASI)
-            let text = String(decoding: bytes, as: UTF8.self)
-            let ok = platformView?.saveSession(text: text, name: "Flight.orbit")
-            message = ok == true ? "Replay download started" : "Download unavailable"
-            #elseif os(macOS) || os(iOS)
-            guard let url = try destination("Flight.orbit") else { return }
+            search = try LandingTest.Search(world.recording)
+            playing = false
+            message = "Checking the first missed landing…"
+            delivery = .checking
+        } catch { message = "This take can’t be saved as a test." }
+    }
+
+    func checkNextApproach() {
+        guard let search else { return }
+        do {
+            guard let test = try search.advance() else { return }
+            self.search = nil
+            testFile = test.fixture
+            message = String(format: "Missed jump at %.1fs · Replay verified", Double(test.launch) / Double(Flight.tickRate))
+            delivery = .testReady
+        } catch {
+            self.search = nil
+            delivery = .none
+            message = (error as? LandingTest.Failure) == .noMiss
+                ? "No missed landings in this take." : "Couldn’t verify the landing."
+        }
+    }
+
+    func saveTest() {
+        guard delivery == .testReady, let testFile else { return }
+        save(testFile, named: "Landing.orbit")
+    }
+
+    func saveTake(_ world: Expedition) {
+        do { try save(FlightArchive(world.recording).data(), named: "Flight.orbit") }
+        catch { message = "Couldn’t encode the replay." }
+    }
+
+    private func save(_ bytes: Data, named name: String) {
+        #if os(WASI)
+        let text = String(decoding: bytes, as: UTF8.self)
+        let started = platformView?.saveSession(text: text, name: name) == true
+        let notice = delivery == .testReady ? "Test download started" : "Replay download started"
+        message = started ? notice : "Download unavailable"
+        #elseif os(macOS) || os(iOS)
+        do {
+            guard let url = try destination(name) else { return }
             try bytes.write(to: url, options: .withoutOverwriting)
             completed(url)
-            #endif
         } catch { message = "Couldn't save the replay" }
+        #endif
     }
 
     func beginExport(_ world: Expedition, sound: Bool) {

@@ -2,24 +2,33 @@ import Foundation
 import ShakerGeometry
 import ShakerScene
 
-/// A fold of gold paper above the courier. The direction is expressed in
+/// A fold of paper above the courier. The direction is expressed in
 /// stick coordinates, even while the camera swings past a wall or the
 /// traveler is recovering from inverted gravity.
 struct WalkingGuide {
     let stick: SIMD2<Float>
     let center, nose, wing, lift: Vector3
+    let paper, shadow, edge: Vector3
+
+    /// A chance encounter gets only a pair of rose tracks at the feet.
+    /// Save the paper guide for players who have actually joined a trail.
+    static func nearbyOvertone(_ f: Flight) -> Vector3? {
+        guard f.objective == .returnToPad, let id = f.ground, f.secretProximity > 0.45 else { return nil }
+        return f.secretLocation(id)
+    }
 
     static func bearing(_ f: Flight) -> SIMD2<Float>? {
         guard let id = f.ground, !f.won, f.countermelody == nil else { return nil }
         switch f.objective {
-        case .returnToPad where f.secretProximity > 0.45: return nil
-        case .beacon, .home, .cave, .ceiling, .returnToPad: break
+        case .returnToPad where nearbyOvertone(f) != nil: return nil
+        case .beacon, .home, .cave, .ceiling, .returnToPad, .overtone: break
         default: return nil
         }
         let n = f.normal
         var goal = f.objectiveTarget - f.position
         var ahead = Quaternion(from: f.up, to: n).rotate(f.forward)
-        if id == .ember {
+        // The spark trail already winds through both doors of the arch.
+        if id == .ember && f.trail == nil {
             let body = f.planet(id)
             if let ride = f.strip {
                 let arc = (EmberStrip.bell - ride.angle) * ride.radius
@@ -56,7 +65,9 @@ struct WalkingGuide {
 
     init?(_ f: Flight, camera: Camera, aspect: Float) {
         guard let stick = Self.bearing(f) else { return nil }
-        let turn = Flight.smooth((0.975 - stick.y) / 0.13)
+        // The small sparks need a finer turn than the broad landing pad.
+        let turn = f.trail == nil ? Flight.smooth((0.975 - stick.y) / 0.13)
+            : Flight.smooth((0.996 - stick.y) / 0.035)
         // Let the higher home star take over as it clears the trees.
         let distanceToGoal = (f.objectiveTarget - f.position).length
         let far = f.objective == .home ? Flight.smooth((distanceToGoal - 9.1) / 1.5)
@@ -64,6 +75,15 @@ struct WalkingGuide {
         let strength = max(turn, far * 0.87)
         guard strength > 0.15 else { return nil }
         self.stick = stick
+        if let trail = f.trail {
+            paper = trail.returning ? tint(0xffe997) : tint(0xffd9ed)
+            shadow = trail.returning ? tint(0x32c6bd) : tint(0xe34891)
+            edge = trail.returning ? tint(0x83ffeb) : tint(0xff78b5)
+        } else {
+            paper = tint(0xfff5a7)
+            shadow = tint(0xffb22a)
+            edge = tint(0xffdb5f)
+        }
 
         // Face the folded paper toward the eye. On a close dolly there
         // is little room above the visor, so sweep out over one shoulder.
@@ -105,9 +125,9 @@ extension OrbitMesh {
             let front = g.lift * 0.05
             let fold = notch + g.lift * 0.16
             let edge = center + side * 0.34 + front
-            let paper = sign < 0 ? tint(0xfff5a7) : tint(0xffb22a)
+            let paper = sign < 0 ? g.paper : g.shadow
             tri(tip + front, fold, end + front, paper, glow: 1)
-            tri(tip + front, edge, end + front, tint(0xffdb5f), glow: 1)
+            tri(tip + front, edge, end + front, g.edge, glow: 1)
         }
         let jewel = center - 0.69 * nose
         quad(jewel + wing * 0.16, jewel + nose * 0.24, jewel - wing * 0.16, jewel - nose * 0.24,
