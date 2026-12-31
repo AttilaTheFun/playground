@@ -156,6 +156,31 @@ struct OrbitScore: Audio {
         renderPCM16(frames: count, into: &pcm)
     }
 
+    /// Four 120 Hz simulation ticks accompany one 30 fps movie frame.
+    /// Match live playback by observing the state after each input.
+    mutating func movieFrame(_ music: Expedition, through end: Int, sound: Bool, into pcm: inout [Int16]) {
+        pcm.removeAll(keepingCapacity: true)
+        let short = Int(frames) / Self.framesPerTick + end - music.tick <= 5
+        for _ in 0..<4 {
+            guard sound, music.tick < end else {
+                pcm.append(contentsOf: repeatElement(Int16(0), count: Self.framesPerTick * 2))
+                continue
+            }
+            music.seek(to: music.tick + 1)
+            follow(music.state)
+            if !short && end - music.tick < 5 { fadeOut() }
+            render(frames: Self.framesPerTick, into: &pcm)
+            // The normal release would suppress the very first attack of a
+            // short clip. Taper its final tick with equal gain in both ears.
+            if short && music.tick == end {
+                for i in 0..<(Self.framesPerTick * 2) {
+                    let index = pcm.count - 1 - i
+                    pcm[index] = Int16(Int(pcm[index]) * (i / 2) / Self.framesPerTick)
+                }
+            }
+        }
+    }
+
     mutating func sample() -> StereoFrame {
         if localFrame >= Double(nextPulse * Self.pulse) {
             if nextPulse == LostChord.length {

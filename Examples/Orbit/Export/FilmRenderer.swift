@@ -76,17 +76,7 @@ import ShakerWorld
                 progress(Double(scene.tick - clip.lowerBound) / Double(clip.upperBound - clip.lowerBound))
                 return pixels
             } sound: {
-                pcm.removeAll(keepingCapacity: true)
-                for _ in 0..<4 {
-                    if music.tick >= clip.upperBound || !sound {
-                        pcm.append(contentsOf: repeatElement(Int16(0), count: OrbitScore.framesPerTick * 2))
-                    } else {
-                        score.follow(music.state)
-                        if clip.upperBound - music.tick <= 5 { score.fadeOut() }
-                        score.render(frames: OrbitScore.framesPerTick, into: &pcm)
-                    }
-                    if music.tick < clip.upperBound { music.seek(to: music.tick + 1) }
-                }
+                score.movieFrame(music, through: clip.upperBound, sound: sound, into: &pcm)
                 return pcm
             }
         } catch {

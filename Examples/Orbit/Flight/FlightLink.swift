@@ -32,6 +32,11 @@ struct FlightLink {
         guard (0..<duration).contains(start) else { throw Failure.cursor }
     }
 
+    /// Copy at the end follows Play and restarts the entire take.
+    static func fragment(_ recording: Recording<Flight>, playhead: Int) throws -> String {
+        try fragment(recording, start: playhead == recording.duration ? 0 : playhead)
+    }
+
     static func fragment(_ recording: Recording<Flight>, start: Int) throws -> String {
         try check(start: start, duration: recording.duration)
         let suffix = ".\(start)"

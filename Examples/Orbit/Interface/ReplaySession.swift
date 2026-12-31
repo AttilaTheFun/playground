@@ -59,7 +59,7 @@ import ShakerWorld
     func copy(_ world: Expedition, film: Theater) {
         discard()
         do {
-            let link = try FlightLink.fragment(world.recording, start: film.range.lowerBound)
+            let link = try FlightLink.fragment(world.recording, playhead: film.playhead)
             guard platformView?.copyReplay(fragment: link) == true else {
                 film.message = "Couldn’t create a link. Use Replay file instead."
                 return

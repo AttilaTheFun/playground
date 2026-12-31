@@ -63,6 +63,14 @@ private func replayLink(_ data: Data, cursor: String) -> String {
     }
 }
 
+@Test func copyingAtTheEndSharesTheWholeFlightFromTheBeginning() throws {
+    let take = try Recording(initial: Flight(), duration: 12_000, controls: [Timed(FlightInput(), at: 0)])
+    let whole = try FlightLink.read(FlightLink.fragment(take, playhead: take.duration))
+    #expect(whole.start == 0 && whole.recording == take)
+    let last = try FlightLink.read(FlightLink.fragment(take, playhead: take.duration - 1))
+    #expect(last.start == take.duration - 1)
+}
+
 @Test func replayLinkRequiresACompletePayloadAndExactCursor() throws {
     let take = try Recording(initial: Flight(), duration: 2, controls: [Timed(FlightInput(), at: 0)])
     let data = try FlightArchive(take).data()

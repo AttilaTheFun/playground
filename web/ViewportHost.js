@@ -26,7 +26,9 @@ export function viewportHost() {
     const events = [];
     const pending = [];
     let active = true, context, end = 0, lastPad = "", input = "";
-    let recorder, output, mix, ticket = 0;
+    const movieRate = 30;
+    let recorder, stream, output, mix, ticket = 0;
+    let captureNotice = "", finalizing = false, hasAudio = false;
     function download(data, name) {
         if (!data?.size) return false;
         const link = document.createElement("a");
@@ -40,21 +42,34 @@ export function viewportHost() {
     }
     function closeCapture() {
         if (recorder?.state === "recording") recorder.stop();
-        recorder?.stream.getTracks().forEach(track => track.stop());
-        recorder = undefined;
-        mix = undefined;
+        stream?.getTracks().forEach(track => track.stop());
+        stream = recorder = mix = undefined;
+        finalizing = hasAudio = false;
+    }
+    function interruptCapture() {
+        if (!recorder) return;
+        ++ticket;
+        closeCapture();
+        captureNotice = "%failed";
     }
     const write = entry => {
         if (events.length >= 128) events.splice(0, events.length, "blur");
         events.push(entry);
     };
     function unlock() {
+        if (context?.state === "closed") {
+            if (mix) interruptCapture();
+            context = undefined;
+            pending.length = 0;
+            end = 0;
+        }
         if (!context && window.AudioContext) {
             try { context = new AudioContext({latencyHint: "interactive"}); } catch {}
         }
         if (context && context.state !== "running") context.resume().catch(() => {});
     }
     function suspend() {
+        if (recorder?.state === "recording") interruptCapture();
         events.length = 0;
         write("blur");
         active = false;
@@ -140,6 +155,8 @@ export function viewportHost() {
                 }
             }
             if (input) { write(":" + input); input = ""; }
+            // Blur and visibility changes clear input independently of the movie.
+            if (captureNotice) { events.push(captureNotice); captureNotice = ""; }
             return events.length ? events.splice(0).join("\n") : "";
         },
         saveSession(text, name) {
@@ -147,12 +164,14 @@ export function viewportHost() {
         },
         captureVideo(sound) {
             const view = Array.from(document.querySelectorAll("canvas")).find(c => c.id !== "canvas" && c.width > 0);
-            if (!view?.captureStream || !window.MediaRecorder || recorder) return false;
+            if (!view?.captureStream || !window.MediaRecorder || recorder || document.hidden ||
+                (sound && context?.state !== "running")) return false;
             const id = ++ticket;
+            captureNotice = "";
             output = undefined;
             try {
-                const stream = view.captureStream(30);
-                if (sound && context && context.state === "running") {
+                stream = view.captureStream(movieRate);
+                if (sound) {
                     mix = context.createMediaStreamDestination();
                     stream.addTrack(mix.stream.getAudioTracks()[0]);
                 }
@@ -162,37 +181,62 @@ export function viewportHost() {
                 const parts = [];
                 const mimeType = recorder.mimeType;
                 recorder.ondataavailable = e => { if (e.data.size > 0) parts.push(e.data); };
-                recorder.onerror = () => {
-                    if (id !== ticket) return;
-                    ++ticket;
-                    closeCapture();
-                    write("%failed");
-                };
+                recorder.onerror = () => { if (id === ticket) interruptCapture(); };
                 recorder.onstop = () => {
                     if (id !== ticket) return;
-                    output = new Blob(parts, {type: mimeType});
+                    if (!finalizing) return interruptCapture();
+                    output = new Blob(parts, {type: mimeType || parts[0]?.type});
                     closeCapture();
-                    write(output.size ? "%ready" : "%failed");
+                    captureNotice = output.size ? "%ready" : "%failed";
                 };
                 recorder.start(1000);
                 return true;
             } catch {
+                ++ticket;
                 closeCapture();
                 return false;
             }
         },
         finishVideo(keep) {
-            if (!keep) { ++ticket; output = undefined; closeCapture(); return true; }
+            if (!keep) {
+                ++ticket;
+                captureNotice = "";
+                output = undefined;
+                closeCapture();
+                return true;
+            }
             if (recorder?.state !== "recording") return false;
-            recorder.stop();
+            // Swift has submitted the frozen frame and the last PCM buffer.
+            // Give the canvas one capture period and drain the audio clock.
+            const id = ticket, earliest = performance.now() + 1000 / movieRate;
+            const audioEnd = mix ? end : 0;
+            stream.getVideoTracks()[0]?.requestFrame?.();
+            requestAnimationFrame(function drain() {
+                if (id !== ticket) return;
+                if (document.hidden || recorder?.state !== "recording" ||
+                    (mix && (!hasAudio || context.state !== "running"))) return interruptCapture();
+                const now = performance.now();
+                if (now < earliest || (mix && context.currentTime < audioEnd)) {
+                    if (now > earliest + 1000) return interruptCapture();
+                    requestAnimationFrame(drain);
+                    return;
+                }
+                finalizing = true;
+                recorder.stop();
+            });
             return true;
         },
         saveVideo(name) {
             return download(output, name + (output?.type.includes("mp4") ? ".mp4" : ".webm"));
         },
         submit(samples, rate, lead = 0.048, limit = 0.125) {
-            if (context?.state !== "running" || !active || !(lead > 0 && lead <= limit && limit <= 0.200) ||
-                end > context.currentTime + limit) return false;
+            // Editing source releases the controls and speakers. The movie
+            // still needs the score while its parent editor is foreground.
+            if (context?.state !== "running" || (!active && !(mix && preview && window.parent.document.hasFocus()))) {
+                if (mix) interruptCapture();
+                return false;
+            }
+            if (!(lead > 0 && lead <= limit && limit <= 0.200) || end > context.currentTime + limit) return false;
             const bytes = atob(samples);
             if (bytes.length % 4 || !bytes.length) return false;
             const count = bytes.length / 4;
@@ -206,12 +250,13 @@ export function viewportHost() {
             }
             const source = context.createBufferSource();
             source.buffer = buffer;
-            source.connect(context.destination);
+            if (active) source.connect(context.destination);
             if (mix) source.connect(mix);
             const now = context.currentTime;
             while (pending.length && pending[0].end <= now) pending.shift();
             if (end < now + 0.002) end = now + lead;
             source.start(end);
+            if (mix) hasAudio = true;
             end += count / rate;
             pending.push({source, end});
             return true;

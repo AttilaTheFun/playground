@@ -2,6 +2,26 @@ import Testing
 
 private enum DeviceFailure: Error { case unavailable }
 
+@Test func aFullMovieQueueRetriesThePartialBufferAndFadeExactlyOnce() {
+    var startup = AudioStartup()
+    _ = startup.begin(at: 0) {}
+    var score = OrbitScore()
+    score.follow(Flight())
+    var pcm = [Int16]()
+    score.render(frames: 3 * OrbitScore.framesPerTick, into: &pcm)
+    let partial = pcm
+    startup.prepareFade(score: &score, pcm: &pcm)
+    #expect(pcm.starts(with: partial))
+    #expect(pcm.count == partial.count + 2 * AudioStartup.framesPerBuffer)
+    #expect(pcm.suffix(200).allSatisfy { $0 == 0 })
+    let queued = pcm
+    startup.prepareFade(score: &score, pcm: &pcm)
+    #expect(pcm == queued)
+    pcm.removeAll()
+    startup.prepareFade(score: &score, pcm: &pcm)
+    #expect(pcm.isEmpty)
+}
+
 @Test func webAudioStaysQueuedAcrossSlowFlightFrames() {
     // Recorded (zero-based accepted buffer, elapsed 128-frame device quanta)
     // at 44.1 kHz. A 76 ms render left three buffers at quantum 1320. Counting

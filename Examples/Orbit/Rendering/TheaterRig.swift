@@ -20,7 +20,7 @@ struct TheaterRig: Equatable {
     }
 
     mutating func rotate(_ dx: Float, _ dy: Float) {
-        guard dx.isFinite, dy.isFinite else { return }
+        guard dx.isFinite, dy.isFinite, dx != 0 || dy != 0 else { return }
         detached = true
         yaw = (yaw - dx * 0.009).truncatingRemainder(dividingBy: .pi * 2)
         tilt = max(-1.43, min(1.43, tilt + 0.006 * dy))
@@ -35,7 +35,7 @@ struct TheaterRig: Equatable {
     /// Move parallel to the camera plane. Keep an explicit offset from the
     /// explorer so scrubbing follows the action even in a detached shot.
     mutating func fly(_ delta: SIMD2<Float>, around flight: Flight) {
-        guard delta.x.isFinite, delta.y.isFinite else { return }
+        guard delta.x.isFinite, delta.y.isFinite, delta != .zero else { return }
         detached = true
         let view = frame(flight, aspect: 1)
         offset += (view.right * delta.x + view.vertical * delta.y) * (0.0018 * distance)
@@ -52,14 +52,40 @@ struct TheaterRig: Equatable {
     }
 }
 
+struct MovieCapture {
+    private let start: Int
+    private(set) var end: Int
+    private var deadline: Double?
+
+    init(_ clip: ClosedRange<Int>) {
+        start = clip.lowerBound
+        end = clip.upperBound
+    }
+
+    mutating func finish(at tick: Int) {
+        // Finish can arrive before the first draw. Allow one 30 fps
+        // packet, or the rest of the selection if it is even shorter.
+        end = min(end, max(tick, start + Flight.tickRate / 30))
+    }
+
+    mutating func fadeTimedOut(at now: Double) -> Bool {
+        if let deadline { return now >= deadline }
+        // The web queue holds at most 200 ms. Give it time to drain even
+        // on a slow frame, without depending on the audio clock advancing.
+        deadline = now + 1
+        return false
+    }
+}
+
 struct TheaterClock {
     private var accumulator: Double = 0
     private var needsMovieFrame = true
     var speed = 1.0
 
     static func clip(playhead: Int, duration: Int) -> ClosedRange<Int> {
-        let first = playhead == duration ? 0 : playhead
-        return first...min(duration, first + 60 * Flight.tickRate)
+        let minute = 60 * Flight.tickRate
+        if playhead == duration { return max(0, duration - minute)...duration }
+        return playhead...min(duration, playhead + minute)
     }
 
     mutating func steps(from previous: Double, to now: Double, remaining: Int, recording: Bool = false) -> Int {

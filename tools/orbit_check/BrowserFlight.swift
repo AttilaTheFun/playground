@@ -345,6 +345,7 @@ struct BrowserFlight {
         guard try savedFlight() == profile else { throw Failure("Opening an analog file replaced Continue") }
 
         try page.open(downloads: downloads)
+        try page.send("Page.addScriptToEvaluateOnNewDocument", ["source": BrowserMovie.observe])
         try size(390, 844, initial: true)
         try page.send("Page.navigate", ["url": link])
         try wait("Shared flight", timeout: 45)
@@ -354,11 +355,74 @@ struct BrowserFlight {
         let output = downloads.appendingPathComponent("Flight.orbit")
         try download("Replay file", "Flight.orbit")
         let received = try Data(contentsOf: output)
-        guard let decoded = try JSONSerialization.jsonObject(with: received) as? NSDictionary,
-              decoded.isEqual(try JSONSerialization.jsonObject(with: original)) else {
-            throw Failure("Analog replay link changed the input stream")
+        let decoded = try JSONSerialization.jsonObject(with: received)
+        let unpacked = try JSONSerialization.data(withJSONObject: decoded, options: .sortedKeys)
+        let expected = try JSONSerialization.data(withJSONObject: JSONSerialization.jsonObject(with: original),
+                                                  options: .sortedKeys)
+        guard unpacked == expected else {
+            let index = zip(unpacked, expected).prefix { $0.0 == $0.1 }.count
+            let a = String(decoding: expected.dropFirst(index).prefix(70), as: UTF8.self)
+            let b = String(decoding: unpacked.dropFirst(index).prefix(70), as: UTF8.self)
+            throw Failure("Analog replay link differed at byte \(index), expected \(a), got \(b)")
         }
         print("Orbit kept all \(controls.count) analog samples in \(link.utf8.count) URL bytes from \(original.count) bytes of JSON.")
+        try movie()
+    }
+
+    private func movie() throws {
+        let proof = BrowserMovie(page: page, downloads: downloads)
+        // Pick a frame away from both ends. The recorder needs normal
+        // speed even while the player is studying this jump in slow motion.
+        try tap("Close")
+        try wait("Play")
+        for second in [2.0, 1.0] {
+            try key("j", "KeyJ", 74)
+            _ = try timeline { $0 == [second, 3] }
+        }
+        try tap("1×")
+        try wait("¼×")
+        try tap("+")
+        func checkSelection() throws {
+            try wait("Play")
+            let position = try timeline()
+            guard position == [1, 3], try text().contains("¼×") else {
+                throw Failure("Movie changed the paused frame or playback speed at \(position)")
+            }
+        }
+
+        try tap("Export")
+        try tap("Movie")
+        try proof.waitForAudio()
+        try tap("Cancel")
+        try checkSelection()
+        try tap("Export")
+        try tap("Movie")
+        try wait("Save movie", timeout: 25)
+        try proof.checkStop(2)
+        try tap("Save movie")
+        try proof.checkDownload()
+
+        try tap("Close")
+        try checkSelection()
+        try tap("Export")
+        // A context can still report running with a stopped audio clock.
+        // The last buffer must time out, with no stale movie to download.
+        _ = try page.evaluate("window.movieCheck.freeze = true")
+        try tap("Movie")
+        try wait("Recording was interrupted", timeout: 20)
+        try wait("Movie from 1.0s to 3.0s")
+        guard try page.evaluate("movieCheck.recovered") as? Bool == true,
+              try !text().contains("Save movie") else { throw Failure("Stuck movie still offered for download") }
+        try tap("Close")
+        try checkSelection()
+        try tap("Export")
+        try tap("Movie")
+        try proof.waitForAudio()
+        try tap("Finish movie")
+        try wait("Save movie")
+        try proof.checkStop(4)
+        try tap("Close")
+        try checkSelection()
     }
 
     private func slider(_ name: String, _ number: Int, row: Int = 0) throws {

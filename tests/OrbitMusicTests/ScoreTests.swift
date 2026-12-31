@@ -1,11 +1,59 @@
 import Foundation
 import ShakerGeometry
+import ShakerWorld
 import Testing
 
 private func render(_ score: inout OrbitScore, frames: Int) -> [Int16] {
     var pcm: [Int16] = []
     score.render(frames: frames, into: &pcm)
     return pcm
+}
+
+@Test func movieAudioMatchesTheLiveLaunchAndPadsOnlyTheLastPacket() {
+    let music = Expedition(clock: .init(.manual)) { SolarSystem() }
+    var live = OrbitScore()
+    var expected = [Int16]()
+    for tick in 0..<11 {
+        music.advance(.init(jump: tick == 0))
+        live.follow(music.state)
+        if tick < 6 { live.render(frames: OrbitScore.framesPerTick, into: &expected) }
+    }
+    music.seek(to: 0)
+    var movie = OrbitScore()
+    var packet = [Int16]()
+    var actual = [Int16]()
+    for _ in 0..<3 {
+        movie.movieFrame(music, through: 11, sound: true, into: &packet)
+        #expect(packet.count == 4 * 2 * OrbitScore.framesPerTick)
+        actual += packet
+    }
+    #expect(music.tick == 11)
+    #expect(actual.starts(with: expected))
+    #expect(actual.suffix(2 * OrbitScore.framesPerTick).allSatisfy { $0 == 0 })
+    music.seek(to: 0)
+    movie.movieFrame(music, through: 11, sound: false, into: &packet)
+    #expect(packet.count == 4 * 2 * OrbitScore.framesPerTick && packet.allSatisfy { $0 == 0 })
+}
+
+@Test func veryShortMovieClipsKeepTheAttackAndEndInSilence() {
+    let music = Expedition(clock: .init(.manual)) { SolarSystem() }
+    for _ in 0..<37 { music.advance(.init()) }
+    let start = music.tick
+    music.advance(.init(jump: true))
+    for _ in 0..<4 { music.advance(.init()) }
+    for ticks in 1...5 {
+        music.seek(to: start)
+        var score = OrbitScore()
+        score.reset(to: music.state)
+        var pcm = [Int16](), packet = [Int16]()
+        for _ in 0..<((ticks + 3) / 4) {
+            score.movieFrame(music, through: start + ticks, sound: true, into: &packet)
+            pcm += packet
+        }
+        #expect(music.tick == start + ticks)
+        #expect(pcm.prefix(OrbitScore.framesPerTick * 2).contains { $0 != 0 })
+        #expect(pcm.dropFirst(ticks * OrbitScore.framesPerTick * 2 - 2).allSatisfy { $0 == 0 })
+    }
 }
 
 @Test func orbitAudioFollowsTheFirstJumpWithoutDependingOnBufferSize() {

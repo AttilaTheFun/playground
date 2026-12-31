@@ -14,10 +14,12 @@ import ShakerWorld
     enum Delivery { case none, checking, testReady, recording, saving, ready }
     var delivery = Delivery.none
     var exporting = false
-    @ObservationIgnored var movieEnd = 0
+    @ObservationIgnored var movie = MovieCapture(0...0)
     @ObservationIgnored var search: LandingTest.Search?
     @ObservationIgnored var testFile: Data?
-    #if os(iOS) || os(macOS)
+    #if os(WASI)
+    @ObservationIgnored var movieSelection: (world: Expedition, tick: Int, speed: Double)?
+    #elseif os(iOS) || os(macOS)
     var item: URL?
     @ObservationIgnored var writeTask: Task<Void, Never>?
     #endif
@@ -129,7 +131,7 @@ import ShakerWorld
         guard playing else { return }
         clock.speed = speed
         let recording = delivery == .recording
-        let end = recording ? movieEnd : duration
+        let end = recording ? movie.end : duration
         let n = clock.steps(from: previous, to: now, remaining: end - world.tick, recording: recording)
         if n > 0 {
             for _ in 0..<n {
@@ -137,12 +139,7 @@ import ShakerWorld
                 didStep(world.state)
             }
         }
-        if world.tick >= end {
-            playing = false
-            #if os(WASI)
-            if recording { finishMovie() }
-            #endif
-        }
+        if world.tick >= end { playing = false }
         if abs(world.tick - playhead) >= 6 || !playing { playhead = world.tick }
     }
 }

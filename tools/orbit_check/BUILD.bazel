@@ -28,6 +28,7 @@ swift_binary(
     name = "orbit-check",
     srcs = [
         "BrowserFlight.swift",
+        "BrowserMovie.swift",
         "OrbitCheck.swift",
         "//tools/browser_check:Chrome.swift",
         "//tools/browser_check:Site.swift",

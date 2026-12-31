@@ -28,18 +28,26 @@ import Foundation
     }
 
     func stop() {
-        guard startup.stop() else { return }
         #if os(WASI)
-        score.fadeOut()
-        score.render(frames: AudioStartup.framesPerBuffer, into: &pcm)
-        send()
+        _ = flushFade()
         #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+        guard startup.stop() else { return }
         player.stop()
+        #else
+        _ = startup.stop()
         #endif
         pcm.removeAll(keepingCapacity: true)
     }
 
-    private func send(tour: Bool = false, interval: Double = 0) {
+    #if os(WASI)
+    func flushFade() -> Bool {
+        startup.prepareFade(score: &score, pcm: &pcm)
+        if !pcm.isEmpty { send(keepOnFailure: true) }
+        return pcm.isEmpty
+    }
+    #endif
+
+    private func send(tour: Bool = false, interval: Double = 0, keepOnFailure: Bool = false) {
         #if os(WASI)
         let samples = pcm.withUnsafeBytes { Data($0).base64EncodedString() }
         let limit = AudioStartup.webStartLimit(frames: pcm.count / 2)
@@ -47,6 +55,7 @@ import Foundation
         let accepted = platformView?.submit(samples: samples, rate: Double(OrbitScore.sampleRate),
                                             lead: lead, limit: limit)
         startup.submittedWebBuffer(accepted: accepted == true)
+        if keepOnFailure && accepted != true { return }
         #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
         player.submit(pcm)
         #endif

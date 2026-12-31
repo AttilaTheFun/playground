@@ -4,6 +4,22 @@ import ShakerScene
 import ShakerWorld
 import Testing
 
+@Test func aStationaryTouchKeepsTheSelectedTheaterShot() {
+    let flight = Flight()
+    for directed in [false, true] {
+        var rig = TheaterRig(directed: directed)
+        let selected = rig
+        // A zero-distance drag begins on pointer down, even for a tap.
+        rig.rotate(0, 0)
+        #expect(rig == selected)
+        rig.fly(.zero, around: flight)
+        #expect(rig == selected)
+        rig.rotate(15, -8)
+        #expect(rig.detached)
+        #expect(rig.camera(flight, aspect: 1.5) != selected.camera(flight, aspect: 1.5))
+    }
+}
+
 @Test func theaterPlaybackKeepsUpWithTheLiveClockAtTenHertz() {
     for fps in [10, 11, 60, 144] {
         var clock = TheaterClock()
@@ -46,6 +62,50 @@ import Testing
         if frame == 1_028 { #expect(tick == clip.upperBound - 4) }
     }
     #expect(tick == clip.upperBound)
+}
+
+@Test func anImmediateMovieStopKeepsTheSelectedOpeningAndBoundsTheFirstPacket() {
+    let start = 731
+    for length in [1, 2, 3, 4, 5, 120] {
+        var movie = MovieCapture(start...(start + length))
+        movie.finish(at: start)
+        var clock = TheaterClock()
+        let opening = clock.steps(from: 0, to: 0.1, remaining: movie.end - start, recording: true)
+        let packet = clock.steps(from: 0.1, to: 0.2, remaining: movie.end - start, recording: true)
+        #expect(opening == 0)
+        #expect(packet == min(4, length))
+        #expect(start + packet == movie.end)
+    }
+    var movie = MovieCapture(start...(start + 120))
+    movie.finish(at: start + 17)
+    #expect(movie.end == start + 17)
+}
+
+@Test func aRejectedMovieFadeTimesOutIndependentlyForEachCapture() {
+    var movie = MovieCapture(97...113)
+    let first = movie.fadeTimedOut(at: 10)
+    let waiting = movie.fadeTimedOut(at: 10.99)
+    let expired = movie.fadeTimedOut(at: 11)
+    #expect(!first && !waiting && expired)
+    movie = MovieCapture(97...113)
+    let retry = movie.fadeTimedOut(at: 12)
+    #expect(!retry)
+}
+
+@Test func exportingAtTheEndKeepsTheLastMinuteOfTheFlight() {
+    let minute = 60 * Flight.tickRate
+    for (end, start) in [(minute - 1, 0), (minute, 0), (minute + 1, 1), (3 * minute + 17, 2 * minute + 17)] {
+        let clip = TheaterClock.clip(playhead: end, duration: end)
+        #expect(clip == start...end)
+    }
+}
+
+@Test func aMovieStartChosenBeforeTheEndIsNeverShifted() {
+    let minute = 60 * Flight.tickRate
+    let end = 2 * minute + 37
+    #expect(TheaterClock.clip(playhead: 0, duration: end) == 0...minute)
+    #expect(TheaterClock.clip(playhead: 37, duration: end) == 37...(37 + minute))
+    #expect(TheaterClock.clip(playhead: end - 1, duration: end) == (end - 1)...end)
 }
 
 @Test func aMovieSeekRecoversDawnWithoutChangingThePortraitFollowShot() {

@@ -6,7 +6,7 @@ import AppKit
 #endif
 
 extension Theater {
-    var range: ClosedRange<Int> {
+    private var range: ClosedRange<Int> {
         TheaterClock.clip(playhead: playhead, duration: duration)
     }
 
@@ -21,6 +21,7 @@ extension Theater {
         if delivery == .recording || delivery == .saving || delivery == .ready {
             _ = platformView?.finishVideo(keep: false)
         }
+        restoreMovieSelection()
         #elseif os(macOS) || os(iOS)
         writeTask?.cancel()
         writeTask = nil
@@ -93,8 +94,11 @@ extension Theater {
             message = "Video unavailable here. Save the input replay instead."
             return
         }
+        // Web capture borrows the visible world. The chosen frame may
+        // be the very end of the take, even when the movie starts earlier.
+        movieSelection = (world, playhead, speed)
         scrub(world, to: clip.lowerBound)
-        movieEnd = clip.upperBound
+        movie = MovieCapture(clip)
         speed = 1
         delivery = .recording
         message = "Recording the viewport"
@@ -125,17 +129,49 @@ extension Theater {
     }
 
     #if os(WASI)
+    private func restoreMovieSelection() {
+        guard let saved = movieSelection else { return }
+        movieSelection = nil
+        speed = saved.speed
+        scrub(saved.world, to: saved.tick)
+    }
+
+    /// A failed draw cannot reach the end of the clip or submit another frame.
+    func cancelCapture() {
+        guard delivery == .recording || delivery == .saving else { return }
+        playing = false
+        cancelExport()
+    }
+
     func captureEnded(ok: Bool) {
         guard delivery == .saving || delivery == .recording else { return }
+        restoreMovieSelection()
         delivery = ok ? .ready : .none
         playing = false
         message = ok ? "Your movie is ready" : "Recording was interrupted"
     }
 
-    func finishMovie() {
+    func finishMovie(at tick: Int) {
         guard delivery == .recording else { return }
-        playing = false
+        movie.finish(at: tick)
+    }
+
+    // The audio queue can be full when playback freezes. On the first
+    // successful retry, queue the fade before drawing the final frame.
+    func prepareFinalMovieFrame(sound: AudioOutput) -> Bool {
+        guard delivery == .recording, !playing else { return false }
+        if sound.flushFade() { return true }
+        if movie.fadeTimedOut(at: ProcessInfo.processInfo.systemUptime) {
+            _ = platformView?.finishVideo(keep: false)
+            captureEnded(ok: false)
+        }
+        return false
+    }
+
+    func submittedFinalMovieFrame() {
+        guard delivery == .recording, !playing else { return }
         delivery = .saving
+        message = "Finishing movie…"
         if platformView?.finishVideo(keep: true) != true { captureEnded(ok: false) }
     }
 

@@ -138,6 +138,7 @@ enum Stage { case title, exploring, paused, theater, complete }
         guard world.recording.duration > 0, stage != .theater, stage != .title else { return }
         previousStage = stage
         film.open(world)
+        if stage == .complete { film.setDirector(true) }
         transition(.theater)
     }
 
@@ -336,7 +337,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             film.advance(world, from: previous, to: now) { flight in
                 if !muted && film.speed == 1 { sound.step(flight) }
             }
-            if !film.playing { sound.stop() }
+            if !film.playing && film.delivery != .recording { sound.stop() }
             recent = world.recording.input(at: world.tick - 1) ?? FlightInput()
         } else {
             world.resynchronize()
@@ -397,6 +398,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             observation = WebMetalDeviceObservation(device: frame.device) { [weak lens, weak self] event in
                 guard case .deviceLost = event else { return }
                 self?.renderer = nil
+                lens?.film.cancelCapture()
                 lens?.stage = .paused
                 lens?.error = "Graphics connection interrupted."
             }
@@ -411,6 +413,7 @@ enum Stage { case title, exploring, paused, theater, complete }
         lens.update(world, at: ProcessInfo.processInfo.systemUptime)
         #if os(WASI)
         renderer?.preferSingleSample = lens.singleSample
+        let finishing = lens.stage == .theater && lens.film.prepareFinalMovieFrame(sound: lens.sound)
         #endif
         let focus = lens.stage == .exploring ? lens.editor.model(world.state, width: frame.texture.width,
                                                                  height: frame.texture.height) : nil
@@ -420,6 +423,13 @@ enum Stage { case title, exploring, paused, theater, complete }
                            walkingGuide: lens.stage == .exploring && !lens.watching,
                            focus: focus)
         #if os(WASI)
+        if finishing {
+            guard renderer != nil, frame.texture.width > 0, frame.texture.height > 0 else {
+                lens.film.cancelCapture()
+                return
+            }
+            lens.film.submittedFinalMovieFrame()
+        }
         lens.swift.submitted(lens: lens, world: world)
         #endif
         #if os(macOS)
@@ -435,6 +445,9 @@ extension SolarSystem: ProjectedEntity {
         do {
             try display.render(frame, world: world, lens: lens)
         } catch {
+            #if os(WASI)
+            lens.film.cancelCapture()
+            #endif
             lens.error = String(describing: error)
             #if os(macOS)
             if let check = OrbitBenchmark.active { check.fail(String(describing: error)) }

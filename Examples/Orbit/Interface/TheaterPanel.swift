@@ -36,6 +36,7 @@ struct TheaterPanel: View {
     private var singleRow: Bool { h < 224 }
     private var panelWidth: CGFloat { min(w - (compact ? 8 : 18), 646) }
     private var inset: CGFloat { compact ? 6 : 12 }
+    private var cameraInset: CGFloat { panelWidth < 320 ? 6 : inset }
 
     var body: some View {
         ZStack {
@@ -44,10 +45,11 @@ struct TheaterPanel: View {
                     let d = event.translation
                     let dx = Float(d.width - previous.width)
                     let dy = Float(d.height - previous.height)
+                    previous = d
+                    guard !film.exporting else { return }
                     if dx != 0 || dy != 0 { lens.controls.usedTouchControls(); film.manual() }
                     if film.pan { film.rig.fly([-dx, dy], around: world.state) }
                     else { film.rig.rotate(dx, dy) }
-                    previous = d
                 }.onEnded { _ in previous = .zero })
             if compact && film.exporting {
                 VStack(spacing: 4) {
@@ -92,6 +94,7 @@ struct TheaterPanel: View {
                             if singleRow { lastJump }
                             speed
                             swap
+                            if panelWidth < 270 && (!singleRow || !film.hasOriginal) { director }
                         }
                         camera
                     } else {
@@ -118,17 +121,19 @@ struct TheaterPanel: View {
         }
     }
 
+    private var director: some View {
+        SmallButton("Director", highlight: film.directed, inset: cameraInset) {
+            film.setDirector(!film.directed)
+        }
+    }
+
     private var camera: some View {
         HStack(spacing: 6) {
-            SmallButton(film.pan ? "Fly" : "Orbit", highlight: film.pan, inset: inset) { film.pan.toggle() }
+            SmallButton(film.pan ? "Fly" : "Orbit", highlight: film.pan, inset: cameraInset) { film.pan.toggle() }
             SmallButton("−") { film.manual(); film.rig.zoom(1.32) }
             SmallButton("+") { film.manual(); film.rig.zoom(1 / 1.32) }
-            SmallButton("Follow", inset: inset) { film.setDirector(false) }
-            if w > h && w >= 440 {
-                SmallButton("Director", highlight: film.directed) {
-                    film.setDirector(!film.directed)
-                }
-            }
+            SmallButton("Follow", inset: cameraInset) { film.setDirector(false) }
+            if panelWidth >= 270 { director }
         }
     }
 
@@ -163,7 +168,7 @@ struct TheaterPanel: View {
                     SmallButton("Save test", highlight: true) { film.saveTest() }
                 case .recording:
                     #if os(WASI)
-                    SmallButton("Finish movie", highlight: true) { film.finishMovie() }
+                    SmallButton("Finish movie", highlight: true) { film.finishMovie(at: world.tick) }
                     #endif
                 case .ready:
                     #if os(WASI)
