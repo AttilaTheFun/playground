@@ -336,7 +336,9 @@ final class WebProjectStore {
     }
 
     func register(_ folder: BrowserFolder, named name: String) throws {
-        let project = WebProject(id: folder.id, name: uniqueName(for: name), folder: folder)
+        let previous = folder.isOrbitStarter ? projects.lastIndex { $0.folder?.isOrbitStarter == true } : nil
+        let title = previous.map { projects[$0].name } ?? uniqueName(for: name)
+        let project = WebProject(id: folder.id, name: title, folder: folder)
         do {
             try folder.register(named: project.name)
         } catch {
@@ -347,6 +349,16 @@ final class WebProjectStore {
                 folder.removeSources()
             }
             throw BrowserSelection.Failure.storage
+        }
+        // A different tab removed this starter. Retire only the stale
+        // sidebar row and keep any unsaved text reachable for Save a Copy.
+        if let previous, let old = projects[previous].folder {
+            if old.text != nil && !old.saved {
+                old.retireOrbitStarter()
+                projects[previous].name = uniqueName(for: "Orbit (Removed)")
+            } else {
+                projects.remove(at: previous)
+            }
         }
         projects.append(project)
         select(folder.id)

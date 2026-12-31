@@ -64,6 +64,17 @@ private let catalog = [
         #expect(reopened.text == edit)
         #expect(await other.select(other.selected))
         #expect(other.text == catalog[FlightRemix.path])
+
+        // An explicit reopen must not replace a conflicted editor with
+        // freshly read text when the starter is still the same copy.
+        reopened.edit("// Peer", slot: reopened.selected)
+        #expect(await reopened.retry())
+        first.edit("// Draft", slot: first.selected)
+        #expect(await first.retry() == false)
+        let same = try await BrowserOrbit.openStarter(in: root, sources: storage, reusing: first,
+                                                       catalog: { catalog }) { _, _ in index }
+        #expect(same === first && same.conflict && same.text == "// Draft")
+        #expect(try await storage.read(first.id, first.selected) == "// Peer")
     }
 }
 

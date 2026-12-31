@@ -326,5 +326,25 @@ private extension Editor {
         try click("span", text: "Open Orbit")
         try wait(edited, for: "Open Orbit returning to the edited starter")
         #expect(try page.evaluate("!\(frame)") as? Bool == true)
+
+        // A second connection replaces the starter while this sidebar
+        // still has its old receipt and Gravity.swift open.
+        _ = try page.evaluate("""
+            (async () => {
+                const { createFolderPicker } = await import("./folder_picker.js");
+                const peer = createFolderPicker();
+                const {id, paths} = JSON.parse(await peer.orbitStarter("", ""));
+                const files = JSON.parse(await peer.readSources(id, JSON.stringify(paths.map((_, i) => i))));
+                const slot = paths.indexOf("\(FlightRemix.path)");
+                files[slot] = files[slot].replace("starter edit", "replacement edit");
+                await peer.removeSources(id);
+                const index = {id: "folder-\(UUID().uuidString)", paths};
+                await peer.orbitStarter(JSON.stringify(index), JSON.stringify(files));
+            })()
+            """)
+        try click(#"[aria-label="Project Options"]"#)
+        try click("span", text: "Open Orbit")
+        try wait("\(code)?.value.includes('replacement edit')", for: "Open Orbit after another tab replaced the starter")
+        #expect(try page.evaluate("!\(frame) && !document.body.innerText.includes('Orbit (Example) (2)')") as? Bool == true)
     }
 }

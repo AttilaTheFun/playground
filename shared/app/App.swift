@@ -343,17 +343,11 @@ public struct ShakerRoot: View {
 
     #if os(WASI)
     private var orbitStarter: WebProject? {
-        store.projects.first { $0.folder?.isOrbitStarter == true }
+        store.projects.last { $0.folder?.isOrbitStarter == true }
     }
 
     private func openOrbit(link: String? = nil) {
         guard !openingOrbit else { return }
-        if link == nil, let starter = orbitStarter {
-            search = ""
-            selection = starter.id
-            if compact { compactColumn = .detail }
-            return
-        }
         openingOrbit = true
         Task { @MainActor in
             defer { openingOrbit = false }
@@ -361,12 +355,14 @@ public struct ShakerRoot: View {
                 let copy: BrowserFolder
                 if let link {
                     copy = try await BrowserProjectHost.copyOrbit(link: link)
+                    try store.register(copy, named: "Orbit")
                 } else {
-                    copy = try await BrowserProjectHost.openOrbit()
+                    copy = try await BrowserProjectHost.openOrbit(reusing: orbitStarter?.folder)
+                    if copy.id != orbitStarter?.id { try store.register(copy, named: "Orbit (Example)") }
                 }
-                try store.register(copy, named: copy.isOrbitStarter ? "Orbit (Example)" : "Orbit")
                 search = ""
                 selection = copy.id
+                if compact { compactColumn = .detail }
             } catch {
                 creationError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
             }

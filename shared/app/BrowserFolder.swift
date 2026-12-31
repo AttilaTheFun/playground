@@ -230,6 +230,9 @@ final class BrowserFolder: Equatable {
         return folder
     }
 
+    /// A displaced draft remains available in this tab until it closes.
+    func retireOrbitStarter() { isOrbitStarter = false }
+
     private static func indexed(id: String, paths: [String], initialFile: String?,
                                 in root: URL, sources: BrowserSources) throws -> BrowserFolder {
         let directory = root.appendingPathComponent(id, isDirectory: true)

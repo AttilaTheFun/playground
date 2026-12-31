@@ -78,9 +78,10 @@ enum BrowserProjectHost {
         return catalog
     }
 
-    static func openOrbit() async throws -> BrowserFolder {
-        guard let service, service.hasOrbit() else { throw BrowserSelection.Failure.storage }
-        return try await BrowserOrbit.openStarter(in: ShakerFiles.root, sources: .browser, catalog: orbitCatalog) { candidate, files in
+    static func openOrbit(reusing current: BrowserFolder?) async throws -> BrowserFolder {
+        guard let service else { throw BrowserSelection.Failure.storage }
+        return try await BrowserOrbit.openStarter(in: ShakerFiles.root, sources: .browser,
+                                                  reusing: current, catalog: orbitCatalog) { candidate, files in
             do {
                 let index = try candidate.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
                 let text = String(decoding: try JSONEncoder().encode(files), as: UTF8.self)

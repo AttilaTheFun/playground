@@ -34,6 +34,7 @@ struct BrowserOrbit {
     /// Only Open Orbit uses the shared starter. A link, ZIP or New
     /// action always gets a fresh copy, regardless of the project name.
     static func openStarter(in root: URL, sources: BrowserSources,
+                            reusing current: BrowserFolder? = nil,
                             catalog: () async throws -> [String: String],
                             resolve: (Starter?, [String]) async throws -> Starter?) async throws -> BrowserFolder {
         var starter = try await resolve(nil, [])
@@ -48,6 +49,9 @@ struct BrowserOrbit {
             starter = try await resolve(candidate, selection.sources.map { text[$0.index] })
         }
         guard let starter else { throw BrowserSelection.Failure.storage }
+        // The shared ID can change after a peer deletes and recreates Orbit.
+        // Keep this tab's editor and any unsaved draft when it still matches.
+        if let current, current.isOrbitStarter, current.id == starter.id { return current }
         return try BrowserFolder.orbitStarter(id: starter.id, paths: starter.paths, initialFile: FlightRemix.path,
                                               in: root, sources: sources)
     }
