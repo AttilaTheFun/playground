@@ -1,0 +1,143 @@
+import Foundation
+import ShakerWorkspace
+import Testing
+
+private let source = #"""
+import SwiftUI
+@MainActor
+@main public struct MyApp: SwiftUI.App {
+    var body: some SwiftUI.Scene { WindowGroup { Text("App only") } }
+}
+struct Card: View {
+    var body: some View { Text("Shared") }
+}
+#Preview {
+    Card()
+}
+#Preview("Evening 🌙") {
+    VStack { Card(); Text("Moonlight") }
+}
+"""#
+
+@Test func normalRunKeepsTheAppAndPreservesDiagnosticLocations() throws {
+    let app = try ProjectPreview.application(source)
+    #expect(app.contains("@main public struct MyApp: SwiftUI.App"))
+    #expect(app.contains("App only"))
+    #expect(app.contains("struct Card: View"))
+    #expect(!app.contains("#Preview"))
+    #expect(!app.contains("Moonlight"))
+    #expect(app.utf8.count == source.utf8.count)
+    #expect(app.utf8.indicesOfNewlines == source.utf8.indicesOfNewlines)
+}
+
+private extension String.UTF8View {
+    var indicesOfNewlines: [Int] {
+        enumerated().compactMap { $0.element == 10 ? $0.offset : nil }
+    }
+}
+
+@Test func eachPreviewHasItsOwnWindowAndSharedDeclarations() throws {
+    let options = try ProjectPreview.previews(source)
+    try #require(options.map(\.name) == ["Preview 1", "Evening 🌙"])
+    for option in options {
+        #expect(option.source.contains("@main private struct"))
+        #expect(option.source.contains("SwiftUI.WindowGroup"))
+        #expect(option.source.contains("struct Card: View"))
+        #expect(!option.source.contains("App only"))
+        #expect(!option.source.contains("@MainActor"))
+        #expect(!option.source.contains("#Preview"))
+        #expect(option.source.utf8.indicesOfNewlines.count == source.utf8.indicesOfNewlines.count)
+    }
+    #expect(!options[0].source.contains("Moonlight"))
+    #expect(options[1].source.contains("VStack { Card(); Text(\"Moonlight\") }"))
+    #expect(try ProjectPreview.application(options[1].source) == options[1].source)
+}
+
+@Test func commentsStringsAndInterpolationsAreNotDeclarations() throws {
+    let ordinary = ###"""
+    // #Preview { not a preview }
+    /* outer /* #Preview { */ @main struct Wrong: App { */
+    let escaped = "ignore \"#Preview {\""
+    let raw = ##"#Preview("x") { } "##
+    let multiline = """
+    #Preview {
+    """
+    let nested = "\(format("a string with } and #Preview"))"
+    let regex = #/literal #Preview {2}/#
+    let bareRegex = /#Preview\(\)/
+    let fraction = 10 / 2
+    """###
+    #expect(try ProjectPreview.application(ordinary) == ordinary)
+    #expect(try ProjectPreview.previews(ordinary).isEmpty)
+    let input = ordinary + "\n" + ###"""
+    #Preview /* comment */ ( /* ( */ "Pocket" ) {
+        Text("}") // } )
+        Text(#"raw \#(format("}"))"#)
+    }
+    """###
+    let preview = try #require(try ProjectPreview.previews(input).first)
+    #expect(preview.name == "Pocket")
+    #expect(preview.source.hasPrefix(ordinary))
+    #expect(preview.source.contains(##"Text(#"raw \#(format("}"))"#)"##))
+}
+
+@Test func oneLineDeclarationsAndCRLFAreSupported() throws {
+    let input = "import SwiftUI; @main struct Demo: App { }; #Preview { Text(\"One\") };\r\n#Preview { Text(\"Two\") }"
+    let normal = try ProjectPreview.application(input)
+    #expect(normal.contains("@main struct Demo: App { }"))
+    #expect(normal.contains("\r\n"))
+    let previews = try ProjectPreview.previews(input)
+    #expect(previews.map(\.name) == ["Preview 1", "Preview 2"])
+    #expect(previews.allSatisfy { !$0.source.contains("Demo: App") })
+    #expect(previews.first?.source.contains("} };\r\n") == true)
+}
+
+@Test func unsupportedPreviewsFailBothPathsInsteadOfSilentlyChangingSource() {
+    for invalid in [
+        "#Preview", "#Preview()", "#Preview { /* empty */ }",
+        "#Preview(\"   \") { Text() }",
+        "#Preview(label) { Text() }", "#Preview(\"\\(name)\") { Text() }",
+        "#Preview(\"One\", traits: .landscapeLeft) { Text() }", "#Preview { @Previewable @State var x = 1 }",
+        "#Preview { Text() }.padding()", "#Preview { x() } extra: { y() }",
+        "let x = #Preview { View() }", "struct X { #Preview { View() } }",
+        "#if DEBUG\n#Preview { View() }\n#endif", "#Preview { #Preview { x } }",
+        "#Preview { Text(\"oops) }", "#Preview { /* unfinished comment }", "#Preview { (x] }",
+        "#Preview { " + String(repeating: "{", count: 140),
+    ] {
+        #expect(throws: (any Error).self) { try ProjectPreview.application(invalid) }
+        #expect(throws: (any Error).self) { try ProjectPreview.previews(invalid) }
+    }
+}
+
+@Test func ambiguousEntryPointsAreNeverDeleted() throws {
+    for app in [
+        "@main enum Driver { static func main() {} }",
+        "struct Outer { @main struct Nested: App {} }",
+        "@main struct Demo: Other.App {}",
+        "@main struct A: App {}\n@main struct B: App {}",
+        "#if DEBUG\n@main struct Demo: App {}\n#endif",
+    ] {
+        let input = app + "\n#Preview { Text(\"one\") }"
+        #expect(try ProjectPreview.application(input).hasPrefix(app))
+        #expect(throws: (any Error).self) { try ProjectPreview.previews(input) }
+    }
+}
+
+@Test func manyPreviewsCannotExpandIntoUnboundedOutput() {
+    let input = String(repeating: "#Preview { Text() }\n", count: 2000)
+    #expect(throws: (any Error).self) { try ProjectPreview.previews(input) }
+}
+
+@Test func malformedPreviewIncludesItsLineAndLeavesOtherTextAlone() throws {
+    let code = "import SwiftUI\n// no macros\n#Preview(traits: .sizeThatFitsLayout) { Card() }"
+    do {
+        _ = try ProjectPreview.previews(code)
+        Issue.record("Expected an unsupported trait diagnostic")
+    } catch {
+        #expect(error.localizedDescription.contains("Line 3"))
+        #expect(error.localizedDescription.contains("traits"))
+    }
+    let editing = "struct Unfinished {"
+    #expect(try ProjectPreview.application(editing) == editing)
+    #expect(try ProjectPreview.previews(editing).isEmpty)
+}
