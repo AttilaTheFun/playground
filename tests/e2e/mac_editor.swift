@@ -153,7 +153,14 @@ private final class Driver {
             child.environment = env
             child.executableURL = binary
             child.currentDirectoryURL = home
-            child.arguments = ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)"]
+            var arguments = ["-ApplePersistenceIgnoreState", "YES", "-AppleLanguages", "(en)"]
+            if !issues {
+                // Reopen with the review mark left by an edit-only agent.
+                // NSArgumentDomain affects only this child. MCP stays off.
+                arguments += ["-dev.isomer.shaker.mcp.pendingReview.v1",
+                              "(\"\(greeting.resolvingSymlinksInPath().path)\")"]
+            }
+            child.arguments = arguments
             child.standardInput = FileHandle.nullDevice
             try child.run()
             defer {
@@ -673,17 +680,38 @@ private final class Driver {
         try wait("named Sunset preview") {
             find([editorWindow]) { item, role in role == "AXStaticText" && named(item, "Sunset") }
         }
+        func expectReview() throws {
+            try wait("pending companion review") {
+                find([editorWindow]) { item, _ in named(item, "Press Resume to preview this edit.") }
+            }
+        }
+        try expectReview()
+        // Force a preparation failure in the companion, then reopen the
+        // canvas to check the review mark survived that failed Resume.
+        try Data((Postcard.greeting + "\n#Preview").utf8).write(to: greeting, options: .atomic)
+        try press(button("Resume"))
+        try wait("invalid companion diagnostic") {
+            find([editorWindow]) { item, _ in
+                ["AXTitle", "AXDescription", "AXValue"].contains {
+                    (value(item, $0) as? String)?.contains("Expected arguments or a body after #Preview") == true
+                }
+            }
+        }
+        try Data(Postcard.greeting.utf8).write(to: greeting, options: .atomic)
         try key(36, [.maskCommand, .maskAlternate])
         try until("preview pane to hide") { id("start-swiftui-preview") == nil }
         try snapshot("03-preview-hidden")
         try key(36, [.maskCommand, .maskAlternate])
         try wait("preview pane to return") { id("start-swiftui-preview") }
+        try expectReview()
         try press(button("Resume"))
         try until("preview build", seconds: 90) {
             guard let start = id("start-swiftui-preview", in: editorWindow) else { return false }
             return named(start, "Refresh") || id("stop-swiftui-preview", in: editorWindow) != nil
         }
         try guest("Evening canvas", window: editorWindow, stage: "03-preview")
+        try button("Refresh")
+        try note("Greeting.swift held automatic preview through a failed Resume. A successful Resume restored Refresh.")
         try menu("Run")
         try key(15, .maskCommand)
         let product = try wait("separate Postcard application window", seconds: 90) {
