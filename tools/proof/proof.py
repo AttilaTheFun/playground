@@ -891,7 +891,7 @@ def build_web(toolchain):
 def shoot_homepage(review, cdp, chrome_env, url):
     """Capture the packaged SwiftUI site after hydration, including the showcase."""
     ready = ("window.__isoLastTree && document.body.innerText.includes('Open Shaker') && "
-             "Array.from(document.images).some(i=>i.src.includes('meridian.webp') && i.naturalWidth)")
+             "Array.from(document.images).some(i=>i.src.includes('orbit.webp') && i.naturalWidth)")
     for device, width, height, orientation in [
             ("desktop", 1280, 800, "landscape"), ("phone", 390, 844, "portrait")]:
         name = f"web-home-{device}"
