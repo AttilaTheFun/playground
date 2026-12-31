@@ -180,6 +180,19 @@ extension Theater {
         else { message = "Download unavailable" }
     }
     #elseif os(iOS) || os(macOS)
+    func prepareReplayLink(_ world: Expedition) {
+        guard exporting, delivery == .none else { return }
+        do {
+            item = try FlightLink.shareURL(world.recording, playhead: playhead)
+            let start = FlightLink.firstTick(playhead: playhead, duration: world.recording.duration)
+            message = String(format: "Full replay · Starts at %.1fs\nNo Swift code or profile",
+                             Double(start) / Double(Flight.tickRate))
+            delivery = .ready
+        } catch {
+            message = (error as? FlightLink.Failure)?.errorDescription ?? "Couldn’t create a link. Use Replay file instead."
+        }
+    }
+
     private func destination(_ name: String) throws -> URL? {
         #if os(macOS)
         let panel = NSSavePanel()

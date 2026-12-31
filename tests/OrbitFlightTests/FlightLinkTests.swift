@@ -71,6 +71,28 @@ private func replayLink(_ data: Data, cursor: String) -> String {
     #expect(last.start == take.duration - 1)
 }
 
+@Test func replayShareURLContainsOnlyThePublishedGameAndTheWebReplay() throws {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    world.advance(.init(tune: .init(property: .walkSpeed, value: 7.25)))
+    world.advance(.init(jump: true, boost: 2.625))
+    for _ in 0..<75 { world.advance(.init()) }
+    let airborne = world.state
+    world.advance(.init(jump: true, airImpulse: -3.125))
+    let take = world.recording
+    for cursor in [airborne.tick, take.duration] {
+        let url = try FlightLink.shareURL(take, playhead: cursor)
+        let fragment = try FlightLink.fragment(take, playhead: cursor)
+        #expect(url.absoluteString == "https://attilathefun.github.io/shaker/orbit/" + fragment)
+        let payload = try #require(url.fragment)
+        let replay = try FlightLink.read("#" + payload)
+        #expect(replay.recording == take)
+        let copy = Expedition(clock: .init(.manual)) { SolarSystem() }
+        try copy.load(replay.recording)
+        copy.seek(to: replay.start)
+        #expect(copy.state == (cursor == take.duration ? Flight() : airborne))
+    }
+}
+
 @Test func replayLinkRequiresACompletePayloadAndExactCursor() throws {
     let take = try Recording(initial: Flight(), duration: 2, controls: [Timed(FlightInput(), at: 0)])
     let data = try FlightArchive(take).data()
@@ -102,6 +124,7 @@ private func replayLink(_ data: Data, cursor: String) -> String {
     #expect(try FlightLink.read(finalFrame).start == 35_999)
     let long = try Recording(initial: Flight(), duration: 36_001, controls: [event])
     let data = try FlightArchive(long).data()
+    #expect(throws: FlightLink.Failure.duration) { try FlightLink.shareURL(long, playhead: 0) }
     #expect(throws: FlightLink.Failure.duration) { try FlightLink.fragment(long, start: 0) }
     #expect(throws: FlightLink.Failure.duration) { try FlightLink.file(data) }
     #expect(throws: FlightLink.Failure.duration) { try FlightLink.read(replayLink(data, cursor: "0")) }

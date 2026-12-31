@@ -213,7 +213,46 @@ public struct OrbitOpeningSettings: Equatable, Sendable {
 
 /// The web editor sees a complete Swift package. A link can carry one
 /// function and its opening settings. Never silently drop other edits.
-enum OrbitDocument {
+public enum OrbitDocument {
+    public static let publishedAddress = "https://attilathefun.github.io/shaker/orbit/"
+
+    /// A native review owns the saved Swift bytes, including files that
+    /// don't go into the link. Creating it never executes the project.
+    public struct Review: Sendable {
+        public let gravity: Data
+        public let settings: [String]
+        public var length: Int { OrbitDocument.publishedAddress.utf8.count + fragment.utf8.count }
+        private let fragment: String
+        private let saved: [String: Data]
+
+        public init(catalog: [String: String], sources: [String: Data]) throws {
+            var files = [String: String]()
+            for (path, bytes) in sources {
+                let text = String(decoding: bytes, as: UTF8.self)
+                guard text.utf8.elementsEqual(bytes) else { throw Issue("Check the UTF-8 in \(path).") }
+                files[path] = text
+            }
+
+            let remix = try OrbitDocument.remix(catalog: catalog, sources: files)
+            guard let encoded = remix.fragment() else { throw Issue("Shorten Gravity.swift and try again.") }
+            fragment = encoded
+            saved = sources
+            gravity = Data(remix.source.utf8)
+            settings = remix.tuning.map { change in
+                let scope = change.property.perPlanet ? String(describing: change.planet).capitalized : "Traveler"
+                return "\(scope) · \(change.property.rawValue) · \(change.value)"
+            }
+        }
+
+        public func link(ifCurrent latest: Self) throws -> URL {
+            guard saved == latest.saved, fragment == latest.fragment else {
+                throw Issue("The saved project changed. Review it again to create a link.")
+            }
+            guard let url = URL(string: OrbitDocument.publishedAddress + fragment) else { throw Issue("Couldn’t create the Orbit link.") }
+            return url
+        }
+    }
+
     private struct Issue: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }

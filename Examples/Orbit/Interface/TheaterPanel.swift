@@ -32,7 +32,13 @@ struct TheaterPanel: View {
     @State private var previous = CGSize.zero
     @State private var more = false
     private var film: Theater { lens.film }
-    private var compact: Bool { w < 300 || h < 284 }
+    private var compact: Bool {
+        #if os(iOS) || os(macOS)
+        // Leave space to scroll the export choices under a size warning.
+        if film.exporting && h < 420 { return true }
+        #endif
+        return w < 300 || h < 284
+    }
     private var singleRow: Bool { h < 224 }
     private var panelWidth: CGFloat { min(w - (compact ? 8 : 18), 646) }
     private var inset: CGFloat { compact ? 6 : 12 }
@@ -154,6 +160,8 @@ struct TheaterPanel: View {
                     TextEditor(text: .constant(lens.replay.manualURL))
                         .frame(width: min(410, w - 64), height: 54)
                 }
+                #elseif os(iOS) || os(macOS)
+                SmallButton("Create replay link", inset: inset) { film.prepareReplayLink(world) }
                 #endif
                 SmallButton("Test first missed landing", inset: inset) { film.findMiss(world) }
             }
@@ -174,7 +182,16 @@ struct TheaterPanel: View {
                     #if os(WASI)
                     SmallButton("Save movie", highlight: true) { film.saveMovie() }
                     #elseif os(macOS) || os(iOS)
-                    if let item = film.item { ShareLink(item: item) }
+                    if let item = film.item {
+                        if item.isFileURL {
+                            ShareLink(item: item)
+                        } else {
+                            ShareLink(item: item, preview: SharePreview("Orbit replay", image: Image(systemName: "play.circle"))) {
+                                Label("Share replay link", systemImage: "square.and.arrow.up")
+                                    .font(.system(size: 13, weight: .bold)).foregroundColor(Paint.gold).frame(height: 42)
+                            }.buttonStyle(.plain)
+                        }
+                    }
                     #endif
                 case .saving:
                     Text("…").foregroundColor(Paint.gold)

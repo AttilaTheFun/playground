@@ -33,8 +33,18 @@ struct FlightLink {
     }
 
     /// Copy at the end follows Play and restarts the entire take.
+    static func firstTick(playhead: Int, duration: Int) -> Int {
+        playhead == duration ? 0 : playhead
+    }
+
     static func fragment(_ recording: Recording<Flight>, playhead: Int) throws -> String {
-        try fragment(recording, start: playhead == recording.duration ? 0 : playhead)
+        try fragment(recording, start: firstTick(playhead: playhead, duration: recording.duration))
+    }
+
+    static func shareURL(_ recording: Recording<Flight>, playhead: Int) throws -> URL {
+        let payload = try fragment(recording, playhead: playhead)
+        guard let url = URL(string: OrbitDocument.publishedAddress + payload) else { throw Failure.invalid }
+        return url
     }
 
     static func fragment(_ recording: Recording<Flight>, start: Int) throws -> String {

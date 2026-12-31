@@ -319,3 +319,39 @@ private let documentCatalog = [
         #expect(FlightRemix.read(link(raw + Data(("\0" + settings).utf8))) == nil)
     }
 }
+
+@Test func nativeOrbitReviewAcceptsOnlyTheTwoGeneratedManifestsAndRechecksSavedBytes() throws {
+    let header = "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(\n    name: "
+    let suffix = ",\n    targets: [.executableTarget(name: \"Orbit\")]\n)\n"
+    var catalog = documentCatalog
+    catalog["Package.swift"] = header + "\"Orbit\"" + suffix
+    let remix = FlightRemix(source: "// Café\u{202E}\n", tuning: [
+        .init(property: .walkSpeed, value: 6), .init(property: .gravity, value: 4, planet: .frost)
+    ])
+    var files = try OrbitDocument.sources(catalog: catalog, remix: remix).mapValues { Data($0.utf8) }
+    func review() throws -> OrbitDocument.Review { try OrbitDocument.Review(catalog: catalog, sources: files) }
+    let first = try review()
+    #expect(first.gravity == Data(remix.source.utf8))
+    #expect(first.settings == ["Traveler · walkSpeed · 6.0", "Frost · gravity · 4.0"])
+    let link = try first.link(ifCurrent: review()).absoluteString
+    #expect(link.hasPrefix(OrbitDocument.publishedAddress) && link.utf8.count == first.length)
+    #expect(FlightRemix.read(String(link.dropFirst(OrbitDocument.publishedAddress.count))) == remix)
+
+    files["Package.swift"] = Data((header + "\"Examples\"" + suffix).utf8)
+    let downloaded = try review()
+    #expect(try downloaded.link(ifCurrent: review()).absoluteString == link)
+    #expect(throws: (any Error).self) { try first.link(ifCurrent: downloaded) }
+    files[FlightRemix.path] = Data("// Cafe\u{301}\u{202E}\n".utf8)
+    #expect(throws: (any Error).self) { try downloaded.link(ifCurrent: review()) }
+    files[FlightRemix.path] = first.gravity
+    files[OrbitOpeningSettings.path] = Data("// original settings\n".utf8)
+    let defaults = try review()
+    #expect(defaults.settings.isEmpty)
+    #expect(throws: (any Error).self) { try downloaded.link(ifCurrent: defaults) }
+    for path in ["Package.swift", "Orbit/Café.swift", "Orbit/Extra.swift", OrbitOpeningSettings.path] {
+        let old = files[path]
+        files[path, default: Data()].append(Data("// unsupported".utf8))
+        #expect(throws: (any Error).self) { try review() }
+        files[path] = old
+    }
+}

@@ -10,7 +10,7 @@ import ReadingRoom
 private struct InstalledExample: Sendable {
     // Use the immutable catalogs shipped with this app. The copies in the
     // project directory are user files and may have been edited or replaced.
-    private static let orbit = Result { try OrbitExample.bundledFiles(WebProjectStore.orbitCatalog()) }
+    static let orbit = Result { try OrbitExample.bundledFiles(WebProjectStore.orbitCatalog()) }
 
     let edits: ProjectProgram.ExampleEdits?
     let opening: OrbitOpeningSettings?
@@ -154,8 +154,58 @@ struct ProjectFileSheet: View {
     #endif
     #if canImport(ShakerSourceLinks)
     @State private var showingLink = false
+    @State private var orbitLinkEditor: UUID?
+
+    @ViewBuilder private var fileLink: some View {
+        if let file = project, file.isPlayerSource {
+            SourceLinkSheet(projectName: package?.summary?.name ?? file.file.deletingPathExtension().lastPathComponent,
+                            fileName: package == nil ? file.file.lastPathComponent : selectedPath) {
+                file.savedPlayerSource(matching: text)
+            }
+        }
+    }
     #endif
     @State private var runID = UUID().uuidString
+
+    #if canImport(ShakerSourceLinks) && canImport(Orbit) && (os(iOS) || os(macOS))
+    @ViewBuilder private var shareAction: some View {
+        if project?.isPlayerSource == true {
+            let source = Button {
+                if flushEdits() { orbitLinkEditor = nil; showingLink = true }
+            } label: { Label("Share Swift Source", systemImage: "square.and.arrow.up") }
+            if product == "Orbit", package?.paths.contains("Orbit/Abilities/Gravity.swift") == true {
+                Menu {
+                    Button {
+                        if flushEdits() { orbitLinkEditor = editID; showingLink = true }
+                    } label: { Label("Share Orbit Remix", systemImage: "globe.americas") }
+                    .accessibilityIdentifier("share-orbit-remix")
+                    source
+                } label: { Label("Share Orbit or Swift Source", systemImage: "square.and.arrow.up") }
+                .help("Share Orbit or Swift source").disabled(compiling || indexing)
+            } else {
+                source.help("Share Swift source").disabled(compiling)
+            }
+        }
+    }
+
+    private func readOrbitLink() async throws -> OrbitDocument.Review {
+        guard let folder = package, let file = project else { throw ProjectProgram.Issue.changed }
+        let revision = draft.revision
+        let source = text
+        @MainActor func current() -> Bool {
+            orbitLinkEditor == editID && product == "Orbit" && revision == draft.revision &&
+                package?.directory.identity == folder.directory.identity && project?.file == file.file &&
+                !indexing && !conflict && saves.pending == nil && unsavedCount == 0
+        }
+        guard current() else { throw ProjectProgram.Issue.changed }
+        let review = try await Task.detached(priority: .userInitiated) {
+            let saved = try ProjectExport.savedSwiftSources(in: folder, editor: file, text: source)
+            return try OrbitDocument.Review(catalog: InstalledExample.orbit.get(), sources: saved)
+        }.value
+        guard current() else { throw ProjectProgram.Issue.changed }
+        return review
+    }
+    #endif
 
     private func fileLabel(_ file: ProjectFile) -> String {
         if package != nil { return selectedPath }
@@ -489,13 +539,8 @@ struct ProjectFileSheet: View {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if DesktopAgentAccess.shared.enabled { ActiveMCPButton() }
-            #if canImport(ShakerSourceLinks)
-            if let file = project, file.isPlayerSource {
-                Button {
-                    if flushEdits() { showingLink = true }
-                } label: { Label("Share Swift Source", systemImage: "square.and.arrow.up") }
-                .help("Share Swift source").disabled(compiling)
-            }
+            #if canImport(ShakerSourceLinks) && canImport(Orbit)
+            shareAction
             #endif
             Button {
                 previewVisible.toggle()
@@ -810,11 +855,7 @@ struct ProjectFileSheet: View {
                     }
                     .accessibilityIdentifier("toggle-preview")
                     #if canImport(ShakerSourceLinks)
-                    if let file = project, file.isPlayerSource {
-                        Button { if flushEdits() { showingLink = true } } label: {
-                            Label("Share Swift Source", systemImage: "square.and.arrow.up")
-                        }.disabled(compiling)
-                    }
+                    shareAction
                     #endif
                 }
             }
@@ -922,12 +963,15 @@ struct ProjectFileSheet: View {
         #endif
         #if canImport(ShakerSourceLinks)
         .sheet(isPresented: $showingLink) {
-            if let file = project, file.isPlayerSource {
-                SourceLinkSheet(projectName: package?.summary?.name ?? file.file.deletingPathExtension().lastPathComponent,
-                                fileName: package == nil ? file.file.lastPathComponent : selectedPath) {
-                    file.savedPlayerSource(matching: text)
-                }
+            #if canImport(Orbit) && (os(macOS) || os(iOS))
+            if orbitLinkEditor != nil {
+                SourceLinkSheet(readOrbit: readOrbitLink)
+            } else {
+                fileLink
             }
+            #else
+            fileLink
+            #endif
         }
         #endif
         #if os(iOS) && canImport(Orbit)

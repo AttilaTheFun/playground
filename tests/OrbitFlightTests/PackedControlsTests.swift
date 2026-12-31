@@ -64,6 +64,7 @@ private struct PackedWire: Codable {
     let matches = decoded.recording == flight
     #expect(matches)
     #expect(throws: FlightLink.Failure.linkSize) { try FlightLink.fragment(flight, start: 0) }
+    #expect(throws: FlightLink.Failure.linkSize) { try FlightLink.shareURL(flight, playhead: flight.duration) }
 }
 
 @Test func packingRejectsInvalidTimesAndUnsanitizedInputs() {
