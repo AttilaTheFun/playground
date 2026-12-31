@@ -234,11 +234,14 @@ private struct AutosaveHistory {
     /// the source. Only after saving successfully may we retire the excess.
     func expired(adding size: Int, keeping protected: Set<String>) throws -> [URL] {
         try folder.check()
-        let files = try FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil)
+        // URL enumeration on macOS can reintroduce /private. Keep the
+        // same checked parent spelling for creation and for pruning.
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.url.path)
         var slots = 1_000 - 1
         var bytes = 128 * 1024 * 1024 - size
         var recent: [(url: URL, date: Date, size: Int)] = []
-        for url in files where url.pathExtension == "swift" {
+        for name in files where name.hasSuffix(".swift") {
+            let url = folder.url.appendingPathComponent(name, isDirectory: false)
             let label = url.deletingPathExtension().lastPathComponent
             guard label.hasPrefix("Original — "), label.dropLast(36).hasSuffix(" — "), UUID(uuidString: String(label.suffix(36))) != nil,
                   let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),

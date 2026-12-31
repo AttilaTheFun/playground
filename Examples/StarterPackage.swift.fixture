@@ -9,7 +9,7 @@ let package = Package(
         .executable(name: "ReadingRoom", targets: ["ReadingRoom"]),
     ],
     dependencies: [
-        .package(url: "__SHAKER_URL__", revision: "__SHAKER_REVISION__"),
+        .package(url: "__SHAKER_URL__", exact: "__SHAKER_VERSION__"),
     ],
     targets: [
         .executableTarget(name: "Slalom"),

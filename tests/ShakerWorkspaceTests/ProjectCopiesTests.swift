@@ -134,13 +134,15 @@ private func library(_ test: (URL) throws -> Void) throws {
     }
 }
 
-@Test func bundledShakerRequiresTheExactGitHubURLAndRevision() throws {
+@Test func bundledShakerRequiresTheReleaseVersionOrOriginalRevision() throws {
     try library { root in
         let url = OrbitExample.shakerURL
+        let version = OrbitExample.shakerVersion
         let revision = OrbitExample.shakerRevision
         #expect(url == "https://github.com/AttilaTheFun/shaker.git")
-        #expect(revision.utf8.count == 40 && revision.allSatisfy { $0.isHexDigit && !$0.isUppercase })
-        func matches(_ declaration: String) throws -> Bool {
+        #expect(version == "0.73.1")
+        #expect(revision == "4f8403eebced871b3919f4ec0d73782e9b699c97")
+        func summary(_ declaration: String) throws -> PackageSummary? {
             let source = """
             import PackageDescription
             let package = Package(
@@ -150,23 +152,41 @@ private func library(_ test: (URL) throws -> Void) throws {
             """
             try Data(source.utf8).write(to: root.appendingPathComponent("Package.swift"))
             let folder = try #require(try SwiftPackageFolder(opening: root))
-            return OrbitExample.usesBundledShaker(try #require(folder.summary))
+            return folder.summary
         }
+        let release = ".package(url: \"\(url)\", exact: \"\(version)\")"
         let pin = ".package(url: \"\(url)\", revision: \"\(revision)\")"
-        let exact = try matches(pin)
-        #expect(exact)
+        for declaration in [release, pin] {
+            let package = try #require(try summary(declaration))
+            #expect(OrbitExample.usesBundledShaker(package))
+            let dependency = try #require(package.dependencies.first)
+            #expect(dependency.matches(url: url, exact: version) == (declaration == release))
+            let encoded = try JSONEncoder().encode(dependency)
+            let fields = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+            #expect(Set(fields.keys) == ["identity", "requirement", "products"])
+            #expect(!String(decoding: encoded, as: UTF8.self).contains("github.com"))
+        }
         for other in [
             "", ".package(path: \"shaker\")", ".package(url: \"\(url)\", exact: \"0.73.0\")",
+            ".package(name: \"shaker\", url: \"\(url)\", exact: \"\(version)\")",
+            ".package(url: \"\(url.lowercased())\", exact: \"\(version)\")",
+            ".package(url: \"\(url)\", from: \"\(version)\")",
+            ".package(url: \"\(url)\", branch: \"\(version)\")",
+            ".package(url: \"\(url)\", revision: \"\(version)\")",
+            ".package(url: \"\(url)\", exact: \"\(revision)\")",
             ".package(name: \"shaker\", url: \"\(url)\", revision: \"\(revision)\")",
             ".package(url: \"https://example.org/shaker.git\", revision: \"\(revision)\")",
             ".package(url: \"\(url.lowercased())\", revision: \"\(revision)\")",
             ".package(url: \"\(url)\", revision: \"\(revision.prefix(8))\")",
             ".package(url: \"\(url)\", revision: \"\(String(repeating: "0", count: 40))\")",
             pin + ", .package(path: \"Another\")",
+            release + ", .package(path: \"Another\")",
         ] {
-            let mapped = try matches(other)
-            #expect(!mapped)
+            let package = try #require(try summary(other))
+            #expect(!OrbitExample.usesBundledShaker(package))
         }
+        let range = ".package(url: \"\(url)\", \"\(version)\"..<\"1.0.0\")"
+        #expect(try summary(range) == nil)
     }
 }
 
@@ -413,6 +433,23 @@ private func orbitCatalog(adding path: String? = nil) throws -> Data {
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["My first app"])
     }
 }
+
+#if os(macOS)
+@Test func projectCreationAcceptsSavePanelPrivatePathAndStillRejectsAliasedParents() throws {
+    let files = FileManager.default
+    let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+        .appendingPathComponent("shaker-create-" + UUID().uuidString, isDirectory: true)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+
+    let app = try StarterApp.create(named: "My App", in: root)
+    #expect(files.fileExists(atPath: app.appendingPathComponent(StarterApp.appEntry).path))
+    let alias = root.appendingPathComponent("Alias")
+    try files.createSymbolicLink(at: alias, withDestinationURL: app)
+    #expect(throws: ProjectError.self) { try StarterApp.create(named: "Elsewhere", in: alias) }
+    #expect(!files.fileExists(atPath: app.appendingPathComponent("Elsewhere").path))
+}
+#endif
 
 @Test func swiftUIApplicationTemplateUsesAStandaloneManifestAndAnEditablePreview() throws {
     try library { root in

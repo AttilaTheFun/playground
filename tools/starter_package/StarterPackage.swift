@@ -32,10 +32,10 @@ import ShakerWorkspace
             entries[path] = try String(contentsOfFile: source, encoding: .utf8)
         }
         guard let manifest = entries["Package.swift"], manifest.contains("__SHAKER_URL__"),
-              manifest.contains("__SHAKER_REVISION__") else { throw Failure.missingManifest }
+              manifest.contains("__SHAKER_VERSION__") else { throw Failure.missingManifest }
         entries["Package.swift"] = manifest
             .replacingOccurrences(of: "__SHAKER_URL__", with: OrbitExample.shakerURL)
-            .replacingOccurrences(of: "__SHAKER_REVISION__", with: OrbitExample.shakerRevision)
+            .replacingOccurrences(of: "__SHAKER_VERSION__", with: OrbitExample.shakerVersion)
 
         var lines = ["#if canImport(ShakerWorkspace)", "enum StarterPackage {",
                      "    static let files: [String: String] = ["]

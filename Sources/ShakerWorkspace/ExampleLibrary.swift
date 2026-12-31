@@ -53,13 +53,15 @@ public enum OrbitExample: Equatable, Sendable {
     /// The two example generators and the editor must agree on the exact
     /// package built into this version of Shaker.
     public static let shakerURL = "https://github.com/AttilaTheFun/shaker.git"
+    public static let shakerVersion = "0.73.1"
+    /// Previous editable copies still refer to this exact commit.
     public static let shakerRevision = "4f8403eebced871b3919f4ec0d73782e9b699c97"
 
-    /// Only the exact unaliased pin can use the built-in dependency offline.
-    /// Matching the package identity or an abbreviated revision is insufficient.
+    /// Only the unaliased release pin or the original revision can run offline.
     public static func usesBundledShaker(_ summary: PackageSummary) -> Bool {
-        summary.dependencies.count == 1
-            && summary.dependencies[0].matches(url: shakerURL, revision: shakerRevision)
+        guard summary.dependencies.count == 1, let shaker = summary.dependencies.first else { return false }
+        return shaker.matches(url: shakerURL, exact: shakerVersion)
+            || shaker.matches(url: shakerURL, revision: shakerRevision)
     }
 
     public var url: URL? {
@@ -240,6 +242,17 @@ private struct PackageSeed: Sendable {
     }
 
     func publish(to destination: URL, entries load: () throws -> [String: String]) throws -> URL {
+        #if canImport(Darwin)
+        // NSSavePanel returns /private/tmp or /private/var. Foundation's
+        // canonical path omits /private on macOS. Only accept this exact
+        // spelling change, keeping the check against redirected parents.
+        let canonical = destination.deletingLastPathComponent().standardizedFileURL
+            .appendingPathComponent(destination.lastPathComponent, isDirectory: true)
+        let destination = (destination.isFileURL && destination.query == nil && destination.fragment == nil
+            && (canonical.path.hasPrefix("/tmp/") || canonical.path.hasPrefix("/var/"))
+            && destination.path.utf8.elementsEqual(("/private" + canonical.path).utf8))
+            ? canonical : destination
+        #endif
         let files = FileManager.default
         let name = destination.lastPathComponent
         let parent = destination.deletingLastPathComponent()

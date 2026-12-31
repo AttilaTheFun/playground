@@ -32,12 +32,20 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
 
         // Only a fully pinned, unaliased declaration can identify a bundled
         // dependency. Never send URLs or local paths to the CLI or resolve them.
-        fileprivate let pinnedURL: String?
-        fileprivate let revision: String?
+        fileprivate enum Pin: Hashable, Sendable {
+            case exact(url: String, version: String)
+            case revision(url: String, revision: String)
+        }
+        fileprivate let pin: Pin?
         private enum CodingKeys: CodingKey { case identity, requirement, products }
 
+        /// Match a literal, unaliased SwiftPM `exact:` dependency.
+        public func matches(url: String, exact: String) -> Bool {
+            pin == .exact(url: url, version: exact)
+        }
+
         func matches(url: String, revision: String) -> Bool {
-            pinnedURL == url && self.revision == revision
+            pin == .revision(url: url, revision: revision)
         }
     }
 
@@ -49,7 +57,7 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
         public fileprivate(set) var path: String
         public fileprivate(set) var sources: [String]?
         public fileprivate(set) var exclude: [String] = []
-        fileprivate var resources: [String] = []
+        public fileprivate(set) var resources: [String] = []
 
         fileprivate func contains(_ file: String) -> Bool {
             guard kind != .systemLibrary else { return false }
@@ -203,7 +211,7 @@ private struct ManifestText {
             try expect(":")
             let location = try literal(.dependency)
             var requirement = "Local package"
-            var revision: String?
+            var pin: PackageSummary.Dependency.Pin?
             if remote {
                 guard location.hasPrefix("https://") else { throw Failure.unsupported }
                 try expect(",")
@@ -212,15 +220,17 @@ private struct ManifestText {
                 try expect(":")
                 let value = try literal(.dependency)
                 requirement = rule.capitalized + " " + value
-                if rule == "revision", alias == nil { revision = value }
+                if alias == nil {
+                    if rule == "exact" { pin = .exact(url: location, version: value) }
+                    if rule == "revision" { pin = .revision(url: location, revision: value) }
+                }
             }
             guard let component = location.split(separator: "/").last else { throw Failure.unsupported }
             let inferred = remote && component.hasSuffix(".git") ? String(component.dropLast(4)) : String(component)
             let identity = alias ?? inferred
             guard !identity.isEmpty, identity != ".", identity != "..",
                   identities.insert(identity.lowercased()).inserted else { throw Failure.unsupported }
-            result.append(.init(identity: identity, requirement: requirement,
-                                pinnedURL: revision == nil ? nil : location, revision: revision))
+            result.append(.init(identity: identity, requirement: requirement, pin: pin))
             try expect(")")
             if !take(",") { try expect("]"); break }
         }

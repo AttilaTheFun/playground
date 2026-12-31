@@ -121,6 +121,23 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(live.evaluate(flight) == 4)
 }
 
+#if os(Linux)
+@Test func closedWorkerInputReturnsAnErrorWithoutTerminatingTheEditor() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let link = directory.appendingPathComponent("closed")
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: worker)
+    let host = Process()
+    host.executableURL = worker
+    host.arguments = ["check-closed", link.path]
+    try host.run()
+    host.waitUntilExit()
+    #expect(host.terminationReason == .exit)
+    #expect(host.terminationStatus == 0)
+}
+#endif
+
 @Test func stalledCallHasADeadline() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)

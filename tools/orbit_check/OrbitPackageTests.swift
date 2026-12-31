@@ -11,6 +11,7 @@ import Testing
     let manifest = try #require(folder.summary)
     #expect(manifest.executables == ["ReadingRoom", "Slalom"])
     #expect(OrbitExample.usesBundledShaker(manifest))
+    #expect(manifest.dependencies.first?.matches(url: OrbitExample.shakerURL, exact: OrbitExample.shakerVersion) == true)
     #expect(manifest.targets.keys.sorted() == ["ReadingRoom", "ReadingRoomTests", "Slalom", "SlalomGameTests"])
     let slalom = ["Course.swift", "SlalomApp.swift", "SlalomScene.swift"].map { "Sources/Slalom/" + $0 }
     let room = ["ReadingRoomApp.swift", "ReadingRoomCommandLine.swift", "ReadingRoomView.swift", "Scene.swift"]
@@ -41,6 +42,7 @@ import Testing
     let manifest = try #require(game.summary)
     #expect(manifest.name == "Orbit")
     #expect(OrbitExample.usesBundledShaker(manifest))
+    #expect(manifest.dependencies.first?.matches(url: OrbitExample.shakerURL, exact: OrbitExample.shakerVersion) == true)
     #expect(manifest.executableTargets == ["Orbit": "Orbit"])
     let product = try #require(game.paths(forProduct: "Orbit"))
     #expect(product.contains("Orbit/OrbitApp.swift"))
@@ -80,6 +82,7 @@ import Testing
     let summary = try #require(package.summary)
     #expect(summary.name == "Examples")
     #expect(OrbitExample.usesBundledShaker(summary))
+    #expect(summary.dependencies.first?.matches(url: OrbitExample.shakerURL, exact: OrbitExample.shakerVersion) == true)
     #expect(summary.targets == manifest.targets)
     #expect(summary.products == manifest.products)
     #expect(package.paths(forProduct: "Orbit") == product)

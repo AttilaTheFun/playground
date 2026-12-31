@@ -48,7 +48,7 @@ struct OrbitSources {
             platforms: [.macOS(.v14), .iOS(.v17)],
             products: [.executable(name: "Orbit", targets: ["Orbit"])],
             dependencies: [
-                .package(url: "\(OrbitExample.shakerURL)", revision: "\(OrbitExample.shakerRevision)"),
+                .package(url: "\(OrbitExample.shakerURL)", exact: "\(OrbitExample.shakerVersion)"),
             ],
             targets: [
                 .executableTarget(
