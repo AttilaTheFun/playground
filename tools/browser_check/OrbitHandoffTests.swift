@@ -148,13 +148,29 @@ private extension Editor {
         #expect(try page.evaluate("\(code).value") as? String == boosted)
 
         // Wait for the editor's actual size class, not just the viewport resize.
-        for (width, height, action) in [(390, 844, "Show Project Files"), (1280, 800, "Reveal in Sidebar")] {
+        for (width, height, action) in [
+            (390, 844, "Show Project Files"), (320, 568, "Show Project Files"),
+            (568, 320, "Show Project Files"), (1280, 800, "Reveal in Sidebar"),
+        ] {
             try page.send("Emulation.setDeviceMetricsOverride", [
                 "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false,
             ])
             try wait("document.querySelector('[aria-label=\"\(action)\"]')?.getClientRects().length", for: action)
             try #require(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
-            try wait("\(live) && \(hud)?.includes('FROST')", for: "Frost preview at width \(width)")
+            try wait("\(live) && \(hud)?.includes('Drag Move toward the bell')", for: "Frost preview at width \(width)")
+            if width == 320 || width == 568 {
+                // The inspector and the Swift reader both need a visible
+                // way back in either orientation, even with the code open.
+                let landscape = width > height
+                try wait("(\(player.document)?.defaultView?.innerWidth > \(player.document)?.defaultView?.innerHeight) === \(landscape)",
+                         for: "flight viewport at width \(width)")
+                try player.click("span", text: "Edit")
+                try player.click("span", text: "Swift")
+                try player.wait("\(hud)?.includes('Swift ZIP')", for: "inline Swift reader")
+                try player.click("span", text: "Done")
+                try player.wait("\(hud)?.includes('FROST') || \(hud)?.includes('Drag Move toward the bell')",
+                                for: "return to the flight")
+            }
         }
         #expect(try page.evaluate("!\(hud).includes('Flight paused')") as? Bool == true)
         try click(#"[aria-label="Stop Preview"]"#)

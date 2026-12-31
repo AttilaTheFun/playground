@@ -222,6 +222,22 @@ struct BrowserFlight {
         try wait("2.5 m")
         try tap("Traveler")
         try wait("1.0 m/s")
+        try tap("Planet")
+        try wait("Gravity")
+        try tap("Done")
+        try wait("Edit")
+        // A second launch in the same remix keeps both the planet and
+        // Traveler settings, even after the first take is discarded.
+        try key("p", "KeyP", 80)
+        try tap("Title screen")
+        try wait("Open replay")
+        if try text().contains("Flights") { try tap("Flights") }
+        try tap("Begin flight")
+        try tap("Edit")
+        try wait("40.0 m/s²")
+        try wait("2.5 m")
+        try tap("Traveler")
+        try wait("1.0 m/s")
         try tap("Done")
         try wait("Edit")
         try key("t", "KeyT", 84)

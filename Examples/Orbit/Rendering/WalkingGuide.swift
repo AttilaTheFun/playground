@@ -25,18 +25,44 @@ struct WalkingGuide {
         return f.secretLocation(id)
     }
 
+    // Listen can pick a spark inside the arch while the pilot is outside.
+    // Route the arrow around the nearer end of the wall. Keep the original
+    // spark for trail progress and for the recorded flight's automatic look.
+    private static func emberDetour(_ f: Flight) -> Vector3? {
+        guard f.ground == .ember, f.trail?.planet == .ember else { return nil }
+        let body = f.planet(.ember)
+        let inverse = body.rotation.inverse
+        let here = EmberStrip(point: inverse.rotate(f.position - body.center))
+        let target = EmberStrip(point: inverse.rotate(f.objectiveTarget - body.center))
+        // Clear the corner by half a stride before turning across the mouth.
+        let margin: Float = 0.13
+        guard abs(here.x) > FlightArch.inside, abs(target.x) < FlightArch.inside,
+              here.angle > FlightArch.entrance - 3 * margin,
+              here.angle < FlightArch.exit + 3 * margin else { return nil }
+        let front = here.angle < (FlightArch.entrance + FlightArch.exit) * 0.5
+        if here.angle > FlightArch.entrance - margin, here.angle < FlightArch.exit + margin,
+           abs(here.x) >= FlightArch.outside - 0.1 {
+            return body.rotation.rotate(EmberStrip.along(here.angle)) * (front ? -1 : 1)
+        }
+        let mouth = front ? FlightArch.entrance - 2 * margin : FlightArch.exit + 2 * margin
+        return body.center + body.rotation.rotate(EmberStrip.outward(mouth)) * body.radius - f.position
+    }
+
     static func bearing(_ f: Flight) -> SIMD2<Float>? {
-        // Explore can start Meadow's trail after either dawn. The ordinary
-        // .dawn objective still falls through without a guide.
-        guard let id = f.ground,
-              f.countermelody == nil || (id == .meadow && f.trail?.planet == id) else { return nil }
+        bearing(f, detour: emberDetour(f))
+    }
+
+    private static func bearing(_ f: Flight, detour: Vector3?) -> SIMD2<Float>? {
+        guard let id = f.ground else { return nil }
+        let trail = (id == .meadow || id == .ember) && f.trail?.planet == id
+        guard f.countermelody == nil || trail else { return nil }
         switch f.objective {
         case .returnToPad where nearbyOvertone(f) != nil: return nil
         case .beacon, .home, .cave, .ceiling, .returnToPad, .overtone: break
         default: return nil
         }
         let n = f.normal
-        var goal = f.objectiveTarget - f.position
+        var goal = detour ?? (f.objectiveTarget - f.position)
         var ahead = Quaternion(from: f.up, to: n).rotate(f.forward)
         // The spark trail already winds through both doors of the arch.
         if id == .ember && f.trail == nil {
@@ -75,7 +101,8 @@ struct WalkingGuide {
     }
 
     init?(_ f: Flight, camera: Camera, aspect: Float) {
-        guard let stick = Self.bearing(f) else { return nil }
+        let detour = Self.emberDetour(f)
+        guard let stick = Self.bearing(f, detour: detour) else { return nil }
         // The small sparks need a finer turn than the broad landing pad.
         let turn = f.trail == nil ? Flight.smooth((0.975 - stick.y) / 0.13)
             : Flight.smooth((0.996 - stick.y) / 0.035)
@@ -83,7 +110,7 @@ struct WalkingGuide {
         let distanceToGoal = (f.objectiveTarget - f.position).length
         let far = f.objective == .home ? Flight.smooth((distanceToGoal - 9.1) / 1.5)
             : Flight.smooth((distanceToGoal - 4.5) / 2.1)
-        let strength = max(turn, far * 0.87)
+        let strength = detour == nil ? max(turn, far * 0.87) : 1
         guard strength > 0.15 else { return nil }
         self.stick = stick
         if let trail = f.trail {

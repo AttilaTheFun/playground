@@ -54,12 +54,32 @@ struct TheaterRig: Equatable {
 
 struct TheaterClock {
     private var accumulator: Double = 0
+    private var needsMovieFrame = true
     var speed = 1.0
-    mutating func steps(elapsed: Double) -> Int {
-        guard speed.isFinite, elapsed.isFinite, elapsed > 0 else { return 0 }
-        accumulator += min(0.1, elapsed) * min(4, max(0, speed)) * Double(Flight.tickRate)
-        let ticks = Int(accumulator + 1e-8)
+
+    static func clip(playhead: Int, duration: Int) -> ClosedRange<Int> {
+        let first = playhead == duration ? 0 : playhead
+        return first...min(duration, first + 60 * Flight.tickRate)
+    }
+
+    mutating func steps(from previous: Double, to now: Double, remaining: Int, recording: Bool = false) -> Int {
+        // The web recorder starts between draws. Present the selected frame
+        // before advancing, even when a single step would finish the movie.
+        if recording && needsMovieFrame {
+            needsMovieFrame = false
+            return 0
+        }
+        guard speed.isFinite, speed > 0, previous.isFinite, now.isFinite, now > previous, remaining > 0 else { return 0 }
+        // Match SimulationClock at the 100 ms stall limit. At large uptimes
+        // rounding down every other 10 Hz interval would slowly lose ticks.
+        let rate = min(4, speed) * Double(Flight.tickRate)
+        let precision = max(previous.ulp, now.ulp) * rate
+        let tolerance = precision < 0.5 ? max(1e-8, precision) : 1e-8
+        let elapsed = (now - previous) * rate
+        let limit = rate / 10
+        accumulator += elapsed >= limit - tolerance ? limit : elapsed
+        let ticks = Int(accumulator + tolerance)
         accumulator -= Double(ticks)
-        return ticks
+        return min(remaining, ticks)
     }
 }

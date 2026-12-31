@@ -4,6 +4,50 @@ import ShakerScene
 import ShakerWorld
 import Testing
 
+@Test func theaterPlaybackKeepsUpWithTheLiveClockAtTenHertz() {
+    for fps in [10, 11, 60, 144] {
+        var clock = TheaterClock()
+        let live = World(clock: .init(.live)) { SolarSystem() }
+        // At a large uptime successive 100 ms intervals straddle the stall limit.
+        let start = 12_345_678.0
+        var previous = start
+        live.advance(at: start, input: { FlightInput() })
+        for frame in 1...fps {
+            let now = start + Double(frame) / Double(fps)
+            let expected = live.advance(at: now, input: { FlightInput() })
+            let steps = clock.steps(from: previous, to: now, remaining: 1_000)
+            #expect(steps == expected)
+            previous = now
+        }
+        #expect(live.tick == 120)
+        let stall = clock.steps(from: previous, to: previous + 30, remaining: 1_000)
+        #expect(stall == 12)
+    }
+}
+
+@Test func webMovieShowsTheSelectedFrameBeforeAdvancingAndStopsAtTheClipBoundary() {
+    let short = TheaterClock.clip(playhead: 1, duration: 1)
+    #expect(short == 0...1)
+    var clock = TheaterClock()
+    let opening = clock.steps(from: 0, to: 0.1, remaining: 1, recording: true)
+    let final = clock.steps(from: 0.1, to: 0.2, remaining: 1, recording: true)
+    #expect(opening == 0 && final == 1)
+
+    let clip = TheaterClock.clip(playhead: 237, duration: 12_000)
+    #expect(clip == 237...7_437)
+    clock = TheaterClock()
+    var tick = clip.lowerBound
+    // Seven ticks per frame would overshoot the final frame by three ticks.
+    for frame in 0...1_029 {
+        let previous = Double(frame) * 7 / 120
+        let now = Double(frame + 1) * 7 / 120
+        tick += clock.steps(from: previous, to: now, remaining: clip.upperBound - tick, recording: true)
+        if frame == 0 { #expect(tick == clip.lowerBound) }
+        if frame == 1_028 { #expect(tick == clip.upperBound - 4) }
+    }
+    #expect(tick == clip.upperBound)
+}
+
 @Test func aMovieSeekRecoversDawnWithoutChangingThePortraitFollowShot() {
     var flight = Flight()
     for input in FlightTour.inputs { flight.step(input) }

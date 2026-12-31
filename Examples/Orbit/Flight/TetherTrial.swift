@@ -36,8 +36,9 @@ struct TetherTrial: Codable, Equatable, Sendable {
             cue = ready ? .release("now") : .hold("for the far strip")
         } else if flight.onStrip {
             if crossed { cue = .guide("Walk to the hanging bell") }
-            else if angle >= Self.edge - 0.03 { cue = .hold("to swing across") }
-            else { cue = .guide("Walk to the broken strip") }
+            else if angle >= Self.edge - 0.03 {
+                cue = flight.actionLock ? .release("before the swing") : .hold("to swing across")
+            } else { cue = .guide("Walk to the broken strip") }
         } else if flight.inverted { cue = .guide("Ride the rising field") }
         else if flight.latchPoint != nil { cue = .press("to flip") }
         else if missed { cue = .retry }

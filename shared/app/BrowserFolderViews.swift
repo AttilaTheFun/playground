@@ -91,7 +91,7 @@ struct BrowserFolderPage: View {
         let slot = folder.selected
         VStack(alignment: .leading, spacing: 10) {
             actions
-            BrowserPreviewLayout(title: $preview, content: editor(slot))
+            BrowserPreviewLayout(title: $preview, content: editor(slot), liveFlight: live != nil)
             if let error = folder.error {
                 if sizeClass == .compact {
                     Text(error).font(.footnote)

@@ -30,8 +30,12 @@ struct TheaterPanel: View {
     let w: CGFloat
     let h: CGFloat
     @State private var previous = CGSize.zero
+    @State private var more = false
     private var film: Theater { lens.film }
-    private var panelWidth: CGFloat { min(w - 18, 646) }
+    private var compact: Bool { w < 300 || h < 284 }
+    private var singleRow: Bool { h < 224 }
+    private var panelWidth: CGFloat { min(w - (compact ? 8 : 18), 646) }
+    private var inset: CGFloat { compact ? 6 : 12 }
 
     var body: some View {
         ZStack {
@@ -45,47 +49,93 @@ struct TheaterPanel: View {
                     else { film.rig.rotate(dx, dy) }
                     previous = d
                 }.onEnded { _ in previous = .zero })
-            VStack(spacing: 9) {
-                HStack(spacing: 6) {
-                    SmallButton("Back") { lens.closeTheater(world, resumeHere: false) }
-                    Spacer(minLength: 0)
-                    Text("THEATER").tracking(1.7).font(.system(size: 13, weight: .heavy))
-                        .foregroundColor(Paint.cream).padding(.horizontal, 13).frame(height: 36)
-                        .background(Paint.night.opacity(0.7)).cornerRadius(19)
-                    Spacer(minLength: 0)
-                    SmallButton("Play here", highlight: true) {
-                        lens.controls.usedTouchControls()
-                        lens.closeTheater(world, resumeHere: true)
-                    }
-                }
-                if film.hasOriginal && !film.exporting {
-                    SmallButton("Swap takes") {
-                        do { try film.showOriginal(world) } catch { film.message = "Couldn't switch to this take" }
-                    }
-                }
-                Spacer(minLength: 0)
-                if !film.message.isEmpty {
-                    Text(film.message).font(.system(size: 13, weight: .bold)).foregroundColor(Paint.cream)
-                        .padding(9).background(Paint.night.opacity(0.86)).cornerRadius(16)
-                }
-                if film.exporting {
-                    delivery
-                } else {
-                    HStack(spacing: 6) {
-                        SmallButton(film.pan ? "Fly" : "Orbit", highlight: film.pan) { film.pan.toggle() }
-                        SmallButton("−") { film.manual(); film.rig.zoom(1.32) }
-                        SmallButton("+") { film.manual(); film.rig.zoom(1 / 1.32) }
-                        SmallButton("Follow") { film.setDirector(false) }
-                        if w > h && w >= 440 {
-                            SmallButton("Director", highlight: film.directed) {
-                                film.setDirector(!film.directed)
-                            }
+            if compact && film.exporting {
+                VStack(spacing: 4) {
+                    dismiss
+                    if film.delivery == .recording {
+                        Spacer(minLength: 0)
+                        delivery
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 4) {
+                                message
+                                delivery
+                            }.frame(width: panelWidth)
                         }
                     }
-                    timeline
-                }
-            }.frame(width: panelWidth, height: max(200, h - (h > w ? 94 : 32)))
+                }.frame(width: panelWidth, height: min(270, h - 8))
+            } else {
+                VStack(spacing: compact ? 4 : 9) {
+                    HStack(spacing: 6) {
+                        SmallButton("Back", inset: inset) { lens.closeTheater(world, resumeHere: false) }
+                        Spacer(minLength: 0)
+                        if compact {
+                            SmallButton(more ? "Done" : "More", inset: inset) { more.toggle() }
+                        } else {
+                            Text("THEATER").tracking(1.7).font(.system(size: 13, weight: .heavy))
+                                .foregroundColor(Paint.cream).padding(.horizontal, 13).frame(height: 36)
+                                .background(Paint.night.opacity(0.7)).cornerRadius(19)
+                        }
+                        Spacer(minLength: 0)
+                        SmallButton("Play here", highlight: true, inset: inset) {
+                            lens.controls.usedTouchControls()
+                            lens.closeTheater(world, resumeHere: true)
+                        }
+                    }
+                    if !compact && !film.exporting { swap }
+                    Spacer(minLength: 0)
+                    message
+                    if film.exporting {
+                        delivery
+                    } else if compact && more {
+                        HStack(spacing: 4) {
+                            if singleRow { lastJump }
+                            speed
+                            swap
+                        }
+                        camera
+                    } else {
+                        if !compact { camera }
+                        timeline
+                    }
+                }.frame(width: panelWidth, height: compact ? h - 8 : max(200, h - (h > w ? 94 : 32)))
+            }
         }.frame(width: w, height: h)
+    }
+
+    @ViewBuilder private var swap: some View {
+        if film.hasOriginal {
+            SmallButton("Swap takes", inset: inset) {
+                do { try film.showOriginal(world) } catch { film.message = "Couldn't switch to this take" }
+            }
+        }
+    }
+
+    @ViewBuilder private var message: some View {
+        if !film.message.isEmpty {
+            Text(film.message).font(.system(size: 13, weight: .bold)).foregroundColor(Paint.cream)
+                .padding(9).background(Paint.night.opacity(0.86)).cornerRadius(16)
+        }
+    }
+
+    private var camera: some View {
+        HStack(spacing: 6) {
+            SmallButton(film.pan ? "Fly" : "Orbit", highlight: film.pan, inset: inset) { film.pan.toggle() }
+            SmallButton("−") { film.manual(); film.rig.zoom(1.32) }
+            SmallButton("+") { film.manual(); film.rig.zoom(1 / 1.32) }
+            SmallButton("Follow", inset: inset) { film.setDirector(false) }
+            if w > h && w >= 440 {
+                SmallButton("Director", highlight: film.directed) {
+                    film.setDirector(!film.directed)
+                }
+            }
+        }
+    }
+
+    private var dismiss: some View {
+        SmallButton(film.delivery == .ready || film.delivery == .none || film.delivery == .testReady ? "Close" : "Cancel") {
+            lens.dismissExport()
+        }
     }
 
     private var delivery: some View {
@@ -100,7 +150,7 @@ struct TheaterPanel: View {
                         .frame(width: min(410, w - 64), height: 54)
                 }
                 #endif
-                SmallButton("Test first missed landing") { film.findMiss(world) }
+                SmallButton("Test first missed landing", inset: inset) { film.findMiss(world) }
             }
             HStack(spacing: 6) {
                 switch film.delivery {
@@ -124,11 +174,30 @@ struct TheaterPanel: View {
                 case .saving:
                     Text("…").foregroundColor(Paint.gold)
                 }
-                SmallButton(film.delivery == .ready || film.delivery == .none || film.delivery == .testReady ? "Close" : "Cancel") {
-                    lens.dismissExport()
-                }
+                if !compact { dismiss }
             }
-        }.padding(13).background(Paint.night.opacity(0.9)).cornerRadius(24)
+        }.padding(compact ? 6 : 13).background(Paint.night.opacity(0.9)).cornerRadius(24)
+    }
+
+    private var lastJump: some View {
+        SmallButton("Last jump", inset: inset) {
+            lens.sound.stop()
+            film.lastJump(world)
+        }
+    }
+
+    private var speed: some View {
+        SmallButton(film.speed == 1 ? "1×" : film.speed == 0.25 ? "¼×" : "2×", inset: inset) {
+            lens.sound.stop()
+            film.speed = film.speed == 1 ? 0.25 : film.speed == 0.25 ? 2 : 1
+        }
+    }
+
+    private var slider: some View {
+        Slider(value: Binding(get: { Double(film.playhead) }, set: {
+            lens.sound.stop()
+            film.scrub(world, to: Int($0.rounded()))
+        }), in: 0...Double(max(1, film.duration)))
     }
 
     private var timeline: some View {
@@ -137,25 +206,23 @@ struct TheaterPanel: View {
                 Text(hint).font(.system(size: 12, weight: .semibold)).foregroundColor(Paint.cream)
                     .lineLimit(1)
             }
-            HStack(spacing: 9) {
-                Text(timestamp(film.playhead)).font(.system(size: 13, weight: .heavy)).foregroundColor(Paint.sea)
-                Slider(value: Binding(get: { Double(film.playhead) }, set: {
-                    lens.sound.stop()
-                    film.scrub(world, to: Int($0.rounded()))
-                }), in: 0...Double(max(1, film.duration)))
-                Text(timestamp(film.duration)).font(.system(size: 13, weight: .bold)).foregroundColor(Paint.cream)
-            }.frame(width: panelWidth - 36, height: 34)
+            if !singleRow {
+                HStack(spacing: 9) {
+                    Text(timestamp(film.playhead)).font(.system(size: 13, weight: .heavy)).foregroundColor(Paint.sea)
+                    slider
+                    Text(timestamp(film.duration)).font(.system(size: 13, weight: .bold)).foregroundColor(Paint.cream)
+                }.frame(width: panelWidth - (compact ? 10 : 36), height: 34)
+            }
             HStack(spacing: 5) {
-                SmallButton("Last jump") {
-                    lens.sound.stop()
-                    film.lastJump(world)
+                if !singleRow { lastJump }
+                SmallButton(film.playing ? "Pause" : "Play", highlight: true, inset: inset) { film.toggle(world) }
+                if !compact { speed }
+                if singleRow {
+                    // Reserve the width of Pause and Export, including
+                    // their insets, when all three share this row.
+                    slider.frame(width: max(50, panelWidth - 148))
                 }
-                SmallButton(film.playing ? "Pause" : "Play", highlight: true) { film.toggle(world) }
-                SmallButton(film.speed == 1 ? "1×" : film.speed == 0.25 ? "¼×" : "2×") {
-                    lens.sound.stop()
-                    film.speed = film.speed == 1 ? 0.25 : film.speed == 0.25 ? 2 : 1
-                }
-                SmallButton("Export") {
+                SmallButton("Export", inset: inset) {
                     lens.controls.releaseAll()
                     film.freeze(world)
                     film.message = ""
@@ -163,7 +230,7 @@ struct TheaterPanel: View {
                     film.exporting = true
                 }
             }
-        }.padding(9).frame(width: panelWidth).background(Paint.night.opacity(0.92)).cornerRadius(24)
+        }.padding(compact ? 4 : 9).frame(width: panelWidth).background(Paint.night.opacity(0.92)).cornerRadius(24)
     }
 
     private func timestamp(_ tick: Int) -> String {

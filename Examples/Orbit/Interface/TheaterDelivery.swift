@@ -7,9 +7,7 @@ import AppKit
 
 extension Theater {
     var range: ClosedRange<Int> {
-        let first = playhead == duration ? 0 : playhead
-        let end = min(duration, first + 60 * Flight.tickRate)
-        return first...end
+        TheaterClock.clip(playhead: playhead, duration: duration)
     }
 
     var rangeLabel: String {
@@ -89,14 +87,14 @@ extension Theater {
     func beginExport(_ world: Expedition, sound: Bool) {
         guard duration > 0 && delivery == .none else { return }
         let clip = range
-        startTick = clip.lowerBound
         playing = false
         #if os(WASI)
         guard platformView?.captureVideo(sound: sound) == true else {
             message = "Video unavailable here. Save the input replay instead."
             return
         }
-        scrub(world, to: startTick)
+        scrub(world, to: clip.lowerBound)
+        movieEnd = clip.upperBound
         speed = 1
         delivery = .recording
         message = "Recording the viewport"

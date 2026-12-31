@@ -17,22 +17,29 @@ enum CinematicCamera {
     static func shot(state: Flight, aspect: Float) -> Camera {
         let follow = FollowCamera.shot(state, aspect: aspect, intro: 0, pitch: 0, time: state.localTime)
         let width = Curve.smooth(aspect, from: 1.08, to: 1.56)
-        guard width > 0 else { return follow }
         let pilot = state.position + state.up * 0.78
         let t = state.time
-        if state.won {
-            return sunrise(state, follow, pilot: pilot, width: width)
-        }
-        if t < 3.15 {
+        if !state.won && t < 3.15 {
             // Start at visor height, sweep over the wildflowers and let the
             // pilot lead the camera away from the hill on the first jump.
-            let ascent = Curve.smooth(t / 2.72)
+            let narrow = 1 - width
+            let ascent = Curve.smooth(t / (2.72 - narrow))
             let angle = 2.56 - 2.49 * ascent
             let offset = state.right * sin(angle) - state.forward * cos(angle)
-            let eye = pilot + offset * (2.24 + ascent * 2.06) + state.up * (0.29 + 1.25 * ascent)
-            let target = pilot + cross(pilot - eye, state.up).normalized() * 0.37
-            let lens = Camera(eye: eye, target: target, up: state.up, verticalFOV: 0.86 + 0.12 * ascent)
-            return move(follow, lens, around: pilot, amount: width * Curve.smooth(t, from: 3.15, to: 1.65))
+            // Center the visor on a phone. In a short, nearly square
+            // preview pull back and leave more room below for the timeline.
+            let compact = narrow * Curve.smooth(aspect, from: 0.38, to: 1.06)
+            let reach = 2.24 + ascent * 2.06 + 1.90 * compact * (1 - ascent)
+            let eye = pilot + offset * reach + state.up * (0.29 + 1.25 * ascent)
+            let side = cross(pilot - eye, state.up).normalized()
+            let target = pilot + side * (0.37 - 0.31 * narrow) - state.up * (0.30 * narrow + 0.65 * compact)
+            let lens = Camera(eye: eye, target: target, up: state.up, verticalFOV: 0.86 + 0.12 * ascent + 0.32 * narrow)
+            let weight = Curve.smooth(t, from: 3.15 - 1.35 * narrow, to: 1.65 - 0.55 * narrow)
+            return move(follow, lens, around: pilot, amount: weight)
+        }
+        guard width > 0 else { return follow }
+        if state.won {
+            return sunrise(state, follow, pilot: pilot, width: width)
         }
         // Keep the trial rings in the pilot's line of sight.
         guard state.countermelody == nil else { return follow }

@@ -86,6 +86,29 @@ private func contact(_ flight: Flight) -> EmberStrip {
     }
 }
 
+@Test func listeningOutsideEmberGuidesThePilotThroughEitherMouth() throws {
+    for side: Float in [-1, 1] {
+        for angle: Float in [1.30, 1.80] {
+            var flight = inArch(x: side * 4.7, angle: angle)
+            flight.emberBell = true
+            flight.lit = [.meadow, .frost, .tide, .ember]
+            flight.checkpoint = .ember
+            flight.goal = .chime
+            flight.step(.init(listen: true))
+            let first = try #require(flight.trail?.index)
+            #expect(first == (angle < 1.4 ? 2 : 3))
+            // Follow the visible paper arrow, updating the stick ten times a second.
+            for _ in 0..<70 where flight.trail?.index == first {
+                let aspect: Float = 390 / 844
+                let camera = FollowCamera.shot(flight, aspect: aspect, intro: 0, pitch: 0, time: flight.localTime)
+                let move = WalkingGuide(flight, camera: camera, aspect: aspect)?.stick ?? [0, 1]
+                for _ in 0..<12 { flight.step(.init(move: move)) }
+            }
+            #expect(abs(contact(flight).x) < FlightArch.inside && flight.trail?.index == first + 1)
+        }
+    }
+}
+
 @Test func aLateArrivalUsesAnOpenLaunchArcWhenTheArchFacesChime() {
     var flight = Flight()
     for _ in 0..<4933 { flight.step(.init()) }

@@ -224,7 +224,8 @@ enum Stage { case title, exploring, paused, theater, complete }
     }
 
     func update(_ world: Expedition, at now: Double) {
-        let interval = now - (lastFrame ?? now)
+        let previous = lastFrame ?? now
+        let interval = now - previous
         let dt = Float(min(0.08, max(0, interval)))
         #if os(WASI)
         resolution.observe(interval: interval, playing: stage == .exploring, editing: editing)
@@ -332,7 +333,7 @@ enum Stage { case title, exploring, paused, theater, complete }
                 if pad.look != .zero { film.rig.rotate(pad.look.x * dt * 212, pad.look.y * dt * 212) }
                 if pad.move != .zero { film.rig.fly(pad.move * dt * 450, around: world.state) }
             }
-            film.advance(world, elapsed: Double(dt)) { flight in
+            film.advance(world, from: previous, to: now) { flight in
                 if !muted && film.speed == 1 { sound.step(flight) }
             }
             if !film.playing { sound.stop() }
@@ -415,7 +416,8 @@ enum Stage { case title, exploring, paused, theater, complete }
                                                                  height: frame.texture.height) : nil
         try renderer?.draw(frame, flight: world.state, camera: focus?.camera ?? lens.shot(world.state, aspect: aspect),
                            titleTime: lens.time, input: lens.stage == .title ? FlightInput() : lens.recent,
-                           intro: Flight.smooth(lens.intro), walkingGuide: lens.stage == .exploring && !lens.watching,
+                           intro: lens.stage == .theater ? 0 : Flight.smooth(lens.intro),
+                           walkingGuide: lens.stage == .exploring && !lens.watching,
                            focus: focus)
         #if os(WASI)
         lens.swift.submitted(lens: lens, world: world)

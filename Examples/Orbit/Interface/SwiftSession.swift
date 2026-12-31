@@ -256,8 +256,10 @@ import ShakerScene
         if let remix = pendingLink {
             pendingLink = nil
             close()
+            // A remix is the project's starting setup. Use the same path as
+            // the live editor so Begin flight and the inspector agree too.
+            lens.opening = OrbitOpeningSettings(changes: remix.tuning)
             lens.start(world, guided: false)
-            for change in remix.tuning { world.advance(FlightInput(tune: change)) }
         }
     }
 

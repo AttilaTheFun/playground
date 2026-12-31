@@ -228,7 +228,7 @@ private func pullPearl(_ flight: inout Flight) {
     #expect(flight.countermelody?.current.completed == 1)
 }
 
-private func reachEmberLip() -> Flight {
+private func reachEmberLip(holdingFlip: Bool = false) -> Flight {
     var flight = reachTideCrossing()
     for _ in 0..<2 {
         pullPearl(&flight)
@@ -240,9 +240,9 @@ private func reachEmberLip() -> Flight {
         flight.step(.init(move: steer(flight)))
     }
     flight.step(.init(action: true))
-    for _ in 0..<175 { flight.step(.init()) }
+    for _ in 0..<175 { flight.step(.init(action: holdingFlip)) }
     for _ in 0..<280 where (flight.strip?.angle ?? 0) < 1.18 {
-        flight.step(.init(move: steer(flight)))
+        flight.step(.init(move: steer(flight), action: holdingFlip))
     }
     return flight
 }
@@ -258,6 +258,17 @@ private func carryEmberSpark(_ flight: inout Flight) {
     for _ in 0..<400 where flight.trialWorld == .ember {
         flight.step(.init(move: steer(flight)))
     }
+}
+
+@Test func holdingFlipToTheLipPromptsAReleaseBeforeTheSwing() {
+    var flight = reachEmberLip(holdingFlip: true)
+    flight.step(.init(action: true))
+    #expect(flight.onStrip && flight.countermelody?.swing.reachedLip == true)
+    #expect(flight.trialHint == "Release Tether before the swing")
+    flight.step(.init())
+    #expect(flight.trialHint == "Hold Tether to swing across")
+    flight.step(.init(action: true))
+    #expect(flight.countermelody?.swing.swinging == true)
 }
 
 @Test func swingAcrossTheGapAndReleaseInsideTheFarField() throws {

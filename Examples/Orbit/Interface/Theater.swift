@@ -14,7 +14,7 @@ import ShakerWorld
     enum Delivery { case none, checking, testReady, recording, saving, ready }
     var delivery = Delivery.none
     var exporting = false
-    @ObservationIgnored var startTick = 0
+    @ObservationIgnored var movieEnd = 0
     @ObservationIgnored var search: LandingTest.Search?
     @ObservationIgnored var testFile: Data?
     #if os(iOS) || os(macOS)
@@ -124,23 +124,25 @@ import ShakerWorld
         playhead = world.tick
     }
 
-    func advance(_ world: Expedition, elapsed: Double, didStep: (Flight) -> Void) {
+    func advance(_ world: Expedition, from previous: Double, to now: Double, didStep: (Flight) -> Void) {
         if delivery == .checking { checkNextApproach(); return }
         guard playing else { return }
         clock.speed = speed
-        let n = min(duration - world.tick, clock.steps(elapsed: elapsed))
+        let recording = delivery == .recording
+        let end = recording ? movieEnd : duration
+        let n = clock.steps(from: previous, to: now, remaining: end - world.tick, recording: recording)
         if n > 0 {
             for _ in 0..<n {
                 world.seek(to: world.tick + 1)
                 didStep(world.state)
             }
         }
-        if world.tick >= duration { playing = false }
-        #if os(WASI)
-        if delivery == .recording && (!playing || world.tick - startTick >= 60 * Flight.tickRate) {
-            finishMovie()
+        if world.tick >= end {
+            playing = false
+            #if os(WASI)
+            if recording { finishMovie() }
+            #endif
         }
-        #endif
         if abs(world.tick - playhead) >= 6 || !playing { playhead = world.tick }
     }
 }

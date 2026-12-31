@@ -23,6 +23,25 @@ struct FlightDeck: View {
         #endif
     }
     var compact: Bool { w < 690 || h < 490 }
+    private var narrow: Bool { w < 320 }
+
+    // Alongside the editor a phone can leave less than one card of height.
+    @ViewBuilder private func card<Content: View>(_ content: Content) -> some View {
+        if narrow || h < 340 {
+            ScrollView {
+                content.multilineTextAlignment(.center)
+                    .frame(width: w).fixedSize(horizontal: false, vertical: true).frame(minHeight: h)
+            }.frame(width: w, height: h)
+        } else { content }
+    }
+
+    @ViewBuilder private func actions<Content: View>(
+        spacing: CGFloat, @ViewBuilder _ content: () -> Content
+    ) -> some View {
+        let buttons = content()
+        if narrow { VStack(spacing: 6) { buttons } }
+        else { HStack(spacing: spacing) { buttons } }
+    }
 
     var body: some View {
         ZStack {
@@ -30,10 +49,10 @@ struct FlightDeck: View {
             case .title:
                 if lens.replay.presenting {
                     Color.black.opacity(0.55).frame(width: w, height: h)
-                    replay
+                    card(replay)
                 } else if lens.showingFlights {
                     Color.black.opacity(0.47).frame(width: w, height: h)
-                    flightList
+                    card(flightList)
                 } else { front }
             case .exploring:
                 Cockpit(world: world, lens: lens, w: w, h: h)
@@ -41,7 +60,7 @@ struct FlightDeck: View {
                 TheaterPanel(world: world, lens: lens, w: w, h: h)
             case .paused, .complete:
                 Color.black.opacity(0.56).frame(width: w, height: h)
-                pause
+                card(pause)
             }
             #if os(WASI)
             if lens.swift.visible {
@@ -61,9 +80,12 @@ struct FlightDeck: View {
         let leading = !vertical && w < 735
         return ZStack {
             FlightTitle(size: font).offset(x: x, y: titleY - h / 2)
-            HStack(spacing: 10) {
-                FlightButton(lens.resumeName.isEmpty ? "Begin flight" : "Continue", main: true, compact: w < 370) {
-                    lens.confirm(world)
+            HStack(spacing: narrow ? 6 : 10) {
+                let name = lens.resumeName.isEmpty ? "Begin flight" : "Continue"
+                if narrow {
+                    SmallButton(name, highlight: true, inset: 9) { lens.confirm(world) }
+                } else {
+                    FlightButton(name, main: true, compact: w < 370) { lens.confirm(world) }
                 }
                 if lens.unlocked || !lens.resumeName.isEmpty || w <= 348 {
                     SmallButton("Flights") { lens.showFlights(true) }
@@ -105,7 +127,7 @@ struct FlightDeck: View {
                 Text(lens.replay.problem).font(.system(size: 14)).foregroundColor(.white)
                     .multilineTextAlignment(.center)
             }
-            HStack(spacing: 10) {
+            actions(spacing: 10) {
                 SmallButton("Cancel") { lens.replay.dismiss() }
                 if lens.replay.offer != nil {
                     SmallButton("Watch replay", highlight: true) { lens.watchReplay(world) }
@@ -113,7 +135,7 @@ struct FlightDeck: View {
                     SmallButton("Choose file", highlight: true) { lens.replay.choose() }
                 }
             }
-        }.frame(width: min(310, max(1, w - 66))).padding(20)
+        }.frame(width: min(310, max(1, w - (narrow ? 26 : 66)))).padding(narrow ? 10 : 20)
             .background(Paint.night.opacity(0.96)).cornerRadius(26)
     }
 
@@ -126,7 +148,7 @@ struct FlightDeck: View {
                 }
             }
             Text("The Lost Chord").font(.system(size: 16, weight: .bold)).foregroundColor(Paint.sea)
-            HStack(spacing: 9) {
+            actions(spacing: 9) {
                 SmallButton("Begin flight", highlight: true) {
                     lens.start(world, guided: false)
                 }
@@ -136,7 +158,7 @@ struct FlightDeck: View {
             }
             if lens.unlocked {
                 Text("Countermelody").font(.system(size: 16, weight: .bold)).foregroundColor(Paint.sea)
-                HStack(spacing: 9) {
+                actions(spacing: 9) {
                     SmallButton("Start trials", highlight: true) {
                         lens.start(world, guided: false, trials: true)
                     }
@@ -150,10 +172,10 @@ struct FlightDeck: View {
     }
 
     private var pause: some View {
-        VStack(spacing: compact ? 11 : 19) {
+        VStack(spacing: narrow ? 7 : compact ? 11 : 19) {
             Text(lens.stage == .complete ? (lens.expert ? "A second dawn" : "Dawn returns") :
                     (lens.replay.visiting ? "Replay paused" : "Flight paused"))
-                .font(.system(size: compact ? 26 : 38, weight: .black)).foregroundColor(Paint.cream)
+                .font(.system(size: narrow ? 21 : compact ? 26 : 38, weight: .black)).foregroundColor(Paint.cream)
             if lens.stage == .paused && !lens.watching && world.state.canListen {
                 SmallButton(world.state.trail == nil ? "Listen for an overtone" : "Stop the hint", highlight: true) {
                     let listen = world.state.trail == nil
@@ -196,7 +218,7 @@ struct FlightDeck: View {
                     }
                 }.font(.system(size: 14, weight: .medium)).foregroundColor(.white)
             }
-            HStack(spacing: w < 360 ? 4 : 10) {
+            actions(spacing: w < 360 ? 4 : 10) {
                 if lens.stage == .complete {
                     let inset: CGFloat = w < 360 ? 7 : 12
                     SmallButton("Countermelody", highlight: true, inset: inset) { lens.confirm(world) }
@@ -211,14 +233,14 @@ struct FlightDeck: View {
                     }
                 }
             }
-            HStack(spacing: 6) {
+            actions(spacing: 6) {
                 if world.recording.duration > 0 {
                     SmallButton("Theater", highlight: true) { lens.openTheater(world) }
                 }
                 SmallButton(lens.muted ? "Sound on" : "Mute") { lens.muted.toggle() }
                 SmallButton("Title screen") { lens.returnToTitle(world) }
             }
-        }.padding(compact ? 15 : 28).background(Paint.night.opacity(0.95)).cornerRadius(28)
+        }.padding(narrow ? 10 : compact ? 15 : 28).background(Paint.night.opacity(0.95)).cornerRadius(28)
     }
 }
 

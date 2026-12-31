@@ -18,11 +18,15 @@ struct Cockpit: View {
 
     var body: some View {
         let narrow = w < 670
-        let u: CGFloat = min(1, min(w / 369, h / 424))
+        // An inline preview can be nearly square or just a short strip
+        // beside the code. Keep the route cue clear of the pilot's head.
+        let short = h < 360
+        let strip = h < 284 && !lens.editor.visible && !lens.hint.isEmpty
+        let u: CGFloat = min(1, w / 369, short ? max(0.67, h / 410) : h / 424)
         let margin = min(w * 0.05, 40)
-        let upper: CGFloat = h > w ? max(50, h * 0.067) : h < 460 ? 10 : 22
+        let upper: CGFloat = short ? 8 : h > w ? max(50, h * 0.067) : h < 460 ? 10 : 22
         let side = w / 2 - margin
-        let base = h / 2 - (h > w ? 39 : 22)
+        let base = h / 2 - (short ? 12 : h > w ? 39 : 22)
         let layout = FocusLayout(width: Double(w), height: Double(h), panel: lens.editor.visible)
         let focused = lens.editor.focused && layout.size >= 96
         return ZStack {
@@ -34,17 +38,17 @@ struct Cockpit: View {
                     else { lens.controls.look(by: change) }
                     previous = d
                 }.onEnded { _ in previous = .zero })
-            if !lens.editor.visible || h >= 360 {
-                HStack(spacing: 8) {
+            if !strip && (!lens.editor.visible || !short) {
+                HStack(spacing: w < 340 ? 4 : 8) {
                     if focused {
                         Text(String(describing: lens.editor.planet).uppercased()).tracking(1.15)
                             .font(.system(size: 13, weight: .heavy)).foregroundColor(Paint.gold)
                     } else {
-                        Text(lens.status).tracking(1.15).font(.system(size: 13, weight: .heavy))
+                        Text(lens.status).tracking(w < 340 ? 0.4 : 1.15).font(.system(size: 13, weight: .heavy))
                             .foregroundColor(Paint.cream)
                         Text(lens.notes).font(.system(size: 14, weight: .heavy)).foregroundColor(Paint.gold)
                     }
-                }.padding(.horizontal, 16).frame(height: 44).background(Paint.night.opacity(0.77))
+                }.padding(.horizontal, w < 340 ? 9 : 16).frame(height: 44).background(Paint.night.opacity(0.77))
                     .cornerRadius(22).frame(width: 200, alignment: .leading)
                     .offset(x: 100 - side, y: upper + 22 - h / 2).allowsHitTesting(false)
             }
@@ -61,7 +65,7 @@ struct Cockpit: View {
                     lens.editor.show(world.state)
                 }.offset(x: side - 85, y: upper + 22 - h / 2)
                 #if os(WASI)
-                if w >= 382 {
+                if w >= 382 && !strip {
                     SmallButton(lens.swift.link == .watching ? "Linked" : "Swift", highlight: lens.swift.live) {
                         lens.controls.releaseAll()
                         lens.swift.open()
@@ -71,23 +75,27 @@ struct Cockpit: View {
             }
             if !focused && !lens.hint.isEmpty && (!lens.editor.visible || h > 480) {
                 let trial = !lens.trialName.isEmpty
+                let reserve: CGFloat = lens.watching || lens.hasInspector ? 54 : 118
+                let limit = strip ? max(80, side * 2 - reserve) : narrow ? w - 24 : min(w * 0.48, 490)
+                let bar = min(156, limit - 24)
+                let center: CGFloat = narrow && !strip ? (trial ? 92 : 80) : (trial ? 34 : 22)
                 VStack(spacing: 5) {
                     if trial && h > 440 {
                         Text(lens.trialName.uppercased()).tracking(1.3)
                             .font(.system(size: 11, weight: .heavy)).foregroundColor(Paint.gold)
                     }
-                    Text(lens.hint).font(.system(size: narrow ? 14 : 15, weight: .semibold))
+                    Text(lens.hint).font(.system(size: strip ? 12 : narrow ? 14 : 15, weight: .semibold))
                         .foregroundColor(hintColor).multilineTextAlignment(.center)
                     if trial {
                         ZStack(alignment: .leading) {
-                            Paint.cream.opacity(0.23).frame(width: 156, height: 5)
-                            (lens.releaseReady ? Paint.sea : Paint.gold).frame(width: CGFloat(lens.charge) * 3.9, height: 5)
-                        }.frame(width: 156, height: 5).cornerRadius(3)
+                            Paint.cream.opacity(0.23).frame(width: bar, height: 5)
+                            (lens.releaseReady ? Paint.sea : Paint.gold).frame(width: CGFloat(lens.charge) * bar / 40, height: 5)
+                        }.frame(width: bar, height: 5).cornerRadius(3)
                     }
-                }.padding(.horizontal, 16).padding(.vertical, 10)
+                }.padding(.horizontal, strip ? 8 : 16).padding(.vertical, strip ? 5 : 10)
                     .background(Paint.night.opacity(0.84)).cornerRadius(19)
-                    .frame(maxWidth: narrow ? w - 24 : min(w * 0.48, 490))
-                    .offset(x: narrow ? 0 : 34, y: upper + (narrow ? (trial ? 92 : 80) : (trial ? 34 : 22)) - h / 2)
+                    .frame(maxWidth: limit)
+                    .offset(x: strip ? -reserve / 2 : narrow ? 0 : 34, y: upper + center - h / 2)
                     .allowsHitTesting(false)
             }
             if lens.editor.visible {
@@ -97,14 +105,17 @@ struct Cockpit: View {
                         lens.editor.focused.toggle()
                     }.offset(x: side - 96, y: upper + 22 - h / 2)
                 }
-                PlanetInspector(editor: lens.editor, width: CGFloat(layout.panelWidth), code: {
+                let compact = layout.panelWidth < 254 || layout.panelY < 136
+                let panelY = compact ? max(h / 2, CGFloat(layout.panelY)) : CGFloat(layout.panelY)
+                PlanetInspector(editor: lens.editor, width: CGFloat(layout.panelWidth),
+                                compactHeight: compact ? min(266, h - 16) : nil, code: {
                     #if os(WASI)
                     lens.editor.end()
                     lens.editor.visible = false
                     lens.swift.open()
                     #endif
                 })
-                    .offset(x: CGFloat(layout.panelX) - w / 2, y: CGFloat(layout.panelY) - h / 2)
+                    .offset(x: CGFloat(layout.panelX) - w / 2, y: panelY - h / 2)
             } else if lens.watching {
                 FlightButton("Take over", main: true) {
                     lens.controls.releaseAll()
@@ -153,7 +164,7 @@ private struct Stick: View {
             Circle().fill(Paint.cream.opacity(0.92)).frame(width: 0.76 * r, height: 0.76 * r)
                 .offset(x: travel.width, y: travel.height)
             if travel == .zero {
-                Text("Move").font(.system(size: r * 0.18, weight: .bold)).foregroundColor(Paint.night)
+                Text("Move").font(.system(size: max(10, r * 0.18), weight: .bold)).foregroundColor(Paint.night)
                 if let bearing {
                     // Match the gold diamonds suspended below the bell.
                     ZStack {
@@ -198,12 +209,12 @@ private struct GravityPad: View {
                 lens.controls.setJump(true)
                 lens.controls.setJump(false)
             }) {
-                Text("Jump").font(.system(size: 17 * u, weight: .heavy))
+                Text("Jump").font(.system(size: max(12, 17 * u), weight: .heavy))
                     .foregroundColor(Paint.night)
                     .frame(width: d, height: d)
                     .background(Paint.gold).cornerRadius(d / 2)
             }.buttonStyle(.plain).offset(x: 42 * u, y: 17 * u)
-            Text(lens.field).font(.system(size: 14 * u, weight: .bold))
+            Text(lens.field).font(.system(size: max(10, 14 * u), weight: .bold))
                 .foregroundColor(active ? Paint.night : Paint.sea)
                 .frame(width: s, height: s).background(active ? Paint.sea : Paint.night.opacity(0.83))
                 .cornerRadius(s / 2).contentShape(Rectangle())
@@ -221,8 +232,8 @@ private struct GravityPad: View {
                 let i = all.firstIndex(of: lens.mode) ?? 0
                 lens.controls.select(all[(i + 1) % all.count])
             }) {
-                Text(retry ? "Retry" : "Switch").font(.system(size: u * 13, weight: .bold)).foregroundColor(.white)
-                    .frame(width: u * 72, height: u * 44).background(Paint.night.opacity(0.73)).cornerRadius(22)
+                Text(retry ? "Retry" : "Switch").font(.system(size: max(10, u * 13), weight: .bold)).foregroundColor(.white)
+                    .frame(width: u * 72, height: max(36, u * 44)).background(Paint.night.opacity(0.73)).cornerRadius(22)
             }.buttonStyle(.plain).offset(x: -45 * u, y: 43 * u)
         }.frame(width: 180 * u, height: 146 * u)
     }

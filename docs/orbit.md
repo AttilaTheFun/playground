@@ -72,7 +72,21 @@ that folder’s `Package.swift` in Xcode, or run `swift run Orbit` in the folder
 On a site that bundles Orbit and Shaker, choose **Swift → Open in Shaker**
 in Orbit, then **Create Copy** in the new tab. You can also download
 **Swift ZIP** from Orbit and choose **+ → Open Orbit ZIP…** in Shaker.
-Each opens a separate browser copy at `Gravity.swift`.
+Each opens a separate browser copy at `Gravity.swift`. To start fresh
+in Shaker, choose **+ → New Orbit Project**.
+
+To fly beside your code, select the eye (**Preview Gravity.swift**) and
+choose **Start Live Preview**. Begin a flight, then replace `return 0` with
+`return 4.0 * energy * airborne`. Wait for **Live · Air 4.0** and press
+Jump again in midair. The time beside **Live** measures compilation and
+preparation of the new function. It excludes autosave and drawing.
+
+While previewing, saved edits to this function take effect automatically.
+A failed edit leaves the last working function in place. Use Undo in the
+editor to restore the previous text. Opening a file from storage, even
+the same one, ends the preview. The preview leaves **Continue** untouched.
+Use **Edit → Swift → Copy link** or **Swift ZIP** in the game to share
+the working version and its current settings.
 
 **Run Product** rechecks the saved Swift files before opening the bundled
 game with your `Gravity.swift` and inspector settings. Review the edits and
