@@ -5,6 +5,23 @@ exports_files(["BUILD.ftls.bazel", "ftls-068.json", "ftls-069.json"])
 exports_files(["pages.sha256"], visibility = ["//web/splash_web_application:__pkg__"])
 
 swift_binary(
+    name = "release_inventory",
+    srcs = ["InventoryCommand.swift", "ReleaseInventory.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+)
+
+swift_test(
+    name = "release_inventory_test",
+    srcs = ["ReleaseInventory.swift", "ReleaseInventoryTests.swift"],
+    data = ["pages.sha256"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+)
+
+swift_binary(
     name = "combine_player",
     srcs = ["CombinePlayer.swift", "PlayerInventory.swift"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],

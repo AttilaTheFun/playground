@@ -128,6 +128,9 @@ isomer_web_app(
         "//tools/shaker_game:ftls_license",
     ],
     query = "",
-    site_visibility = ["//tools/orbit_check:__pkg__"],
+    site_visibility = [
+        "//tools/orbit_check:__pkg__",
+        "//web/splash_web_application:__pkg__",
+    ],
     swift_library = ":app",
 )
