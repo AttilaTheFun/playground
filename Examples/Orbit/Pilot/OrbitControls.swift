@@ -3,6 +3,44 @@ import Foundation
 enum OrbitCommand: Equatable {
     case pause, theater, back, confirm
     case playPause, lastJump, seek(Int), playHere
+    case navigate(Int)
+}
+
+/// The D-pad follows reading order. Without an explicit move, confirm
+/// keeps its usual meaning even if Listen or Retry save sits above Resume.
+struct FlightMenu: Equatable {
+    enum Item: String {
+        case begin, resumeSave, watch, flights, trials, watchTrials, back
+        case listen, retrySave, resume, checkpoint, countermelody, encore, explore, theater, mute, title
+    }
+
+    let primary: Item
+    let items: [Item]
+
+    static func title(saved: Bool, unlocked: Bool, compact: Bool, list: Bool) -> Self {
+        let primary: Item = saved ? .resumeSave : .begin
+        if !list {
+            return Self(primary: primary, items: [primary, saved || unlocked || compact ? .flights : .watch])
+        }
+        var items: [Item] = saved ? [.resumeSave] : []
+        items += [.begin, .watch]
+        if unlocked { items += [.trials, .watchTrials] }
+        return Self(primary: primary, items: items + [.back])
+    }
+
+    static func pause(complete: Bool, listen: Bool, retrySave: Bool, theater: Bool) -> Self {
+        var items: [Item] = []
+        if !complete && listen { items.append(.listen) }
+        if retrySave { items.append(.retrySave) }
+        items += complete ? [.countermelody, .encore, .explore] : [.resume, .checkpoint]
+        if theater { items.append(.theater) }
+        return Self(primary: complete ? .countermelody : .resume, items: items + [.mute, .title])
+    }
+
+    func select(_ item: Item?, step: Int = 0) -> Item {
+        guard let index = items.firstIndex(of: item ?? primary) ?? items.firstIndex(of: primary) else { return primary }
+        return items[(index + items.count + step.signum()) % items.count]
+    }
 }
 
 /// Standard gamepads identify positions. Only native controllers tell us
@@ -151,6 +189,7 @@ extension Flight {
     private var tool: GravityTool?
     private var commands: [OrbitCommand] = []
     private(set) var inTheater = false
+    private var inMenu: Bool
     private var dragTurn: Float = 0
     private enum Approach { case waiting, walking(Float), manual }
     private var approach = Approach.waiting
@@ -160,6 +199,8 @@ extension Flight {
     private var draggingLook = false
     private var returningPitch = false
     let devices = OrbitDevices()
+
+    init(menu: Bool = false) { inMenu = menu }
 
     func resetView() { pitch = 0; dragTurn = 0 }
     func activate() { devices.activate(self) }
@@ -222,9 +263,10 @@ extension Flight {
     func select(_ tool: GravityTool) { self.tool = tool }
     func reset() { checkpoint = true }
 
-    func changeStage(theater: Bool) {
+    func changeStage(theater: Bool, menu: Bool = false) {
         releaseAll()
         inTheater = theater
+        inMenu = menu
     }
 
     /// A button or stick may have moved in another app since our last
@@ -314,16 +356,20 @@ extension Flight {
         if pressed != 0 || actionChanged || (wasIdle && (padMove != .zero || padLook != .zero)) {
             var pad = labels()
             // Keep the chosen tool button through a walk to the next bell.
-            if !inTheater && actionChanged { usesFaceButton = active & (1 << 2) != 0 }
+            if !inTheater && !inMenu && actionChanged { usesFaceButton = active & (1 << 2) != 0 }
             if usesFaceButton { pad.action = pad.face }
             walkControl = .gamepad(pad)
         }
         self.buttons = active
-        if inTheater {
+        if inTheater || inMenu {
             if pressed & (1 << 1) != 0 { enqueue(.back) }
             else if pressed & (1 << 8) != 0 { enqueue(.theater) }
             else if pressed & (1 << 9) != 0 { enqueue(.pause) }
-            else if pressed & (1 << 2) != 0 { enqueue(.playHere) }
+            else if inMenu {
+                if pressed & ((1 << 12) | (1 << 14)) != 0 { enqueue(.navigate(-1)) }
+                else if pressed & ((1 << 13) | (1 << 15)) != 0 { enqueue(.navigate(1)) }
+                else if pressed & 1 != 0 { enqueue(.confirm) }
+            } else if pressed & (1 << 2) != 0 { enqueue(.playHere) }
             else if pressed & (1 << 3) != 0 { enqueue(.lastJump) }
             else if pressed & 1 != 0 { enqueue(.playPause) }
             else if pressed & (1 << 14) != 0 { enqueue(.seek(-Flight.tickRate)) }

@@ -13,7 +13,10 @@ enum Stage { case title, exploring, paused, theater, complete }
 
 @MainActor @Observable final class OrbitLens {
     var stage = Stage.title {
-        didSet { controls.changeStage(theater: stage == .theater) }
+        didSet {
+            controls.changeStage(theater: stage == .theater, menu: stage != .exploring && stage != .theater)
+            showMenu(nil)
+        }
     }
     var keyboardControls = false
     var hasInspector = false
@@ -59,7 +62,9 @@ enum Stage { case title, exploring, paused, theater, complete }
     @ObservationIgnored private var tourRecovery = TourRecovery()
     @ObservationIgnored private var resumingTour = false
     @ObservationIgnored private var celebrated = false
-    @ObservationIgnored let controls = OrbitControls()
+    @ObservationIgnored let controls = OrbitControls(menu: true)
+    @ObservationIgnored private var menu: FlightMenu?
+    private(set) var padFocus: FlightMenu.Item?
     var opening: OrbitOpeningSettings?
     var openingSettings: [FlightTuning] { opening?.changes ?? OpeningSettings.changes }
     @ObservationIgnored var gravity: @MainActor (Float, Float, Float, Float) -> Float = gravityV1
@@ -72,7 +77,41 @@ enum Stage { case title, exploring, paused, theater, complete }
 
     func showFlights(_ visible: Bool) {
         controls.releaseAll()
+        showMenu(nil)
         showingFlights = visible
+    }
+
+    func showMenu(_ menu: FlightMenu?) {
+        self.menu = menu
+        if let menu, case .gamepad = controls.walkControl { padFocus = menu.select(padFocus) }
+        else { padFocus = nil }
+    }
+
+    func choose(_ item: FlightMenu.Item, in world: Expedition, fromPad: Bool = false) {
+        if !fromPad { controls.usedTouchControls() }
+        switch item {
+        case .begin: start(world, guided: false)
+        case .resumeSave: resume(world)
+        case .watch: start(world, guided: true)
+        case .flights: showFlights(true)
+        case .trials: start(world, guided: false, trials: true)
+        case .watchTrials: start(world, guided: true, trials: true)
+        case .back: showFlights(false)
+        case .listen:
+            world.advance(FlightInput(listen: world.state.trail == nil))
+            transition(.exploring)
+        case .retrySave: retrySave()
+        case .resume, .explore: transition(.exploring)
+        case .checkpoint:
+            watching = false
+            transition(.exploring)
+            controls.reset()
+        case .countermelody: encore(world, trials: true)
+        case .encore: encore(world)
+        case .theater: openTheater(world)
+        case .mute: muted.toggle()
+        case .title: returnToTitle(world)
+        }
     }
 
     private func updateProgress() {
@@ -267,6 +306,11 @@ enum Stage { case title, exploring, paused, theater, complete }
         replay.poll(stage: stage, film: film)
         #endif
         controls.poll()
+        if let menu {
+            if case .gamepad = controls.walkControl {
+                if padFocus == nil { padFocus = menu.primary }
+            } else if padFocus != nil { padFocus = nil }
+        }
         #if os(macOS)
         if focused != controls.devices.focused { focused = controls.devices.focused }
         #endif
@@ -293,7 +337,19 @@ enum Stage { case title, exploring, paused, theater, complete }
             case .theater:
                 if stage == .theater { closeTheater(world, resumeHere: false) }
                 else { openTheater(world) }
-            case .confirm: confirm(world)
+            case .navigate(let step):
+                padFocus = menu?.select(padFocus, step: step)
+            case .confirm:
+                if case .gamepad = controls.walkControl, let menu {
+                    let choice = menu.select(padFocus)
+                    padFocus = choice
+                    choose(choice, in: world, fromPad: true)
+                } else if case .gamepad = controls.walkControl, stage == .exploring && watching {
+                    controls.releaseAll()
+                    watching = false
+                } else {
+                    confirm(world)
+                }
             case .playPause: film.toggle(world)
             case .lastJump:
                 sound.stop()

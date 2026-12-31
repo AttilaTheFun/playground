@@ -108,7 +108,9 @@ struct BrowserFlight {
             try wait("Six voices brought the sun back.")
             print("Orbit's guided flight completed in landscape.")
             try checkFrameAndSound()
-            try tap("Title screen")
+            let atDawn = try savedFlight()
+            try padMenus()
+            guard try savedFlight() == atDawn else { throw Failure("A menu press replaced Continue") }
             try tap("Flights")
             try tap("Watch flight")
             try wait("IN FLIGHT")
@@ -125,6 +127,52 @@ struct BrowserFlight {
         try remix()
         try shareReplay(keeping: profile)
         try shareAnalogFlight(keeping: profile)
+    }
+
+    /// Start at Dawn. Keep Right down across Watch and Take over, and
+    /// check that neither Repel nor a jump slipped into the first live ticks.
+    private func padMenus() throws {
+        _ = try page.evaluate("""
+            (() => {
+                let mask = 0, polls = 0;
+                Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() => {
+                    polls++;
+                    return [{mapping:"standard", axes:[0,0,0,0],
+                             buttons:Array.from({length:17}, (_,i) => ({pressed:!!(mask & (1<<i))}))}];
+                }});
+                window.padSteps = async states => {
+                    for (const buttons of states) {
+                        mask = buttons;
+                        const target = polls + 2;
+                        for (let i=0; polls<target && i<100; i++) await new Promise(requestAnimationFrame);
+                        if (polls < target) return false;
+                    }
+                    return true;
+                };
+            })(); true
+            """)
+        defer { _ = try? page.evaluate("delete navigator.getGamepads; delete window.padSteps") }
+        func send(_ buttons: Int...) throws {
+            guard try page.evaluate("padSteps(\(buttons))") as? Bool == true else { throw Failure("Missing gamepad poll") }
+        }
+        let accept = 1, left = 1 << 14, right = 1 << 15, pause = 1 << 9
+        try send(left, 0, accept, 0)
+        try wait("Continue")
+        try send(right, 0, accept, 0)
+        try wait("Watch flight")
+        try send(right, 0, right, right | accept)
+        try wait("Take over")
+        try send(right, right | accept, 0)
+        try wait("Move")
+        let hud = try text()
+        guard hud.contains("Attract"), hud.contains("Jump to Frost · bottom button") else {
+            throw Failure("Controller menu input reached live flight: \(hud.prefix(12))")
+        }
+        try send(pause, 0)
+        try wait("Flight paused")
+        try send(left, 0, accept, 0)
+        try wait("Continue")
+        print("Orbit gamepad opened Flights, watched, took over and returned to title.")
     }
 
     private func interruptGuide() throws {

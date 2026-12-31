@@ -9,6 +9,17 @@ enum Paint {
     static let sea = Color(red: 0.433, green: 0.977, blue: 0.886)
 }
 
+private extension View {
+    func padItem(_ item: FlightMenu.Item, _ lens: OrbitLens) -> some View {
+        overlay {
+            if lens.padFocus == item {
+                RoundedRectangle(cornerRadius: 25).stroke(Paint.sea, lineWidth: 3)
+                    .padding(-2).allowsHitTesting(false)
+            }
+        }.id(item.rawValue)
+    }
+}
+
 struct FlightDeck: View {
     let world: Expedition
     let lens: OrbitLens
@@ -26,13 +37,37 @@ struct FlightDeck: View {
     private var narrow: Bool { w < 320 }
     private var saveIssue: FlightLog.SaveIssue? { lens.replay.visiting ? nil : lens.saveIssue }
 
+    private var menu: FlightMenu? {
+        switch lens.stage {
+        case .title:
+            guard !lens.replay.presenting else { return nil }
+            return .title(saved: !lens.resumeName.isEmpty, unlocked: lens.unlocked,
+                          compact: w <= 348, list: lens.showingFlights)
+        case .paused, .complete:
+            return .pause(complete: lens.stage == .complete, listen: !lens.watching && world.state.canListen,
+                          retrySave: saveIssue == .storage, theater: world.recording.duration > 0)
+        default: return nil
+        }
+    }
+
+    private func small(_ item: FlightMenu.Item, _ label: String, highlight: Bool = false,
+                       inset: CGFloat = 12) -> some View {
+        SmallButton(label, highlight: highlight, inset: inset) { lens.choose(item, in: world) }
+            .padItem(item, lens)
+    }
+
     // Alongside the editor a phone can leave less than one card of height.
     @ViewBuilder private func card<Content: View>(_ content: Content) -> some View {
         if narrow || h < 340 || (saveIssue != nil && lens.stage != .title && h < 520) {
-            ScrollView {
-                content.multilineTextAlignment(.center)
-                    .frame(width: w).fixedSize(horizontal: false, vertical: true).frame(minHeight: h)
-            }.frame(width: w, height: h)
+            ScrollViewReader { reader in
+                ScrollView {
+                    content.multilineTextAlignment(.center)
+                        .frame(width: w).fixedSize(horizontal: false, vertical: true).frame(minHeight: h)
+                }.frame(width: w, height: h)
+                    .onChange(of: lens.padFocus, initial: true) { _, item in
+                        if let item { reader.scrollTo(item.rawValue) }
+                    }
+            }
         } else { content }
     }
 
@@ -76,6 +111,7 @@ struct FlightDeck: View {
             }
             #endif
         }.frame(width: w, height: h)
+            .onChange(of: menu, initial: true) { _, value in lens.showMenu(value) }
     }
 
     private var front: some View {
@@ -90,19 +126,21 @@ struct FlightDeck: View {
             FlightTitle(size: font).offset(x: x, y: titleY - h / 2)
             HStack(spacing: narrow ? 6 : 10) {
                 let name = lens.resumeName.isEmpty ? "Begin flight" : "Continue"
+                let primary: FlightMenu.Item = lens.resumeName.isEmpty ? .begin : .resumeSave
                 if narrow {
-                    SmallButton(name, highlight: true, inset: 9) { lens.confirm(world) }
+                    small(primary, name, highlight: true, inset: 9)
                 } else {
                     FlightButton(name, main: true, compact: w < 370) { lens.confirm(world) }
+                        .padItem(primary, lens)
                 }
-                if lens.unlocked || !lens.resumeName.isEmpty || w <= 348 {
-                    SmallButton("Flights") { lens.showFlights(true) }
+                if menu?.items.contains(.flights) == true {
+                    small(.flights, "Flights")
                 } else {
-                    Button(action: { lens.start(world, guided: true) }) {
+                    Button(action: { lens.choose(.watch, in: world) }) {
                         Text("Watch flight").font(.system(size: 14, weight: .bold)).foregroundColor(Paint.cream)
                             .padding(.horizontal, 16).frame(height: 50)
                             .background(Paint.night.opacity(0.86)).cornerRadius(25)
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).padItem(.watch, lens)
                 }
             }.frame(width: max(1, w - 32), alignment: leading ? .leading : .center)
                 .offset(x: leading ? 0 : x, y: h / 2 - bottom - 20)
@@ -153,31 +191,21 @@ struct FlightDeck: View {
         VStack(spacing: compact ? 11 : 16) {
             Text("Flights").font(.system(size: 28, weight: .heavy)).foregroundColor(Paint.cream)
             if !lens.resumeName.isEmpty {
-                SmallButton("Continue at " + lens.resumeName, highlight: true) {
-                    lens.resume(world)
-                }
+                small(.resumeSave, "Continue at " + lens.resumeName, highlight: true)
             }
             Text("The Lost Chord").font(.system(size: 16, weight: .bold)).foregroundColor(Paint.sea)
             actions(spacing: 9) {
-                SmallButton("Begin flight", highlight: true) {
-                    lens.start(world, guided: false)
-                }
-                SmallButton("Watch flight") {
-                    lens.start(world, guided: true)
-                }
+                small(.begin, "Begin flight", highlight: true)
+                small(.watch, "Watch flight")
             }
             if lens.unlocked {
                 Text("Countermelody").font(.system(size: 16, weight: .bold)).foregroundColor(Paint.sea)
                 actions(spacing: 9) {
-                    SmallButton("Start trials", highlight: true) {
-                        lens.start(world, guided: false, trials: true)
-                    }
-                    SmallButton("Watch trials") {
-                        lens.start(world, guided: true, trials: true)
-                    }
+                    small(.trials, "Start trials", highlight: true)
+                    small(.watchTrials, "Watch trials")
                 }
             }
-            SmallButton("Back") { lens.showFlights(false) }
+            small(.back, "Back")
         }.padding(compact ? 14 : 24).background(Paint.night.opacity(0.96)).cornerRadius(26)
     }
 
@@ -186,12 +214,8 @@ struct FlightDeck: View {
             Text(lens.stage == .complete ? (lens.expert ? "A second dawn" : "Dawn returns") :
                     (lens.replay.visiting ? "Replay paused" : "Flight paused"))
                 .font(.system(size: narrow ? 21 : compact ? 26 : 38, weight: .black)).foregroundColor(Paint.cream)
-            if lens.stage == .paused && !lens.watching && world.state.canListen {
-                SmallButton(world.state.trail == nil ? "Listen for an overtone" : "Stop the hint", highlight: true) {
-                    let listen = world.state.trail == nil
-                    world.advance(FlightInput(listen: listen))
-                    lens.transition(.exploring)
-                }
+            if menu?.items.contains(.listen) == true {
+                small(.listen, world.state.trail == nil ? "Listen for an overtone" : "Stop the hint", highlight: true)
             } else if saveIssue == nil {
                 Text(lens.stage == .complete ? "Six voices brought the sun back." : "Wake the bells. Bring their chord home.")
                     .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
@@ -203,7 +227,7 @@ struct FlightDeck: View {
                     Text(lens.resumeName.isEmpty ? "No checkpoint saved." : "Continue still starts at \(lens.resumeName).")
                         .font(.system(size: 14)).foregroundColor(Paint.cream)
                     if saveIssue == .storage {
-                        SmallButton("Retry save", highlight: true) { lens.retrySave() }
+                        small(.retrySave, "Retry save", highlight: true)
                     }
                 }.multilineTextAlignment(.center).frame(maxWidth: min(300, w - 32))
             }
@@ -224,7 +248,11 @@ struct FlightDeck: View {
                 }
             } else if h > 440 {
                 VStack(spacing: 7) {
-                    if lens.keyboardControls {
+                    if lens.padFocus != nil {
+                        Text("D-pad to choose · Bottom to select")
+                        Text("Left stick to run · Right stick to look")
+                        Text("Bottom to jump · Right trigger for gravity")
+                    } else if lens.keyboardControls {
                         Text("Click the game  ·  WASD to move")
                         Text("Space to jump  ·  Drag to look")
                         Text("F or right click for gravity  ·  1–4 for tools")
@@ -242,24 +270,22 @@ struct FlightDeck: View {
             actions(spacing: w < 360 ? 4 : 10) {
                 if lens.stage == .complete {
                     let inset: CGFloat = w < 360 ? 7 : 12
-                    SmallButton("Countermelody", highlight: true, inset: inset) { lens.confirm(world) }
-                    SmallButton("Encore", inset: inset) { lens.encore(world) }
-                    SmallButton("Explore", inset: inset) { lens.transition(.exploring) }
+                    small(.countermelody, "Countermelody", highlight: true, inset: inset)
+                    small(.encore, "Encore", inset: inset)
+                    small(.explore, "Explore", inset: inset)
                 } else {
                     FlightButton("Resume", main: true) { lens.transition(.exploring) }
-                    FlightButton("Checkpoint") {
-                        lens.watching = false
-                        lens.transition(.exploring)
-                        lens.controls.reset()
-                    }
+                        .padItem(.resume, lens)
+                    FlightButton("Checkpoint") { lens.choose(.checkpoint, in: world) }
+                        .padItem(.checkpoint, lens)
                 }
             }
             actions(spacing: 6) {
                 if world.recording.duration > 0 {
-                    SmallButton("Theater", highlight: true) { lens.openTheater(world) }
+                    small(.theater, "Theater", highlight: true)
                 }
-                SmallButton(lens.muted ? "Sound on" : "Mute") { lens.muted.toggle() }
-                SmallButton("Title screen") { lens.returnToTitle(world) }
+                small(.mute, lens.muted ? "Sound on" : "Mute")
+                small(.title, "Title screen")
             }
         }.padding(narrow ? 10 : compact ? 15 : 28).background(Paint.night.opacity(0.95)).cornerRadius(28)
     }
