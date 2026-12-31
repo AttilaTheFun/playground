@@ -5,17 +5,19 @@ import Foundation
 @MainActor final class AudioOutput {
     private var score = OrbitScore()
     private var pcm = [Int16]()
-    private var live = false
+    private var startup = AudioStartup()
     #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
     private let player = OrbitPlayer()
     #endif
 
     func step(_ flight: Flight) {
-        if !live {
-            #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
-            try? player.start()
-            #endif
-            live = true
+        if !startup.live {
+            guard startup.begin(at: ProcessInfo.processInfo.systemUptime, start: {
+                #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
+                try player.start()
+                #endif
+            }) else { return }
+            // Resume at the current frame without replaying any missed PCM.
             if flight.tick <= 1 { score = OrbitScore() } else { score.reset(to: flight) }
         }
         score.follow(flight)
@@ -24,8 +26,7 @@ import Foundation
     }
 
     func stop() {
-        guard live else { return }
-        live = false
+        guard startup.stop() else { return }
         #if os(WASI)
         score.fadeOut()
         score.render(frames: OrbitScore.framesPerTick * 4, into: &pcm)
