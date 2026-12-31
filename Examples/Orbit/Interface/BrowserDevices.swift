@@ -20,6 +20,8 @@ public protocol ViewportService {
     func saveVideo(name: String) -> Bool
     func submit(samples: String, rate: Double, lead: Double, limit: Double) -> Bool
     func previewEvent() -> String
+    func isEditorPreview() -> Bool
+    func reportEditor(token: String, text: String) -> Bool
     func traceEdits() -> Bool
     func markEdit(stage: String, detail: String) -> Bool
     func sourceCatalog() -> String

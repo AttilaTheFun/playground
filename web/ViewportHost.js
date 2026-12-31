@@ -9,6 +9,18 @@ export function viewportHost() {
     // either checkpoint or the one from playing the public link.
     const folder = window.parent !== window && /^shaker-folder-[a-f0-9-]{36}$/i.test(window.name)
         ? window.name : "";
+    // Only the matching sibling editor can attach its live preview. A
+    // regular Run uses its own persistent checkpoint, a preview is scratch.
+    const preview = (() => {
+        const frame = folder && window.frameElement;
+        const editor = document.head.querySelector('meta[name="shaker-editor"][content="../app/"]');
+        if (!frame?.shakerOrbit || !editor) return null;
+        const app = new URL(editor.content, location.href);
+        const owner = new URL(frame.ownerDocument.URL);
+        if (owner.origin !== app.origin ||
+            (owner.pathname !== app.pathname && owner.pathname !== app.pathname + "index.html")) return null;
+        return frame.shakerOrbit;
+    })();
     const gamePath = new URL(".", import.meta.url).pathname + folder;
     const typing = e => e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.nodeName);
     const events = [];
@@ -54,7 +66,24 @@ export function viewportHost() {
         end = 0;
         if (context) context.suspend().catch(() => {});
     }
-    window.addEventListener("blur", suspend);
+    if (preview) {
+        // Typing beside the flight releases steering. Only leaving the
+        // editor itself pauses the simulation and its audio clock.
+        const leaveEditor = () => {
+            if (!window.parent.document.hasFocus()) suspend();
+        };
+        window.addEventListener("blur", () => {
+            events.length = 0;
+            write("cancel");
+            active = false;
+            lastPad = "";
+            leaveEditor();
+        });
+        window.parent.addEventListener("blur", leaveEditor);
+        window.addEventListener("pagehide", () => window.parent.removeEventListener("blur", leaveEditor));
+    } else {
+        window.addEventListener("blur", suspend);
+    }
     window.addEventListener("focus", () => { active = true; });
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) suspend();
@@ -86,14 +115,14 @@ export function viewportHost() {
     }, true);
     window.addEventListener("keyup", e => write("-" + e.code), true);
     return {
-        ...swiftPreview(download),
+        ...swiftPreview(download, preview),
         ...replayIO(),
         readLocal(key) {
-            if (!key.startsWith("orbit-lost-chord-")) return "";
+            if (preview || !key.startsWith("orbit-lost-chord-")) return "";
             try { return localStorage.getItem(key + "@" + gamePath) || ""; } catch { return ""; }
         },
         writeLocal(key, text) {
-            if (!key.startsWith("orbit-lost-chord-") || text.length > 1000000) return false;
+            if (preview || !key.startsWith("orbit-lost-chord-") || text.length > 1000000) return false;
             try { localStorage.setItem(key + "@" + gamePath, text); return true; } catch { return false; }
         },
         events() {

@@ -142,6 +142,8 @@ struct SwiftPanel: View {
                     .font(.system(size: 12)).foregroundColor(Paint.cream)
             } else {
                 switch session.link {
+                case .editor:
+                    Text("Read only · Edit in Shaker").font(.system(size: 13)).foregroundColor(Paint.sea)
                 case .armed:
                     SmallButton("Choose file", highlight: true) { session.pick() }
                     SmallButton("Cancel") { session.disconnect() }

@@ -92,6 +92,7 @@ import Testing
     #expect(try page.evaluate("globalThis.flightDocument === \(player.document)") as? Bool == true)
     try editor.click(#"[aria-label="Stop"]"#)
     try editor.wait("!\(frame) && \(code)?.value.includes('gravityV1')", for: "Stop returning to Gravity.swift")
+    try editor.checkLiveOrbit(player: player, code: code, source: swift)
 
     // Editing any other file must yield a diagnostic, never a stock launch.
     try editor.click(#"[data-testid="swift-file-Orbit/SolarSystem.swift"]"#)
@@ -108,4 +109,66 @@ import Testing
                     for: "unsupported source diagnostic")
     #expect(try page.evaluate("!\(frame)") as? Bool == true)
     #expect(!page.loaded.contains { $0.hasPrefix("app/toolchain/") })
+}
+
+private extension Editor {
+    func checkLiveOrbit(player: Editor, code: String, source: String) throws {
+        let hud = "\(player.document)?.body?.innerText"
+        func approve() throws {
+            try click(#"[aria-label="Preview Gravity.swift"]"#)
+            try wait("document.body.innerText.includes('Preview Gravity.swift live?')", for: "live preview consent")
+            #expect(try page.evaluate("!\(player.document)") as? Bool == true)
+            try click(#"[role="alertdialog"] :is(button, [role="button"], span)"#, text: "Start Live Preview")
+        }
+        try approve()
+        try wait("document.body.innerText.includes('Live · Air 4.0')", for: "saved boost in preview", timeout: 45)
+        try player.click("span", text: "Begin flight")
+        try player.click("span", text: "Jump")
+        try player.wait("\(hud)?.includes('FROST')", for: "landing in the inline flight")
+        _ = try page.evaluate("globalThis.previewDocument = \(player.document); true")
+
+        // Editing the source leaves the inline flight running.
+        func replaceSource(_ text: String) throws {
+            _ = try page.evaluate("\(code).focus(); \(code).select(); true")
+            try page.send("Input.insertText", ["text": text])
+        }
+        let boosted = source.replacingOccurrences(of: "return 4.0", with: "return 6.0")
+        let live = "document.body.innerText.includes('Live · Air 6.0')"
+        try replaceSource(boosted)
+        try wait(live, for: "updated boost")
+        try replaceSource(boosted.replacingOccurrences(of: "return 6.0", with: "return ("))
+        try wait("document.body.innerText.includes('Previous version')", for: "rejected Gravity.swift edit")
+        #expect(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
+
+        // Native Undo must deliver the working revision to Swift again.
+        try page.send("Input.dispatchKeyEvent", ["type": "rawKeyDown", "key": "z", "code": "KeyZ",
+                                                 "modifiers": 2, "commands": ["undo"]])
+        try page.send("Input.dispatchKeyEvent", ["type": "keyUp", "key": "z", "code": "KeyZ"])
+        try wait(live, for: "recovered boost")
+        #expect(try page.evaluate("\(code).value") as? String == boosted)
+
+        // Wait for the editor's actual size class, not just the viewport resize.
+        for (width, height, action) in [(390, 844, "Show Project Files"), (1280, 800, "Reveal in Sidebar")] {
+            try page.send("Emulation.setDeviceMetricsOverride", [
+                "width": width, "height": height, "deviceScaleFactor": 1, "mobile": false,
+            ])
+            try wait("document.querySelector('[aria-label=\"\(action)\"]')?.getClientRects().length", for: action)
+            try #require(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
+            try wait("\(live) && \(hud)?.includes('FROST')", for: "Frost preview at width \(width)")
+        }
+        #expect(try page.evaluate("!\(hud).includes('Flight paused')") as? Bool == true)
+        try click(#"[aria-label="Stop Preview"]"#)
+        try wait("!\(player.document) && \(code)?.value.includes('gravityV1')", for: "Stop Preview")
+        #expect(try page.evaluate("\(code).value") as? String == boosted)
+
+        // Reopening even the same file reads a new revision from storage.
+        // Another tab may own that revision. Only typing in this editor
+        // can keep an existing preview alive.
+        try approve()
+        try wait(live, for: "saved boost after reopening preview", timeout: 45)
+        try click(#"[data-testid="swift-file-Orbit/Abilities/Gravity.swift"]"#)
+        try wait("!\(player.document) && !\(live)", for: "reload ending live preview")
+        #expect(try page.evaluate("\(code).value") as? String == boosted)
+        #expect(try page.evaluate(#"!!document.querySelector('[aria-label="Preview Gravity.swift"]')"#) as? Bool == true)
+    }
 }

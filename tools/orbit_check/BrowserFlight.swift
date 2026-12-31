@@ -1,7 +1,7 @@
 import Foundation
 
-/// Browser observations only. All movement, taps, branch decisions and
-/// time travel go through the real touch controls, never a game hook.
+/// Drive the browser's touch, keyboard and gamepad inputs. Read back the
+/// visible controls and timeline without consulting game state.
 struct BrowserFlight {
     let page: Chrome
     let downloads: URL
@@ -477,6 +477,46 @@ struct BrowserFlight {
         try touch("touchEnd")
     }
 
+    private func theaterControls(at launch: [Double]) throws {
+        // The clock displays tenths. Compare a one-second seek against
+        // the frame selected by tapping Last jump, including the duration.
+        let nextSecond = (launch[0] * 10).rounded() + 10
+        try key("l", "KeyL", 76)
+        _ = try timeline { ($0[0] * 10).rounded() == nextSecond && $0[1] == launch[1] }
+        try key("j", "KeyJ", 74)
+        _ = try timeline { $0 == launch }
+
+        // Hold the bottom button across polls. There should be one Play
+        // edge, and Space should pause the same take partway through.
+        do {
+            _ = try page.evaluate("""
+                Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() => [
+                    {mapping:"standard", axes:[0,0,0,0], buttons:[{pressed:true}]}
+                ]}); true
+                """)
+            defer { _ = try? page.evaluate("delete navigator.getGamepads") }
+            try wait("Pause")
+            _ = try timeline { $0[0] > launch[0] }
+            try key(" ", "Space", 32)
+            try wait("Play")
+        }
+        let paused = try timeline()
+        guard launch[0] < paused[0], paused[0] < paused[1], paused[1] == launch[1] else {
+            throw Failure("Expected controller playback and Space to pause inside the original take, saw \(paused)")
+        }
+
+        try tap("Export")
+        try wait("Replay file")
+        try key("l", "KeyL", 76)
+        try key("f", "KeyF", 70)
+        try key("Escape", "Escape", 27)
+        try wait("Last jump")
+        guard try timeline() == paused else { throw Failure("Theater shortcuts changed the take during export") }
+        try key("r", "KeyR", 82)
+        _ = try timeline { $0 == launch }
+        print("Orbit Theater checked J/L, gamepad Play, Space, Escape from Export and R to rewind.")
+    }
+
     private func branch() throws {
         try pause()
         try tap("Theater")
@@ -485,6 +525,7 @@ struct BrowserFlight {
         guard end[0] == end[1], end[0] > 0 else { throw Failure("Theater did not open at the live frame") }
         try tap("Last jump")
         let launch = try timeline { $0[0] < end[0] }
+        try theaterControls(at: launch)
         try tap("Play")
         try wait("Pause")
         _ = try timeline { $0[0] >= launch[0] + 0.4 }

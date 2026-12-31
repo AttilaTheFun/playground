@@ -13,7 +13,10 @@ public protocol BrowserProjectService {
     func hasOrbit() -> Bool
     func takeOrbitLink() -> String
     func orbitSources() async throws -> String
-    func runOrbit(folder: String, fragment: String) -> Bool
+    func runOrbit(folder: String, fragment: String, session: String) -> Bool
+    func reviseOrbit(session: String, revision: String, source: String) -> Bool
+    func orbitStatus(session: String) async throws -> String
+    func stopOrbit(session: String) -> Bool
     func listing() async throws -> String
     func read(index: Int32) async throws -> String
     func releaseSelection()

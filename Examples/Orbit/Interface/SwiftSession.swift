@@ -45,7 +45,7 @@ import ShakerScene
 
     private struct Notice: Decodable { let event: String, token: String, value: String }
     private enum Edit { case apply, undo, redo }
-    enum Link { case disconnected, armed, reviewing, watching }
+    enum Link { case disconnected, armed, reviewing, watching, editor }
 
     var visible = false
     var browsing = false
@@ -71,23 +71,29 @@ import ShakerScene
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var requesting = false
     @ObservationIgnored private var didCheck = false
+    @ObservationIgnored private var editorRevision = ""
+    @ObservationIgnored private var firstEditorSource = true
 
     var busy: Bool { !compiling.isEmpty }
     var editable: Bool { selected == FlightRemix.path && link == .disconnected && !browsing }
     var dirty: Bool { draft != active.text }
     var canUndo: Bool { dirty || !undo.isEmpty }
     var canRedo: Bool { !redo.isEmpty && !dirty }
-    var canShare: Bool { !dirty && !busy && !files.isEmpty && pendingLink == nil }
+    var canShare: Bool { loaded && (link == .editor || (!dirty && !busy && pendingLink == nil)) }
     var loaded: Bool { !files.isEmpty }
     var live: Bool { !active.token.isEmpty }
     var fileName: String { selected.split(separator: "/").last.map(String.init) ?? "" }
-    var text: String { selected == FlightRemix.path ? draft : catalog[selected] ?? "" }
+    var text: String {
+        guard selected == FlightRemix.path else { return catalog[selected] ?? "" }
+        return link == .editor ? active.text : draft
+    }
     var filtered: [String] {
         search.isEmpty ? files : files.filter { $0.lowercased().contains(search.lowercased()) }
     }
 
     func open() {
         visible = true
+        guard link != .editor else { return }
         canLink = platformView?.canLinkFile() == true
         canOpenShaker = platformView?.canOpenShaker() == true
         if catalog.isEmpty && !requesting {
@@ -140,7 +146,10 @@ import ShakerScene
         problem = error
     }
 
-    func apply() { build(.apply) }
+    func apply() {
+        guard link != .editor else { return }
+        build(.apply)
+    }
     func step(back: Bool) {
         guard link == .disconnected, pendingLink == nil else { return }
         selectAbility()
@@ -155,17 +164,42 @@ import ShakerScene
 
     private func next() -> String { serial += 1; return String(serial) }
 
-    private func build(_ edit: Edit) {
-        guard loaded, !draft.isEmpty, draft.utf8.count <= FlightRemix.maxSize, !draft.utf8.contains(0) else {
-            message("Use a Swift function up to 8 KB.", error: true)
+    private func buildStatus(_ text: String, error: Bool = false) {
+        guard link == .editor else { message(text, error: error); return }
+        message(error ? "Previous version · " + text : text, error: error)
+        if !editorRevision.isEmpty { _ = platformView?.reportEditor(token: editorRevision, text: status) }
+    }
+
+    private func syncEditor() {
+        guard !editorRevision.isEmpty else { return }
+        // An empty editor message just invalidates a pending build. The
+        // editor owns draft errors, including an actually empty file.
+        guard !draft.isEmpty else { return }
+        guard loaded else {
+            buildStatus(requesting ? "Opening the Swift package…" : "Couldn’t load the sources. Reopen the preview.",
+                        error: !requesting)
             return
         }
-        let token = next()
+        let initial = firstEditorSource
+        firstEditorSource = false
+        if initial && active.text.utf8.elementsEqual(draft.utf8) {
+            buildStatus("Live · Air 0.0 m/s")
+            return
+        }
+        build(.apply)
+    }
+
+    private func build(_ edit: Edit, retrying: Bool = false) {
+        guard loaded, !draft.isEmpty, draft.utf8.count <= FlightRemix.maxSize, !draft.utf8.contains(0) else {
+            buildStatus("Use a Swift function up to 8 KB.", error: true)
+            return
+        }
+        let token = (link == .editor ? "ftls-" : "") + next()
         if platformView?.buildFunction(source: draft, name: FlightRemix.symbol, token: token) == true {
             operation = edit
             compiling = token
-            message("Compiling Swift…")
-        } else { message("Compiler unavailable", error: true) }
+            if !retrying { buildStatus("Compiling Swift…") }
+        } else { buildStatus("Compiler unavailable", error: true) }
     }
 
     private func sample(_ token: String, _ speed: Float, _ gravity: Float,
@@ -177,15 +211,19 @@ import ShakerScene
     }
 
     func impulse(_ speed: Float, _ gravity: Float, _ energy: Float, _ airborne: Float) -> Float {
+        // Installing a fallback also cancels a newer candidate in the host.
+        var retry = false
+        defer { if retry { build(.apply, retrying: true) } }
         while !active.token.isEmpty {
             if let value = sample(active.token, speed, gravity, energy, airborne) { return value }
+            if link == .editor && busy { retry = true }
             active = previous ?? Version(text: catalog[FlightRemix.path] ?? "")
             previous = nil
             _ = platformView?.useFunction(token: active.token)
             compiling = ""
             undo.removeAll()
             redo.removeAll()
-            message("The live function failed on this jump. Reverted to the last safe version.", error: true)
+            buildStatus("The live function failed on this jump. Reverted to the last safe version.", error: true)
         }
         return gravityV1(speed, gravity, energy, airborne)
     }
@@ -196,10 +234,10 @@ import ShakerScene
         if tracing { trace("before", notice.token, lens: lens, world: world) }
         guard let ground = sample(notice.token, 5, 9, 1, 0), let air = sample(notice.token, 8, 4, 1, 1),
               platformView?.useFunction(token: notice.token) == true else {
-            message("A test jump failed. Return a number from −12 to 12.", error: true)
+            buildStatus("A test jump failed. Return a number from −12 to 12.", error: true)
             return
         }
-        if draft != active.text {
+        if link != .editor && draft != active.text {
             switch operation {
             case .apply: redo.removeAll(); undo.append(active.text)
             case .undo: _ = undo.popLast(); redo.append(active.text)
@@ -213,7 +251,8 @@ import ShakerScene
             trace("installed", notice.token, lens: lens, world: world)
             installed = true
         }
-        message("Live · " + notice.value + " ms")
+        let label = link == .editor ? "Live · Air \(air) m/s · " : "Live · "
+        buildStatus(label + notice.value + " ms")
         if let remix = pendingLink {
             pendingLink = nil
             close()
@@ -223,7 +262,7 @@ import ShakerScene
     }
 
     func arm() {
-        guard !dirty, !busy, pendingLink == nil else { return }
+        guard link == .disconnected, !dirty, !busy, pendingLink == nil else { return }
         selectAbility()
         fromFile = next()
         if fileAction("arm") {
@@ -240,6 +279,7 @@ import ShakerScene
         apply()
     }
     func disconnect() {
+        guard link != .editor else { return }
         _ = fileAction("stop")
         if link == .reviewing { draft = active.text }
         fromFile = ""
@@ -296,7 +336,15 @@ import ShakerScene
             didCheck = true
             tracing = host.traceEdits()
             let fragment = host.linkFragment()
-            if fragment.hasPrefix("#take") {
+            if host.isEditorPreview() {
+                // The fragment only supplies opening settings. The editor
+                // sends saved Swift separately after the user's opt-in.
+                link = .editor
+                if let shared = FlightRemix.read(fragment) {
+                    lens.opening = OrbitOpeningSettings(changes: shared.tuning)
+                }
+                requesting = host.requestSources()
+            } else if fragment.hasPrefix("#take") {
                 if lens.stage == .title { lens.replay.receive(fragment) }
             } else if let shared = FlightRemix.read(fragment) {
                 pendingLink = shared
@@ -307,12 +355,22 @@ import ShakerScene
             }
         }
         guard visible || requesting || busy || link != .disconnected else { return }
+        var editorChanged = false
         for _ in 0..<12 {
             let raw = host.previewEvent()
             guard !raw.isEmpty, let event = try? JSONDecoder().decode(Notice.self, from: Data(raw.utf8)) else { break }
             switch event.event {
-            case "sources":
+            case "editor" where link == .editor:
+                // Cancel publication even if this is an empty invalidation
+                // or a save with the same bytes as a previous revision.
+                compiling = ""
+                editorRevision = event.token
+                draft = event.value
+                share = ""
+                editorChanged = true
+            case "sources" where requesting:
                 requesting = false
+                if link == .editor { editorChanged = true }
                 guard let values = try? JSONDecoder().decode([String: String].self, from: Data(host.sourceCatalog().utf8)),
                       let original = values[FlightRemix.path] else {
                     message("Couldn't read the source files.", error: true)
@@ -321,15 +379,17 @@ import ShakerScene
                 catalog = values
                 files = values.keys.filter { $0.hasSuffix(".swift") }.sorted()
                 active = Version(text: original)
+                if link == .editor { continue }
                 draft = pendingLink?.source ?? original
                 if !problem { message(pendingLink == nil ? "Return a boost in m/s, from −12 to 12." : "Review this remix before running its Swift.") }
-            case "unavailable":
+            case "unavailable" where requesting:
                 requesting = false
+                if link == .editor { editorChanged = true; continue }
                 message("No connection. Reopen Swift to try again.", error: true)
             case "built": publish(event, lens: lens, world: world)
-            case "error" where event.token == compiling:
+            case "error" where !compiling.isEmpty && event.token == compiling:
                 compiling = ""
-                message(event.value.replacingOccurrences(of: "Input.swift:", with: "Gravity.swift:"), error: true)
+                buildStatus(event.value.replacingOccurrences(of: "Input.swift:", with: "Gravity.swift:"), error: true)
                 if tracing { trace("rejected", event.token, lens: lens, world: world) }
             case "copied": message("Link copied · Includes Gravity.swift and settings")
             case "manual": share = event.value; message("Select and copy this link.")
@@ -340,12 +400,13 @@ import ShakerScene
             case "change" where event.token == fromFile && link == .watching:
                 replace(event.value)
                 apply()
-            case "fileError" where event.token == fromFile:
+            case "fileError" where link != .editor && event.token == fromFile:
                 disconnect()
                 message(event.value, error: true)
             default: break
             }
         }
+        if editorChanged { syncEditor() }
     }
 }
 #endif

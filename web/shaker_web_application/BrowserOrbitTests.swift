@@ -68,7 +68,7 @@ private let catalog = [
     }
 }
 
-@MainActor @Test func browserOrbitRunAcceptsTheExactNativeManifest() async throws {
+@MainActor @Test func browserOrbitRunAndLivePreviewAcceptTheExactNativeManifest() async throws {
     try await withFolder { root, storage in
         let native = orbitManifest.replacingOccurrences(of: #""Examples""#, with: #""Orbit""#)
         var files = catalog
@@ -89,6 +89,8 @@ private let catalog = [
         let edit = "func gravityV1() -> Float { 4 }\n"
         folder.edit(edit, slot: gravity)
         #expect(await folder.retry())
+        let live = try await stock.gravity(in: folder, revision: folder.revision)
+        #expect(live == edit)
         let run = try await BrowserOrbit(in: folder, catalog: catalog)
         #expect(FlightRemix.read(run.fragment)?.source == edit)
         #expect(folder.manifest == native)
@@ -158,23 +160,123 @@ private let catalog = [
         #expect(try await storage.replace(folder.id, world, original, changed))
         #expect(run.isCurrent(in: folder))
         await #expect(throws: BrowserProgram.Issue.self) { try await run.validate(in: folder) }
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
         #expect(try await storage.replace(folder.id, world, changed, original))
 
         let rootSlot = try #require(folder.paths.firstIndex(of: "Package.swift"))
         let manifest = orbitManifest + "\n// Other tab"
         #expect(try await storage.replace(folder.id, rootSlot, orbitManifest, manifest))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
         var updated = catalog
         updated["Package.swift"] = manifest
         await #expect(throws: BrowserProgram.Issue.self) { try await BrowserOrbit(in: folder, catalog: updated) }
+        // Restore the saved manifest while this tab still sees the peer's version.
+        #expect(await folder.select(folder.selected))
         #expect(try await storage.replace(folder.id, rootSlot, manifest, orbitManifest))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
+        #expect(await folder.select(folder.selected))
 
         let gravity = try #require(folder.text)
-        #expect(try await storage.replace(folder.id, folder.selected, gravity, "// Other edit"))
+        let peer = gravity.decomposedStringWithCanonicalMapping
+        #expect(gravity == peer && !gravity.utf8.elementsEqual(peer.utf8))
+        #expect(try await storage.replace(folder.id, folder.selected, gravity, peer))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
         await #expect(throws: BrowserProgram.Issue.self) { try await BrowserOrbit(in: folder, catalog: catalog) }
         folder.edit("// My draft", slot: folder.selected)
         #expect(await folder.retry() == false)
         await #expect(throws: BrowserProgram.Issue.self) { try await BrowserOrbit(in: folder, catalog: catalog) }
         #expect(folder.conflict && folder.text == "// My draft")
-        #expect(try await storage.read(folder.id, folder.selected) == "// Other edit")
+        #expect(try await storage.read(folder.id, folder.selected).utf8.elementsEqual(peer.utf8))
+        // Even matching bytes cannot authorize a draft with a failed save.
+        #expect(try await storage.replace(folder.id, folder.selected, peer, "// My draft"))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
+    }
+}
+
+@MainActor @Test func liveGravityAcceptsSuccessiveSavedEditsAndLeavesSyntaxToTheCompiler() async throws {
+    try await withFolder { root, storage in
+        let source = try #require(catalog[FlightRemix.path])
+        let remix = FlightRemix(source: source, tuning: [.init(property: .gravity, value: 4.25, planet: .frost)])
+        let files = try OrbitDocument.sources(catalog: catalog, remix: remix)
+        let folder = try await BrowserOrbit.copy(files, in: root, sources: storage)
+        #expect(await folder.select(folder.selected))
+        let run = try await BrowserOrbit(in: folder, catalog: catalog)
+        #expect(try await run.gravity(in: folder, revision: folder.revision) == source)
+        let limit = String(repeating: "é", count: 4096)
+        let escaped = "// " + String(repeating: "\\", count: 6300) + "\n" + source
+        for edit in [source.decomposedStringWithCanonicalMapping, "func gravityV1(", limit, escaped] {
+            let stale = folder.revision
+            folder.edit(edit, slot: folder.selected)
+            #expect(await folder.retry())
+            await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: stale) }
+            let accepted = try await run.gravity(in: folder, revision: folder.revision)
+            #expect(accepted.utf8.elementsEqual(edit.utf8))
+        }
+        let relaunched = try await BrowserOrbit(in: folder, catalog: catalog)
+        let restored = try #require(FlightRemix.read(relaunched.fragment))
+        #expect(relaunched.fragment.hasPrefix("#orbit2."))
+        #expect(restored.source.utf8.elementsEqual(escaped.utf8))
+        #expect(restored.tuning == remix.tuning)
+        // A valid opening file for a different run is still a companion edit.
+        let settings = try #require(folder.paths.firstIndex(of: OrbitOpeningSettings.path))
+        let original = try #require(catalog[OrbitOpeningSettings.path])
+        #expect(try await storage.replace(folder.id, settings, remix.setup, original))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
+        #expect(try await storage.replace(folder.id, settings, original, remix.setup))
+        for invalid in ["", limit + "a", "bad\0text"] {
+            folder.edit(invalid, slot: folder.selected)
+            #expect(await folder.retry())
+            await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
+        }
+    }
+}
+
+@MainActor @Test func liveGravityRequiresTheLaunchedCopySlotsAndSelection() async throws {
+    try await withFolder { root, storage in
+        let folder = try await BrowserOrbit.copy(catalog, in: root, sources: storage)
+        #expect(await folder.select(folder.selected))
+        let run = try await BrowserOrbit(in: folder, catalog: catalog)
+        let other = try await BrowserOrbit.copy(catalog, in: root, sources: storage)
+        #expect(await other.select(other.selected))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: other, revision: other.revision) }
+
+        // Keep the exact same storage and manifest but swap two path labels.
+        var paths = folder.paths
+        let world = try #require(paths.firstIndex(of: solar))
+        let app = try #require(paths.firstIndex(of: "Orbit/OrbitApp.swift"))
+        paths.swapAt(world, app)
+        try JSONEncoder().encode(paths).write(to: root.appendingPathComponent(folder.id + "/paths.json"))
+        let restored = try #require(BrowserFolder.restore(id: folder.id, in: root, sources: storage))
+        #expect(await restored.select(restored.selected))
+        #expect(restored.path == FlightRemix.path && BrowserOrbit.matches(.product("Orbit"), in: restored))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: restored, revision: restored.revision) }
+
+        #expect(await folder.select(world))
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: folder.revision) }
+    }
+}
+
+@MainActor @Test func liveGravityRechecksRevisionAfterReadingStorage() async throws {
+    @MainActor final class Reselect {
+        weak var folder: BrowserFolder?
+    }
+    try await withFolder { root, storage in
+        let pending = Reselect()
+        let observed = BrowserSources(
+            create: storage.create,
+            readMany: { id, slots in
+                let files = try await storage.readMany(id, slots)
+                // Change only the revision between reading and returning the bytes.
+                pending.folder?.chooseProduct("Orbit")
+                return files
+            },
+            replace: storage.replace, remove: storage.remove)
+        let folder = try await BrowserOrbit.copy(catalog, in: root, sources: observed)
+        #expect(await folder.select(folder.selected))
+        let run = try await BrowserOrbit(in: folder, catalog: catalog)
+        let requested = folder.revision
+        pending.folder = folder
+        await #expect(throws: BrowserProgram.Issue.self) { try await run.gravity(in: folder, revision: requested) }
+        #expect(folder.revision != requested && folder.saved)
     }
 }

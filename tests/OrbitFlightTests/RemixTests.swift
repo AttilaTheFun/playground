@@ -239,8 +239,7 @@ private let documentCatalog = [
         draft[OrbitOpeningSettings.path] = FlightRemix(source: "// test", tuning: tuning).setup
         #expect(throws: (any Error).self) { try OrbitDocument.remix(catalog: documentCatalog, sources: draft) }
     }
-    // Escaping can exceed the link limit even within the source byte limit.
-    for source in ["", "\u{0}", String(repeating: "é", count: 4097), String(repeating: "\\", count: 8192)] {
+    for source in ["", "\u{0}", String(repeating: "é", count: 4097), String(repeating: "\\", count: 8193)] {
         draft = stock
         draft[FlightRemix.path] = source
         #expect(throws: (any Error).self) { try OrbitDocument.remix(catalog: documentCatalog, sources: draft) }
@@ -251,5 +250,72 @@ private let documentCatalog = [
         var incomplete = documentCatalog
         incomplete.removeValue(forKey: key)
         #expect(throws: (any Error).self) { try OrbitDocument.sources(catalog: incomplete, remix: nil) }
+    }
+}
+
+@Test func remixKeepsTheLastFittingJSONLinkAndSwitchesOnTheNextByte() throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    var remix = FlightRemix(source: "", tuning: [])
+    let room = (16_384 - "#orbit1.".utf8.count) / 4 * 3 - (try encoder.encode(remix)).count
+    remix.source = String(repeating: "\\", count: room / 2) + String(repeating: "a", count: room % 2)
+    let full = try #require(remix.fragment())
+    let legacy = try encoder.encode(remix).base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+    #expect(full.utf8.count == 16_384)
+    #expect(full == "#orbit1." + legacy)
+    #expect(FlightRemix.read(full) == remix)
+    remix.source.append("a")
+    let compact = try #require(remix.fragment())
+    #expect(compact.hasPrefix("#orbit2."))
+    #expect(FlightRemix.read(compact) == remix)
+}
+
+@Test func fullSizeGravityAndEverySettingSurviveTheLinkAndSwiftZIP() throws {
+    let comment = "// Cafe\u{301} 🪐 "
+    let code = "\npublic func gravityV1(_ s: Float, _ g: Float, _ e: Float, _ a: Float) -> Float { return e * a }\n"
+    let source = comment + String(repeating: "\\", count: 8192 - comment.utf8.count - code.utf8.count) + code
+    let settings = FlightTuning.changes { key, planet in
+        if key == .orbitRadius && planet == .eclipse { return nil }
+        return key.range.upperBound.nextDown
+    }
+    let remix = FlightRemix(source: source, tuning: settings)
+    let link = try #require(remix.fragment())
+    #expect(link.hasPrefix("#orbit2.") && link.utf8.count <= 16_384)
+    #expect(!link.contains("+") && !link.contains("/"))
+    let restored = try #require(FlightRemix.read(link))
+    #expect(restored.source.utf8.elementsEqual(source.utf8))
+    #expect(restored.tuning == settings)
+    let files = try OrbitDocument.sources(catalog: documentCatalog, remix: restored)
+    let zip = try download(documentCatalog, remix: restored)
+    #expect(zip[FlightRemix.path] == Data(source.utf8))
+    #expect(zip[OrbitOpeningSettings.path] == Data(remix.setup.utf8))
+    #expect(try OrbitDocument.remix(catalog: documentCatalog, sources: files).fragment() == link)
+}
+
+@Test func compactRemixRejectsAmbiguousOrDamagedPayloads() throws {
+    func link(_ bytes: Data) -> String {
+        "#orbit2." + bytes.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+    }
+    let raw = Data(repeating: 92, count: 6300)
+    let end = Data("\0[]".utf8)
+    let valid = link(raw + end)
+    #expect(FlightRemix.read(valid)?.source.utf8.elementsEqual(raw) == true)
+    #expect(FlightRemix.read("#orbit1." + valid.dropFirst(8)) == nil)
+    #expect(FlightRemix.read("#orbit3." + valid.dropFirst(8)) == nil)
+    #expect(FlightRemix.read(String(valid.dropLast(4))) == nil)
+    #expect(FlightRemix.read(valid + String(repeating: "A", count: 16_384)) == nil)
+    let escaped = link(raw + Data("???".utf8) + end)
+    #expect(escaped.contains("_") && FlightRemix.read(escaped) != nil)
+    #expect(FlightRemix.read(escaped.replacingOccurrences(of: "_", with: "/")) == nil)
+    for bytes in [end, raw, raw + Data([0xFF]) + end, raw + end + end, Data("x".utf8) + end,
+                  Data(repeating: 92, count: 8193) + end] {
+        #expect(FlightRemix.read(link(bytes)) == nil)
+    }
+    let entry = #"{"planet":1,"property":"gravity","value":4.25}"#
+    for settings in ["[", "[] ", "[\(entry),\(entry)]", #"[{"planet":1,"property":"gravity","value":41}]"#,
+                     #"[{"extra":0,"planet":1,"property":"gravity","value":4.25}]"#] {
+        #expect(FlightRemix.read(link(raw + Data(("\0" + settings).utf8))) == nil)
     }
 }

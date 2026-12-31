@@ -79,6 +79,13 @@ struct BrowserFolderPage: View {
     @State private var confirmReload = false
     @State private var retry: BrowserProgram.Action?
     @State private var preview: String?
+    @State private var approval: UUID?
+    @State private var live: Live?
+    private struct Live {
+        let id: String
+        let build: BrowserOrbit
+        var revision: UUID
+    }
 
     var body: some View {
         let slot = folder.selected
@@ -116,7 +123,30 @@ struct BrowserFolderPage: View {
         .sheet(isPresented: $showingFiles) {
             BrowserProjectFiles(folder: folder) { showingFiles = false }
         }
-        .onChange(of: folder.revision) { _ in cancel() }
+        .alert("Preview Gravity.swift live?", isPresented: Binding(
+            get: { approval != nil }, set: { if !$0 { approval = nil } }
+        )) {
+            Button("Start Live Preview") {
+                guard approval == folder.revision, supportsLive else { return }
+                approval = nil
+                run(.product("Orbit"), inEditor: true)
+            }
+            Button("Cancel", role: .cancel) { approval = nil }
+        } message: {
+            Text("Run gravityV1 and each saved edit in this browser. Stop Preview to disconnect. This flight won’t change your checkpoint.")
+        }
+        .onChange(of: folder.revision) { _ in
+            approval = nil
+            // Reopening even the same path can read another tab's changes.
+            // Only launch and the local editor binding may approve an edit.
+            if live?.revision != folder.revision || !supportsLive { cancel() }
+        }
+        .task(id: live?.id) { @MainActor in
+            if let live { await receive(live) }
+        }
+        .task(id: folder.saved ? live?.revision : nil) { @MainActor in
+            if let live, folder.saved { await submit(live) }
+        }
         .browserBuildError($diagnostics) {
             if let retry { run(retry) }
         }
@@ -144,7 +174,18 @@ struct BrowserFolderPage: View {
         if folder.text != nil {
             CodeEditorView(text: Binding(
                 get: { folder.text ?? "" },
-                set: { if active() { folder.edit($0, slot: slot) } }
+                set: {
+                    guard active(), slot == folder.selected else { return }
+                    if let live, live.revision != folder.revision { cancel() }
+                    folder.edit($0, slot: slot)
+                    // Revoke an in-flight candidate synchronously with the keystroke.
+                    if let live {
+                        self.live?.revision = folder.revision
+                        _ = BrowserProjectHost.service?.reviseOrbit(session: live.id,
+                            revision: folder.revision.uuidString, source: "")
+                        preview = "Saving Gravity.swift…"
+                    }
+                }
             ), fileName: folder.path)
             .id(slot)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -199,7 +240,16 @@ struct BrowserFolderPage: View {
                         .help("Run only this SwiftUI app file")
                         .accessibilityIdentifier("run-file")
                 }
-                if let source = folder.text, preview != nil || folder.canPreview {
+                if live != nil {
+                    Button(action: cancel) { Image(systemName: "stop.fill") }
+                        .accessibilityLabel("Stop Preview")
+                        .help("Stop Preview")
+                } else if supportsLive {
+                    Button { approval = folder.revision } label: { Image(systemName: "eye") }
+                        .accessibilityLabel("Preview Gravity.swift")
+                        .help("Play beside your Swift and try each saved edit")
+                        .disabled(!folder.saved)
+                } else if let source = folder.text, preview != nil || folder.canPreview {
                     BrowserPreviewButton(source: source, showing: preview != nil,
                                          choose: { run(.preview($0)) }, stop: cancel, fail: { diagnostics = $0 })
                         .id(folder.selected)
@@ -208,19 +258,64 @@ struct BrowserFolderPage: View {
         }
     }
 
+    private var supportsLive: Bool {
+        folder.path == FlightRemix.path && BrowserOrbit.matches(.product("Orbit"), in: folder)
+            && BrowserProjectHost.service?.hasOrbit() == true
+    }
+
+    /// A new revision cancels this task. The read also checks the other
+    /// files against the launch snapshot in case another tab changed them.
+    private func submit(_ previewing: Live) async {
+        let revision = previewing.revision
+        func current() -> Bool {
+            !Task.isCancelled && active() && live?.id == previewing.id &&
+                live?.revision == revision && folder.revision == revision && folder.saved && supportsLive
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(90))
+            guard current() else { return }
+            let source = try await previewing.build.gravity(in: folder, revision: revision)
+            guard current() else { return }
+            guard BrowserProjectHost.service?.reviseOrbit(session: previewing.id,
+                revision: revision.uuidString, source: source) == true else { cancel(); return }
+            preview = "Checking Gravity.swift…"
+        } catch {
+            if current() { preview = "Previous version · " + String(describing: error) }
+        }
+    }
+
+    private func receive(_ previewing: Live) async {
+        guard let service = BrowserProjectHost.service else { return }
+        while !Task.isCancelled, active(), live?.id == previewing.id {
+            let next = try? await service.orbitStatus(session: previewing.id)
+            guard !Task.isCancelled, live?.id == previewing.id, active() else { return }
+            guard let next, !next.isEmpty else { cancel(); return }
+            let parts = next.split(separator: "\n", maxSplits: 1)
+            if parts.count == 2, parts[0] == folder.revision.uuidString,
+               live?.revision == folder.revision, folder.saved {
+                preview = String(parts[1])
+            }
+        }
+    }
+
     private func cancel() {
+        approval = nil
         request = nil
         retry = nil
-        if preview != nil {
+        if let live {
+            self.live = nil
+            preview = nil
+            _ = BrowserProjectHost.service?.stopOrbit(session: live.id)
+        } else if preview != nil {
             preview = nil
             ShakerHost.service?.stop()
         }
     }
 
-    private func run(_ action: BrowserProgram.Action) {
+    private func run(_ action: BrowserProgram.Action, inEditor: Bool = false) {
         guard request == nil, active() else { return }
         cancel()
-        retry = action
+        retry = inEditor ? nil : action
         let id = UUID()
         request = id
         Task { @MainActor in
@@ -228,12 +323,21 @@ struct BrowserFolderPage: View {
             var program: BrowserProgram?
             do {
                 if BrowserOrbit.matches(action, in: folder) {
-                    try await ProjectBuilds.shared.runOrbit(in: folder) { request == id && active() }
+                    let session = inEditor ? id.uuidString : ""
+                    let build = try await ProjectBuilds.shared.runOrbit(in: folder, session: session) {
+                        request == id && active()
+                    }
                     guard request == id, active() else {
-                        ShakerHost.service?.stop()
+                        if inEditor { _ = BrowserProjectHost.service?.stopOrbit(session: session) }
+                        else { ShakerHost.service?.stop() }
                         return
                     }
-                    running = true
+                    if inEditor {
+                        live = Live(id: session, build: build, revision: folder.revision)
+                        preview = "Starting Orbit…"
+                    } else {
+                        running = true
+                    }
                     return
                 }
                 let build = try await BrowserProgram(action, in: folder)

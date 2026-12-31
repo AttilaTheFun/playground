@@ -40,18 +40,15 @@ struct BrowserPreviewLayout<Content: View>: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        if sizeClass == .compact {
-            VStack { content; panel }
-        } else {
-            HStack { content; panel }
-        }
+        let layout = sizeClass == .compact ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+        layout { content; panel }
     }
 
     @ViewBuilder private var panel: some View {
         if let title {
             Divider()
             VStack {
-                Text(title).font(.headline).lineLimit(1)
+                Text(title).font(.headline).lineLimit(2).help(title)
                 RunSurfaceView { self.title = nil }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }

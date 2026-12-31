@@ -278,7 +278,7 @@
       hasOrbit() { return !!orbit; },
       takeOrbitLink() {
         const link = location.hash;
-        if (!orbit || !link.startsWith("#orbit1.")) return "";
+        if (!orbit || !/^#orbit[12]\./.test(link)) return "";
         history.replaceState(history.state, "", location.pathname + location.search);
         return link.length <= 16384 ? link : "#invalid";
       },
@@ -289,13 +289,18 @@
         });
         return reply.ok ? reply.text() : "";
       },
-      runOrbit(folder, fragment) {
+      runOrbit(folder, fragment, session) {
         if (!orbit || !/^folder-[a-f0-9-]{36}$/i.test(folder) || fragment.length > 16384 ||
-            (fragment && !/^#orbit1\.[A-Za-z0-9_-]+={0,2}$/.test(fragment))) return false;
+            (session && !/^[a-f0-9-]{36}$/i.test(session)) ||
+            (fragment && !/^#orbit[12]\.[A-Za-z0-9_-]+={0,2}$/.test(fragment))) return false;
         const url = new URL(orbit);
+        if (session && new URL(location.href).searchParams.has("traceEdits")) url.searchParams.set("traceEdits", "1");
         url.hash = fragment;
-        return runner.runOrbit(url, folder);
+        return runner.runOrbit(url, folder, session);
       },
+      reviseOrbit: runner.reviseOrbit,
+      orbitStatus: runner.orbitStatus,
+      stopOrbit: runner.stopOrbit,
       compileStandalone: source => host.compile(source, "standalone"),
       async compileTarget(sources) {
         if (useFTLS) return "Remove ?compiler=ftls to build a multi-file target with the standard Swift compiler.";

@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 struct BrowserOrbit {
     let fragment: String
+    private let folderID: String
+    private let paths: [String]
     private let revision: UUID
     private let inputs: [String]
 
@@ -38,6 +40,8 @@ struct BrowserOrbit {
         }
         guard Self.matches(.product("Orbit"), in: folder), let manifest = folder.manifest,
               let root = folder.paths.firstIndex(of: "Package.swift") else { throw BrowserProgram.Issue.changed }
+        folderID = folder.id
+        paths = folder.paths
         revision = folder.revision
         inputs = try await Self.snapshot(folder)
         guard folder.revision == revision, folder.saved,
@@ -73,6 +77,32 @@ struct BrowserOrbit {
         let current = try await Self.snapshot(folder)
         guard isCurrent(in: folder), inputs.elementsEqual(current, by: { $0.utf8.elementsEqual($1.utf8) })
         else { throw BrowserProgram.Issue.changed }
+    }
+
+    /// A live edit may replace only Gravity.swift. The caller's revision
+    /// identifies the edit, while every other input still belongs to Run.
+    func gravity(in folder: BrowserFolder, revision: UUID) async throws -> String {
+        func selectedSource() throws -> String {
+            guard folder.id == folderID, folder.saved, folder.revision == revision,
+                  folder.path == FlightRemix.path, let text = folder.text,
+                  paths.elementsEqual(folder.paths, by: { $0.utf8.elementsEqual($1.utf8) }),
+                  Self.matches(.product("Orbit"), in: folder), let root = paths.firstIndex(of: "Package.swift"),
+                  folder.manifest?.utf8.elementsEqual(inputs[root].utf8) == true
+            else { throw BrowserProgram.Issue.changed }
+            return text
+        }
+
+        let text = try selectedSource()
+        guard !text.isEmpty, text.utf8.count <= FlightRemix.maxSize, !text.utf8.contains(0) else {
+            throw BrowserProgram.Issue("Gravity.swift must contain 1 to \(FlightRemix.maxSize) UTF-8 bytes and no null characters.")
+        }
+        let current = try await Self.snapshot(folder)
+        guard try selectedSource().utf8.elementsEqual(text.utf8) else { throw BrowserProgram.Issue.changed }
+        for slot in paths.indices {
+            let expected = slot == folder.selected ? text : inputs[slot]
+            guard current[slot].utf8.elementsEqual(expected.utf8) else { throw BrowserProgram.Issue.changed }
+        }
+        return text
     }
 
     private static func snapshot(_ folder: BrowserFolder) async throws -> [String] {
