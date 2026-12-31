@@ -134,13 +134,13 @@ private func library(_ test: (URL) throws -> Void) throws {
     }
 }
 
-@Test func bundledShakerRequiresTheReleaseVersionOrOriginalRevision() throws {
+@Test func bundledShakerRequiresAnExactSupportedReleaseOrOriginalRevision() throws {
     try library { root in
         let url = OrbitExample.shakerURL
         let version = OrbitExample.shakerVersion
         let revision = OrbitExample.shakerRevision
         #expect(url == "https://github.com/AttilaTheFun/shaker.git")
-        #expect(version == "0.73.1")
+        #expect(version == "0.74.1")
         #expect(revision == "4f8403eebced871b3919f4ec0d73782e9b699c97")
         func summary(_ declaration: String) throws -> PackageSummary? {
             let source = """
@@ -156,11 +156,13 @@ private func library(_ test: (URL) throws -> Void) throws {
         }
         let release = ".package(url: \"\(url)\", exact: \"\(version)\")"
         let pin = ".package(url: \"\(url)\", revision: \"\(revision)\")"
-        for declaration in [release, pin] {
+        let previous = ".package(url: \"\(url)\", exact: \"0.73.1\")"
+        for declaration in [release, previous, pin] {
             let package = try #require(try summary(declaration))
             #expect(OrbitExample.usesBundledShaker(package))
             let dependency = try #require(package.dependencies.first)
             #expect(dependency.matches(url: url, exact: version) == (declaration == release))
+            #expect(dependency.matches(url: url, exact: "0.73.1") == (declaration == previous))
             let encoded = try JSONEncoder().encode(dependency)
             let fields = try #require(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
             #expect(Set(fields.keys) == ["identity", "requirement", "products"])
@@ -168,6 +170,12 @@ private func library(_ test: (URL) throws -> Void) throws {
         }
         for other in [
             "", ".package(path: \"shaker\")", ".package(url: \"\(url)\", exact: \"0.73.0\")",
+            ".package(url: \"\(url)\", exact: \"0.74.0\")",
+            previous.replacingOccurrences(of: url, with: url.lowercased()),
+            previous.replacingOccurrences(of: "exact:", with: "from:"),
+            previous.replacingOccurrences(of: "exact:", with: "revision:"),
+            previous.replacingOccurrences(of: "url:", with: "name: \"Alias\", url:"),
+            previous + ", .package(path: \"Another\")",
             ".package(name: \"shaker\", url: \"\(url)\", exact: \"\(version)\")",
             ".package(url: \"\(url.lowercased())\", exact: \"\(version)\")",
             ".package(url: \"\(url)\", from: \"\(version)\")",

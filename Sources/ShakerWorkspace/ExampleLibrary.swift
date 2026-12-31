@@ -53,14 +53,17 @@ public enum OrbitExample: Equatable, Sendable {
     /// The two example generators and the editor must agree on the exact
     /// package built into this version of Shaker.
     public static let shakerURL = "https://github.com/AttilaTheFun/shaker.git"
-    public static let shakerVersion = "0.73.1"
-    /// Previous editable copies still refer to this exact commit.
+    public static let shakerVersion = "0.74.1"
+    /// Existing editable checkouts retain the release or revision they shipped with.
+    static let previousVersion = "0.73.1"
     public static let shakerRevision = "4f8403eebced871b3919f4ec0d73782e9b699c97"
 
-    /// Only the unaliased release pin or the original revision can run offline.
+    /// Compatibility is for opening existing projects only. New packages
+    /// and signed release verification always use shakerVersion exactly.
     public static func usesBundledShaker(_ summary: PackageSummary) -> Bool {
         guard summary.dependencies.count == 1, let shaker = summary.dependencies.first else { return false }
         return shaker.matches(url: shakerURL, exact: shakerVersion)
+            || shaker.matches(url: shakerURL, exact: previousVersion)
             || shaker.matches(url: shakerURL, revision: shakerRevision)
     }
 
