@@ -79,15 +79,10 @@ struct FlightArchive: Codable {
     }
 }
 
-extension Recording where State == Flight {
-    func launch(before end: Int) -> Int {
-        var held = false
-        var last = 0
-        for sample in controls {
-            if sample.time >= end { break }
-            if sample.value.jump && !held { last = sample.time }
-            held = sample.value.jump
-        }
-        return last
+extension World where Root == SolarSystem {
+    /// A restored snapshot can start a new recording partway through a jump.
+    /// In that case the earliest available frame is the snapshot itself.
+    func seekToLastJump() {
+        seek(to: max(0, (state.lastJumpTick ?? 0) - recording.initial.tick))
     }
 }

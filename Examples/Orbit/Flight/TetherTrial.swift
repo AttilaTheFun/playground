@@ -29,20 +29,20 @@ struct TetherTrial: Codable, Equatable, Sendable {
         let gate = TrialRing(center: body.center + radial(1.55) * (ceiling - 1.4),
                              normal: body.rotation.rotate(EmberStrip.along(1.55)),
                              radius: 1.2, active: swinging, complete: crossed, tool: .tether)
-        let hint: String
+        let cue: TrialCue
         if flight.emberBell {
-            hint = flight.inverted ? "Jump down from the bell" : "Carry the spark to the beacon"
+            cue = flight.inverted ? .jump("to drop from the bell") : .guide("Carry the spark to the beacon")
         } else if swinging {
-            hint = ready ? "Release Tether now" : "Hold for the far strip"
+            cue = ready ? .release("now") : .hold("for the far strip")
         } else if flight.onStrip {
-            if crossed { hint = "Walk to the hanging bell" }
-            else if angle >= Self.edge - 0.03 { hint = "Hold Tether to swing across" }
-            else { hint = "Walk to the broken strip" }
-        } else if flight.inverted { hint = "Ride the rising field" }
-        else if flight.latchPoint != nil { hint = "Tap Anchor to flip" }
-        else if missed { hint = "Retry from the edge of the strip" }
-        else { hint = "Enter the glowing arch" }
-        return TrialPresentation(name: "Ember swing", hint: hint,
+            if crossed { cue = .guide("Walk to the hanging bell") }
+            else if angle >= Self.edge - 0.03 { cue = .hold("to swing across") }
+            else { cue = .guide("Walk to the broken strip") }
+        } else if flight.inverted { cue = .guide("Ride the rising field") }
+        else if flight.latchPoint != nil { cue = .press("to flip") }
+        else if missed { cue = .retry }
+        else { cue = .guide("Enter the glowing arch") }
+        return TrialPresentation(name: "Ember swing", cue: cue,
                                  tool: flight.inverted && !crossed ? .tether : .anchor,
                                  rings: [entrance, lip, gate], progress: crossed ? 1 : progress, ready: ready)
     }

@@ -18,6 +18,48 @@ private let signature = "public func gravityV1(_ speed: Float, _ gravity: Float,
 private let original = signature + "{ return 0 }"
 private let burst = signature + "{ return energy * airborne * 4.0 }"
 
+@Test func onlyTheSelectedMatchingSourceIsReportedLive() {
+    func status(_ selected: String?, retained: String? = nil, failed: Bool = false, automatic: Bool = true)
+        -> LiveFunctionStatus {
+        LiveFunctionStatus(installed: "current", selected: selected, retained: retained,
+                           compiling: false, failed: failed, automatic: automatic)
+    }
+
+    let current = status("current")
+    #expect(current.state == .live && current.action == nil)
+    let review = status("edit", automatic: false)
+    #expect(review.state == .previous && review.action == .apply)
+    let retry = status("edit", failed: true)
+    #expect(retry.state == .previous && retry.action == .apply)
+    let sibling = status(nil, retained: "current")
+    #expect(sibling.state == .running && sibling.action == .openSource)
+    #expect(status(nil).state == .running)
+    let pending = status(nil, retained: "edit", automatic: false)
+    #expect(pending.state == .previous && pending.action == .openSource)
+}
+
+@MainActor @Test func browsingBeforeTheDebounceKeepsTheEditPendingUntilAnotherInstallation() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appendingPathComponent("Gravity.swift")
+    try Data(burst.utf8).write(to: path)
+    let file = try ProjectFile(opening: path)
+    let live = LiveFunctionEditor(executable: worker, spec: spec)
+    var draft = SourceDraft(original)
+    await live.update(draft) { true }
+    draft.type(burst)
+    live.retain(file, draft: draft)
+    #expect(live.status(selected: nil, automatic: true).state == .previous)
+    #expect(live.samples == [0, 0])
+
+    // Explicit Run while viewing the sibling creates its own staged draft.
+    await live.update(SourceDraft(burst)) { true }
+    #expect(live.status(selected: nil, automatic: true).state == .running)
+    #expect(live.samples == [0, 4])
+    #expect(live.restore(file)?.revision == draft.revision)
+}
+
 @MainActor @Test func desktopDraftControlsTheRunningFunction() async throws {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
     var draft = SourceDraft(original)
@@ -47,9 +89,32 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let revision = live.revision
     // Simulate a file switch while the compiler is responding.
     var checks = 0
-    await live.update(SourceDraft(original)) { checks += 1; return checks == 1 }
+    let stale = await live.update(SourceDraft(original)) { checks += 1; return checks == 1 }
+    #expect(stale == .superseded)
     #expect(checks == 2 && live.revision == revision)
     #expect(live.evaluate(flight) == 4)
+}
+
+@MainActor @Test func aFailedRunReportsTheErrorEvenWithAWorkingFlight() async {
+    let live = LiveFunctionEditor(executable: worker, spec: spec)
+    var draft = SourceDraft(burst)
+    let first = await live.update(draft) { true }
+    #expect(first == .installed)
+    let running = draft.revision
+    draft.type("public func gravityV1(")
+    let failed = await live.update(draft) { true }
+    #expect(!live.diagnostic.isEmpty)
+    #expect(failed == .rejected(live.diagnostic))
+    #expect(live.revision == running)
+    #expect(live.evaluate(flight) == 4)
+
+    draft.undo()
+    let repaired = await live.update(draft) { true }
+    #expect(repaired == .installed)
+    #expect(live.diagnostic.isEmpty)
+    #expect(live.revision == draft.revision)
+    let unchanged = await live.update(draft) { true }
+    #expect(unchanged == .installed)
 }
 
 @MainActor @Test func invalidCandidatesAndAnUnexpectedRuntimeValueKeepThePreviousFunction() async {
@@ -110,7 +175,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     var returning: Task<Void, Never>?
     await live.update(SourceDraft(original)) {
         if returning == nil {
-            returning = Task { @MainActor in await live.update(current) { true } }
+            returning = Task { @MainActor in _ = await live.update(current) { true } }
         }
         return true
     }
@@ -181,7 +246,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     await live.update(SourceDraft(original)) {
         if newest == nil {
             newest = Task { @MainActor in
-                await live.update(SourceDraft("public func broken(")) { true }
+                _ = await live.update(SourceDraft("public func broken(")) { true }
             }
         }
         return true

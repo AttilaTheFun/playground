@@ -6,16 +6,21 @@ import Testing
     var flight = Flight()
     flight.step(.init(jump: true))
     #expect(flight.ground == nil && flight.guided)
+    #expect(flight.hint == "Coast through the time bubble")
+    #expect(flight.bubbleTint == 0)
     var slowest: Float = 1
+    var shades: Set<Int> = []
     var greatestRoll: Float = 0
     for _ in 0..<360 {
         let before = flight.up
         flight.step(.init(jump: true))
+        shades.insert(flight.bubbleTint)
         slowest = min(slowest, flight.timeScale)
         greatestRoll = max(greatestRoll, (flight.up - before).length)
         if flight.ground != nil { break }
     }
     #expect(flight.ground == .frost)
+    #expect(shades == Set(0...5) && flight.bubbleTint == 0)
     #expect((230...295).contains(flight.tick))
     #expect(slowest <= 0.57 && flight.time - flight.localTime > 0.32)
     #expect(greatestRoll < 0.024)
@@ -26,6 +31,30 @@ import Testing
     #expect(flight.lit == [.meadow, .frost] && flight.goal == .tide)
     for _ in 0..<210 { flight.step(.init()) }
     #expect(abs(dot(flight.destination - flight.position, flight.right)) < 0.4)
+}
+
+@Test func leavingTheBellAndFlyingTrialsKeepTheirOwnDirections() {
+    var flight = Flight()
+    var first = false
+    var later = false
+    for input in FlightTour.inputs {
+        flight.step(input)
+        if flight.checkpoint == .meadow, flight.guided { first = first || flight.bubbleTint == 5 }
+        if flight.checkpoint == .frost, flight.guided {
+            later = true
+            #expect(flight.hint == "Steer gently to land" && flight.bubbleTint == 0)
+            break
+        }
+    }
+    #expect(first && later)
+    var trial = Flight()
+    for input in FlightTour.countermelody.prefix(640) {
+        trial.step(input)
+        if trial.firstTransfer || trial.bubbleTint != 0 {
+            Issue.record("Ordinary travel instructions took over a gravity trial")
+            return
+        }
+    }
 }
 
 @Test func runningAndStandingJumpsRemainPlayableAtDifferentOrbitPhases() {

@@ -14,9 +14,22 @@ struct AudioStartup {
     // so even four closely spaced 33 ms blocks fit. Contiguous audio uses
     // the previous block's end and never incurs another startup delay.
     private(set) var webLead = 0.088
+    private(set) var webReady = false
+    private static let restartLead = 0.060
 
-    mutating func submittedWebBuffer() {
-        if live { webLead = 0.060 } // The final fade is sent after stop().
+    func leadForWeb(tour: Bool, interval: Double = 0) -> Double {
+        guard tour else { return webLead }
+        if webReady { return 0.020 } // Leave room for a fourth catch-up block.
+        // With at least two blocks in this update, 60 ms still queues more
+        // music than an ordinary single-block start with 88 ms of lead.
+        let twoBlocks = Double(2 * Self.framesPerBuffer) / Double(OrbitScore.sampleRate)
+        return interval >= twoBlocks && interval < 0.5 ? Self.restartLead : webLead
+    }
+
+    mutating func submittedWebBuffer(accepted: Bool = true) {
+        guard live else { return } // The final fade is sent after stop().
+        webReady = accepted
+        if accepted { webLead = Self.restartLead }
     }
 
     private static let delays = [0.25, 0.5, 1.0]

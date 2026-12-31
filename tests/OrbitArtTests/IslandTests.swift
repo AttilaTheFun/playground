@@ -265,6 +265,48 @@ private func nearestHit(_ origin: Vector3, _ direction: Vector3, _ mesh: OrbitMe
     }
 }
 
+@Test func dawnCarriesTheRecordedOvertonesInTheBirdTrails() throws {
+    var flight = Flight()
+    for input in FlightTour.inputs {
+        flight.step(input)
+        if flight.dawn >= 0.87 { break }
+    }
+    try #require(flight.won && flight.secrets.isEmpty)
+    func flock(_ take: Flight) -> OrbitMesh {
+        var mesh = OrbitMesh()
+        mesh.homecoming(take, time: take.localTime)
+        return mesh
+    }
+    let plain = flock(flight)
+    let rose = SIMD4(tint(0xff78b5), 0.93)
+    let light = SIMD4(tint(0xffd9ed), 0.93)
+    let pair = Array(repeating: rose, count: 6) + Array(repeating: light, count: 6)
+    #expect(!plain.data.contains(rose) && !plain.data.contains(light))
+
+    for id in [PlanetID.frost, .tide, .ember, .chime, .meadow] {
+        flight.secrets.insert(id)
+        let saved = try JSONEncoder().encode(flight)
+        let replay = try JSONDecoder().decode(Flight.self, from: saved)
+        let lit = flock(replay)
+        #expect(lit.data == flock(flight).data)
+        try #require(lit.count == plain.count)
+        // Only the color slot of an existing trail vertex may change.
+        var changed: [PlanetID: [SIMD4<Float>]] = [:]
+        for i in plain.data.indices where plain.data[i] != lit.data[i] {
+            guard i % 3 == 2,
+                  let bird = PlanetID.allCases.first(where: { SIMD4($0.voiceColor, 0.93) == plain.data[i] }) else {
+                Issue.record("Unexpected change to the dawn flock at index \(i)")
+                return
+            }
+            changed[bird, default: []].append(lit.data[i])
+        }
+        var expected = flight.secrets
+        if id == .meadow { expected.insert(.eclipse) }
+        #expect(Set(changed.keys) == expected)
+        #expect(changed.values.allSatisfy { $0 == pair })
+    }
+}
+
 @Test func exploringAfterDawnReturnsTheLensToThePlayer() {
     var flight = Flight()
     for input in FlightTour.inputs { flight.step(input) }

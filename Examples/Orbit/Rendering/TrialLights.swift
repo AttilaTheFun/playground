@@ -32,18 +32,20 @@ extension OrbitMesh {
                 tube(foot, tip, 0.088, 0.015, color, sides: 4, glow: 0.97)
             }
         }
-        guard let p = flight.trialEcho else { return }
+        guard let echo = flight.trialEcho else { return }
         let ice = tint(0x7bf8ff)
-        let s = flight.right
-        let up = flight.up
-        let b = flight.forward
+        let p = echo.position, s = echo.right, up = echo.up, ahead = echo.forward
         halo(at: p, x: s * 0.30, y: up * 0.30, width: 0.068, color: bright, steps: 23)
-        tube(p - up * 0.14, p, 0.055, 0.117, ice, sides: 7, glow: 0.95)
-        for i in 0..<4 {
+        tube(p - up * 0.10 - ahead * 0.12, p, 0.055, 0.117, ice, sides: 7, glow: 0.95)
+        for i in 1..<4 {
             let base = p + s * ((Float(i) - 1.5) * 0.047)
-            let length: Float = (i == 1 || i == 2) ? 0.154 : 0.121
-            tube(base, base + up * length + b * 0.041, 0.026, 0.019, ice, sides: 5, glow: 0.94)
+            let length: Float = i == 3 ? 0.085 : 0.11
+            tube(base, base + ahead * length - up * 0.045, 0.026, 0.019, ice, sides: 4, glow: 0.94)
         }
-        tube(p - up * 0.06, p - s * 0.13 + up * 0.024, 0.05, 0.02, bright, sides: 6, glow: 1)
+        tube(p - ahead * 0.06, p - s * 0.13 + up * 0.024, 0.05, 0.02, bright, sides: 6, glow: 1)
+        let index = p - s * 0.07
+        let tip = index + ahead * 0.19
+        tube(index, tip, 0.03, 0.024, ice, sides: 5, glow: 0.94)
+        tube(tip, tip + ahead * 0.06, 0.032, 0, tint(0xfff2ad), sides: 5, glow: 1)
     }
 }

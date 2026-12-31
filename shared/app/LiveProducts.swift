@@ -48,38 +48,38 @@ struct LiveProductStatus: View {
     let automatic: Bool
     let edit: () -> Void
     let apply: () -> Void
-    let stop: () -> Void
+    let stop: (() -> Void)?
 
     var body: some View {
+        let status = live.status(selected: selectedRevision, automatic: automatic)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                if live.compiling {
-                    Text("Compiling…")
-                } else if live.revision == nil {
-                    Text("Built-in version")
-                } else if !live.diagnostic.isEmpty || (selectedRevision != nil && live.revision != selectedRevision) {
-                    Text("Previous version")
-                } else {
-                    Text("Live")
+                #if os(macOS)
+                if stop == nil, status.action != .openSource {
+                    Text(verbatim: product.fileName).fontWeight(.medium)
                 }
+                #endif
+                Text(verbatim: status.state.rawValue)
                 ForEach(Array(product.names.indices), id: \.self) { i in
                     if live.samples.indices.contains(i) {
                         Text(verbatim: product.names[i] + " " + String(live.samples[i]))
                     }
                 }
                 Spacer()
-                if selectedRevision == nil {
+                if status.action == .openSource {
                     Button(product.fileName, action: edit)
-                } else if !automatic || !live.diagnostic.isEmpty {
+                } else if status.action == .apply {
                     Button("Apply", action: apply).disabled(live.compiling)
                 }
-                Button("Stop", action: stop)
-                    .accessibilityIdentifier("stop-live-preview")
+                if let stop {
+                    Button("Stop", action: stop)
+                        .accessibilityIdentifier("stop-live-preview")
+                }
             }
             if !live.diagnostic.isEmpty {
                 Text(verbatim: live.diagnostic).foregroundStyle(.secondary)
                     .lineLimit(3)
-            } else if !automatic, selectedRevision != nil {
+            } else if status.action == .apply, status.state != .live && status.state != .compiling {
                 Text("Choose Apply to run changes to this draft.")
             }
         }.font(.footnote)

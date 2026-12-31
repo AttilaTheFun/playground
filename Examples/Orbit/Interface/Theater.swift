@@ -95,8 +95,17 @@ import ShakerWorld
     }
 
     func scrub(_ world: Expedition, to tick: Int) {
-        playing = false
         world.seek(to: tick)
+        finishSeek(world)
+    }
+
+    func lastJump(_ world: Expedition) {
+        world.seekToLastJump()
+        finishSeek(world)
+    }
+
+    private func finishSeek(_ world: Expedition) {
+        playing = false
         clock = TheaterClock()
         playhead = world.tick
     }

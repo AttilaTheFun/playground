@@ -15,9 +15,30 @@ struct Countermelody: Codable, Equatable, Sendable {
     var bend: EclipseTrial?
 }
 
+/// Keep the timing decision in the trial. The pilot can then name the
+/// actual button without interpreting a sentence or reevaluating the trial.
+enum TrialCue: Sendable {
+    case guide(String), hold(String), release(String), press(String)
+    case jump(String), releaseJump, retry, steer(String)
+
+    func text(tool: String, jump: String? = nil, retry: String? = nil, press: String = "Tap") -> String {
+        switch self {
+        case .guide(let text): return text
+        case .hold(let goal): return "Hold \(tool) \(goal)"
+        case .release(let goal): return "Release \(tool) \(goal)"
+        case .press(let goal): return "\(press) \(tool) \(goal)"
+        case .jump(let goal): return (jump.map { "Press \($0)" } ?? "Jump") + " " + goal
+        case .releaseJump: return "Release \(jump ?? "Jump") for the next wave"
+        case .retry: return retry.map { "Press \($0) to retry" } ?? "Retry from the edge of the strip"
+        case .steer(let direction): return "Steer \(direction) or hold \(tool)"
+        }
+    }
+}
+
 struct TrialPresentation: Sendable {
     var name: String
-    var hint: String
+    var cue: TrialCue
+    var hint: String { cue.text(tool: tool.rawValue.capitalized) }
     var tool: GravityTool
     var rings: [TrialRing]
     var progress: Float
@@ -59,11 +80,11 @@ extension Flight {
         guard let track = countermelody else { return nil }
         switch trialWorld {
         case .meadow:
-            return TrialPresentation(name: "Meadow spring", hint: track.burst.hint(in: self),
+            return TrialPresentation(name: "Meadow spring", cue: track.burst.cue(in: self),
                                      tool: .repel, rings: track.burst.rings(in: self),
                                      progress: track.burst.progress, ready: track.burst.ready)
         case .frost:
-            return TrialPresentation(name: "Frost relay", hint: track.ice.hint(in: self),
+            return TrialPresentation(name: "Frost relay", cue: track.ice.cue(in: self),
                                      tool: .anchor, rings: track.ice.rings(in: self),
                                      progress: track.ice.progress, ready: track.ice.ready)
         case .tide: return track.current.presentation(in: self)

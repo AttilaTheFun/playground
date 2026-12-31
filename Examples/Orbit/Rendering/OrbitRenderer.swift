@@ -41,11 +41,44 @@ private struct SceneFrame {
 @MainActor final class OrbitRenderer {
     let device: any MTLDevice
     let format: MTLPixelFormat
-    private let sky, land: any MTLRenderPipelineState
     private let always, depth: any MTLDepthStencilState
-    private var target: (any MTLTexture)?
-    private var multisample: (any MTLTexture)?
-    private let samples: Int
+    private struct Pass {
+        let sky, land: any MTLRenderPipelineState
+        let samples: Int
+        var target: (any MTLTexture)?
+        var multisample: (any MTLTexture)?
+
+        mutating func discardIfResized(_ texture: any MTLTexture) {
+            guard let target, target.width != texture.width || target.height != texture.height else { return }
+            self.target = nil
+            multisample = nil
+        }
+
+        mutating func prepare(_ device: any MTLDevice, for texture: any MTLTexture) -> Bool {
+            if target != nil { return true }
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .depth32Float, width: texture.width, height: texture.height, mipmapped: false)
+            desc.storageMode = .private
+            desc.usage = .renderTarget
+            if samples > 1 {
+                desc.textureType = .type2DMultisample
+                desc.sampleCount = samples
+            }
+            guard let depth = device.makeTexture(descriptor: desc) else { return false }
+            if samples > 1 {
+                desc.pixelFormat = texture.pixelFormat
+                guard let color = device.makeTexture(descriptor: desc) else { return false }
+                multisample = color
+            }
+            target = depth
+            return true
+        }
+    }
+    private var standard: Pass
+    private var single: Pass?
+    private var makeSingle: (() throws -> Pass)?
+    var canReduceSamples: Bool { makeSingle != nil || single != nil }
+    var preferSingleSample = false
     private let triangle: Surface
     private enum IslandGeometry {
         case pending(OrbitMesh)
@@ -63,9 +96,8 @@ private struct SceneFrame {
         device = gpu
         self.format = format
         let count = gpu.supportsTextureSampleCount(4) ? 4 : 1
-        samples = count
         let library = try gpu.makeLibrary(source: OrbitLight.source, options: nil)
-        func pipeline(_ vertex: String, _ fragment: String) throws -> any MTLRenderPipelineState {
+        func descriptor(_ vertex: String, _ fragment: String) -> MTLRenderPipelineDescriptor {
             let state = MTLRenderPipelineDescriptor()
             if vertex == "localLight" {
                 // Let Metal fetch the interleaved position, normal and color.
@@ -79,15 +111,30 @@ private struct SceneFrame {
                 descriptor.layouts[0].stride = 3 * MemoryLayout<Column>.stride
                 state.vertexDescriptor = descriptor
             }
-            state.rasterSampleCount = count
             state.vertexFunction = library.makeFunction(name: vertex)
             state.fragmentFunction = library.makeFunction(name: fragment)
             state.colorAttachments[0].pixelFormat = format
             state.depthAttachmentPixelFormat = .depth32Float
-            return try gpu.makeRenderPipelineState(descriptor: state)
+            return state
         }
-        sky = try pipeline("heavens", "galaxy")
-        land = try pipeline("localLight", "coloredLight")
+        let sky = descriptor("heavens", "galaxy")
+        let land = descriptor("localLight", "coloredLight")
+        func pipelines(_ samples: Int) throws -> Pass {
+            sky.rasterSampleCount = samples
+            land.rasterSampleCount = samples
+            return try Pass(sky: gpu.makeRenderPipelineState(descriptor: sky),
+                            land: gpu.makeRenderPipelineState(descriptor: land), samples: samples)
+        }
+        #if os(WASI)
+        if count > 1, let full = try? pipelines(count) {
+            standard = full
+            makeSingle = { try pipelines(1) }
+        } else {
+            standard = try pipelines(1)
+        }
+        #else
+        standard = try pipelines(count)
+        #endif
         func test(_ write: Bool) throws -> any MTLDepthStencilState {
             let state = MTLDepthStencilDescriptor()
             state.depthCompareFunction = write ? .greater : .always
@@ -98,6 +145,29 @@ private struct SceneFrame {
         depth = try test(true)
         always = try test(false)
         triangle = try Surface(gpu, [Column(-1,-1,0,1), Column(3,-1,0,1), Column(-1,3,0,1)], count: 3)
+    }
+
+    // Reuse the same shader functions, geometry and depth states. Try the
+    // optional pair only once, so a failure cannot stall every following draw.
+    private func singlePass(for texture: any MTLTexture) -> Pass? {
+        if let build = makeSingle {
+            makeSingle = nil
+            single = try? build()
+        }
+        if single?.prepare(device, for: texture) != true { single = nil }
+        return single
+    }
+
+    private func renderPass(for texture: any MTLTexture) throws -> Pass {
+        standard.discardIfResized(texture)
+        single?.discardIfResized(texture)
+        if preferSingleSample, let pass = singlePass(for: texture) { return pass }
+        if standard.prepare(device, for: texture) { return standard }
+        // A larger surface may no longer fit both multisample attachments.
+        guard let fallback = singlePass(for: texture) else { throw OrbitIssue("No render targets.") }
+        standard = fallback
+        single = nil
+        return standard
     }
 
     private func island(_ body: FlightPlanet, in frustum: OrbitFrustum, focused: Bool) throws -> Surface? {
@@ -141,25 +211,11 @@ private struct SceneFrame {
                 titleTime: Float = 0, walkingGuide: Bool = false, focus: PlanetFocus? = nil) throws -> any MTLCommandBuffer {
         let w = texture.width, h = texture.height
         guard camera.isValid else { throw OrbitIssue("Invalid camera.") }
-        if target?.width != w || target?.height != h {
-            let desc = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
-            desc.storageMode = .private
-            desc.usage = .renderTarget
-            if samples > 1 {
-                desc.textureType = .type2DMultisample
-                desc.sampleCount = samples
-                desc.pixelFormat = format
-                guard let color = device.makeTexture(descriptor: desc) else { throw OrbitIssue("No multisample color.") }
-                multisample = color
-                desc.pixelFormat = .depth32Float
-            }
-            target = device.makeTexture(descriptor: desc)
-        }
-        guard let target, let command = queue.makeCommandBuffer() else {
+        let mode = try renderPass(for: texture)
+        guard let target = mode.target, let command = queue.makeCommandBuffer() else {
             throw OrbitIssue("Couldn't start the frame.")
         }
-        if let multisample {
+        if let multisample = mode.multisample {
             pass.colorAttachments[0].texture = multisample
             pass.colorAttachments[0].resolveTexture = texture
             pass.colorAttachments[0].storeAction = .multisampleResolve
@@ -229,14 +285,18 @@ private struct SceneFrame {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: surface.vertices)
         }
         encoder.setDepthStencilState(always)
-        encoder.setRenderPipelineState(sky)
+        encoder.setRenderPipelineState(mode.sky)
         if let focus {
             let sky = focus.sky(width: w, height: h)
             view.forward = Column(sky.direction, frustum.forward.w)
             view.right.w = sky.scale.x
             view.vertical.w = sky.scale.y
         }
+        // The sky has no model transform. Its origin column carries the
+        // disk projection once per view, including the inspector and film.
+        view.origin = OrbitLight.eclipseView(from: camera.eye - eclipse.center, angle: diskAngle)
         draw(triangle, sky: true)
+        view.origin = .zero
         if let region = focus?.viewport {
             view.forward = frustum.forward
             view.right = frustum.right
@@ -246,7 +306,7 @@ private struct SceneFrame {
                                             znear: 0, zfar: 1))
         }
         encoder.setDepthStencilState(depth)
-        encoder.setRenderPipelineState(land)
+        encoder.setRenderPipelineState(mode.land)
         if let objects { draw(objects) }
         for (body, batch) in visible {
             let r = body.rotation

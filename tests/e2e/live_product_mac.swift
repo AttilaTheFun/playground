@@ -218,6 +218,10 @@ private enum Button: String {
     case disable = "Disconnect and Turn Off"
     case begin = "Begin flight"
     case resume = "Continue"
+    case flights = "Flights"
+    case pause = "Pause"
+    case resumeFlight = "Resume"
+    case done = "Done"
     case jump = "Jump"
     case cancel = "Cancel"
     case open = "Open"
@@ -422,7 +426,7 @@ private final class Controls {
 
     // Find only the unmodified contents of our known, private test file.
     // Never use a screen coordinate or the system clipboard to edit a file.
-    func editor(_ source: String) throws -> AXUIElement {
+    func editor(_ source: String, in scope: AXUIElement? = nil) throws -> AXUIElement {
         func findText(_ element: AXUIElement, depth: Int) -> AXUIElement? {
             guard depth < 36 else { return nil }
             let role = value(element, "AXRole") as? String
@@ -437,7 +441,7 @@ private final class Controls {
         }
         let until = Date().addingTimeInterval(10)
         repeat {
-            for window in value(app, "AXWindows") as? [AXUIElement] ?? [] {
+            for window in scope.map({ [$0] }) ?? windows {
                 if let text = findText(window, depth: 0) { return text }
             }
             usleep(60_000)
@@ -446,16 +450,25 @@ private final class Controls {
     }
 
     func append(_ suffix: String, to source: String) throws {
-        let text = try editor(source)
-        var end = CFRange(location: source.utf16.count, length: 0)
+        try insert(suffix, range: CFRange(location: source.utf16.count, length: 0),
+                   into: editor(source), expecting: source + suffix)
+    }
+
+    func replace(_ source: String, with replacement: String, in window: AXUIElement) throws {
+        try insert(replacement, range: CFRange(location: 0, length: source.utf16.count),
+                   into: editor(source, in: window), expecting: replacement)
+    }
+
+    private func insert(_ replacement: String, range: CFRange, into text: AXUIElement, expecting result: String) throws {
+        var selectionRange = range
         _ = AXUIElementSetAttributeValue(text, "AXFocused" as CFString, kCFBooleanTrue)
-        guard let selection = AXValueCreate(.cfRange, &end),
+        guard let selection = AXValueCreate(.cfRange, &selectionRange),
               AXUIElementSetAttributeValue(text, "AXSelectedTextRange" as CFString, selection) == .success else {
-            throw Failure("Could not place the insertion point in Shaker’s source editor")
+            throw Failure("Could not set the selection in Shaker’s source editor")
         }
-        let result = AXUIElementSetAttributeValue(text, "AXSelectedText" as CFString, suffix as CFString)
-        guard result == .success, value(text, "AXValue") as? String == source + suffix else {
-            throw Failure("Could not insert a comment into Shaker’s source editor (AX \(result.rawValue))")
+        let status = AXUIElementSetAttributeValue(text, "AXSelectedText" as CFString, replacement as CFString)
+        guard status == .success, value(text, "AXValue") as? String == result else {
+            throw Failure("Could not edit Shaker’s source (AX \(status.rawValue))")
         }
     }
 
@@ -721,11 +734,12 @@ private extension Controls {
         return try runSelectedProduct(title: title, editor: editor)
     }
 
-    func runSelectedProduct(title: String, editor: AXUIElement) throws -> AXUIElement {
+    func runSelectedProduct(title: String, editor: AXUIElement, replacing prior: AXUIElement? = nil) throws -> AXUIElement {
         try axPress(menuItem("Run"), name: "Run \(title)")
         let product = try waitFor("separate \(title) window", seconds: 25) {
             let all = windows
             guard all.contains(where: { CFEqual($0, editor) }) else { return nil }
+            if let prior, all.contains(where: { CFEqual($0, prior) }) { return nil }
             return all.first {
                 !CFEqual($0, editor) && value($0, "AXTitle") as? String == title
                     && value($0, "AXMinimized") as? Bool != true
@@ -754,6 +768,149 @@ private extension Controls {
         }
     }
 
+    func focus(_ window: AXUIElement) throws {
+        _ = AXUIElementPerformAction(window, "AXRaise" as CFString)
+        _ = AXUIElementSetAttributeValue(window, "AXMain" as CFString, kCFBooleanTrue)
+        _ = try waitFor("focus in the original Shaker window") {
+            guard let focused = value(app, "AXFocusedWindow"), CFEqual(focused, window) else { return nil }
+            return window
+        }
+    }
+
+    // Start with no evaluator and no inline preview. Keep the original AX
+    // window throughout, including across a second (unsuccessful) Run.
+    func checkAirborneRun(_ client: Desktop, editor host: AXUIElement) throws -> AXUIElement {
+        try setPreview(visible: false)
+        let orbit = try runSelectedProduct(title: "Orbit", editor: host)
+        func pause() throws {
+            _ = try locate("IN FLIGHT", in: orbit)
+            try button(.pause, in: orbit)()
+            _ = try button(.resumeFlight, in: orbit)
+        }
+        func resume() throws {
+            try focus(orbit)
+            try button(.resumeFlight, in: orbit)()
+            _ = try locate("IN FLIGHT", in: orbit)
+        }
+        func jump(_ revision: String, calls: Int = 1, last: Float) throws {
+            try button(.jump, in: orbit)()
+            try verify(client, revision: revision, calls: calls, last: last)
+            try pause()
+        }
+
+        try focus(orbit)
+        _ = try waitFor("original Orbit title") { find(.begin, in: orbit) ?? find(.resume, in: orbit) }
+        // An earlier inline game may have saved a checkpoint.
+        if find(.resume, in: orbit) != nil { try button(.flights, in: orbit)() }
+        let stock = try client.inspect(fixture.original, samples: [0, 0])
+        try verify(client, revision: stock, calls: 0, last: nil)
+        try button(.begin, in: orbit)()
+        _ = try locate("MEADOW", in: orbit)
+        try jump(stock, last: 0)
+        try report.note("Run with Preview hidden. Jump returned 0 on Meadow. Paused in flight.")
+
+        try focus(host)
+        try replace(fixture.original, with: fixture.burst, in: host)
+        let burst = try client.inspect(fixture.burst, samples: [0, 4])
+        try expectDisk(fixture.installed, fixture.burst, in: fixture)
+        try verify(client, revision: burst, calls: 0, last: nil)
+        try resume()
+        try jump(burst, last: 4)
+        try report.note("Edited Gravity.swift in the editor. Resume and one Jump in the same window returned 4.")
+
+        try focus(host)
+        try replace(fixture.burst, with: fixture.broken, in: host)
+        _ = try client.inspect(fixture.broken, samples: [0, 4], rejected: burst)
+        try verify(client, revision: burst, calls: 1, last: 4)
+        try axPress(menuItem("Run"), name: "Run broken Gravity.swift")
+        let done = try waitFor("Gravity.swift build diagnostics on the editor", seconds: 25) {
+            // AppKit can expose a sheet as a child of its parent window.
+            for root in (value(host, "AXSheets") as? [AXUIElement] ?? []) + [host] {
+                guard let done = find(.done, in: root) else { continue }
+                let diagnostic = first(in: root) { item in
+                    ["AXValue", "AXTitle", "AXDescription"].contains {
+                        guard let text = value(item, $0) as? String else { return false }
+                        let words = text.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+                        return words.count == 2 && words.first == "Gravity.swift"
+                    }
+                }
+                if diagnostic != nil { return done }
+            }
+            return nil
+        }
+        try axPress(done, name: "Dismiss failed Run")
+        try focus(host)
+        // Run temporarily detaches the editor. Get the new scoped revision
+        // and counter before measuring the next call to the retained worker.
+        let page = try client.call("inspect")
+        guard let status = page["liveFunction"] as? Object,
+              let retained = status["installedRevision"] as? String, let count = status["calls"] as? Int
+        else { throw Failure("Run lost the last good gravity function") }
+        _ = try client.inspect(fixture.broken, samples: [0, 4], rejected: retained)
+        try resume()
+        try jump(retained, calls: count + 1, last: 4)
+        try report.note("Run showed Gravity.swift diagnostics. The original paused flight resumed and Jump still returned 4.")
+
+        try focus(host)
+        try undo()
+        let restored = try client.inspect(fixture.burst, samples: [0, 4])
+        try verify(client, revision: restored, calls: 0, last: nil)
+        try resume()
+        try jump(restored, last: 4)
+        // Submit the authorized edit between two airborne observations.
+        // Pause for compilation so a slow worker cannot turn this into a landing.
+        let repaired = fixture.burst.replacingOccurrences(of: "airborne * 4.0", with: "airborne * 2.0")
+        try resume()
+        _ = try client.call("replace_source", ["revision": restored, "source": repaired])
+        try pause()
+        let updated = try client.inspect(repaired, samples: [0, 2])
+        try verify(client, revision: updated, calls: 0, last: nil)
+        try resume()
+        try jump(updated, last: 2)
+        try report.note("Undo restored 4. A preview-authorized MCP edit while flying changed the next Jump to 2.")
+
+        try focus(host)
+        _ = try client.call("replace_source", ["revision": updated, "source": fixture.original])
+        _ = try client.inspect(fixture.original, samples: [0, 0])
+        try expectDisk(fixture.installed, fixture.original, in: fixture)
+        try setPreview(visible: true)
+        return orbit
+    }
+
+    func checkRunOwnership(_ orbit: AXUIElement, editor host: AXUIElement, client: Desktop) throws -> AXUIElement {
+        func detached(_ window: AXUIElement) -> AXUIElement? {
+            first(in: window) { value($0, "AXIdentifier") as? String == "detached-orbit-run" }
+        }
+        func checkAttached(_ window: AXUIElement) throws {
+            try focus(window)
+            let toggle = try waitFor("Orbit inspector button") {
+                first(in: window) { value($0, "AXIdentifier") as? String == "show-inspector" }
+            }
+            try axPress(toggle, name: "Show Inspector")
+            _ = try locate("Focus on planet", in: window)
+            guard detached(window) == nil else { throw Failure("New Orbit run appeared detached") }
+            try focus(host)
+        }
+
+        try checkAttached(orbit)
+        try openPackage(fixture.examples)
+        let manifest = try String(contentsOf: fixture.examples.appendingPathComponent("Package.swift"), encoding: .utf8)
+        _ = try editor(manifest, in: host)
+        _ = try waitFor("detached notice in the original inspector") { detached(orbit) }
+        try openPackage(fixture.orbit)
+        _ = try editor(fixture.original, in: host)
+        _ = try button(.live, in: host)
+        _ = try editing(client, file: "Gravity.swift", source: fixture.original)
+        guard detached(orbit) != nil, find(.resumeFlight, in: orbit) != nil else {
+            throw Failure("Reopening Orbit lost or reattached the paused flight")
+        }
+
+        let replacement = try runSelectedProduct(title: "Orbit", editor: host, replacing: orbit)
+        try checkAttached(replacement)
+        try report.note("The paused Run stayed detached through Examples and back. Only a fresh Run replaced it.")
+        return replacement
+    }
+
     func checkInlineStop(_ client: Desktop) throws {
         let source = try editor(fixture.original)
         guard let owner = value(source, "AXWindow"), CFGetTypeID(owner) == AXUIElementGetTypeID()
@@ -766,22 +923,30 @@ private extension Controls {
             find(.begin, in: window) ?? find(.resume, in: window)
         }
 
+        func stopInline(_ orbit: AXUIElement) throws -> String {
+            try focus(host)
+            _ = try waitFor("Show Running Orbit in the editor") { inline("show-running-orbit") }
+            // The toolbar's Stop and the inline Stop have the same label. Only
+            // the latter exercises disposal of the live gravity evaluator.
+            let stop = try waitFor("inline Orbit Stop") { inline("stop-live-preview") }
+            try report.note("Show Running Orbit is visible. Pressing Stop in the live gravity row.")
+            try axPress(stop, name: "Stop live preview")
+            try waitForClose(orbit, editor: host)
+            _ = try button(.live, in: host)
+            let idle = try editing(client, file: "Gravity.swift", source: fixture.original)
+            try report.note("Inline Stop closed the Orbit window and detached live gravity from Gravity.swift.")
+            return idle
+        }
+
         _ = try button(.jump, in: host)
         let orbit = try runSelectedProduct(title: "Orbit", editor: host)
         _ = try waitFor("Orbit title in the separate window") { title(in: orbit) }
-        _ = AXUIElementPerformAction(host, "AXRaise" as CFString)
-        _ = try waitFor("Show Running Orbit in the editor") { inline("show-running-orbit") }
-        // The toolbar's Stop and the inline Stop have the same label. Only
-        // the latter exercises disposal of the live gravity evaluator.
-        let stop = try waitFor("inline Orbit Stop") { inline("stop-live-preview") }
-        try report.note("Show Running Orbit is visible. Pressing Stop in the live gravity row.")
-        try axPress(stop, name: "Stop live preview")
-        try waitForClose(orbit, editor: host)
-        let start = try button(.live, in: host)
-        let idle = try editing(client, file: "Gravity.swift", source: fixture.original)
-        try report.note("Inline Stop closed the Orbit window and detached live gravity from Gravity.swift.")
+        _ = try stopInline(orbit)
+        let edited = try checkAirborneRun(client, editor: host)
+        let replacement = try checkRunOwnership(edited, editor: host, client: client)
+        let idle = try stopInline(replacement)
 
-        try start()
+        try button(.live, in: host)()
         let play = try waitFor("restarted Orbit title inside the editor") { title(in: host) }
         guard inline("show-running-orbit") == nil else { throw Failure("Stale Show Running Orbit after restart") }
         let fresh = try client.inspect(fixture.original, samples: [0, 0])

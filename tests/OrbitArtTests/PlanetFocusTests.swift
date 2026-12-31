@@ -2,6 +2,37 @@ import Foundation
 import ShakerGeometry
 import Testing
 
+@Test func eclipseStreamMovesWithTheInspectorsViewOfTheOrbitalPlane() {
+    let body = Flight().planet(.eclipse)
+    func disk(yaw: Float, elevation: Float, angle: Float = 0) -> SIMD4<Float> {
+        let focus = PlanetFocus(body, viewport: .init(x: 0, y: 0, side: 390), yaw: yaw, elevation: elevation)
+        return OrbitLight.eclipseView(from: focus.camera.eye - body.center, angle: angle)
+    }
+    let low = disk(yaw: 0, elevation: 0.14)
+    let high = disk(yaw: 0, elevation: 1.1)
+    #expect(low.x > 0 && high.x > low.x + 0.45 && high.x < 0.81)
+    #expect(low.z == 0 && low.w > 0.99)
+    let opposite = disk(yaw: .pi, elevation: 0.14)
+    #expect(opposite.z > 0.99 && opposite.w == 0)
+    let rotated = disk(yaw: .pi / 2, elevation: 0.14, angle: .pi / 10)
+    #expect(abs(rotated.y - low.y) < 0.0001 && abs(rotated.w - low.w) < 0.0001)
+    let pole = OrbitLight.eclipseView(from: [0, 1, 0], angle: 1)
+    #expect(pole.z == 0 && pole.w == 0 && pole.x.isFinite)
+}
+
+@Test func eclipseSpinWrapsAndRewindsWithoutAJumpInTheLight() {
+    var body = Flight().planet(.eclipse)
+    let eye = Vector3(15, 10, -11.5)
+    let initial = OrbitLight.eclipseView(from: eye, angle: body.angle)
+    let wrapped = OrbitLight.eclipseView(from: eye, angle: -2 * Float.pi)
+    #expect(abs(initial.y - wrapped.y) < 0.0001 && abs(initial.z - wrapped.z) < 0.0001)
+    let saved = body
+    for _ in 0..<120 { body.advance(Flight.dt) }
+    let moved = OrbitLight.eclipseView(from: eye, angle: body.angle)
+    #expect(abs(moved.y - initial.y) > 0.6 && moved.x == initial.x)
+    #expect(OrbitLight.eclipseView(from: eye, angle: saved.angle) == initial)
+}
+
 @Test func focusFitsTheFreeSpaceAtEveryRenderScaleAndKeepsTheSkyAligned() throws {
     for (width, height) in [(320, 568), (568, 320), (390, 772), (844, 390), (768, 1024), (1180, 800)] {
         for panel in [true, false] {

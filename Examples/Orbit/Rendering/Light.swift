@@ -1,6 +1,25 @@
+import Foundation
+import ShakerGeometry
+
 // The scene and its light are authored in Swift. Both Apple Metal and
 // Isomer's WebGPU backend compile the same embedded Metal functions.
 enum OrbitLight {
+    /// Project a hot patch of gas into the disk's horizontal tangent.
+    /// The near side slips below the shadow when seen from above. Compress
+    /// the foreshortened radius so the shadow still reads from overhead.
+    static func eclipseView(from eye: Vector3, angle: Float) -> SIMD4<Float> {
+        let view = eye.normalized(or: [0, 0, 1])
+        let dip = 1.6 * view.y / (1 + 3 * view.y * view.y).squareRoot()
+        // A faster inner orbit. An integer ratio keeps the light continuous
+        // when spin wraps or a recorded flight crosses the same tick again.
+        let s = sin(5 * angle), c = cos(5 * angle)
+        // Fade out at the pole, where the horizontal tangent is undefined.
+        let horizontal = max(0.20, (view.x * view.x + view.z * view.z).squareRoot())
+        let x = (view.z * s - view.x * c) / horizontal
+        let depth = -(view.x * s + view.z * c) / horizontal
+        return [dip, x * 1.64, max(0, depth), max(0, -depth)]
+    }
+
     static let source = """
     #include <metal_stdlib>
     using namespace metal;
@@ -143,7 +162,7 @@ enum OrbitLight {
 
     // The rear of the disk bends over the shadow. A thinner secondary
     // image curls under the same boundary, towards the foreground ribbon.
-    float3 accretion(float3 sky, float2 p, float r, float angle, float scale) {
+    float3 accretion(float3 sky, float2 p, float r, float angle, float scale, float4 orbit) {
         float detail = smoothstep(0.112,0.38,scale);
         float approach = smoothstep(0.175,0.57,scale);
         float x = 0.997*p.x + 0.077*p.y;
@@ -163,18 +182,25 @@ enum OrbitLight {
         float breath = 1.0 + 0.055*wave + 0.02*drift;
         float halo = 1.0-smoothstep(0.0,(0.65+1.94*approach)*breath,distance);
         float heat = 1.0-smoothstep(0.0,0.46+0.31*approach,distance);
-        float eddy = sin(8.7*r + angle*11.0 + 1.6*drift + wave);
-        float lit = halo*halo*(0.31+0.51*approach)*(0.91+0.09*eddy);
+        float lit = halo*halo*(0.31+0.51*approach)*(0.91+0.09*drift);
         float3 corona = mix(float3(0.46,0.21,0.74),amber,heat*heat);
         float3 light = mix(sky,corona+sky*0.45,lit);
-        float sail = y*(1.0-1.29/r2)-0.181*spread;
-        float echo = y*(1.0-1.093/r2)+0.106*spread;
-        float curl = 0.5+detail*0.5*sin(66.0*sail + 2.1*drift - angle*12.0 + 0.62*eddy);
+        // Stretch the same highlight along the lensed arc on the far
+        // side and the winding filaments as it comes around the front.
+        float dx = x-orbit.y;
+        float falloff = max(0.0,1.0-1.42*dx*dx);
+        float flare = falloff*falloff;
+        float rearLight = flare*orbit.w;
+        float opening = abs(orbit.x)*spread;
+        float sail = y*(1.0-1.29/r2)-0.39*opening;
+        float echo = y*(1.0-1.093/r2)+0.23*opening;
+        float curl = 0.5+detail*0.5*sin(66.0*sail + 2.1*drift - angle*12.0 + 0.62*rearLight);
         float haze = smoothstep(-0.12,0.27,y)*(1.0-smoothstep(0.0,0.45,abs(sail)));
         float rear = haze*(0.54+0.4*curl);
         float3 gas = mix(light,mix(fire,amber,heat*heat),rear);
         gas += float3(0.149,0.089,0.032)*heat*heat*(0.91+0.09*wave);
         gas += float3(0.102,0.33,0.173)*haze*haze*(0.32+0.68*curl);
+        gas += float3(0.26,0.40,0.42)*haze*haze*rearLight;
         float lower = (1.0-smoothstep(-0.32,0.05,y))*(1.0-smoothstep(0.0,0.197,abs(echo)));
         gas = mix(gas,float3(0.25,0.71,0.95),lower*(0.71+0.148*drift));
         float3 shade = float3(0.015,0.008,0.054)+float3(0.042,0.019,0.112)*smoothstep(0.78,1.0,r);
@@ -185,13 +211,14 @@ enum OrbitLight {
         result = mix(result,ivory,rim);
 
         // Six winding filaments. Suppress the finest detail at a distance.
-        float z = y + 0.033 + 0.47*spread + 0.026*wave + 0.014*drift;
+        float z = y + orbit.x*spread + 0.026*wave + 0.014*drift;
         float threads = -cos(z*94.248);
         float veil = 1.0-smoothstep(0.0,0.447+0.23*approach,abs(z));
         float core = 1.0-smoothstep(0.106,0.21,abs(z));
         float silk = (0.454+0.441*threads*detail)*(0.90+0.10*drift);
         result = mix(result,fire,veil*veil*0.29);
         result = mix(result,mix(fire,ivory,silk),core*(0.48+0.49*silk));
+        result += float3(0.33,0.46,0.39)*core*flare*orbit.z*(0.45+0.55*silk);
         return mix(sky,result,1.0-smoothstep(1.46,3.98,r));
     }
 
@@ -240,7 +267,7 @@ enum OrbitLight {
         float3 sparks = float3(1.0,0.94,0.78)*stars + float3(0.52,0.8,1.0)*cluster*0.7;
         if (lensing > 0.0) {
             sky = mix(sky,sky*float3(0.23,0.28,0.49)+float3(0.01,0.022,0.07),lensing);
-            sky = accretion(sky+sparks,disk,radius,f.pilot.w,scale);
+            sky = accretion(sky+sparks,disk,radius,f.pilot.w,scale,f.origin);
         } else {
             sky += sparks;
         }

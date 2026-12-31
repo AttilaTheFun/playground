@@ -29,12 +29,12 @@ struct RepelTrial: Codable, Equatable, Sendable {
         ]
     }
 
-    func hint(in flight: Flight) -> String {
-        if fired { return passed ? "Steer into the landing ring" : "Steer through the hoop" }
-        if !flight.atSpring { return "Return to the beacon to charge" }
-        if missed { return "Hold Repel and release on the pulse" }
-        if chargeTime == 0 { return "Hold Repel to charge the spring" }
-        return ready ? "Release Repel now" : "Hold for the pulse"
+    func cue(in flight: Flight) -> TrialCue {
+        if fired { return .guide(passed ? "Steer into the landing ring" : "Steer through the hoop") }
+        if !flight.atSpring { return .guide("Return to the beacon to charge") }
+        if missed { return .hold("until the pulse") }
+        if chargeTime == 0 { return .hold("to charge the spring") }
+        return ready ? .release("now") : .hold("for the pulse")
     }
 }
 

@@ -123,6 +123,31 @@ private func ringPlate(_ flight: inout Flight) {
     flight.step(.init())
 }
 
+@Test func turningOnFrostKeepsTheEarnedGlovePointingAtTheNextPlate() throws {
+    var flight = reachFrostRelay()
+    let rings = flight.trialRings
+    try #require(rings.count == 3 && rings[0].active)
+    let normal = rings[0].normal
+    let offset = rings[1].center - rings[0].center
+    let toward = (offset - normal * dot(offset, normal)).normalized()
+    var plain = OrbitMesh(), earned = OrbitMesh(), turned = OrbitMesh()
+    plain.trials(flight, time: flight.time)
+    flight.secrets.insert(.frost)
+    let echo = try #require(flight.trialEcho)
+    #expect(echo.up == normal && dot(echo.forward, toward) > 0.999)
+    earned.trials(flight, time: flight.time)
+    // Hold the planet and the pulse still while the pilot looks right.
+    flight.forward = flight.right
+    turned.trials(flight, time: flight.time)
+    #expect(earned.data == turned.data)
+    #expect(earned.count - plain.count <= 534) // Original glove and halo budget.
+    let reach = stride(from: plain.data.count, to: earned.data.count, by: 3).map { i in
+        let p = earned.data[i]
+        return dot(Vector3(p.x, p.y, p.z) - echo.position, toward)
+    }
+    #expect((reach.max() ?? 0) > 0.23)
+}
+
 @Test func anchorTheMovingIceAndReleaseOnThePulse() {
     var flight = reachFrostRelay()
     #expect(flight.trialWorld == .frost && !flight.canLaunch && !flight.lit.contains(.frost))
@@ -430,7 +455,7 @@ private func flyOuterRing(_ flight: inout Flight, repelling: Bool, latency: Int)
         partial.secrets.insert(.meadow)
         if id != .meadow { #expect(partial.trialEcho == nil) }
         let echo = try #require(rewarded.trialEcho)
-        #expect(echo.finite && (echo - rewarded.objectiveTarget).length < 4)
+        #expect(echo.position.finite && (echo.position - rewarded.objectiveTarget).length < 4)
         if id != .eclipse {
             partial.secrets = [id]
             #expect(partial.trialEcho == echo)

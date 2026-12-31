@@ -35,7 +35,14 @@ Camera pauses use the duration of stereo audio submitted
 by the game so slow frames have time to settle. The regular Theater
 check then runs on a new flight.
 Add `--tour` with or without `--pilot` to watch a separate guided flight
-in landscape after Theater.
+in landscape after Theater. The check sends a blur event in flight, verifies
+that sound stops and resumes with the pilot, then follows the six voices
+home. In a second tour, take over and use the gravity device. Every scheduled
+buffer must end within 200 ms of the audio clock, including the last fade.
+
+The remix check focuses the selected planet in its own Metal viewport, edits
+the orbital radius, undoes and redoes it, and returns to the pilot. The changed
+orbit, gravity and running speed must survive both the Swift ZIP and the link.
 
 The checker compares the headless recording and replay, then replays a
 one-tick cut to catch a player that always runs the demonstration. In a

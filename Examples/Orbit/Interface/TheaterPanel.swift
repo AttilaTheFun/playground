@@ -53,7 +53,10 @@ struct TheaterPanel: View {
                         .foregroundColor(Paint.cream).padding(.horizontal, 13).frame(height: 36)
                         .background(Paint.night.opacity(0.7)).cornerRadius(19)
                     Spacer(minLength: 0)
-                    SmallButton("Play here", highlight: true) { lens.closeTheater(world, resumeHere: true) }
+                    SmallButton("Play here", highlight: true) {
+                        lens.controls.usedTouchControls()
+                        lens.closeTheater(world, resumeHere: true)
+                    }
                 }
                 if film.hasOriginal && !film.exporting {
                     SmallButton("Swap takes") {
@@ -135,7 +138,7 @@ struct TheaterPanel: View {
             HStack(spacing: 5) {
                 SmallButton("Last jump") {
                     lens.sound.stop()
-                    film.scrub(world, to: max(0, world.recording.launch(before: world.tick) - 1))
+                    film.lastJump(world)
                 }
                 SmallButton(film.playing ? "Pause" : "Play", highlight: true) { film.toggle(world) }
                 SmallButton(film.speed == 1 ? "1×" : film.speed == 0.25 ? "¼×" : "2×") {

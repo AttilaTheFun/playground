@@ -287,13 +287,14 @@ struct ProjectFileSheet: View {
         attempt = UUID()
     }
 
+    private func liveStatus(_ entry: LiveProduct, _ live: LiveFunctionEditor, stop: (() -> Void)?) -> some View {
+        LiveProductStatus(product: entry, live: live, selectedRevision: liveRevision, automatic: automaticLive,
+                          edit: { choose(entry.source) }, apply: { applyLive(entry) }, stop: stop)
+    }
+
     @ViewBuilder private func liveControls(_ entry: LiveProduct) -> some View {
         if let live {
-            LiveProductStatus(product: entry, live: live, selectedRevision: liveRevision,
-                              automatic: automaticLive, edit: {
-                choose(entry.source)
-            },
-                              apply: { applyLive(entry) }, stop: stopLive)
+            liveStatus(entry, live, stop: stopLive)
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Button("Start Live Preview") { applyLive(entry) }
@@ -391,9 +392,19 @@ struct ProjectFileSheet: View {
         })
     }
 
+    private var showingLiveRun: Bool {
+        guard let liveRunID else { return false }
+        return ProjectRunWindow.shared.instance?.id == liveRunID
+    }
+
     @ViewBuilder private var sourceColumn: some View {
         if let file = project {
             VStack(alignment: .leading, spacing: 8) {
+                if !previewVisible, showingLiveRun, let entry = liveProduct, let live {
+                    liveStatus(entry, live, stop: nil)
+                        .disabled(compiling || conflict)
+                        .padding(.horizontal, 10).padding(.top, 8)
+                }
                 editor(file)
             }
         } else if indexing {
@@ -532,8 +543,10 @@ struct ProjectFileSheet: View {
             .onAppear {
                 host.shelf.editorID = editorOwner
                 host.shelf.beforeLeaving = canNavigate
+                ProjectRunWindow.shared.setEditorVisible(true, for: liveRunID)
             }
             .onDisappear {
+                ProjectRunWindow.shared.setEditorVisible(false, for: liveRunID)
                 if host.shelf.editorID == editorOwner {
                     host.shelf.beforeLeaving = nil
                     host.shelf.editorID = nil
@@ -574,7 +587,7 @@ struct ProjectFileSheet: View {
                 liveControls(entry).padding(10)
                 if let live {
                     Divider()
-                    if let liveRunID, ProjectRunWindow.shared.instance?.id == liveRunID {
+                    if showingLiveRun {
                         Button("Show Running Orbit") { ProjectRunWindow.shared.show() }
                             .accessibilityIdentifier("show-running-orbit")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1637,10 +1650,17 @@ struct ProjectFileSheet: View {
                         let evaluator = live ?? LiveFunctionEditor(executable: worker, spec: entry.function)
                         let input = selectedPath == entry.source ? draft : SourceDraft(String(decoding: bytes, as: UTF8.self))
                         guard input.text.utf8.elementsEqual(bytes) else { throw ProjectProgram.Issue.changed }
-                        await evaluator.update(input) {
+                        let result = await evaluator.update(input) {
                             request == editID && selected == product && revision == draft.revision
                         }
                         guard request == editID, selected == product, revision == draft.revision else { return }
+                        switch result {
+                        case .installed: break
+                        case .superseded: return
+                        case .rejected(let message):
+                            diagnostics = "\(entry.fileName)\n\n\(message)"
+                            return
+                        }
                         let sourceURL = folder.root.appendingPathComponent(entry.source)
                         agent.approve(sourceURL)
                         live = evaluator
