@@ -67,6 +67,18 @@ warn when they leave out changes to other Swift files. To run those edits,
 Control-click **Orbit** in the sidebar, choose **Show in Finder** and open
 that folder’s `Package.swift` in Xcode, or run `swift run Orbit` in the folder.
 
+## Edit a browser copy
+
+On a site that bundles Orbit and Shaker, choose **Swift → Open in Shaker**
+in Orbit, then **Create Copy** in the new tab. You can also download
+**Swift ZIP** from Orbit and choose **+ → Open Orbit ZIP…** in Shaker.
+Each opens a separate browser copy at `Gravity.swift`.
+
+**Run Product** rechecks the saved Swift files before opening the bundled
+game with your `Gravity.swift` and inspector settings. Review the edits and
+choose **Play remix** when prompted. For structural changes, unzip the
+download and build `Examples/Package.swift` with SwiftPM.
+
 ## Try the jump again
 
 After a jump, press **T** or choose **Pause → Theater**. Choose **Last jump**
@@ -74,6 +86,18 @@ or drag the timeline, then drag the scene to change the camera. **Back**
 returns to the moment you opened Theater. **Play here** lets you fly from
 the selected moment. After taking a different path, reopen Theater and
 choose **Swap takes** to compare it with the original.
+
+## Share a flight
+
+On the web, choose **Theater → Export → Copy replay link**. The link
+includes the whole flight and opens at the playhead. Copy at the end to
+start at the beginning. To share a file, choose **Export → Replay file**.
+On the title screen, choose **Open replay** and select the `.orbit` file.
+
+Replays contain only flight inputs. Watching a shared flight or choosing
+**Play here** leaves **Continue** untouched. Export your take to keep it.
+The game can reopen flights up to five minutes long. Files can be up to
+1,000,000 bytes. If the URL fragment exceeds 16,384 characters, use a file.
 
 ## Save a missed landing as a test
 
@@ -118,9 +142,9 @@ swift run --package-path Examples Orbit --replay Dawn.orbit
 ```
 
 A take stores changes to the controls at 120 ticks per second. A replay
-starts from the same initial world. Shared takes can span up to one hour
-and contain up to 72,000 control changes in 16 MiB. The recorded camera
-is independent of the angle you choose to watch from in Theater.
+starts from the same initial world. Command-line replays can span up to
+one hour and contain up to 72,000 control changes in 16 MiB. Moving the
+camera in Theater leaves the recorded flight unchanged.
 
 The repository’s Examples workspace builds against its parent package.
 Shaker bundles the same game sources with a standalone `Package.swift`

@@ -296,7 +296,9 @@ import ShakerScene
             didCheck = true
             tracing = host.traceEdits()
             let fragment = host.linkFragment()
-            if let shared = FlightRemix.read(fragment) {
+            if fragment.hasPrefix("#take") {
+                if lens.stage == .title { lens.replay.receive(fragment) }
+            } else if let shared = FlightRemix.read(fragment) {
                 pendingLink = shared
                 open()
             } else if fragment.hasPrefix("#orbit") || fragment == "#invalid" {

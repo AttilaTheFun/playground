@@ -11,6 +11,10 @@ public protocol ViewportService {
     func readLocal(key: String) -> String
     func writeLocal(key: String, text: String) -> Bool
     func saveSession(text: String, name: String) -> Bool
+    func chooseReplay() -> Bool
+    func copyReplay(fragment: String) -> Bool
+    func replayEvent() -> String
+    func discardReplay() -> Bool
     func captureVideo(sound: Bool) -> Bool
     func finishVideo(keep: Bool) -> Bool
     func saveVideo(name: String) -> Bool

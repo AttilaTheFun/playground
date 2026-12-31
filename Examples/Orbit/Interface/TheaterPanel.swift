@@ -40,7 +40,7 @@ struct TheaterPanel: View {
                     let d = event.translation
                     let dx = Float(d.width - previous.width)
                     let dy = Float(d.height - previous.height)
-                    if dx != 0 || dy != 0 { film.manual() }
+                    if dx != 0 || dy != 0 { lens.controls.usedTouchControls(); film.manual() }
                     if film.pan { film.rig.fly([-dx, dy], around: world.state) }
                     else { film.rig.rotate(dx, dy) }
                     previous = d
@@ -92,6 +92,14 @@ struct TheaterPanel: View {
         VStack(spacing: 9) {
             if film.delivery == .none {
                 Text(film.rangeLabel).font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
+                #if os(WASI)
+                if lens.replay.manualURL.isEmpty {
+                    SmallButton("Copy replay link") { lens.replay.copy(world, film: film) }
+                } else {
+                    TextEditor(text: .constant(lens.replay.manualURL))
+                        .frame(width: min(410, w - 64), height: 54)
+                }
+                #endif
                 SmallButton("Test first missed landing") { film.findMiss(world) }
             }
             HStack(spacing: 6) {
@@ -117,9 +125,7 @@ struct TheaterPanel: View {
                     Text("…").foregroundColor(Paint.gold)
                 }
                 SmallButton(film.delivery == .ready || film.delivery == .none || film.delivery == .testReady ? "Close" : "Cancel") {
-                    film.playing = false
-                    lens.sound.stop()
-                    film.cancelExport()
+                    lens.dismissExport()
                 }
             }
         }.padding(13).background(Paint.night.opacity(0.9)).cornerRadius(24)
@@ -127,6 +133,10 @@ struct TheaterPanel: View {
 
     private var timeline: some View {
         VStack(spacing: 5) {
+            if w >= 460 && h >= 370, let hint = lens.theaterControl.theaterHint {
+                Text(hint).font(.system(size: 12, weight: .semibold)).foregroundColor(Paint.cream)
+                    .lineLimit(1)
+            }
             HStack(spacing: 9) {
                 Text(timestamp(film.playhead)).font(.system(size: 13, weight: .heavy)).foregroundColor(Paint.sea)
                 Slider(value: Binding(get: { Double(film.playhead) }, set: {
@@ -146,7 +156,8 @@ struct TheaterPanel: View {
                     film.speed = film.speed == 1 ? 0.25 : film.speed == 0.25 ? 2 : 1
                 }
                 SmallButton("Export") {
-                    film.playing = false
+                    lens.controls.releaseAll()
+                    film.freeze(world)
                     film.message = ""
                     lens.sound.stop()
                     film.exporting = true

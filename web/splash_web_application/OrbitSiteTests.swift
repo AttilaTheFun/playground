@@ -24,6 +24,8 @@ private let site = URL(fileURLWithPath: "web/splash_web_application/site", isDir
     let home = try page("")
     let player = try page("orbit/")
     #expect(player.contains("Orbit · The Lost Chord"))
+    // A subdirectory install has no control over the host's /favicon.ico.
+    #expect(player.contains(#"<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,"#))
     #expect(player.contains(#"<meta name="shaker-editor" content="../app/">"#))
     #expect(try page("app/").contains(#"<meta name="shaker-orbit" content="../orbit/">"#))
     for asset in ["app.wasm", "ftls.wasm", "assets/OrbitSource.json"] {

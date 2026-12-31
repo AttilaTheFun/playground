@@ -87,6 +87,7 @@ export function viewportHost() {
     window.addEventListener("keyup", e => write("-" + e.code), true);
     return {
         ...swiftPreview(download),
+        ...replayIO(),
         readLocal(key) {
             if (!key.startsWith("orbit-lost-chord-")) return "";
             try { return localStorage.getItem(key + "@" + gamePath) || ""; } catch { return ""; }
@@ -183,6 +184,86 @@ export function viewportHost() {
             source.start(end);
             end += count / rate;
             pending.push({source, end});
+            return true;
+        }
+    };
+}
+
+// A single outstanding file or clipboard action belongs to Theater.
+// Selecting a file can blur the game, so only an explicit discard or a
+// new action invalidates it. Late callbacks cannot replace a newer result.
+function replayIO() {
+    let ticket = 0, notice = "", picker, reader;
+    function discardReplay() {
+        ++ticket;
+        notice = "";
+        picker?.remove();
+        picker = undefined;
+        if (reader && reader.readyState === FileReader.LOADING) reader.abort();
+        reader = undefined;
+        return true;
+    }
+    function finish(id, event, value = "") {
+        if (id !== ticket) return;
+        discardReplay();
+        notice = JSON.stringify({event, value});
+    }
+    return {
+        discardReplay,
+        replayEvent() {
+            const result = notice;
+            notice = "";
+            return result;
+        },
+        chooseReplay() {
+            discardReplay();
+            if (navigator.userActivation?.isActive === false) return false;
+            const id = ticket;
+            const input = document.createElement("input");
+            picker = input;
+            input.type = "file";
+            input.accept = ".orbit,.json,application/json";
+            input.hidden = true;
+            input.oncancel = () => finish(id, "cancel");
+            input.onchange = () => {
+                if (id !== ticket) return;
+                const file = input.files?.[0];
+                if (!file) return finish(id, "cancel");
+                const supported = /\.(orbit|json)$/i.test(file.name) || file.type === "application/json";
+                if (input.files.length !== 1 || !supported) return finish(id, "unavailable");
+                if (file.size > 1000000) return finish(id, "tooLarge");
+                if (!file.size) return finish(id, "file");
+                try {
+                    const read = new FileReader();
+                    reader = read;
+                    read.onabort = read.onerror = () => finish(id, "unavailable");
+                    read.onload = () => finish(id, "file", read.result.slice(read.result.lastIndexOf(",") + 1));
+                    read.readAsDataURL(file);
+                } catch { finish(id, "unavailable"); }
+            };
+            document.body.append(input);
+            try {
+                if (input.showPicker) input.showPicker();
+                else input.click();
+                return true;
+            } catch {
+                discardReplay();
+                return false;
+            }
+        },
+        copyReplay(fragment) {
+            discardReplay();
+            if (fragment.length > 16384) return false;
+            const take = /^#take1\.[A-Za-z0-9_-]+={0,2}\.(0|[1-9]\d{0,4})$/.exec(fragment);
+            if (!take || Number(take[1]) > 36000) return false;
+            const id = ticket;
+            const url = new URL(location.href);
+            url.search = "";
+            url.hash = fragment;
+            const manual = () => finish(id, "manual", url.href);
+            try {
+                navigator.clipboard.writeText(url.href).then(() => finish(id, "copied"), manual);
+            } catch { manual(); }
             return true;
         }
     };

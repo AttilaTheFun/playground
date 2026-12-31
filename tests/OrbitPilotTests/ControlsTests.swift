@@ -225,3 +225,73 @@ import Testing
     #expect(actions == ["Pull", "Flip", "Ring"])
     #expect(flight.won && flight.failures == 0)
 }
+
+@MainActor @Test func theaterTransportUsesOneEdgePerPressOnEitherDevice() {
+    let controls = OrbitControls()
+    controls.changeStage(theater: true)
+    let bindings: [(String, UInt32, OrbitCommand)] = [
+        ("KeyJ", 1 << 14, .seek(-120)), ("KeyL", 1 << 15, .seek(120)),
+        ("KeyR", 1 << 3, .lastJump), ("Space", 1, .playPause), ("KeyF", 1 << 2, .playHere),
+    ]
+    for (key, button, command) in bindings {
+        for _ in 0..<4 { controls.key(key, down: true) }
+        controls.key(key, down: false)
+        #expect(controls.nextCommand() == command)
+        #expect(controls.nextCommand() == nil)
+        for _ in 0..<4 { controls.gamepad(left: .zero, right: .zero, buttons: button) }
+        controls.gamepad(left: .zero, right: .zero, buttons: 0)
+        #expect(controls.nextCommand() == command)
+        #expect(controls.nextCommand() == nil)
+    }
+    #expect(controls.sample() == FlightInput())
+}
+
+@MainActor @Test func theaterKeepsHeldAndCancelledCommandsOutOfTheNextFlight() {
+    let controls = OrbitControls()
+    let face: UInt32 = 1 << 2
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    controls.changeStage(theater: true)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.nextCommand() == nil)
+    controls.gamepad(left: .zero, right: .zero, buttons: 0)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.nextCommand() == .playHere)
+    controls.changeStage(theater: false)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.sample() == FlightInput())
+    controls.gamepad(left: .zero, right: .zero, buttons: 0)
+    controls.gamepad(left: .zero, right: .zero, buttons: face)
+    #expect(controls.sample().action)
+
+    controls.changeStage(theater: true)
+    for key in ["KeyR", "KeyL", "Space", "KeyF", "KeyT"] { controls.key(key, down: true) }
+    #expect(controls.nextCommand(exporting: true) == nil)
+    #expect(controls.nextCommand() == nil)
+    controls.key("Escape", down: true)
+    controls.gamepad(left: .zero, right: .zero, buttons: 1 << 3)
+    #expect(controls.nextCommand(exporting: true) == .back)
+    #expect(controls.nextCommand() == nil)
+    controls.key("KeyJ", down: true)
+    controls.releaseAll()
+    #expect(controls.nextCommand() == nil)
+    controls.key("KeyR", down: true)
+    #expect(controls.nextCommand() == .lastJump)
+}
+
+@MainActor @Test func theaterLooksOnBothAxesWithoutChangingFlightPitch() {
+    let controls = OrbitControls()
+    controls.look(by: [0, 80])
+    let pitch = controls.pitch
+    controls.changeStage(theater: true)
+    controls.gamepad(left: [0, -1], right: [0, 1], buttons: 0)
+    #expect(controls.theaterCamera.move == [0, 1])
+    #expect(controls.theaterCamera.look == [0, 1])
+    controls.gamepad(left: .zero, right: [0.01, 0.02], buttons: 0)
+    #expect(controls.theaterCamera.look == .zero)
+    controls.key("ArrowUp", down: true)
+    controls.key("KeyD", down: true)
+    #expect(controls.theaterCamera.look == [0, -1])
+    #expect(controls.theaterCamera.move == [1, 0])
+    controls.changeStage(theater: false)
+    #expect(controls.pitch == pitch && controls.sample() == FlightInput())
+}

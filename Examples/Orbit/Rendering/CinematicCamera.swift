@@ -3,16 +3,15 @@ import ShakerGeometry
 import ShakerScene
 import ShakerWorld
 
-/// A director's track for the standard widescreen flight. Sample the world
-/// clock when seeking or exporting. Only the camera moves between shots.
+/// Use the pilot's landing and flight clocks. A seek, export or second
+/// attempt can reconstruct the shot without playing earlier frames.
 enum CinematicCamera {
     private static let crane = TimeCurve<Float, Float>(keyframes: [
-        Timed(0, at: 9.3), Timed(1, at: 10.85), Timed(0, at: 12.75),
-        Timed(0, at: 29.35), Timed(1, at: 30.92), Timed(0, at: 32.76),
+        Timed(0, at: 0.4), Timed(1, at: 1.95), Timed(0, at: 3.82),
     ]) { a, b, t in a + (b - a) * Curve.smooth(t) }
 
     private static let encounter = TimeCurve<Float, Float>(keyframes: [
-        Timed(0, at: 32.76), Timed(1, at: 33.98), Timed(1, at: 35.33), Timed(0, at: 36.56),
+        Timed(0, at: 0.28), Timed(1, at: 1.50), Timed(1, at: 2.85), Timed(0, at: 4.08),
     ]) { a, b, t in a + (b - a) * Curve.smooth(t) }
 
     static func shot(state: Flight, aspect: Float) -> Camera {
@@ -35,21 +34,28 @@ enum CinematicCamera {
             let lens = Camera(eye: eye, target: target, up: state.up, verticalFOV: 0.86 + 0.12 * ascent)
             return move(follow, lens, around: pilot, amount: width * Curve.smooth(t, from: 3.15, to: 1.65))
         }
-        if let lift = crane?.value(at: t), lift > 0 {
-            // Reveal the pearl in the lagoon and, later, the turning clock
-            // face beneath the pilot. Both moves turn around the local up.
-            let tide = t < 20
+        // Keep the trial rings in the pilot's line of sight.
+        guard state.countermelody == nil else { return follow }
+        // Lighting the beacon moves it from goal to checkpoint. Carry the
+        // sweep through that change, easing out early on a quick departure.
+        let tide = state.goal == .tide || state.checkpoint == .tide
+        let chime = state.goal == .chime || state.checkpoint == .chime
+        let age = state.airTime
+        var shot = follow
+        if (tide || chime), age < 0.65,
+           let lift = crane?.value(at: state.landingAge), lift > 0 {
             let body = state.planet(tide ? .tide : .chime)
             let nearby = Curve.smooth((pilot - body.beacon).length, from: 9, to: 4)
-            let sweep = (t - (tide ? 10.85 : 30.92)) * 0.48
+            let sweep = (state.landingAge - 1.95) * 0.48
             let behind = Quaternion(axis: state.up, radians: sweep).rotate(-state.forward)
             let eye = pilot + (tide ? 5.1 : 7.15) * state.up + 2.48 * behind
             let focus = tide ? (state.tidePearl ?? body.beacon) : body.beacon
             let target = pilot * 0.74 + focus * 0.26
             let lens = Camera(eye: eye, target: target, up: state.up, verticalFOV: 1.09)
-            return move(follow, lens, around: pilot, amount: width * lift * nearby)
+            let grounded = Curve.smooth(age, from: 0.65, to: 0)
+            shot = move(follow, lens, around: pilot, amount: width * lift * nearby * grounded)
         }
-        if let pass = encounter?.value(at: t), pass > 0 {
+        if state.checkpoint == .chime, state.guided, let pass = encounter?.value(at: age), pass > 0 {
             let well = state.planet(.eclipse)
             let radial = (pilot - well.center).normalized(or: state.up)
             let side = cross([0, 1, 0], radial).normalized(or: state.right)
@@ -57,8 +63,8 @@ enum CinematicCamera {
             // the luminous rim as the shadow grows in the other half.
             let approach = Curve.smooth(state.eclipseDistance, from: 19, to: 6)
             // Rise above the planetary plane so Meadow cannot mask the disk.
-            let passBy = Curve.smooth(t, from: 33.92, to: 35.15)
-            let departure = Curve.smooth(t, from: 35.19, to: 36.10)
+            let passBy = Curve.smooth(age, from: 1.44, to: 2.67)
+            let departure = Curve.smooth(age, from: 2.71, to: 3.62)
             let altitude = Vector3(0, 12.6 - 2.14 * passBy - 3.48 * departure, 0)
             let eye = well.center + (pilot - well.center) * 0.32 + altitude + side * (2.25 - 6.1 * passBy + 8.46 * departure)
             let subject = (pilot - eye).normalized()
@@ -68,9 +74,13 @@ enum CinematicCamera {
             let lens = Camera(eye: eye, target: eye + 0.45 * subject + 0.55 * shadow,
                               up: tilt.rotate(viewUp), verticalFOV: 1.07)
             let nearby = Curve.smooth(state.eclipseDistance, from: 21, to: 15)
-            return move(follow, lens, around: pilot, amount: width * pass * nearby)
+            // A boosted flight can reach the hill before the shot ends.
+            let home = state.planet(.meadow)
+            let clearance = (state.position - home.center).length - home.radius
+            let airborne = Curve.smooth(clearance, from: 0, to: 3)
+            return move(shot, lens, around: pilot, amount: width * pass * nearby * airborne)
         }
-        return follow
+        return shot
     }
 
     private static func sunrise(_ state: Flight, _ follow: Camera, pilot: Vector3, width: Float) -> Camera {

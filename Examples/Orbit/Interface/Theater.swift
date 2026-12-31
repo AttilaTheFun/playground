@@ -112,8 +112,16 @@ import ShakerWorld
 
     func toggle(_ world: Expedition) {
         guard delivery == .none else { return }
-        if !playing && world.tick >= duration { scrub(world, to: 0) }
-        playing.toggle()
+        if playing { freeze(world); return }
+        if world.tick >= duration { scrub(world, to: 0) }
+        playing = true
+    }
+
+    func freeze(_ world: Expedition) {
+        // During playback the slider refreshes every six simulation ticks.
+        // Pausing or exporting must capture the actual frame on screen.
+        playing = false
+        playhead = world.tick
     }
 
     func advance(_ world: Expedition, elapsed: Double, didStep: (Flight) -> Void) {

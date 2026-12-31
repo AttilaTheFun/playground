@@ -30,9 +30,17 @@ import AppKit
         return true
     }
 
+    private func keyCode(_ event: NSEvent) -> String? {
+        if controls?.inTheater == true {
+            if event.keyCode == 37 { return "KeyL" }
+            if event.keyCode == 38 { return "KeyJ" }
+        }
+        return OrbitDevices.keyCodes[event.keyCode]
+    }
+
     override func keyDown(with event: NSEvent) {
         guard focused, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-              let code = OrbitDevices.keyCodes[event.keyCode] else {
+              let code = keyCode(event) else {
             super.keyDown(with: event)
             return
         }
@@ -40,7 +48,7 @@ import AppKit
     }
 
     override func keyUp(with event: NSEvent) {
-        guard focused, let code = OrbitDevices.keyCodes[event.keyCode] else {
+        guard focused, let code = keyCode(event) else {
             super.keyUp(with: event)
             return
         }

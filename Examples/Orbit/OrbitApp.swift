@@ -1,6 +1,9 @@
 #if canImport(SwiftUI) && canImport(Metal)
 import SwiftUI
 import ShakerWorld
+#if os(macOS) || os(iOS)
+import UniformTypeIdentifiers
+#endif
 #if os(macOS)
 import AppKit
 
@@ -111,6 +114,13 @@ private struct FlightSurface: View {
         #if os(macOS)
         .background(OrbitInputRegion(controls: lens.controls, embedded: embedded))
         #endif
+        #if os(macOS) || os(iOS)
+        .fileImporter(isPresented: Binding(
+            get: { lens.replay.choosing }, set: { lens.replay.choosing = $0 }
+        ), allowedContentTypes: [.data]) { result in
+            if lens.stage == .title { lens.replay.read(result) }
+        }
+        #endif
         .onAppear {
             // An embedded session on a phone still needs both touch pads.
             #if os(macOS)
@@ -120,6 +130,7 @@ private struct FlightSurface: View {
             lens.controls.activate()
         }
         .onDisappear {
+            lens.replay.discard()
             lens.controls.deactivate()
             lens.sound.stop()
             lens.gravity = gravityV1

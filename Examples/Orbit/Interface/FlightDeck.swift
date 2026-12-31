@@ -28,7 +28,10 @@ struct FlightDeck: View {
         ZStack {
             switch lens.stage {
             case .title:
-                if lens.showingFlights {
+                if lens.replay.presenting {
+                    Color.black.opacity(0.55).frame(width: w, height: h)
+                    replay
+                } else if lens.showingFlights {
                     Color.black.opacity(0.47).frame(width: w, height: h)
                     flightList
                 } else { front }
@@ -52,7 +55,7 @@ struct FlightDeck: View {
         let font = vertical ? min(w * 0.228, h * 0.12, 132) : min(0.125 * w, 0.173 * h, 178)
         let x = vertical ? 0 : max(0.243 * w, 14 + 1.8 * font) - w / 2
         let titleY = vertical ? max(78, 0.139 * h) : 0.199 * h
-        let bottom = vertical ? max(56, h * 0.082) : max(40, h * 0.125)
+        let bottom = vertical ? max(66, h * 0.105) : max(60, h * 0.145)
         // A resizable player beside the editor can be landscape but too
         // narrow to center both actions under the left-aligned wordmark.
         let leading = !vertical && w < 735
@@ -72,8 +75,46 @@ struct FlightDeck: View {
                     }.buttonStyle(.plain)
                 }
             }.frame(width: max(1, w - 32), alignment: leading ? .leading : .center)
-                .offset(x: leading ? 0 : x, y: h / 2 - bottom)
+                .offset(x: leading ? 0 : x, y: h / 2 - bottom - 20)
+            SmallButton("Open replay") { lens.replay.choose() }
+                .frame(width: max(1, w - 32), alignment: leading ? .leading : .center)
+                .offset(x: leading ? 0 : x, y: h / 2 - bottom + 33)
         }
+    }
+
+    private func stamp(_ tick: Int) -> String {
+        let seconds = tick / Flight.tickRate
+        let remainder = String(seconds % 60)
+        let tenths = (tick % Flight.tickRate) * 10 / Flight.tickRate
+        return "\(seconds / 60):" + (remainder.count == 1 ? "0" : "") + remainder + ".\(tenths)"
+    }
+
+    private var replay: some View {
+        VStack(spacing: 12) {
+            if let offer = lens.replay.offer {
+                Text("Shared flight").font(.system(size: 24, weight: .heavy)).foregroundColor(Paint.cream)
+                Text("Theater  ·  \(stamp(offer.start)) / \(stamp(offer.recording.duration))")
+                    .font(.system(size: 15, weight: .semibold)).foregroundColor(Paint.sea)
+                Text("Watch or take over. Your progress stays separate. Export a replay to keep your own take.")
+                    .font(.system(size: 14)).foregroundColor(.white).multilineTextAlignment(.center)
+                if offer.start > 0 {
+                    SmallButton("From the beginning") { lens.watchReplay(world, fromStart: true) }
+                }
+            } else {
+                Text("Can’t open replay").font(.system(size: 22, weight: .bold)).foregroundColor(Paint.cream)
+                Text(lens.replay.problem).font(.system(size: 14)).foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+            }
+            HStack(spacing: 10) {
+                SmallButton("Cancel") { lens.replay.dismiss() }
+                if lens.replay.offer != nil {
+                    SmallButton("Watch replay", highlight: true) { lens.watchReplay(world) }
+                } else {
+                    SmallButton("Choose file", highlight: true) { lens.replay.choose() }
+                }
+            }
+        }.frame(width: min(310, max(1, w - 66))).padding(20)
+            .background(Paint.night.opacity(0.96)).cornerRadius(26)
     }
 
     private var flightList: some View {
@@ -110,7 +151,8 @@ struct FlightDeck: View {
 
     private var pause: some View {
         VStack(spacing: compact ? 11 : 19) {
-            Text(lens.stage == .complete ? (lens.expert ? "A second dawn" : "Dawn returns") : "Flight paused")
+            Text(lens.stage == .complete ? (lens.expert ? "A second dawn" : "Dawn returns") :
+                    (lens.replay.visiting ? "Replay paused" : "Flight paused"))
                 .font(.system(size: compact ? 26 : 38, weight: .black)).foregroundColor(Paint.cream)
             if lens.stage == .paused && !lens.watching && world.state.canListen {
                 SmallButton(world.state.trail == nil ? "Listen for an overtone" : "Stop the hint", highlight: true) {
@@ -174,11 +216,7 @@ struct FlightDeck: View {
                     SmallButton("Theater", highlight: true) { lens.openTheater(world) }
                 }
                 SmallButton(lens.muted ? "Sound on" : "Mute") { lens.muted.toggle() }
-                SmallButton("Title screen") {
-                    world.restore(Flight())
-                    lens.intro = 1
-                    lens.transition(.title)
-                }
+                SmallButton("Title screen") { lens.returnToTitle(world) }
             }
         }.padding(compact ? 15 : 28).background(Paint.night.opacity(0.95)).cornerRadius(28)
     }

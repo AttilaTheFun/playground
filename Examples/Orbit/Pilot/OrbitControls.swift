@@ -2,6 +2,7 @@ import Foundation
 
 enum OrbitCommand: Equatable {
     case pause, theater, back, confirm
+    case playPause, lastJump, seek(Int), playHere
 }
 
 /// Standard gamepads identify positions. Only native controllers tell us
@@ -52,6 +53,14 @@ enum WalkControl: Equatable {
         case .keyboard: "Use WASD to reach the bell"
         case .gamepad: "Left stick toward the bell"
         case .watching: "Walk to the bell"
+        }
+    }
+
+    var theaterHint: String? {
+        switch self {
+        case .touch, .watching: nil
+        case .keyboard: "Space Play/Pause  ·  J/L ±1s  ·  R Last jump  ·  F Play here"
+        case .gamepad(let pad): "D-pad ←/→ ±1s  ·  \(pad.retry) Last jump  ·  \(pad.face) Play here"
         }
     }
 }
@@ -139,6 +148,7 @@ extension Flight {
     private var padRetry = false
     private var tool: GravityTool?
     private var commands: [OrbitCommand] = []
+    private(set) var inTheater = false
     private var dragTurn: Float = 0
     private enum Approach { case waiting, walking(Float), manual }
     private var approach = Approach.waiting
@@ -190,6 +200,11 @@ extension Flight {
     func select(_ tool: GravityTool) { self.tool = tool }
     func reset() { checkpoint = true }
 
+    func changeStage(theater: Bool) {
+        releaseAll()
+        inTheater = theater
+    }
+
     /// Clear held and pending events when a window loses focus.
     func releaseAll() {
         approach = .manual
@@ -216,11 +231,25 @@ extension Flight {
     func key(_ code: String, down: Bool) {
         if !down {
             keys.remove(code)
-            updateButtons()
+            if !inTheater { updateButtons() }
             return
         }
         guard keys.insert(code).inserted else { return }
         walkControl = .keyboard
+        if inTheater {
+            switch code {
+            case "Space": enqueue(.playPause)
+            case "KeyJ": enqueue(.seek(-Flight.tickRate))
+            case "KeyL": enqueue(.seek(Flight.tickRate))
+            case "KeyR": enqueue(.lastJump)
+            case "KeyF": enqueue(.playHere)
+            case "KeyP": enqueue(.pause)
+            case "KeyT": enqueue(.theater)
+            case "Escape": enqueue(.back)
+            default: break
+            }
+            return
+        }
         updateButtons()
         switch code {
         case "KeyR": reset()
@@ -250,11 +279,22 @@ extension Flight {
         if pressed != 0 || actionChanged || (wasIdle && (padMove != .zero || padLook != .zero)) {
             var pad = labels()
             // Keep the chosen tool button through a walk to the next bell.
-            if actionChanged { usesFaceButton = active & (1 << 2) != 0 }
+            if !inTheater && actionChanged { usesFaceButton = active & (1 << 2) != 0 }
             if usesFaceButton { pad.action = pad.face }
             walkControl = .gamepad(pad)
         }
         self.buttons = active
+        if inTheater {
+            if pressed & (1 << 1) != 0 { enqueue(.back) }
+            else if pressed & (1 << 8) != 0 { enqueue(.theater) }
+            else if pressed & (1 << 9) != 0 { enqueue(.pause) }
+            else if pressed & (1 << 2) != 0 { enqueue(.playHere) }
+            else if pressed & (1 << 3) != 0 { enqueue(.lastJump) }
+            else if pressed & 1 != 0 { enqueue(.playPause) }
+            else if pressed & (1 << 14) != 0 { enqueue(.seek(-Flight.tickRate)) }
+            else if pressed & (1 << 15) != 0 { enqueue(.seek(Flight.tickRate)) }
+            return
+        }
         updateButtons()
         if pressed & 1 != 0 { enqueue(.confirm) }
         if pressed & (1 << 1) != 0 { enqueue(.back) }
@@ -267,13 +307,29 @@ extension Flight {
         if pressed & (1 << 14) != 0 { select(.tether) }
     }
 
-    func nextCommand() -> OrbitCommand? {
-        commands.isEmpty ? nil : commands.removeFirst()
+    func nextCommand(exporting: Bool = false) -> OrbitCommand? {
+        if exporting {
+            // Don't replay queued edits after the export panel closes.
+            defer { commands.removeAll(keepingCapacity: true) }
+            return commands.contains(.back) ? .back : nil
+        }
+        return commands.isEmpty ? nil : commands.removeFirst()
+    }
+
+    /// Theater moves the camera per display frame. Never sample the
+    /// pilot's jump buffer or accumulate replay pitch in the live view.
+    var theaterCamera: (move: SIMD2<Float>, look: SIMD2<Float>) {
+        func axis(_ positive: String, _ negative: String) -> Float {
+            (keys.contains(positive) ? 1 : 0) - (keys.contains(negative) ? 1 : 0)
+        }
+        let move = SIMD2(axis("KeyD", "KeyA"), axis("KeyW", "KeyS"))
+        let look = SIMD2(axis("ArrowRight", "ArrowLeft"), axis("ArrowDown", "ArrowUp"))
+        return (Self.stick(move + padMove, deadZone: 0), Self.stick(look + padLook, deadZone: 0))
     }
 
     func sample(for flight: Flight? = nil, allowPadRetry: Bool = true) -> FlightInput {
-        // Watch and Theater sample without a live flight. Consume the edge
-        // there too so it cannot reset the pilot when control returns.
+        // Watch samples without a live flight. Consume the edge there too
+        // so it cannot reset the pilot when control returns.
         if padRetry, allowPadRetry, let flight,
            flight.objective == .recover || flight.drifting || flight.trialWorld != nil {
             checkpoint = true

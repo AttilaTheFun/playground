@@ -115,7 +115,10 @@ export function swiftPreview(download) {
             try { return functions.get(token)(a, b, c, d); }
             catch { return 1e30; }
         },
-        linkFragment() { return location.hash.length <= 16384 ? location.hash : "#invalid"; },
+        linkFragment() {
+            if (location.hash.length <= 16384) return location.hash;
+            return location.hash.startsWith("#take") ? "#take" : "#invalid";
+        },
         copyFragment(fragment) {
             if (!fragment.startsWith("#") || fragment.length > 16384) return "";
             const url = new URL(location.href);

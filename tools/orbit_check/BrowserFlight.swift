@@ -74,6 +74,7 @@ struct BrowserFlight {
         print("Orbit touch reached Frost, lit the beacon and switched tools.")
         try branch()
         try checkFrameAndSound()
+        let profile = try savedFlight()
         if tour {
             try pause()
             try tap("Title screen")
@@ -105,6 +106,7 @@ struct BrowserFlight {
             try pause()
         }
         try remix()
+        try shareReplay(keeping: profile)
     }
 
     private func interruptGuide() throws {
@@ -225,6 +227,55 @@ struct BrowserFlight {
         try key("t", "KeyT", 84)
         try tap("Export")
         try download("Replay file", "Flight.orbit")
+    }
+
+    private func savedFlight() throws -> String {
+        guard let profile = try page.evaluate("localStorage.getItem('orbit-lost-chord-log-v1@/game/')") as? String,
+              !profile.isEmpty else { throw Failure("Missing checkpoint for replay comparison") }
+        return profile
+    }
+
+    /// The sender played a Swift remix. The recipient only needs the
+    /// downloaded inputs. Their existing Continue slot must stay theirs.
+    private func shareReplay(keeping profile: String) throws {
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator.clipboard, "writeText",
+                {value: async value => { window.copiedReplay = value; }}); true
+            """)
+        try tap("Copy replay link")
+        try wait("Replay link copied")
+        let file = try Data(contentsOf: downloads.appendingPathComponent("Flight.orbit"))
+        let encoded = file.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+        let link = Site.address + "#take1." + encoded + ".0"
+        guard try page.evaluate("window.copiedReplay") as? String == link else {
+            throw Failure("Copy replay link disagrees with the downloaded flight")
+        }
+
+        try page.open(downloads: downloads)
+        try size(390, 844, initial: true)
+        let data = try JSONEncoder().encode(profile)
+        try page.send("Page.addScriptToEvaluateOnNewDocument", [
+            "source": """
+                if (location.protocol === "https:") {
+                    localStorage.setItem("orbit-lost-chord-log-v1@/game/", \(String(decoding: data, as: UTF8.self)));
+                }
+                """
+        ])
+        try page.send("Page.navigate", ["url": link])
+        try wait("Shared flight", timeout: 45)
+        try tap("Watch replay")
+        try wait("THEATER")
+        try tap("Last jump")
+        try tap("Play here")
+        try wait("Edit")
+        try tap("Jump")
+        try wait("IN FLIGHT")
+        try pause("Replay paused")
+        try tap("Title screen")
+        try wait("Continue")
+        guard try savedFlight() == profile else { throw Failure("Playing from a replay replaced Continue") }
+        print("Orbit copied a replay from a Swift remix, branched it and preserved the receiving profile.")
     }
 
     private func slider(_ name: String, _ number: Int, row: Int = 0) throws {
@@ -572,10 +623,10 @@ struct BrowserFlight {
         try touch("touchEnd")
     }
 
-    private func pause() throws {
+    private func pause(_ expected: String = "Flight paused") throws {
         // Center of the icon-only pause button at this portrait size.
         try tap(at: [347, 79])
-        try wait("Flight paused")
+        try wait(expected)
     }
 
     private func picture() throws -> String {
