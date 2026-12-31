@@ -13,7 +13,7 @@ cat "$scratch/issues/steps.log"
 
 The proof directory must be new. The driver launches its own process in a disposable home, sends keyboard events to its PID and removes that home on exit. Leave the desktop idle. Only the test window is captured. Omit `--screenshots` to require guest text through Accessibility alone. With screenshots enabled, Vision can also confirm text drawn into a surface. No source string in the test app contains either complete guest label.
 
-The log covers opening the local Postcard package, Open Quickly, revealing the hidden navigator, keyboard editing, Undo and Redo through autosave, and hiding and showing the preview. The Sunset preview shows **Evening canvas**. Run opens a second window titled **Postcard** showing **Morning app**. Closing that window must leave the first preview running.
+The log covers opening the local Postcard package, Open Quickly, revealing the hidden navigator, keyboard editing, Undo and Redo through autosave, and hiding and showing the preview. The companion begins with a pending review. A failed Resume keeps it pending. A successful Resume clears it. Both guests first display **Waiting** and need a Swift task to wake from sleep and update the text. The Sunset preview shows **Evening canvas**. Run opens a second window titled **Postcard** showing **Morning app**. Closing that window must leave the first preview running.
 
 File › Export saves a Swift package ZIP. The driver checks its manifest and both Swift sources and keeps the ZIP with the log. New Project creates a SwiftUI package named My App in another private folder and checks the open source. Both saves require a matching destination in the native save panel. The driver never confirms replacement.
 

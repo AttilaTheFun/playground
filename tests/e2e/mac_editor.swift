@@ -47,8 +47,13 @@ private enum Postcard {
 
     struct Greeting: View {
         let text: String
+        @State private var ready = false
         var body: some View {
-            Text(text).font(.title).padding()
+            Text(ready ? text : "Waiting").font(.title).padding()
+                .task {
+                    try? await Task.sleep(for: .milliseconds(20))
+                    ready = true
+                }
         }
     }
 
