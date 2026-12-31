@@ -10,7 +10,7 @@ final class Chrome {
     private let requests = Pipe()
     private let replies = Pipe()
     private var pid: pid_t = 0
-    private var sequence = 0
+    private var commands = Commands()
     private var buffered = Data()
     private var session: String?
     private var target: String?
@@ -102,8 +102,32 @@ final class Chrome {
         try send("Emulation.setTouchEmulationEnabled", ["enabled": true, "maxTouchPoints": 5])
     }
 
+    /// Asset replies can arrive after the command that requested the page
+    /// has finished. Match the ID before attributing any protocol error.
+    struct Commands {
+        private var sequence = 0
+        private var pending = [Int: String]()
+
+        mutating func issue(_ method: String) -> Int {
+            sequence += 1
+            pending[sequence] = method
+            return sequence
+        }
+
+        mutating func receive(_ reply: Object, awaiting current: Int) throws -> Object? {
+            guard let id = reply["id"] as? Int, let method = pending.removeValue(forKey: id) else {
+                throw Failure("Unknown DevTools reply ID \(String(describing: reply["id"]))")
+            }
+            if let error = reply["error"] { throw Failure("\(method) failed: \(error)") }
+            guard let result = reply["result"] as? Object else { throw Failure("Missing \(method) result") }
+            if id == current { return result }
+            guard method == "Fetch.fulfillRequest" else { throw Failure("Unexpected \(method) reply") }
+            return nil
+        }
+    }
+
     private func post(_ method: String, _ params: Object) throws -> Int {
-        sequence += 1
+        let sequence = commands.issue(method)
         var command: Object = ["id": sequence, "method": method, "params": params]
         command["sessionId"] = session
         var data = try JSONSerialization.data(withJSONObject: command, options: .withoutEscapingSlashes)
@@ -138,8 +162,10 @@ final class Chrome {
         let deadline = Date().addingTimeInterval(30)
         while true {
             let value = try next(before: deadline)
-            if let error = value["error"] as? Object { throw Failure("\(method) failed: \(error)") }
-            if value["id"] as? Int == id { return value["result"] as? Object ?? [:] }
+            if value["id"] != nil || value["error"] != nil {
+                if let result = try commands.receive(value, awaiting: id) { return result }
+                continue
+            }
             let event = value["params"] as? Object ?? [:]
             switch value["method"] as? String {
             case "Fetch.requestPaused":

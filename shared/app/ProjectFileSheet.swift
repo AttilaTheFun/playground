@@ -155,8 +155,15 @@ struct ProjectFileSheet: View {
     #endif
     #endif
     #if canImport(ShakerSourceLinks)
-    @State private var showingLink = false
-    @State private var orbitLinkEditor: UUID?
+    // Present the choice and its editor together. A separately presented
+    // sheet can otherwise build the first review for the previous choice.
+    private enum LinkRequest: Hashable, Identifiable {
+        case file
+        case orbit(UUID)
+
+        var id: Self { self }
+    }
+    @State private var linkRequest: LinkRequest?
 
     @ViewBuilder private var fileLink: some View {
         if let file = project, file.isPlayerSource {
@@ -173,12 +180,12 @@ struct ProjectFileSheet: View {
     @ViewBuilder private var shareAction: some View {
         if project?.isPlayerSource == true {
             let source = Button {
-                if flushEdits() { orbitLinkEditor = nil; showingLink = true }
+                if flushEdits() { linkRequest = .file }
             } label: { Label("Share Swift Source", systemImage: "square.and.arrow.up") }
             if product == "Orbit", package?.paths.contains("Orbit/Abilities/Gravity.swift") == true {
                 Menu {
                     Button {
-                        if flushEdits() { orbitLinkEditor = editID; showingLink = true }
+                        if flushEdits() { linkRequest = .orbit(editID) }
                     } label: { Label("Share Orbit Remix", systemImage: "globe.americas") }
                     .accessibilityIdentifier("share-orbit-remix")
                     source
@@ -190,12 +197,12 @@ struct ProjectFileSheet: View {
         }
     }
 
-    private func readOrbitLink() async throws -> OrbitDocument.Review {
+    private func readOrbitLink(editor: UUID) async throws -> OrbitDocument.Review {
         guard let folder = package, let file = project else { throw ProjectProgram.Issue.changed }
         let revision = draft.revision
         let source = text
         @MainActor func current() -> Bool {
-            orbitLinkEditor == editID && product == "Orbit" && revision == draft.revision &&
+            linkRequest == .orbit(editor) && editID == editor && product == "Orbit" && revision == draft.revision &&
                 package?.directory.identity == folder.directory.identity && project?.file == file.file &&
                 !indexing && !conflict && saves.pending == nil && unsavedCount == 0
         }
@@ -964,11 +971,12 @@ struct ProjectFileSheet: View {
         }
         #endif
         #if canImport(ShakerSourceLinks)
-        .sheet(isPresented: $showingLink) {
+        .sheet(item: $linkRequest) { request in
             #if canImport(Orbit) && (os(macOS) || os(iOS))
-            if orbitLinkEditor != nil {
-                SourceLinkSheet(readOrbit: readOrbitLink)
-            } else {
+            switch request {
+            case .orbit(let editor):
+                SourceLinkSheet(readOrbit: { try await readOrbitLink(editor: editor) })
+            case .file:
                 fileLink
             }
             #else
@@ -1039,7 +1047,7 @@ struct ProjectFileSheet: View {
         #endif
         .onDisappear {
             #if canImport(ShakerSourceLinks)
-            if showingLink { return }
+            if linkRequest != nil { return }
             #endif
             disconnectAgent()
             editID = UUID()

@@ -18,6 +18,18 @@ private let signature = "public func gravityV1(_ speed: Float, _ gravity: Float,
 private let original = signature + "{ return 0 }"
 private let burst = signature + "{ return energy * airborne * 4.0 }"
 
+/// Test the result even when a busy builder deschedules the worker for
+/// longer than a frame. stalledCallHasADeadline checks the real time limit.
+@MainActor private func expectCall(_ live: LiveFunctionEditor, _ input: SIMD4<Float>, _ expected: Float,
+                                   sourceLocation: SourceLocation = #_sourceLocation) {
+    let value = live.evaluate(input, before: .now() + .seconds(1))
+    #expect(value == expected, "Worker diagnostic: \(live.diagnostic)", sourceLocation: sourceLocation)
+    // Zero is also the emergency fallback if the very first worker fails.
+    if expected == 0 {
+        #expect(live.diagnostic.isEmpty, "Worker diagnostic: \(live.diagnostic)", sourceLocation: sourceLocation)
+    }
+}
+
 @Test func onlyTheSelectedMatchingSourceIsReportedLive() {
     func status(_ selected: String?, retained: String? = nil, failed: Bool = false, automatic: Bool = true)
         -> LiveFunctionStatus {
@@ -109,23 +121,23 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(live.samples == [0, 4])
     let report = live.report(for: changed.revision)
     #expect(try #require(report.prepareMS) >= #require(report.compileMS))
-    #expect(live.evaluate(SIMD4(5, 9, 0.75, 1)) == 3)
+    expectCall(live, SIMD4(5, 9, 0.75, 1), 3)
     #expect(throws: EditorConnection.Failure.self) { try editor.replace(original, revision: first.revision) }
     draft.undo()
     #expect(!draft.isTyping)
     await live.update(draft) { true }
     #expect(try editor.inspect().source == original)
-    #expect(live.evaluate(flight) == 0)
+    expectCall(live, flight, 0)
     draft.redo()
     await live.update(draft) { true }
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
     let revision = live.revision
     // Simulate a file switch while the compiler is responding.
     var checks = 0
     let stale = await live.update(SourceDraft(original)) { checks += 1; return checks == 1 }
     #expect(stale == .superseded)
     #expect(checks == 2 && live.revision == revision)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
 }
 
 @MainActor @Test func aFailedRunReportsTheErrorEvenWithAWorkingFlight() async {
@@ -139,7 +151,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(!live.diagnostic.isEmpty)
     #expect(failed == .rejected(live.diagnostic))
     #expect(live.revision == running)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
 
     draft.undo()
     let repaired = await live.update(draft) { true }
@@ -166,14 +178,14 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
         if code.contains("while") { #expect(live.diagnostic.contains("512 steps")) }
         if code.contains("1.0 /") { #expect(live.diagnostic.contains("non-finite")) }
         #expect(live.revision == good.revision)
-        #expect(live.evaluate(flight) == 4)
+        expectCall(live, flight, 4)
     }
     let conditional = SourceDraft(signature + "{ return speed }")
     await live.update(conditional) { true }
     #expect(live.revision == conditional.revision && live.diagnostic.isEmpty)
-    #expect(live.evaluate(SIMD4(20, 4, 1, 1)) == 4)
+    expectCall(live, SIMD4(20, 4, 1, 1), 4)
     #expect(live.revision == good.revision && !live.diagnostic.isEmpty)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
 }
 
 @MainActor @Test func repeatedInstallPreservesTheLastDistinctRuntimeFallback() async {
@@ -187,9 +199,9 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     await live.update(identical) { true }
     #expect(live.revision == identical.revision && live.diagnostic.isEmpty)
     // Both workers would pass the two samples and reject this actual jump.
-    #expect(live.evaluate(SIMD4(20, 4, 1, 1)) == 4)
+    expectCall(live, SIMD4(20, 4, 1, 1), 4)
     #expect(live.revision == good.revision && !live.diagnostic.isEmpty)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
 }
 
 @MainActor @Test func previewActivityCountsOnlyRealCallsInThisAttachmentAndGeneration() async throws {
@@ -199,8 +211,8 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     await live.update(good) { true }
     #expect(first(good.revision)?.calls == 0)
     #expect(first(good.revision)?.lastValue == nil)
-    #expect(live.evaluate(surface) == 0)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, surface, 0)
+    expectCall(live, flight, 4)
     let broken = SourceDraft("public func broken(")
     await live.update(broken) { true }
     let retained = try #require(first(broken.revision))
@@ -208,7 +220,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let second = live.reader()
     #expect(first(good.revision) == nil)
     #expect(second(good.revision)?.calls == 0)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
     let next = SourceDraft(original)
     await live.update(next) { true }
     #expect(second(next.revision)?.calls == 0)
@@ -220,7 +232,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let current = SourceDraft(burst)
     let status = live.reader()
     await live.update(current) { true }
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
     var returning: Task<Void, Never>?
     await live.update(SourceDraft(original)) {
         if returning == nil {
@@ -232,7 +244,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(!live.compiling)
     #expect(live.revision == current.revision)
     #expect(status(current.revision)?.calls == 1)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
 }
 
 #if os(Linux)
@@ -303,6 +315,6 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     await newest?.value
     #expect(!live.diagnostic.isEmpty)
     #expect(live.revision == stable.revision)
-    #expect(live.evaluate(flight) == 4)
+    expectCall(live, flight, 4)
     #expect(live.report(for: stable.revision).diagnostic == nil)
 }

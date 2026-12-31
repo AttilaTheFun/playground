@@ -4,6 +4,31 @@
 // for the agent's `logs` tool.
 import { runHotBundle } from "./hot_host.js";
 
+export const topModal = () => [...document.querySelectorAll('[aria-modal="true"]')].at(-1);
+
+// Keyboard events in a frame never reach the editor. A dialog can
+// appear without a button taking focus first, for example on a paste.
+// Give focus back only if the user hasn't moved it somewhere else.
+function watchDialogs(frame) {
+  let returnFocus = false;
+  const observer = new MutationObserver(() => {
+    const focused = document.activeElement;
+    if (focused !== frame && !returnFocus) return;
+    const panel = topModal();
+    if (panel && !panel.contains(frame)) {
+      if (focused === frame || focused === document.body) {
+        returnFocus = true;
+        panel.focus({ preventScroll: true });
+      }
+    } else if (returnFocus) {
+      returnFocus = false;
+      if (focused === document.body && frame.isConnected) frame.focus({ preventScroll: true });
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return observer;
+}
+
 // `dependencies(project)` makes a run's services; `onStop` runs as a run
 // ends, before the next one starts.
 export function createRunner({ dependencies, projectHost, onStop }) {
@@ -126,11 +151,12 @@ export function createRunner({ dependencies, projectHost, onStop }) {
     frame.src = url.href;
     const preview = session ? orbitPreview(frame, url, session) : null;
     const viewport = preview ? mountPreview(frame) : null;
+    const dialogs = watchDialogs(frame);
     handle = {
       preview,
       _resize() { viewport?.place(); },
       tree: () => ({ k: "viewport", view: "Orbit" }),
-      stop() { preview?.close(); viewport?.remove(); frame.remove(); }
+      stop() { dialogs.disconnect(); preview?.close(); viewport?.remove(); frame.remove(); }
     };
     lines = ["Orbit uses the built-in flight with this project's Gravity.swift and opening settings.",
              "Use Edit to inspect planets. Changes made in flight stay in the game unless you export a copy."];
