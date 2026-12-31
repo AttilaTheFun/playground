@@ -26,6 +26,42 @@ enum Juicebox {
     }
 }
 
+/// Exercise the app in the zip using only its own bundled Orbit package.
+/// The same linked driver runs in preflight and in the isolated signed boot.
+enum EditorChecks {
+    enum Mode: String {
+        case headless, quit, consent
+
+        var success: String {
+            switch self {
+            case .headless: "Headless check complete. UI and live editing untested."
+            case .quit: "PASS. Autosave, recovery, read-only failure, file switch, Quit and Close."
+            case .consent: "PASS. Legacy grant refused, edit-only autosave held until Start Live Preview, Undo and Redo persisted, access revoked."
+            }
+        }
+    }
+
+    static func verify(app: URL, work: URL, trusted: Bool, run: ([String]) throws -> Bool) throws -> [String] {
+        let catalog = app.appendingPathComponent("Contents/Resources/OrbitProject.json")
+        let modes: [Mode] = trusted ? [.quit, .consent] : [.headless]
+        for mode in modes {
+            let proof = work.appendingPathComponent(mode.rawValue)
+            let flag = "--" + mode.rawValue
+            guard !FileManager.default.fileExists(atPath: proof.path),
+                  try run(["--app", app.path, "--catalog", catalog.path, "--proof", proof.path, flag]),
+                  let log = try? String(contentsOf: proof.appendingPathComponent("steps.log"), encoding: .utf8),
+                  let last = log.split(whereSeparator: \.isNewline).last, last == mode.success else {
+                throw Failure("Missing complete \(flag) proof from the packaged Shaker app")
+            }
+        }
+        guard !trusted else { return [] }
+        return [
+            "Juicebox AXIsProcessTrusted=false. Missing --quit coverage for autosave, recovery, read-only Save failure, Cancel, Retry Save, file switch, Close, Quit and relaunch.",
+            "Juicebox AXIsProcessTrusted=false. Missing --consent coverage for legacy grant refusal, edit-only autosave, project reopen, Start Live Preview, Undo, Redo and revocation.",
+        ]
+    }
+}
+
 struct Result {
     let status: Int32
     let output: String

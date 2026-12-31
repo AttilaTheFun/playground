@@ -20,15 +20,25 @@ struct Controls {
         return answer
     }
 
-    private func find(_ name: String, row: Bool = false) throws -> AXUIElement {
+    private func find(_ name: String, row: Bool = false, menu: Bool = false,
+                      source: String? = nil) throws -> AXUIElement {
         func match(_ element: AXUIElement, _ enclosing: AXUIElement?, _ depth: Int) -> AXUIElement? {
-            guard depth < 32 else { return nil }
-            let item = value(element, "AXRole") as? String == "AXRow" ? element : enclosing
+            guard depth < (menu ? 7 : 36) else { return nil }
+            let role = value(element, "AXRole") as? String
+            if role == "AXTextArea" {
+                guard let source, value(element, "AXValue") as? String == source else { return nil }
+                return element
+            }
+            let item = role == "AXRow" ? element : enclosing
             if row, let item {
-                for attribute in ["AXTitle", "AXDescription", "AXValue"] where value(element, attribute) as? String == name {
-                    return item
+                for attribute in ["AXTitle", "AXDescription", "AXValue"] {
+                    if let label = value(element, attribute) as? String,
+                       label == name || label.hasPrefix(name + ",") { return item }
                 }
-            } else if !row, value(element, "AXIdentifier") as? String == name,
+            } else if menu, role == "AXMenuItem", value(element, "AXTitle") as? String == name,
+                      value(element, "AXEnabled") as? Bool != false {
+                return element
+            } else if source == nil, !row, !menu, value(element, "AXIdentifier") as? String == name,
                       value(element, "AXEnabled") as? Bool != false {
                 return element
             }
@@ -39,8 +49,13 @@ struct Controls {
         }
         let deadline = Date().addingTimeInterval(20)
         repeat {
-            for window in value(app, "AXWindows") as? [AXUIElement] ?? [] {
-                if let found = match(window, nil, 0) { return found }
+            if menu {
+                if let bar = value(app, "AXMenuBar"), CFGetTypeID(bar) == AXUIElementGetTypeID(),
+                   let found = match(bar as! AXUIElement, nil, 0) { return found }
+            } else {
+                for window in value(app, "AXWindows") as? [AXUIElement] ?? [] {
+                    if let found = match(window, nil, 0) { return found }
+                }
             }
             Thread.sleep(forTimeInterval: 0.15)
         } while Date() < deadline
@@ -51,20 +66,31 @@ struct Controls {
         _ = try find(id)
     }
 
-    func press(_ id: String) throws {
-        let answer = AXUIElementPerformAction(try find(id), "AXPress" as CFString)
+    func press(_ id: String, menu: Bool = false) throws {
+        let answer = AXUIElementPerformAction(try find(id, menu: menu), "AXPress" as CFString)
         guard answer == .success else { throw Failure("Press \(id) failed (AX \(answer.rawValue))") }
     }
 
-    func select(_ name: String) throws {
+    func select(_ name: String, source: String) throws {
         let row = try find(name, row: true)
         let answer = AXUIElementSetAttributeValue(row, "AXSelected" as CFString, kCFBooleanTrue)
-        guard answer == .success else { throw Failure("Select \(name) failed (AX \(answer.rawValue))") }
+        guard answer == .success || AXUIElementPerformAction(row, "AXPress" as CFString) == .success
+        else { throw Failure("Select \(name) failed (AX \(answer.rawValue))") }
+        // A legacy project selects its App.swift child once open. Verify
+        // the actual source, not the transient parent-row highlight.
+        _ = try find(name + "/App.swift", source: source)
+    }
+
+    func verifyRunWindow(_ title: String) throws {
         let deadline = Date().addingTimeInterval(5)
-        while value(row, "AXSelected") as? Bool != true {
-            guard Date() < deadline else { throw Failure("The sidebar did not select \(name)") }
+        repeat {
+            let windows = value(app, "AXWindows") as? [AXUIElement] ?? []
+            if windows.count >= 2, windows.contains(where: {
+                value($0, "AXTitle") as? String == title && value($0, "AXMinimized") as? Bool != true
+            }) { return }
             Thread.sleep(forTimeInterval: 0.1)
-        }
+        } while Date() < deadline
+        throw Failure("Expected a separate Run window for \(title)")
     }
 }
 #endif

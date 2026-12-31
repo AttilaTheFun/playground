@@ -1,5 +1,8 @@
 import ArgumentParser
 import Foundation
+#if os(macOS)
+import ShakerMacDriver
+#endif
 
 @main
 struct SignedCheck: ParsableCommand {
@@ -36,7 +39,11 @@ struct SignedCheck: ParsableCommand {
             try check.judge(app: app, image: URL(fileURLWithPath: image))
         }
         let editor = Editor(binary: try Artifact.executable(in: app, version: version), work: work)
-        try editor.run(template: String(contentsOfFile: fixture, encoding: .utf8), signed: !preflight, requireAX: requireAX)
+        let trusted = try Juicebox.accessible(trusted: Controls.trusted, required: requireAX)
+        try editor.run(template: String(contentsOfFile: fixture, encoding: .utf8), releaseVersion: version, trusted: trusted)
+        let warnings = try EditorChecks.verify(app: app, work: work, trusted: trusted, run: MacLiveProduct.run)
+        for warning in warnings { print("::warning::\(warning)") }
+        if trusted { say("Packaged Shaker passed --quit and --consent.") }
         #elseif os(Linux)
         guard ended, !preflight, !requireAX, zip == nil, image == nil, version == nil, fixture == nil else {
             throw ValidationError("Run the app check in juicebox. Linux accepts only --ended.")

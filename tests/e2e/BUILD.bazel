@@ -1,0 +1,16 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# The isolated release boot receives only one checker. Link the real driver
+# without its standalone entry point or its optional screenshot recognizer.
+swift_library(
+    name = "mac_driver",
+    srcs = [
+        "live_product.swift",
+        "live_product_mac.swift",
+    ],
+    copts = ["-DSIGNED_CHECK"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerMacDriver",
+    target_compatible_with = ["@platforms//os:macos"],
+    visibility = ["//tools/signed_check:__pkg__"],
+)

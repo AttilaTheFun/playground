@@ -20,7 +20,8 @@ struct Editor {
         try launch(["--mcp"], input: StandardIO.handshake).wait(seconds: 15)
     }
 
-    func run(template: String, signed: Bool, requireAX: Bool) throws {
+    func run(template: String, releaseVersion: String?, trusted: Bool) throws {
+        let signed = releaseVersion != nil
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
         try StandardIO.disabled(helper())
         try StandardIO.preview(launch(["game-worker"], input: StandardIO.counterInput()).wait(seconds: 30))
@@ -28,7 +29,8 @@ struct Editor {
 
         let projects = Projects(support: home.appendingPathComponent("Library/Application Support"), signed: signed)
         try projects.seed(template)
-        let reports = try exercise(projects, requireAX: requireAX)
+        let reports = try exercise(projects, trusted: trusted)
+        try projects.verifyBundledVersions(releaseVersion)
         if let code = try projects.verify(reports) {
             print("::warning::Signed Keychain write unavailable in juicebox (OSStatus \(code)). Check it on the draft.")
         } else if signed {
@@ -37,22 +39,27 @@ struct Editor {
         say("First → Second → First files and preferences were isolated and retained.")
     }
 
-    private func exercise(_ projects: Projects, requireAX: Bool) throws -> [String] {
+    private func exercise(_ projects: Projects, trusted: Bool) throws -> [String] {
         #if os(macOS)
-        if try Juicebox.accessible(trusted: Controls.trusted, required: requireAX) {
-            let child = try launch([], hook: ["ISO_SHAKER_OPEN_PROJECT": projects.first.id])
+        if trusted {
+            // Start on the other project's history page. Selecting a saved
+            // project in the navigator opens App.swift directly.
+            let child = try launch([], hook: ["ISO_SHAKER_OPEN_PROJECT": projects.second.id])
             defer { try? child.stop() }
             let controls = Controls(child.process.processIdentifier)
             var reports: [String] = []
-            for (i, project) in projects.route.enumerated() {
-                if i > 0 { try controls.select(project.name) }
-                try controls.press("run")
+            for project in projects.route {
+                let source = try String(contentsOf: projects.source(project), encoding: .utf8)
+                try controls.select(project.name, source: source)
+                try controls.waitFor("run-product")
+                try controls.press("Run", menu: true)
                 reports.append(try projects.read(project, child: child))
-                try controls.press("stop-run")
+                try controls.verifyRunWindow(project.name)
+                try controls.press("Stop", menu: true)
+                try controls.waitFor("run-product")
             }
-            say("Ran the three projects in one editor using its sidebar and Run and Stop controls.")
-            try controls.press("edit")
-            try controls.press("open-mcp-setup")
+            say("Ran First → Second → First in separate Run windows from one editor.")
+            try controls.press("MCP Setup…", menu: true)
             try permissions(controls, projects: projects)
             try child.stop()
             return reports
@@ -75,13 +82,14 @@ struct Editor {
 
     #if os(macOS)
     private func permissions(_ controls: Controls, projects: Projects) throws {
-        let file = projects.support.appendingPathComponent("shaker/\(projects.first.id)/App.swift")
-        let saved = try Data(contentsOf: file)
-        let client = EditorConversation(source: String(decoding: saved, as: UTF8.self)) { input in
-            let reply = try launch(["--mcp"], input: input).wait(seconds: 30)
-            guard try Data(contentsOf: file) == saved else { throw Failure("MCP saved an unsaved draft") }
-            return reply
-        }
+        let original = try String(contentsOf: projects.source(projects.first), encoding: .utf8)
+        let other = try String(contentsOf: projects.source(projects.second), encoding: .utf8)
+        let client = EditorConversation(source: original, send: { input in
+            try launch(["--mcp"], input: input).wait(seconds: 30)
+        }, saved: { expected in
+            try projects.expectSaved(expected, for: projects.first)
+            try projects.expectSaved(other, for: projects.second, seconds: 0)
+        })
         func grant<T>(_ button: String, check: () throws -> T) throws -> T {
             try controls.press(button)
             let result: T
@@ -105,7 +113,7 @@ struct Editor {
         }
         try StandardIO.disabled(helper())
         let earlier = try grant("mcp-enable") { try client.editing() }
-        say("Editing-only stdio changed the draft, rejected run and a stale edit, then disconnected.")
+        say("Editing-only stdio autosaved and restored App.swift, rejected run and a stale edit, then disconnected.")
         try grant("mcp-enable-preview") { try client.preview(refusing: earlier) }
         say("Preview stdio rejected the previous grant and stale tap, ran Counter, kept it after bad Swift and disconnected.")
     }

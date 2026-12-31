@@ -24,7 +24,13 @@ swift_binary(
     ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = PLATFORMS,
-    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+    deps = [
+        "//:ShakerWorkspace",
+        "@swiftpkg_swift_argument_parser//:ArgumentParser",
+    ] + select({
+        "@platforms//os:macos": ["//tests/e2e:mac_driver"],
+        "//conditions:default": [],
+    }),
 )
 
 swift_test(
@@ -32,4 +38,5 @@ swift_test(
     srcs = SOURCES + ["SignedCheckTests.swift"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = PLATFORMS,
+    deps = ["//:ShakerWorkspace"],
 )
