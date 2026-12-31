@@ -13,9 +13,12 @@ published site: there the compiler worker uses swift-frontend.wasm.
         --sdk  bazel-bin/apple/shaker_ios_application/shaker_sdk \\
         --output-base "$(bazel info output_base)" [--port 8090]
 
-POST /compile (text/plain body = App.swift) → 200 + app.wasm, 422 + diagnostics.
+Starting this server enables host compilation only for standalone App.swift
+builds on its own loopback page. A static server never serves that worker.
 """
 import argparse, http.server, json, mimetypes, os, shutil, subprocess, sys, tempfile, threading
+from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def find_toolchain(output_base):
@@ -116,17 +119,36 @@ def main():
     lock = threading.Lock()
     mimetypes.add_type("application/wasm", ".wasm")
     mimetypes.add_type("text/javascript", ".js")
+    development_worker = Path(__file__).with_name("dev_compile_worker.js").read_bytes()
 
     class Handler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
             super().__init__(*a, directory=site, **k)
 
-        def do_OPTIONS(self):
-            self.send_response(200 if self.path == "/compile" else 404)
+        def local_host(self):
+            port = self.server.server_port
+            return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            # The combined site also has a compatibility worker at the root.
+            # Only modify the app's own compiler worker response, never disk.
+            script = Path(site, path.lstrip("/"))
+            if not (self.local_host() and path in ("/compiler_worker.js", "/app/compiler_worker.js")
+                    and script.is_file() and script.with_name("toolchain_driver.js").is_file()):
+                return super().do_GET()
+            body = script.read_bytes() + b"\n" + development_worker
+            self.send_response(200)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self):
-            if self.path != "/compile":
+            if not (self.local_host() and self.path == "/compile"
+                    and self.headers.get("Origin") == "http://" + self.headers["Host"]
+                    and self.headers.get("X-Shaker-Development") == "1"):
                 self.send_error(404); return
             length = int(self.headers.get("Content-Length", "0"))
             source = self.rfile.read(length).decode("utf-8", "replace")

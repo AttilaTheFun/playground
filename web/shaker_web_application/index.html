@@ -163,8 +163,19 @@
     let worker = null;
     const pending = new Map();
     let nextID = 1;
+    const unavailable = { ok: false, unavailable: true, status: "none: compiler unavailable" };
+    const failed = current => {
+      if (worker !== current) return;
+      worker?.terminate();
+      worker = null;
+      for (const resolve of pending.values()) resolve(unavailable);
+      pending.clear();
+    };
     const startWorker = () => {
       worker = new Worker("./compiler_worker.js", { type: "module" });
+      const current = worker;
+      worker.onerror = event => { event.preventDefault(); failed(current); };
+      worker.onmessageerror = () => failed(current);
       worker.onmessage = (event) => {
         const { id } = event.data;
         const entry = pending.get(id);
@@ -174,21 +185,23 @@
       };
     };
     const ask = (message) => new Promise((resolve) => {
-      if (!worker) startWorker();
       const id = nextID++;
       pending.set(id, resolve);
-      worker.postMessage({ id, ...message });
+      try {
+        if (!worker) startWorker();
+        worker.postMessage({ id, ...message });
+      } catch { failed(worker); }
     });
     const release = () => { if (worker && pending.size === 0) { worker.terminate(); worker = null; } };
     let lastBuild = null;
     let toolchainStatus = "probing…";
-    if (!useFTLS) ask({ probe: true }).then((r) => { toolchainStatus = r.status; release(); });
+    if (!useFTLS) ask({ probe: true, scope: "standalone" }).then((r) => { toolchainStatus = r.status; release(); });
     const host = {
       // The page compiles.
       capabilities() {
         return "projects,web-project,project-renderer" + (navigator.gpu ? "" : ",web-project-dom-only");
       },
-      async compile(source) {
+      async compile(source, scope = "standalone") {
         if (useFTLS) {
           const edit = ++lastEdit;
           try {
@@ -204,9 +217,10 @@
             return "FTLS supports one SwiftUI screen with one @State Int. " + error.message + "\nRemove ?compiler=ftls to use the standard compiler.";
           }
         }
-        const result = await ask({ source });
+        const result = await ask({ source, scope });
         release();
         if (result.ok) { lastBuild = result.wasm; return ""; }
+        if (result.unavailable) return "The Swift compiler couldn’t load. Check your connection and try again. Your source is still here.";
         return result.diagnostics || "compile failed";
       },
       async run(project) {
