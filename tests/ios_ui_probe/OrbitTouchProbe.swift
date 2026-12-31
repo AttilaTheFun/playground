@@ -74,6 +74,62 @@ final class OrbitTouchProbe: XCTestCase {
     }
 
     @MainActor
+    func testShareReviewMatchesFirstChoiceAndSwitchesInBothDirections() throws {
+        for firstRemix in [true, false] {
+            let app = launch()
+            defer { app.terminate() }
+            let orbit = app.buttons["open-orbit"].firstMatch
+            XCTAssertTrue(orbit.waitForExistence(timeout: 15))
+            orbit.tap()
+            let editor = app.textViews.firstMatch
+            XCTAssertTrue(editor.waitForExistence(timeout: 15))
+            let source = try XCTUnwrap(editor.value as? String)
+            XCTAssertTrue(source.contains("func gravityV1("))
+
+            // A single-file review and a game remix both offer Create Link.
+            // Check the actual payload description before asking for a link.
+            for remix in [firstRemix, !firstRemix, firstRemix] {
+                let share = app.buttons["Share Orbit or Swift Source"].firstMatch
+                XCTAssertTrue(share.waitForExistence(timeout: 5))
+                share.tap()
+                let choice = remix ? "Share Orbit Remix" : "Share Swift Source"
+                let button = app.buttons.matching(NSPredicate(format: "label == %@", choice)).firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 5))
+                button.tap()
+                let close = app.buttons["Close"].firstMatch
+                XCTAssertTrue(close.waitForExistence(timeout: 10))
+                let bytes = "Gravity.swift · \(source.utf8.count) bytes · "
+                let all = app.descendants(matching: .any)
+                let summary = all.matching(NSPredicate(format: "label CONTAINS %@", bytes)).firstMatch
+                XCTAssertTrue(summary.waitForExistence(timeout: 15))
+                XCTAssertTrue(summary.label.contains(remix ? "link characters" : "No assets, chat or other files"),
+                              "Wrong review for \(choice)")
+                let defaults = all.matching(NSPredicate(format: "label == 'Game defaults'")).firstMatch
+                XCTAssertEqual(defaults.exists, remix)
+
+                // A short screen can place the action below the source.
+                let create = app.buttons["create-source-link"].firstMatch
+                for _ in 0..<4 {
+                    if create.exists && create.isHittable { break }
+                    let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.79))
+                    let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.39))
+                    start.press(forDuration: 0.06, thenDragTo: end)
+                }
+                XCTAssertTrue(create.isHittable)
+                create.tap()
+                let copy = app.buttons["copy-source-link"].firstMatch
+                XCTAssertTrue(copy.waitForExistence(timeout: 15))
+                XCTAssertTrue(copy.isEnabled)
+                // The link stays local. Never copy, share or open it.
+                close.tap()
+                XCTAssertTrue(close.waitForNonExistence(timeout: 6))
+                XCTAssertTrue(editor.waitForExistence(timeout: 8))
+                XCTAssertEqual(editor.value as? String, source)
+            }
+        }
+    }
+
+    @MainActor
     func testOrbitRunUsesTouchControls() {
         let app = launch()
 
