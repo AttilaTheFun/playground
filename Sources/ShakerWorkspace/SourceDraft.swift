@@ -32,6 +32,8 @@ public struct SourceDraft: Sendable {
 
     public var canUndo: Bool { !past.values.isEmpty }
     public var canRedo: Bool { !future.values.isEmpty }
+    /// Only a group of keystrokes needs a short delay before a live build.
+    public var isTyping: Bool { typing }
 
     public mutating func type(_ value: String) {
         guard !text.utf8.elementsEqual(value.utf8) else { return }

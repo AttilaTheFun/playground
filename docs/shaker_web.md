@@ -6,6 +6,33 @@ can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
 edit its code and choose Run to compile `App.swift`
 and open the result full screen on the same page.
 
+## Open a folder in the browser
+
+Choose **+ > Open…** to select a folder of Swift sources. Shaker copies
+the Swift files, including Package.swift, into this browser's project
+library. Hidden folders and build output are skipped. One copy can contain
+up to 2,048 Swift files totaling 16 MiB. Choosing the same folder again
+creates another independent copy.
+
+Expand the project in the sidebar to edit a file. Changes and the selected
+file are saved in the browser. The original folder stays unchanged. Browser
+storage can be cleared or evicted, so keep important work outside the browser
+too. Choose **+ > New Project…** for a standalone template.
+
+**Run File** compiles just the selected SwiftUI app with an @main entry
+point. The browser does not run a package manifest or fetch package
+dependencies. It adds `import Isomer` to the build input when needed and
+preserves the source in the editor.
+
+With Chromium and `playwright-core` installed, check the actual picker,
+local edits, reload, compiler errors and development-server boundary.
+
+```sh
+bazel build -c opt //web/shaker_web_application:shaker_web_application_site
+node web/shaker_web_application/browser_folder_test.cjs \
+  bazel-bin/web/shaker_web_application/shaker_web_application_site
+```
+
 ## Upgrading a browser library
 
 Before booting the editor, `migrate.js` makes a one-time copy of the existing project library, settings and per-project run files on the same origin. It handles older localStorage projects and IndexedDB files, including blocks and the journal of pending writes. Close older tabs first. The old data stays in place. A project already run under the new bundle identifier keeps its own files.

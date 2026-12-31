@@ -15,7 +15,7 @@
     }
   }
   const source = await (await fetch("./assets/LivingTypography.swift")).text();
-  const errors = await host.compile(source);
+  const errors = await host.compile(source, "standalone");
   if (errors) throw new Error(errors.slice(0, 800));
   const edited = "An edit from the browser";
   async function start() {

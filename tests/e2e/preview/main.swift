@@ -1,0 +1,47 @@
+import Foundation
+
+// Called by desktop_preview.cjs. Use the application compiler's own frontend
+// and linker arguments. Only these fixed test sources enter the compiler.
+let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let sdk = try CompilerSDK.load(root: URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true))
+let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
+guard let compiler = BundledToolchain.at(root) else { fatalError("Missing desktop toolchain") }
+
+func compile(_ name: String, files: [(String, String)]) throws {
+    let folder = output.appendingPathComponent(name, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+    let inputs = try files.map { filename, source in
+        let file = folder.appendingPathComponent(filename)
+        try Data(source.utf8).write(to: file, options: .withoutOverwriting)
+        return file
+    }
+    let process = SceneProcess()
+    let module = try compiler.compile(files: inputs, sdk: sdk, temporaryRoot: output) { tool, args, env in
+        var environment = env
+        #if os(Linux)
+        let library = root.deletingLastPathComponent().appendingPathComponent("lib").path
+        environment["LD_LIBRARY_PATH"] = library + ":/usr/lib/swift/linux:/usr/lib/swift/host"
+        #endif
+        return process.run(tool, args, environment)
+    }
+    try module.write(to: folder.appendingPathComponent("app.wasm"), options: .withoutOverwriting)
+    print("Built \(name) from \(inputs.map(\.lastPathComponent).joined(separator: ", ")) (\(module.count) bytes)")
+}
+
+do {
+    let source = ProjectPreviewFixture.entry
+    let card = ProjectPreviewFixture.companion
+    let previews = try ProjectPreview.previews(card)
+    precondition(previews.map(\.name) == ["Evening"])
+    try compile("app", files: [("main.swift", try ProjectPreview.application(source)),
+                               ("GreetingCard.swift", try ProjectPreview.application(card))])
+    try compile("preview", files: [("main.swift", try ProjectPreview.declarations(source)),
+                                   ("GreetingCard.swift", previews[0].source)])
+
+    let standalone = source + "\n" + card
+    let single = try ProjectPreview.previews(standalone)
+    try compile("standalone", files: [("App.swift", single[0].source)])
+} catch let error as CompileError {
+    print(error.diagnostics)
+    exit(1)
+}

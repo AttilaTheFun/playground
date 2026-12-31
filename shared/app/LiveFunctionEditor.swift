@@ -1,0 +1,161 @@
+#if canImport(ShakerMCP) && (os(macOS) || os(Linux))
+import Foundation
+import Observation
+import ShakerMCP
+import ShakerWorkspace
+
+/// Supplied by the linked product, never by a project manifest. A draft is
+/// compiled separately and exercised on real arguments before it can run.
+struct LiveFunctionSpec: Sendable {
+    let name: String
+    let range: ClosedRange<Float>
+    let samples: [SIMD4<Float>]
+}
+
+private actor LiveCompiler {
+    let executable: URL
+    let spec: LiveFunctionSpec
+    private var spare: LiveFunction?
+
+    init(executable: URL, spec: LiveFunctionSpec) {
+        self.executable = executable
+        self.spec = spec
+    }
+
+    func prepare(_ source: String) throws -> (LiveFunction, [Float], Double) {
+        try Task.checkCancellation()
+        let worker = try spare ?? LiveFunction(executable: executable)
+        spare = nil
+        let compileMS = try worker.compile(name: spec.name, source: source)
+        let values = try spec.samples.map {
+            try worker.call($0, within: spec.range, before: .now() + .seconds(1))
+        }
+        return (worker, values, compileMS)
+    }
+
+    func recycle(_ worker: LiveFunction) { spare = worker }
+}
+
+@MainActor @Observable final class LiveFunctionEditor {
+    @MainActor private final class Activity {
+        var calls = 0
+        var lastValue: Float?
+
+        func clear() {
+            calls = 0
+            lastValue = nil
+        }
+    }
+
+    private struct Version {
+        let worker: LiveFunction
+        let revision: String
+        let samples: [Float]
+        let compileMS: Double
+        let prepareMS: Double
+    }
+
+    @ObservationIgnored private let compiler: LiveCompiler
+    @ObservationIgnored private let spec: LiveFunctionSpec
+    @ObservationIgnored private var ticket = UUID()
+    @ObservationIgnored private var previous: Version?
+    @ObservationIgnored private weak var activity: Activity?
+    @ObservationIgnored private var evaluatedRevision: String?
+    @ObservationIgnored private var retained: (url: URL, base: Data, draft: SourceDraft)?
+    private var installed: Version?
+    private(set) var compiling = false
+    private(set) var diagnostic = ""
+    var revision: String? { installed?.revision }
+    var samples: [Float] { installed?.samples ?? [] }
+
+    init(executable: URL, spec: LiveFunctionSpec) {
+        self.spec = spec
+        compiler = LiveCompiler(executable: executable, spec: spec)
+    }
+
+    // Only the visible preview attachment holds these counters. A new grant,
+    // document or generation always starts empty, even if play continues.
+    func reader() -> DesktopEditorEndpoint.LiveReader {
+        let activity = Activity()
+        self.activity = activity
+        return { [weak self] revision in
+            guard let self, self.activity === activity else { return nil }
+            return self.report(for: revision)
+        }
+    }
+
+    func report(for revision: String) -> DesktopEditorEndpoint.LiveStatus {
+        .init(name: spec.name, installed: installed?.revision, samples: samples,
+              diagnostic: revision == evaluatedRevision && !diagnostic.isEmpty ? diagnostic : nil,
+              compileMS: installed?.compileMS, prepareMS: installed?.prepareMS,
+              calls: activity?.calls, lastValue: activity?.lastValue)
+    }
+
+    // The package picker stores the draft bytes. Retain its Undo history
+    // only while both the base file and draft still match byte for byte.
+    func retain(_ file: ProjectFile, draft: SourceDraft) {
+        retained = (file.file, file.original, draft)
+        retained?.draft.endTyping()
+    }
+
+    func restore(_ file: ProjectFile) -> SourceDraft? {
+        guard let retained, retained.url.path.utf8.elementsEqual(file.file.path.utf8) else { return nil }
+        self.retained = nil
+        guard file.original == retained.base, file.draft.elementsEqual(retained.draft.text.utf8) else { return nil }
+        return retained.draft
+    }
+
+    func update(_ draft: SourceDraft, current: () -> Bool) async {
+        guard !Task.isCancelled, current() else { return }
+        // Restoring an unchanged draft after browsing another file must
+        // preserve the running worker. Failed requests can be retried.
+        let request = UUID()
+        ticket = request
+        if installed?.revision == draft.revision && diagnostic.isEmpty {
+            compiling = false
+            return
+        }
+        compiling = true
+        defer { if request == ticket { compiling = false } }
+        do {
+            let start = ProcessInfo.processInfo.systemUptime
+            let (worker, samples, compileMS) = try await compiler.prepare(draft.text)
+            guard request == ticket, !Task.isCancelled, current() else { return }
+            if let spare = previous?.worker { Task { await compiler.recycle(spare) } }
+            previous = installed
+            activity?.clear()
+            installed = Version(worker: worker, revision: draft.revision, samples: samples, compileMS: compileMS,
+                                prepareMS: (ProcessInfo.processInfo.systemUptime - start) * 1000)
+            evaluatedRevision = draft.revision
+            diagnostic = ""
+        } catch {
+            guard request == ticket, !Task.isCancelled, current() else { return }
+            evaluatedRevision = draft.revision
+            diagnostic = String(describing: error)
+        }
+    }
+
+    /// Only an input edge calls the worker. Compilation and validation run
+    /// elsewhere. Both the new and fallback function share the same deadline.
+    func evaluate(_ input: SIMD4<Float>) -> Float {
+        guard let installed else { return 0 }
+        let deadline = DispatchTime.now() + .milliseconds(6)
+        let result: Float
+        do {
+            result = try installed.worker.call(input, within: spec.range, before: deadline)
+        } catch {
+            evaluatedRevision = installed.revision
+            diagnostic = String(describing: error)
+            self.installed = previous
+            previous = nil
+            activity?.clear()
+            guard let fallback = self.installed, DispatchTime.now() < deadline,
+                  let value = try? fallback.worker.call(input, within: spec.range, before: deadline) else { return 0 }
+            result = value
+        }
+        activity?.calls += 1
+        activity?.lastValue = result
+        return result
+    }
+}
+#endif

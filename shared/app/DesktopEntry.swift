@@ -16,6 +16,10 @@ enum ShakerEntry {
             try runShakerPreviewWorker()
             return
         }
+        if CommandLine.arguments.dropFirst().elementsEqual([LiveFunction.argument]) {
+            try runShakerLiveFunctionWorker()
+            return
+        }
         #if os(macOS)
         ShakerApp.main()
         #else

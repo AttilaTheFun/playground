@@ -16,6 +16,9 @@ import ShakerWorkspace
 struct WebProject: Identifiable, Equatable {
     var id: String
     var name: String
+    #if os(WASI)
+    var folder: BrowserFolder?
+    #endif
 }
 
 struct WebTemplate: Identifiable, Equatable {
@@ -204,7 +207,11 @@ final class WebProjectStore {
         hasIndex = true
         projects = (json["projects"].array ?? []).compactMap { entry in
             guard let id = entry["id"].string, let name = entry["name"].string else { return nil }
+            #if os(WASI)
+            return WebProject(id: id, name: name, folder: BrowserFolder.restore(id: id, in: ShakerFiles.root))
+            #else
             return WebProject(id: id, name: name)
+            #endif
         }
         selection = json["selection"].string ?? projects.first?.id
         seenTemplates = json["seenTemplates"].array?.compactMap(\.string)
@@ -238,6 +245,21 @@ final class WebProjectStore {
         ShakerFiles.write(ShakerFiles.indexPath, contents)
         #endif
     }
+
+    #if os(WASI)
+    func register(_ folder: BrowserFolder, named name: String) throws {
+        let project = WebProject(id: folder.id, name: uniqueName(for: name), folder: folder)
+        let contents = index(projects + [project], selection: folder.id)
+        do {
+            try Data(contents.utf8).write(to: ShakerFiles.url(ShakerFiles.indexPath))
+        } catch {
+            ShakerFiles.delete(folder.id)
+            throw BrowserSelection.Failure.storage
+        }
+        projects.append(project)
+        selection = folder.id
+    }
+    #endif
 
     #if canImport(ShakerWorkspace)
     func saveCopy(named name: String, source: Data, select: Bool = true) throws -> WebProject {
