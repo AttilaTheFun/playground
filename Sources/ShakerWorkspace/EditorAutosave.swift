@@ -131,7 +131,15 @@ import Foundation
         guard let open = file, open.file.path.utf8.elementsEqual(write.base.file.path.utf8),
               open.packageDirectory?.identity == write.base.packageDirectory?.identity,
               open.original == write.base.original else { throw Failure.changed }
-        copies[Data(saved.file.path.utf8)] = copy.map {
+        let key = Data(saved.file.path.utf8)
+        copies[key] = nil
+        // Keep the active file and a small working set. Forgetting a
+        // baseline only requires another recovery copy on the next edit.
+        // Even the largest single source must remain editable in place.
+        if copies.values.reduce(saved.original.count, { $0 + $1.saved.count }) > 16 * 1024 * 1024 {
+            copies.removeAll()
+        }
+        copies[key] = copy.map {
             Baseline(saved: saved.original, package: saved.packageDirectory?.identity, copy: $0)
         }
         file = saved
