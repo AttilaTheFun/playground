@@ -15,7 +15,7 @@ enum OrbitLight {
         float4 axisY;
         float4 axisZ;
         float4 key;
-        float4 pilot;
+        float4 pilot; // xyz pilot position, w Eclipse rotation in radians
         float4 eclipse;
         float4 sight;
     };
@@ -143,7 +143,7 @@ enum OrbitLight {
 
     // The rear of the disk bends over the shadow. A thinner secondary
     // image curls under the same boundary, towards the foreground ribbon.
-    float3 accretion(float3 sky, float2 p, float r, float t, float scale) {
+    float3 accretion(float3 sky, float2 p, float r, float angle, float scale) {
         float detail = smoothstep(0.112,0.38,scale);
         float approach = smoothstep(0.175,0.57,scale);
         float x = 0.997*p.x + 0.077*p.y;
@@ -154,21 +154,22 @@ enum OrbitLight {
         float3 fire = mix(float3(0.99,0.623,0.137),float3(0.86,0.138,0.101),side);
         float3 amber = float3(0.982,0.467,0.079);
         float3 ivory = float3(1.0,0.964,0.765);
-        float wave = sin(x*3.6 + t*1.57);
-        float drift = sin(7.2*x-3.4*t + wave + 8.1*y);
+        // Integer harmonics stay continuous as the planet wraps at 2 pi.
+        float wave = sin(x*3.6 - angle*7.0);
+        float drift = sin(7.2*x + angle*15.0 + wave + 8.1*y);
 
         // The corona opens up on approach, leaving a crisp dark interior.
         float distance = abs(r-1.0);
         float breath = 1.0 + 0.055*wave + 0.02*drift;
         float halo = 1.0-smoothstep(0.0,(0.65+1.94*approach)*breath,distance);
         float heat = 1.0-smoothstep(0.0,0.46+0.31*approach,distance);
-        float eddy = sin(8.7*r - 2.4*t + 1.6*drift + wave);
+        float eddy = sin(8.7*r + angle*11.0 + 1.6*drift + wave);
         float lit = halo*halo*(0.31+0.51*approach)*(0.91+0.09*eddy);
         float3 corona = mix(float3(0.46,0.21,0.74),amber,heat*heat);
         float3 light = mix(sky,corona+sky*0.45,lit);
         float sail = y*(1.0-1.29/r2)-0.181*spread;
         float echo = y*(1.0-1.093/r2)+0.106*spread;
-        float curl = 0.5+detail*0.5*sin(66.0*sail + 2.1*drift + t*2.72 + 0.62*eddy);
+        float curl = 0.5+detail*0.5*sin(66.0*sail + 2.1*drift - angle*12.0 + 0.62*eddy);
         float haze = smoothstep(-0.12,0.27,y)*(1.0-smoothstep(0.0,0.45,abs(sail)));
         float rear = haze*(0.54+0.4*curl);
         float3 gas = mix(light,mix(fire,amber,heat*heat),rear);
@@ -239,7 +240,7 @@ enum OrbitLight {
         float3 sparks = float3(1.0,0.94,0.78)*stars + float3(0.52,0.8,1.0)*cluster*0.7;
         if (lensing > 0.0) {
             sky = mix(sky,sky*float3(0.23,0.28,0.49)+float3(0.01,0.022,0.07),lensing);
-            sky = accretion(sky+sparks,disk,radius,t,scale);
+            sky = accretion(sky+sparks,disk,radius,f.pilot.w,scale);
         } else {
             sky += sparks;
         }

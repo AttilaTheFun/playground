@@ -11,10 +11,11 @@ struct PlanetInspector: View {
             HStack(spacing: 6) {
                 SmallButton(editor.traveler ? "Traveler" : String(describing: editor.planet).capitalized + "  ›",
                             highlight: true) {
+                    editor.end()
                     if editor.traveler { editor.traveler = false }
-                    else { editor.planet = PlanetID(rawValue: (editor.planet.rawValue + 1) % 6) ?? .meadow }
+                    else { editor.planet = PlanetID(rawValue: (editor.planet.rawValue + 1) % PlanetID.allCases.count) ?? .meadow }
                 }
-                SmallButton(editor.traveler ? "Planet" : "Traveler") { editor.traveler.toggle() }
+                SmallButton(editor.traveler ? "Planet" : "Traveler") { editor.end(); editor.traveler.toggle() }
                 Spacer(minLength: 0)
                 SmallButton("Done") { editor.end(); editor.visible = false }
             }
@@ -26,7 +27,10 @@ struct PlanetInspector: View {
             } else {
                 row(.gravity, "Gravity", "m/s²")
                 row(.spin, "Spin", "rad/s")
-                if editor.planet != .eclipse { row(.orbitPeriod, "Orbit", "s") }
+                if editor.planet != .eclipse {
+                    row(.orbitPeriod, "Period", "s")
+                    row(.orbitRadius, "Orbit", "m")
+                }
             }
             HStack(spacing: 8) {
                 #if os(WASI)
@@ -52,7 +56,7 @@ struct PlanetInspector: View {
             Slider(value: Binding(get: { Double(editor.read(key)) }, set: { editor.adjust(key, value: Float($0)) }),
                    in: Double(limits.lowerBound)...Double(limits.upperBound),
                    onEditingChanged: { if $0 { editor.begin(key) } else { editor.end() } })
-                .accessibilityLabel(name)
+                .accessibilityLabel(key == .orbitRadius ? "Orbit radius" : name)
             Text(text + " " + units).font(.system(size: 12, weight: .bold)).foregroundColor(Paint.sea)
                 .frame(width: 84, alignment: .trailing)
         }.frame(width: width - 26, height: 34)

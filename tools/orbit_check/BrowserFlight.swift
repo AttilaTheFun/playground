@@ -124,7 +124,7 @@ struct BrowserFlight {
     }
 
     /// A stopped pilot and a finished tour both have a Title screen button.
-    /// No crossings are needed to test two settings and the very first ticks.
+    /// No crossings are needed to test the controls and the very first ticks.
     private func remix() throws {
         try tap("Title screen")
         try wait("Flights")
@@ -135,6 +135,12 @@ struct BrowserFlight {
         try wait("Gravity")
         try slider("End", 35)
         try wait("40.0 m/s²")
+        try slider("End", 35, row: 3)
+        try wait("2.5 m")
+        try tap("Undo")
+        try wait("0.8 m")
+        try tap("Redo")
+        try wait("2.5 m")
         try tap("Traveler")
         try wait("Run")
         try slider("Home", 36)
@@ -158,7 +164,7 @@ struct BrowserFlight {
         try page.open(downloads: downloads)
         try size(1160, 706, initial: true)
         try page.send("Page.navigate", ["url": link])
-        try wait("2 inspector changes", timeout: 45)
+        try wait("3 inspector changes", timeout: 45)
         try wait("Review this remix before running its Swift.")
         guard !page.loaded.contains("ftls.wasm") else { throw Failure("Compiler loaded before accepting the remix") }
         try tap("Play remix")
@@ -166,6 +172,7 @@ struct BrowserFlight {
         guard page.loaded.contains("ftls.wasm") else { throw Failure("Remix did not load the compiler") }
         try tap("Edit")
         try wait("40.0 m/s²")
+        try wait("2.5 m")
         try tap("Traveler")
         try wait("1.0 m/s")
         try tap("Done")
@@ -175,10 +182,13 @@ struct BrowserFlight {
         try download("Replay file", "Flight.orbit")
     }
 
-    private func slider(_ name: String, _ number: Int) throws {
+    private func slider(_ name: String, _ number: Int, row: Int = 0) throws {
         let focused = try page.evaluate("""
-            document.querySelector('input[type=range]')?.focus();
-            document.activeElement.matches('input[type=range]')
+            (() => {
+                const slider = document.querySelectorAll('input[type=range]')[\(row)];
+                slider?.focus();
+                return document.activeElement === slider;
+            })()
             """)
         guard focused as? Bool == true else { throw Failure("Missing inspector slider") }
         try key(name, name, number)

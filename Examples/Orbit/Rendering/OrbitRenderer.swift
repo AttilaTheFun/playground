@@ -100,9 +100,9 @@ private struct SceneFrame {
         triangle = try Surface(gpu, [Column(-1,-1,0,1), Column(3,-1,0,1), Column(-1,3,0,1)], count: 3)
     }
 
-    private func island(_ body: FlightPlanet, in frustum: OrbitFrustum) throws -> Surface? {
+    private func island(_ body: FlightPlanet, in frustum: OrbitFrustum, focused: Bool) throws -> Surface? {
         let distance = (body.center - frustum.eye).length - body.radius
-        let detail = distance < 8 ? 2 : distance < 24 ? 1 : 0
+        let detail = focused || distance < 8 ? 2 : distance < 24 ? 1 : 0
         let key = body.id.rawValue * 3 + detail
         let model: Island
         if let cached = planets[key], body.radius == cached.radius {
@@ -123,12 +123,12 @@ private struct SceneFrame {
     }
 
     func draw(_ frame: ViewportFrame, flight: Flight, camera: Camera, titleTime: Float, input: FlightInput,
-              intro: Float, walkingGuide: Bool) throws {
+              intro: Float, walkingGuide: Bool, focus: PlanetFocus? = nil) throws {
         guard frame.texture.width > 0, frame.texture.height > 0 else { return }
         let command = try encode(texture: frame.texture, queue: frame.commandQueue,
                                  pass: frame.currentRenderPassDescriptor,
                                  flight: flight, camera: camera, time: intro == 1 ? titleTime : flight.localTime,
-                                 input: input, intro: intro, titleTime: titleTime, walkingGuide: walkingGuide)
+                                 input: input, intro: intro, titleTime: titleTime, walkingGuide: walkingGuide, focus: focus)
         #if os(macOS)
         OrbitBenchmark.active?.observe(command)
         #endif
@@ -138,7 +138,7 @@ private struct SceneFrame {
 
     func encode(texture: any MTLTexture, queue: any MTLCommandQueue, pass: MTLRenderPassDescriptor,
                 flight: Flight, camera: Camera, time: Float, input: FlightInput, intro: Float,
-                titleTime: Float = 0, walkingGuide: Bool = false) throws -> any MTLCommandBuffer {
+                titleTime: Float = 0, walkingGuide: Bool = false, focus: PlanetFocus? = nil) throws -> any MTLCommandBuffer {
         let w = texture.width, h = texture.height
         guard camera.isValid else { throw OrbitIssue("Invalid camera.") }
         if target?.width != w || target?.height != h {
@@ -174,30 +174,47 @@ private struct SceneFrame {
         let right = flight.right
         let forward = flight.forward
         let sun = (up * 0.78 - right * 0.55 - forward * 0.3).normalized()
-        let frustum = OrbitFrustum(camera, width: w, height: h)
+        let frustum = OrbitFrustum(camera, width: focus?.viewport.side ?? w, height: focus?.viewport.side ?? h)
         let eclipse = flight.planet(.eclipse)
         let feet = FollowCamera.pilotOrigin(flight) + up * (flight.canLaunch ? 0.056 : 0)
         let sight = feet + up * 0.82 - camera.eye
+        let diskAngle = intro == 1 ? eclipse.spin * time : eclipse.angle
         var view = SceneFrame(eye: Column(camera.eye, time), right: frustum.right,
                               vertical: frustum.vertical, forward: frustum.forward,
-                              light: Column(sun, flight.dawn), pilot: Column(flight.position, flight.airTime),
+                              light: Column(sun, flight.dawn), pilot: Column(flight.position, diskAngle),
                               eclipse: Column(eclipse.center, eclipse.radius),
                               sight: Column(sight, 1 / max(0.01, sight.lengthSquared)))
         dynamic.data.removeAll(keepingCapacity: true)
-        dynamic.animatingIslands(flight, time: time, frustum: frustum)
-        dynamic.homecoming(flight, time: flight.localTime)
-        dynamic.markers(flight, time: time, intro: intro, frustum: frustum)
-        if intro < 0.25 {
-            let guide = walkingGuide ? WalkingGuide(flight, camera: camera, aspect: Float(w) / Float(h)) : nil
-            dynamic.signals(flight, time: time, guide: guide)
+        let pilot: Surface?
+        if let focus {
+            let body = focus.body
+            view.light = Column((camera.vertical + camera.right * -0.75 - camera.forward * 0.7).normalized(), 0)
+            view.sight = .zero
+            view.pilot = Column(camera.eye, diskAngle)
+            if body.id != .eclipse { view.eclipse = .zero }
+            dynamic.orrery(body)
+            dynamic.islandAccents(body.id.rawValue, radius: body.radius, center: body.center,
+                                  rotation: body.rotation, distance: 0, time: time)
+            dynamic.encounter(body, time: time, amount: 1)
+            pilot = nil
+        } else {
+            dynamic.animatingIslands(flight, time: time, frustum: frustum)
+            dynamic.homecoming(flight, time: flight.localTime)
+            dynamic.markers(flight, time: time, intro: intro, frustum: frustum)
+            if intro < 0.25 {
+                let guide = walkingGuide ? WalkingGuide(flight, camera: camera, aspect: Float(w) / Float(h)) : nil
+                dynamic.signals(flight, time: time, guide: guide)
+            }
+            pilot = try Surface(device, mesh: Pilot.mesh(PilotPose(
+                time: flight.localTime + intro*time, speed: flight.speed, airTime: flight.airTime, landingAge: flight.landingAge,
+                ground: flight.ground,
+                stride: flight.walkDistance * (2 * .pi / 1.75), lean: input.turn, aim: input.action ? 1 : 0,
+                intro: intro, titleTime: titleTime)))
         }
         let objects: Surface? = if dynamic.data.isEmpty { nil } else { try Surface(device, mesh: dynamic) }
-        let pilot = try Surface(device, mesh: Pilot.mesh(PilotPose(
-            time: flight.localTime + intro*time, speed: flight.speed, airTime: flight.airTime, landingAge: flight.landingAge,
-            stride: flight.walkDistance * (2 * .pi / 1.75), lean: input.turn, aim: input.action ? 1 : 0,
-            intro: intro, titleTime: titleTime)))
         let visible = try flight.planets.compactMap { body -> (FlightPlanet, Surface)? in
-            guard body.id != .eclipse, let surface = try island(body, in: frustum) else { return nil }
+            if let focus, body.id != focus.body.id { return nil }
+            guard body.id != .eclipse, let surface = try island(body, in: frustum, focused: focus != nil) else { return nil }
             return (body, surface)
         }
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else {
@@ -213,7 +230,21 @@ private struct SceneFrame {
         }
         encoder.setDepthStencilState(always)
         encoder.setRenderPipelineState(sky)
+        if let focus {
+            let sky = focus.sky(width: w, height: h)
+            view.forward = Column(sky.direction, frustum.forward.w)
+            view.right.w = sky.scale.x
+            view.vertical.w = sky.scale.y
+        }
         draw(triangle, sky: true)
+        if let region = focus?.viewport {
+            view.forward = frustum.forward
+            view.right = frustum.right
+            view.vertical = frustum.vertical
+            encoder.setViewport(MTLViewport(originX: Double(region.x), originY: Double(region.y),
+                                            width: Double(region.side), height: Double(region.side),
+                                            znear: 0, zfar: 1))
+        }
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(land)
         if let objects { draw(objects) }
@@ -226,12 +257,14 @@ private struct SceneFrame {
             view.z = Column(r.rotate([0,0,1]), 0)
             draw(batch)
         }
-        let yaw = Quaternion(axis: up, radians: -2.72 * intro)
-        view.origin = Column(feet, 0)
-        view.x = Column(yaw.rotate(right),0)
-        view.y = Column(up,0)
-        view.z = Column(yaw.rotate(-forward),0)
-        draw(pilot)
+        if let pilot {
+            let yaw = Quaternion(axis: up, radians: -2.72 * intro)
+            view.origin = Column(feet, 0)
+            view.x = Column(yaw.rotate(right),0)
+            view.y = Column(up,0)
+            view.z = Column(yaw.rotate(-forward),0)
+            draw(pilot)
+        }
         encoder.endEncoding()
         return command
     }

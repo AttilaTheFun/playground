@@ -6,16 +6,19 @@ import ShakerWorld
 /// phase in radians so a pause, rewind or change in speed can't slide a foot.
 struct PilotPose {
     let time, speed, airTime, landingAge, stride, lean, aim: Float
+    let ground: PlanetID?
     let intro, titleTime: Float
 
     init(
         time: Float = 0, speed: Float = 0, airTime: Float = 0, landingAge: Float = 1,
-        stride: Float? = nil, lean: Float = 0, aim: Float = 0, intro: Float = 0, titleTime: Float = 0
+        ground: PlanetID? = nil, stride: Float? = nil, lean: Float = 0, aim: Float = 0,
+        intro: Float = 0, titleTime: Float = 0
     ) {
         self.time = time
         self.speed = max(0, speed)
         self.airTime = max(0, airTime)
         self.landingAge = max(0, landingAge)
+        self.ground = ground
         self.stride = stride ?? time * 12
         self.lean = min(1, max(-1, lean))
         self.aim = min(1, max(0, aim))
@@ -34,9 +37,41 @@ private struct Rig {
         Timed(0, at: 0), Timed(1, at: 0.10), Timed(0, at: 0.35)
     ]) { a, b, t in a + (b - a) * Curve.smooth(t) }
 
+    // Keep the glide silhouette as the boots plant. X holds the arms open,
+    // Y shifts the shoulders and the heavy projector in counterbalance.
+    private typealias Balance = SIMD2<Float>
+    private static func settle(_ keys: Timed<Balance, Float>...) -> TimeCurve<Balance, Float>? {
+        let glide = Timed(Balance(1, 0), at: Float.zero)
+        return TimeCurve(keyframes: [glide] + keys) { a, b, t in a + (b - a) * Curve.smooth(t) }
+    }
+
+    private static let ice = settle(
+        Timed([1, 0.95], at: 0.18), Timed([0.48, -0.19], at: 0.44), Timed(.zero, at: 0.64))
+    private static let water = settle(
+        Timed([0.31, -0.21], at: 0.15), Timed([0.77, 0.38], at: 0.32), Timed(.zero, at: 0.59))
+    private static let basalt = settle(Timed([0.52, -0.55], at: 0.10), Timed(.zero, at: 0.27))
+    private static let brass = settle(
+        Timed([0.66, 0.62], at: 0.12), Timed([0.41, -0.35], at: 0.26), Timed(.zero, at: 0.43))
+    private static let grass = settle(Timed([0.71, 0.23], at: 0.13), Timed(.zero, at: 0.42))
+
+    private static func balance(_ p: PilotPose) -> Balance {
+        guard let ground = p.ground, p.airTime == 0, p.landingAge < 0.64 else { return .zero }
+        let curve: TimeCurve<Balance, Float>?
+        switch ground {
+        case .meadow: curve = grass
+        case .frost: curve = ice
+        case .tide: curve = water
+        case .ember: curve = basalt
+        case .chime: curve = brass
+        case .eclipse: return .zero
+        }
+        return curve?.value(at: p.landingAge) ?? .zero
+    }
+
     let pose: PilotPose
     let jacket, head: Transform
     let running, flying, reaching, impact: Float
+    let spread, sway: Float
     let swing, step: Float
     let greeting: Float
 
@@ -47,16 +82,21 @@ private struct Rig {
         flying = Curve.smooth(p.airTime, from: 0, to: 0.19)
         reaching = flying * Curve.smooth(p.airTime, from: 1.02, to: 0.39)
         impact = Self.landing?.value(at: p.landingAge) ?? 0
-        running = min(1, p.speed / 4.8).squareRoot() * (1 - flying) * (1 - impact)
+        let balance = Self.balance(p)
+        spread = flying + balance.x
+        sway = balance.y * (1 - p.aim)
+        // Both soles take the load until the knees reach full compression.
+        let planted = balance.x > 0 && p.landingAge < 0.10 ? 1 : impact
+        running = min(1, p.speed / 4.8).squareRoot() * (1 - flying) * (1 - planted)
         swing = sin(p.stride) * running
         step = cos(p.stride) * running
         let breath = sin(p.time * 3.1)
         let rise = 0.006 * breath + 0.019 * abs(step) - 0.044 * running
         let hips = Vector3(0.017 * step, 0.440 + rise - 0.096 * impact, 0.045 * impact)
-        let bow = 0.19 * running + 0.22 * flying + 0.25 * reaching + 0.37 * impact
+        let bow = 0.19 * running + 0.22 * (flying + balance.x * (1 - impact)) + 0.25 * reaching + 0.37 * impact
         // Pause at each end of a glance. The helmet leads the shoulders,
         // then the courier straightens up as soon as the player moves.
-        let idle = (1 - running) * (1 - flying) * (1 - p.aim) * (1 - impact)
+        let idle = (1 - running) * (1 - spread) * (1 - p.aim) * (1 - impact)
         let scan = sin(p.time * 0.87)
         // Meet the viewer's gaze, wave twice and settle. The title clock
         // freezes on Begin so a half-raised hand can lower as we turn.
@@ -65,7 +105,7 @@ private struct Rig {
             * Curve.smooth(phase, from: 2.15, to: 1.71)
         let look = idle * (scan < 0 ? -0.68 : 0.68) * Curve.smooth(abs(scan), from: 0.24, to: 0.93)
         let glance = look * (1 - p.intro) + idle * p.intro * (-0.23 + 0.13 * sin(p.titleTime * 0.87))
-        let bank = -0.19 * p.lean - 0.04 * step - 0.11 * reaching + glance * 0.065 + greeting * 0.075
+        let bank = -0.19 * p.lean - 0.04 * step - 0.11 * reaching + glance * 0.065 + greeting * 0.075 + 0.15 * sway
         let twist = 0.15 * swing + 0.17 * p.aim + 0.23 * glance
         let body = roll(bank) * yaw(twist) * pitch(-bow)
         jacket = Transform(position: hips, rotation: body)
@@ -101,18 +141,19 @@ private struct Rig {
         let aiming = side > 0 ? pose.aim : 0
         let drift = 0.07 * sin(pose.time * 4 + side)
         let glide = 1.43 + 0.17 * sin(pose.airTime * 4 + side)
-        let extensionAngle = (0.26 + 0.13 * impact + drift) * (1 - flying)
+        let extensionAngle = (0.26 + 0.13 * impact + drift) * (1 - spread)
             + glide * (flying - reaching) + (side < 0 ? 0.78 : 1.13) * reaching
+            + 1.43 * (spread - flying) + side * 0.32 * sway
         let wave = side > 0 ? greeting : 0
-        let spread = side * extensionAngle * (1 - aiming) + 1.72 * wave
+        let opening = side * extensionAngle * (1 - aiming) + 1.72 * wave
         let lead = side * (swing * 0.74 + reaching * 1.57) + 0.49 * reaching
-        let sweep = lead - 0.22 + 0.29 * impact + 0.22 * flying + 0.09 * side * (1 - flying)
+        let sweep = lead - 0.22 + 0.29 * impact + 0.22 * spread + 0.09 * side * (1 - spread)
         let angle = sweep * (1 - aiming) + 1.38 * aiming
-        let elbow = 0.56 + 0.27 * running - 0.27 * flying
-        let upper = pitch(angle) * roll(spread) * pitch(.pi / 2)
+        let elbow = 0.56 + 0.27 * running - 0.27 * spread
+        let upper = pitch(angle) * roll(opening) * pitch(.pi / 2)
         let bend = wave > 0 ? wave * (0.96 + 0.34 * sin(11 * pose.titleTime)) : 0
         let lower = pitch(angle + elbow * (1 - aiming) + 0.36 * aiming - 0.64 * wave)
-            * roll(spread * 0.79 + bend) * pitch(.pi / 2)
+            * roll(opening * 0.79 + bend) * pitch(.pi / 2)
         let pivot = shoulder + upper.rotate([0, 0, 0.175])
         m.attach(PilotSuit.sleeve, at: shoulder, rotating: upper)
         m.attach(PilotSuit.cuff, at: pivot, rotating: lower)
@@ -155,7 +196,7 @@ private extension Rig {
     }
 
     func scarf(into m: inout OrbitMesh) {
-        let wind = min(1, flying + running)
+        let wind = min(1, spread + running)
         let phase = pose.time * 6
         // Integrate a travelling wave from the knot. This preserves the
         // ribbon's length as it lifts away from the shoulder at speed.

@@ -57,6 +57,7 @@ struct FlightRemix: Codable, Equatable {
         for change in tuning {
             guard change.property.range.contains(change.value),
                   change.property.perPlanet || change.planet == .meadow,
+                  change.property != .orbitRadius || change.planet != .eclipse,
                   seen.insert("\(change.planet.rawValue)/\(change.property.rawValue)").inserted else { return false }
         }
         return true
@@ -109,8 +110,4 @@ public struct OrbitOpeningSettings: Equatable, Sendable {
 
         """
     }
-}
-
-extension FlightTuning.Property {
-    var perPlanet: Bool { self == .gravity || self == .spin || self == .orbitPeriod }
 }

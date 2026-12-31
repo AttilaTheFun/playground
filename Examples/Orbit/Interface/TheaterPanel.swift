@@ -5,18 +5,20 @@ import ShakerWorld
 
 struct SmallButton: View {
     let name: String
-    var highlight = false
+    let highlight: Bool
+    let inset: CGFloat
     let go: () -> Void
-    init(_ name: String, highlight: Bool = false, _ go: @escaping () -> Void) {
+    init(_ name: String, highlight: Bool = false, inset: CGFloat = 12, _ go: @escaping () -> Void) {
         self.name = name
         self.highlight = highlight
+        self.inset = inset
         self.go = go
     }
     var body: some View {
         Button(action: go) {
             Text(name).font(.system(size: 13, weight: .bold)).lineLimit(1)
                 .foregroundColor(highlight ? Paint.night : Paint.cream)
-                .padding(.horizontal, 12).frame(height: 42)
+                .padding(.horizontal, inset).frame(height: 42)
                 .background(highlight ? Paint.gold : Paint.night.opacity(0.9)).cornerRadius(20)
         }.buttonStyle(.plain)
     }

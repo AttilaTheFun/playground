@@ -16,20 +16,31 @@ struct Cockpit: View {
         let upper: CGFloat = h > w ? max(50, h * 0.067) : h < 460 ? 10 : 22
         let side = w / 2 - margin
         let base = h / 2 - (h > w ? 39 : 22)
+        let layout = FocusLayout(width: Double(w), height: Double(h), panel: lens.editor.visible)
+        let focused = lens.editor.focused && layout.size >= 96
         return ZStack {
             Color.clear.frame(width: w, height: h).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                     let d = event.translation
-                    lens.controls.look(by: [Float(d.width - previous.width), Float(d.height - previous.height)])
+                    let change = SIMD2(Float(d.width - previous.width), Float(d.height - previous.height))
+                    if focused { lens.editor.turnModel(change) }
+                    else { lens.controls.look(by: change) }
                     previous = d
                 }.onEnded { _ in previous = .zero })
-            HStack(spacing: 8) {
-                Text(lens.status).tracking(1.15).font(.system(size: 13, weight: .heavy))
-                    .foregroundColor(Paint.cream)
-                Text(lens.notes).font(.system(size: 14, weight: .heavy)).foregroundColor(Paint.gold)
-            }.padding(.horizontal, 16).frame(height: 44).background(Paint.night.opacity(0.77))
-                .cornerRadius(22).frame(width: 200, alignment: .leading)
-                .offset(x: 100 - side, y: upper + 22 - h / 2).allowsHitTesting(false)
+            if !lens.editor.visible || h >= 360 {
+                HStack(spacing: 8) {
+                    if focused {
+                        Text(String(describing: lens.editor.planet).uppercased()).tracking(1.15)
+                            .font(.system(size: 13, weight: .heavy)).foregroundColor(Paint.gold)
+                    } else {
+                        Text(lens.status).tracking(1.15).font(.system(size: 13, weight: .heavy))
+                            .foregroundColor(Paint.cream)
+                        Text(lens.notes).font(.system(size: 14, weight: .heavy)).foregroundColor(Paint.gold)
+                    }
+                }.padding(.horizontal, 16).frame(height: 44).background(Paint.night.opacity(0.77))
+                    .cornerRadius(22).frame(width: 200, alignment: .leading)
+                    .offset(x: 100 - side, y: upper + 22 - h / 2).allowsHitTesting(false)
+            }
             Button(action: { lens.transition(.paused) }) {
                 HStack(spacing: 5) {
                     Paint.cream.frame(width: 5, height: 16).cornerRadius(1.5)
@@ -51,7 +62,7 @@ struct Cockpit: View {
                 }
                 #endif
             }
-            if !lens.hint.isEmpty && (!lens.editor.visible || h > 480) {
+            if !focused && !lens.hint.isEmpty && (!lens.editor.visible || h > 480) {
                 let trial = !lens.trialName.isEmpty
                 VStack(spacing: 5) {
                     if trial && h > 440 {
@@ -73,16 +84,20 @@ struct Cockpit: View {
                     .allowsHitTesting(false)
             }
             if lens.editor.visible {
-                let wide = w > 685
-                let width = min(351, w - 24)
-                PlanetInspector(editor: lens.editor, width: width, code: {
+                if !lens.editor.traveler && layout.size >= 96 {
+                    SmallButton(focused ? "Follow" : "Focus", highlight: focused) {
+                        lens.editor.end()
+                        lens.editor.focused.toggle()
+                    }.offset(x: side - 96, y: upper + 22 - h / 2)
+                }
+                PlanetInspector(editor: lens.editor, width: CGFloat(layout.panelWidth), code: {
                     #if os(WASI)
                     lens.editor.end()
                     lens.editor.visible = false
                     lens.swift.open()
                     #endif
                 })
-                    .offset(x: wide ? 0.5 * width - side : 0, y: wide ? 24 : base - 128)
+                    .offset(x: CGFloat(layout.panelX) - w / 2, y: CGFloat(layout.panelY) - h / 2)
             } else if lens.watching {
                 FlightButton("Take over", main: true) {
                     lens.controls.releaseAll()
@@ -110,6 +125,10 @@ struct Cockpit: View {
                     .offset(x: side - 90 * u, y: base - 73 * u)
             }
         }.frame(width: w, height: h)
+            .onChange(of: layout, initial: true) { _, value in
+                lens.editor.layout = value
+                if value.size < 96 { lens.editor.focused = false }
+            }
     }
 }
 

@@ -44,6 +44,7 @@ enum Stage { case title, exploring, paused, theater, complete }
     var charge = 0
     var releaseReady = false
     @ObservationIgnored private var log = FlightLog()
+    var savedOvertones: Set<PlanetID> { log.earned }
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var tour: [FlightInput] = []
     @ObservationIgnored private var celebrated = false
@@ -297,9 +298,12 @@ enum Stage { case title, exploring, paused, theater, complete }
         lens.swift.aspect = aspect
         #endif
         lens.update(world, at: ProcessInfo.processInfo.systemUptime)
-        try renderer?.draw(frame, flight: world.state, camera: lens.shot(world.state, aspect: aspect),
+        let focus = lens.stage == .exploring ? lens.editor.model(world.state, width: frame.texture.width,
+                                                                 height: frame.texture.height) : nil
+        try renderer?.draw(frame, flight: world.state, camera: focus?.camera ?? lens.shot(world.state, aspect: aspect),
                            titleTime: lens.time, input: lens.stage == .title ? FlightInput() : lens.recent,
-                           intro: Flight.smooth(lens.intro), walkingGuide: lens.stage == .exploring && !lens.watching)
+                           intro: Flight.smooth(lens.intro), walkingGuide: lens.stage == .exploring && !lens.watching,
+                           focus: focus)
         #if os(WASI)
         lens.swift.submitted(lens: lens, world: world)
         #endif

@@ -109,6 +109,98 @@ import Testing
     #expect(a.velocity == b.velocity)
 }
 
+@MainActor @Test func aFastSecondSpacePressStillFiresOneMidairImpulse() {
+    for takeover in [false, true] {
+        var flight = Flight()
+        let c = OrbitControls()
+        if takeover {
+            flight.step(.init(jump: true))
+            c.releaseAll()
+        } else {
+            c.key("Space", down: true)
+            flight.step(c.sample(for: flight))
+            c.key("Space", down: false)
+        }
+        // The second press and its release arrive before the next tick.
+        c.key("Space", down: true)
+        c.key("Space", down: false)
+        var impulses: [Float] = []
+        for _ in 0..<6 {
+            let input = flight.activating(c.sample(for: flight)) { _, _, _, air in 4 * air }
+            if let impulse = input.airImpulse { impulses.append(impulse) }
+            flight.step(input)
+        }
+        #expect(impulses == [4])
+        #expect(!flight.jumpHeld)
+    }
+}
+
+@MainActor @Test func aGravityHoldCanChangeDevicesWithoutRetriggering() {
+    let c = OrbitControls()
+    let trigger: UInt32 = 1 << 7
+    c.key("KeyF", down: true)
+    #expect(c.sample().action)
+    c.gamepad(left: .zero, right: .zero, buttons: trigger)
+    c.key("KeyF", down: false)
+    #expect(c.sample().action)
+    // Release the last device, then press again between samples.
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    c.gamepad(left: .zero, right: .zero, buttons: trigger)
+    #expect(!c.sample().action)
+    #expect(c.sample().action)
+    #expect(c.sample().action)
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    #expect(!c.sample().action)
+}
+
+@MainActor @Test func aQuickTriggerRetryCanRingChimeAfterAnEarlyPress() throws {
+    var flight = Flight()
+    flight.checkpoint = .ember
+    flight.ground = .chime
+    flight.goal = .chime
+    flight.position = flight.planet(.chime).beacon
+    let c = OrbitControls()
+    let trigger: UInt32 = 1 << 7
+    for _ in 0..<120 { flight.step(c.sample(for: flight)) }
+    try #require(flight.objective == .resonance && !flight.chimeReady)
+    c.gamepad(left: .zero, right: .zero, buttons: trigger)
+    for _ in 0..<160 { flight.step(c.sample(for: flight)) }
+    try #require(flight.actionLock && !flight.chimeSynced)
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    c.gamepad(left: .zero, right: .zero, buttons: trigger)
+    flight.step(c.sample(for: flight))
+    #expect(flight.chimeReady)
+    flight.step(c.sample(for: flight))
+    #expect(flight.chimeSynced && flight.checkpoint == .chime)
+}
+
+@MainActor @Test func twoQuickTapsStayDistinctAndDoNotLeakAcrossInterruptions() {
+    let c = OrbitControls()
+    for _ in 0..<2 {
+        c.setJump(true)
+        c.setJump(false)
+        c.key("MouseRight", down: true)
+        c.key("MouseRight", down: false)
+    }
+    let tap = FlightInput(jump: true, action: true)
+    #expect(c.sample() == tap)
+    #expect(c.sample() == FlightInput())
+    #expect(c.sample() == tap)
+    c.setJump(true)
+    c.setJump(false)
+    c.setAction(true)
+    c.setAction(false)
+    #expect(c.sample() == FlightInput())
+    c.releaseAll()
+    #expect(c.sample() == FlightInput())
+    #expect(c.nextCommand() == nil)
+    c.setJump(true)
+    c.setJump(false)
+    c.reset()
+    #expect(c.sample() == FlightInput(reset: true))
+    #expect(c.sample() == FlightInput())
+}
+
 @MainActor @Test func theEmbeddedFlightNamesTheKeyThatPullsFlipsAndRings() {
     let controls = OrbitControls()
     var flight = Flight()

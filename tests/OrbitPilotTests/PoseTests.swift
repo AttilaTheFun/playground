@@ -48,17 +48,48 @@ private func bounds(_ pose: PilotPose) -> Bounds {
     #expect(bounds(PilotPose(aim: 1)).minimum.z < bounds(PilotPose()).minimum.z - 0.05)
 }
 
+private func projectorCenter(_ pose: PilotPose) -> Vector3 {
+    // The right gauntlet is the last part attached while grounded.
+    let points = Pilot.mesh(pose).data.suffix(PilotSuit.projector.data.count)
+    var center = Vector3.zero
+    for i in stride(from: points.startIndex, to: points.endIndex, by: 3) {
+        let p = points[i]
+        center += Vector3(p.x, p.y, p.z)
+    }
+    return center / Float(points.count / 3)
+}
+
+@Test func theCourierBalancesOnIceAndReboundsOnWaterWithoutOverridingAim() {
+    let ice = projectorCenter(PilotPose(landingAge: 0.18, ground: .frost))
+    let rock = projectorCenter(PilotPose(landingAge: 0.18, ground: .ember))
+    #expect(ice.x > rock.x + 0.1 && ice.y > rock.y + 0.2)
+    let dip = projectorCenter(PilotPose(landingAge: 0.15, ground: .tide))
+    let rebound = projectorCenter(PilotPose(landingAge: 0.32, ground: .tide))
+    #expect(rebound.y > dip.y + 0.15)
+    let aimed = projectorCenter(PilotPose(landingAge: 0.18, ground: .frost, aim: 1))
+    #expect(aimed.z < -0.32 && aimed.x < ice.x - 0.2)
+}
+
+@Test func landingPosesCanBeSampledOutOfOrderWithNoExtraGeometry() {
+    #expect(bounds(PilotPose(landingAge: 0, ground: .frost)).size.x > 1.1)
+    let contact = Pilot.mesh(PilotPose(landingAge: 0, ground: .frost))
+    let idle = Pilot.mesh(PilotPose())
+    for id in [PlanetID.meadow, .frost, .tide, .ember, .chime] {
+        #expect(Pilot.mesh(PilotPose(landingAge: 0, ground: id)).data == contact.data)
+        let pose = PilotPose(landingAge: 0.18, ground: id)
+        let saved = Pilot.mesh(pose)
+        #expect(saved.count == idle.count)
+        for age: Float in [0, 0.10, 0.18, 0.32, 0.44, 0.64] {
+            #expect(abs(bounds(PilotPose(landingAge: age, ground: id)).minimum.y) < 0.0001)
+        }
+        #expect(Pilot.mesh(PilotPose(landingAge: 0.64, ground: id)).data == idle.data)
+        #expect(Pilot.mesh(pose).data == saved.data)
+    }
+}
+
 @Test func theTitleWaveSettlesIntoTheUsualPoseEvenWhenInterrupted() {
     func hand(_ phase: Float, intro: Float = 1) -> Vector3 {
-        let pose = PilotPose(intro: intro, titleTime: phase)
-        // The right gauntlet is the last part attached while grounded.
-        let points = Pilot.mesh(pose).data.suffix(PilotSuit.projector.data.count)
-        var center = Vector3.zero
-        for i in stride(from: points.startIndex, to: points.endIndex, by: 3) {
-            let p = points[i]
-            center += Vector3(p.x, p.y, p.z)
-        }
-        return center / Float(points.count / 3)
+        projectorCenter(PilotPose(intro: intro, titleTime: phase))
     }
     let raised = hand(0.74)
     #expect(raised.y > hand(0).y + 0.55)

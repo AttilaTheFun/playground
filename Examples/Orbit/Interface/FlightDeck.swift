@@ -123,16 +123,17 @@ struct FlightDeck: View {
                     .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
             }
             if lens.stage == .complete {
-                Text(String(world.state.secrets.count) + " of 5 overtones found")
+                let progress = world.state.overtoneProgress(including: lens.savedOvertones)
+                Text(String(progress.count) + " of 5 overtones found")
                     .font(.system(size: 15, weight: .bold)).foregroundColor(Paint.gold)
                 if lens.expert {
                     let retries = world.state.countermelody?.retries ?? 0
                     Text(retries == 0 ? "Six trials in one take" : "Six trials · \(retries) retries")
                         .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
                 }
-                if h > 470 {
-                    Text(lens.expert ? "Collect every overtone to see a guiding echo at the black hole." :
-                             "Six gravity trials are now open. Find hidden overtones to reveal a helping hand.")
+                if h >= 320 {
+                    let unlock = !lens.expert && h > 470 ? "Six gravity trials unlocked. " : ""
+                    Text(unlock + progress.hint)
                         .font(.system(size: 14)).foregroundColor(.white)
                         .multilineTextAlignment(.center).frame(maxWidth: min(w - 70, 294))
                 }
@@ -153,11 +154,12 @@ struct FlightDeck: View {
                     }
                 }.font(.system(size: 14, weight: .medium)).foregroundColor(.white)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: w < 360 ? 4 : 10) {
                 if lens.stage == .complete {
-                    SmallButton("Countermelody", highlight: true) { lens.confirm(world) }
-                    SmallButton("Encore") { lens.encore(world) }
-                    SmallButton("Explore") { lens.transition(.exploring) }
+                    let inset: CGFloat = w < 360 ? 7 : 12
+                    SmallButton("Countermelody", highlight: true, inset: inset) { lens.confirm(world) }
+                    SmallButton("Encore", inset: inset) { lens.encore(world) }
+                    SmallButton("Explore", inset: inset) { lens.transition(.exploring) }
                 } else {
                     FlightButton("Resume", main: true) { lens.transition(.exploring) }
                     FlightButton("Checkpoint") {

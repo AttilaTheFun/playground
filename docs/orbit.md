@@ -39,6 +39,13 @@ Select a planet and try **Gravity**, or change **Jump speed** under
 choose **Resume** to feel the change. In the inline preview, click **Edit**
 while flying to adjust gravity.
 
+Try setting Frost’s **Orbit period** to 8 seconds, then increase **Orbit
+radius** to 2.5 m. Watch the moon move farther across the sky. You can
+also change the orbit while standing on Frost. Your boots follow the
+ground as it moves, and a jump carries that motion into space. Set the
+radius to zero to stop the moon on its path. **Spin** still turns the
+surface. Eclipse stays at a fixed point for the slingshot.
+
 ## Add a midair boost on Mac
 
 1. In the editor, choose **File → Open Quickly…** (⇧⌘O) and open
