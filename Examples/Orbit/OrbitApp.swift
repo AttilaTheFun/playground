@@ -1,0 +1,119 @@
+#if canImport(SwiftUI) && canImport(Metal)
+import SwiftUI
+import ShakerWorld
+#if os(macOS)
+import AppKit
+
+private struct OrbitInputRegion: NSViewRepresentable {
+    let controls: OrbitControls
+    let embedded: Bool
+
+    func makeNSView(context: Context) -> OrbitInputView {
+        let view = OrbitInputView(frame: .zero)
+        view.embedded = embedded
+        view.controls = controls
+        controls.devices.region = view
+        return view
+    }
+
+    func updateNSView(_ view: OrbitInputView, context: Context) {
+        view.embedded = embedded
+        view.controls = controls
+        controls.devices.region = view
+    }
+}
+#endif
+
+#if !os(macOS) && !ORBIT_APPLE_PREVIEW
+@main
+#endif
+struct OrbitApp: App {
+    var body: some Scene {
+        WindowGroup("Orbit") { OrbitScreen() }
+        #if os(macOS)
+        .defaultSize(width: 1152, height: 648)
+        #endif
+    }
+}
+
+/// The game and a host's inspector share a single clock, take and input queue.
+@MainActor public final class OrbitSession {
+    let world = World { SolarSystem() }
+    let lens = OrbitLens()
+
+    public init() {}
+}
+
+public struct OrbitScreen: View {
+    private let session: OrbitSession?
+    private let gravity: @MainActor (Float, Float, Float, Float) -> Float
+
+    public init() { self.init(gravity: gravityV1) }
+
+    public init(gravity: @escaping @MainActor (Float, Float, Float, Float) -> Float) {
+        session = nil
+        self.gravity = gravity
+    }
+
+    public init(session: OrbitSession, gravity: @escaping @MainActor (Float, Float, Float, Float) -> Float = gravityV1) {
+        self.session = session
+        self.gravity = gravity
+    }
+
+    public var body: some View {
+        if let session {
+            FlightSurface(session: session, gravity: gravity, embedded: true).clipped()
+        } else {
+            StandaloneFlight(gravity: gravity).ignoresSafeArea()
+        }
+    }
+}
+
+private struct StandaloneFlight: View {
+    let gravity: @MainActor (Float, Float, Float, Float) -> Float
+    @State private var session = OrbitSession()
+
+    var body: some View {
+        FlightSurface(session: session, gravity: gravity, embedded: false)
+    }
+}
+
+private struct FlightSurface: View {
+    let session: OrbitSession
+    let gravity: @MainActor (Float, Float, Float, Float) -> Float
+    let embedded: Bool
+    private var lens: OrbitLens { session.lens }
+    private var world: Expedition { session.world }
+
+    var body: some View {
+        ZStack {
+            if let error = lens.error {
+                VStack {
+                    Text(error)
+                    Button("Try again") { lens.error = nil }
+                }
+            } else {
+                Viewport(world, camera: lens, maximumDisplayScale: 1.5)
+                GeometryReader { geo in
+                    FlightDeck(world: world, lens: lens, w: geo.size.width, h: geo.size.height)
+                }
+            }
+        }
+        #if os(macOS)
+        .background(OrbitInputRegion(controls: lens.controls, embedded: embedded))
+        #endif
+        .onAppear {
+            lens.embedded = embedded
+            lens.gravity = gravity
+            lens.controls.activate()
+        }
+        .onDisappear {
+            lens.controls.deactivate()
+            lens.sound.stop()
+            lens.gravity = gravityV1
+            lens.lastFrame = nil
+            world.resynchronize()
+        }
+    }
+}
+#endif

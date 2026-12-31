@@ -1,0 +1,60 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+
+swift_binary(
+    name = "orbit-sources",
+    srcs = ["OrbitSources.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    visibility = ["//Examples/Orbit:__pkg__"],
+    deps = ["//:ShakerWorkspace"],
+)
+
+swift_test(
+    name = "orbit_package_test",
+    srcs = [
+        "OrbitPackageTests.swift",
+        "//shared/app:starter_package",
+    ],
+    data = [
+        "//Examples/Orbit:mac_project",
+        "//Examples/Orbit:project_sources",
+        "//Examples/Orbit:source_catalog",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["//:ShakerWorkspace"],
+)
+
+swift_binary(
+    name = "orbit-check",
+    srcs = [
+        "BrowserFlight.swift",
+        "Chrome.swift",
+        "OrbitCheck.swift",
+        "Site.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
+)
+
+swift_test(
+    name = "orbit_browser_test",
+    size = "large",
+    srcs = ["OrbitBrowserTests.swift"],
+    data = [
+        ":orbit-check",
+        "//Examples/Orbit:orbit_headless",
+        "//Examples/Orbit:web_site",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+swift_test(
+    name = "site_test",
+    srcs = [
+        "Site.swift",
+        "SiteTests.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+)

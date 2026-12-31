@@ -1,0 +1,127 @@
+#if canImport(SwiftUI) && canImport(Metal)
+import Foundation
+import Observation
+import ShakerWorld
+
+@Observable @MainActor final class Theater {
+    var playing = false
+    var playhead = 0
+    var duration = 0
+    var pan = false
+    var speed = 1.0
+    var hasOriginal = false
+    var message = ""
+    enum Delivery { case none, recording, saving, ready }
+    var delivery = Delivery.none
+    var exporting = false
+    @ObservationIgnored var startTick = 0
+    #if os(iOS) || os(macOS)
+    var item: URL?
+    @ObservationIgnored var writeTask: Task<Void, Never>?
+    #endif
+    @ObservationIgnored var rig = TheaterRig()
+    private(set) var directed = false
+
+    func setDirector(_ on: Bool) {
+        directed = on
+        rig = TheaterRig(directed: on)
+        pan = false
+    }
+
+    func manual() {
+        if directed {
+            directed = false
+            rig.directed = false
+        }
+    }
+    @ObservationIgnored private var clock = TheaterClock()
+    @ObservationIgnored private var original: Recording<Flight>?
+    @ObservationIgnored private var entry: (Recording<Flight>, Int)?
+
+    func clear() {
+        cancelExport()
+        playing = false
+        hasOriginal = false
+        original = nil
+        entry = nil
+        setDirector(false)
+    }
+
+    func open(_ world: Expedition) {
+        cancelExport()
+        entry = (world.recording, world.tick)
+        playing = false
+        duration = world.recording.duration
+        playhead = world.tick
+        pan = false
+        speed = 1
+        clock = TheaterClock()
+        message = ""
+        setDirector(false)
+    }
+
+    func showOriginal(_ world: Expedition) throws {
+        guard let original else { return }
+        let branch = world.recording
+        let at = world.tick
+        try world.load(original)
+        self.original = branch
+        duration = world.recording.duration
+        scrub(world, to: at)
+    }
+
+    func close(_ world: Expedition, resumeHere: Bool) {
+        cancelExport()
+        defer {
+            playing = false
+            entry = nil
+            rig = TheaterRig()
+            world.resynchronize()
+        }
+        if resumeHere {
+            if world.tick < world.recording.duration {
+                original = world.recording
+                hasOriginal = true
+            }
+        } else if let (take, tick) = entry {
+            if take != world.recording {
+                original = world.recording
+                try? world.load(take)
+            }
+            world.seek(to: tick)
+        }
+    }
+
+    func scrub(_ world: Expedition, to tick: Int) {
+        playing = false
+        world.seek(to: tick)
+        clock = TheaterClock()
+        playhead = world.tick
+    }
+
+    func toggle(_ world: Expedition) {
+        guard delivery == .none else { return }
+        if !playing && world.tick >= duration { scrub(world, to: 0) }
+        playing.toggle()
+    }
+
+    func advance(_ world: Expedition, elapsed: Double, didStep: (Flight) -> Void) {
+        guard playing else { return }
+        clock.speed = speed
+        let n = min(duration - world.tick, clock.steps(elapsed: elapsed))
+        if n > 0 {
+            for _ in 0..<n {
+                world.seek(to: world.tick + 1)
+                didStep(world.state)
+            }
+        }
+        if world.tick >= duration { playing = false }
+        #if os(WASI)
+        if delivery == .recording && (!playing || world.tick - startTick >= 60 * Flight.tickRate) {
+            finishMovie()
+        }
+        #endif
+        if abs(world.tick - playhead) >= 6 || !playing { playhead = world.tick }
+    }
+}
+#endif

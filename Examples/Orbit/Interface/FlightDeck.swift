@@ -1,0 +1,226 @@
+#if canImport(SwiftUI) && canImport(Metal)
+import SwiftUI
+import ShakerWorld
+
+enum Paint {
+    static let night = Color(red: 0.059, green: 0.087, blue: 0.187)
+    static let gold = Color(red: 1.0, green: 0.808, blue: 0.34)
+    static let cream = Color(red: 1.0, green: 0.977, blue: 0.877)
+    static let sea = Color(red: 0.433, green: 0.977, blue: 0.886)
+}
+
+struct FlightDeck: View {
+    let world: Expedition
+    let lens: OrbitLens
+    let w: CGFloat
+    let h: CGFloat
+    var vertical: Bool { h > w * 1.04 }
+    var compact: Bool { w < 690 || h < 490 }
+
+    var body: some View {
+        ZStack {
+            switch lens.stage {
+            case .title:
+                if lens.showingFlights {
+                    Color.black.opacity(0.47).frame(width: w, height: h)
+                    flightList
+                } else { front }
+            case .exploring:
+                Cockpit(world: world, lens: lens, w: w, h: h)
+            case .theater:
+                TheaterPanel(world: world, lens: lens, w: w, h: h)
+            case .paused, .complete:
+                Color.black.opacity(0.56).frame(width: w, height: h)
+                pause
+            }
+            #if os(WASI)
+            if lens.swift.visible {
+                SwiftPanel(session: lens.swift, world: world, w: w, h: h)
+            }
+            #endif
+        }.frame(width: w, height: h)
+    }
+
+    private var front: some View {
+        let font = vertical ? min(w * 0.228, h * 0.12, 132) : min(0.125 * w, 0.173 * h, 178)
+        let x = vertical ? 0 : max(0.243 * w, 14 + 1.8 * font) - w / 2
+        let titleY = vertical ? max(78, 0.139 * h) : 0.199 * h
+        let bottom = vertical ? max(56, h * 0.082) : max(40, h * 0.125)
+        // A resizable player beside the editor can be landscape but too
+        // narrow to center both actions under the left-aligned wordmark.
+        let leading = !vertical && w < 735
+        return ZStack {
+            FlightTitle(size: font).offset(x: x, y: titleY - h / 2)
+            HStack(spacing: 10) {
+                FlightButton(lens.resumeName.isEmpty ? "Begin flight" : "Continue", main: true, compact: w < 370) {
+                    lens.confirm(world)
+                }
+                if lens.unlocked || !lens.resumeName.isEmpty || w <= 348 {
+                    SmallButton("Flights") { lens.showFlights(true) }
+                } else {
+                    Button(action: { lens.start(world, guided: true) }) {
+                        Text("Watch flight").font(.system(size: 14, weight: .bold)).foregroundColor(Paint.cream)
+                            .padding(.horizontal, 16).frame(height: 50)
+                            .background(Paint.night.opacity(0.86)).cornerRadius(25)
+                    }.buttonStyle(.plain)
+                }
+            }.frame(width: max(1, w - 32), alignment: leading ? .leading : .center)
+                .offset(x: leading ? 0 : x, y: h / 2 - bottom)
+        }
+    }
+
+    private var flightList: some View {
+        VStack(spacing: compact ? 11 : 16) {
+            Text("Flights").font(.system(size: 28, weight: .heavy)).foregroundColor(Paint.cream)
+            if !lens.resumeName.isEmpty {
+                SmallButton("Continue at " + lens.resumeName, highlight: true) {
+                    lens.resume(world)
+                }
+            }
+            Text("The Lost Chord").font(.system(size: 16, weight: .bold)).foregroundColor(Paint.sea)
+            HStack(spacing: 9) {
+                SmallButton("Begin flight", highlight: true) {
+                    lens.start(world, guided: false)
+                }
+                SmallButton("Watch flight") {
+                    lens.start(world, guided: true)
+                }
+            }
+            if lens.unlocked {
+                Text("Countermelody").font(.system(size: 16, weight: .bold)).foregroundColor(Paint.sea)
+                HStack(spacing: 9) {
+                    SmallButton("Start trials", highlight: true) {
+                        lens.start(world, guided: false, trials: true)
+                    }
+                    SmallButton("Watch trials") {
+                        lens.start(world, guided: true, trials: true)
+                    }
+                }
+            }
+            SmallButton("Back") { lens.showFlights(false) }
+        }.padding(compact ? 14 : 24).background(Paint.night.opacity(0.96)).cornerRadius(26)
+    }
+
+    private var pause: some View {
+        VStack(spacing: compact ? 11 : 19) {
+            Text(lens.stage == .complete ? (lens.expert ? "A second dawn" : "Dawn returns") : "Flight paused")
+                .font(.system(size: compact ? 26 : 38, weight: .black)).foregroundColor(Paint.cream)
+            if lens.stage == .paused && !lens.watching && world.state.canListen {
+                SmallButton(world.state.trail == nil ? "Listen for an overtone" : "Stop the hint", highlight: true) {
+                    let listen = world.state.trail == nil
+                    world.advance(FlightInput(listen: listen))
+                    lens.transition(.exploring)
+                }
+            } else {
+                Text(lens.stage == .complete ? "Six voices brought the sun back." : "Wake the bells. Bring their chord home.")
+                    .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
+            }
+            if lens.stage == .complete {
+                Text(String(world.state.secrets.count) + " of 5 overtones found")
+                    .font(.system(size: 15, weight: .bold)).foregroundColor(Paint.gold)
+                if lens.expert {
+                    let retries = world.state.countermelody?.retries ?? 0
+                    Text(retries == 0 ? "Six trials in one take" : "Six trials · \(retries) retries")
+                        .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
+                }
+                if h > 470 {
+                    Text(lens.expert ? "Collect every overtone to see a guiding echo at the black hole." :
+                             "Six gravity trials are now open. Find hidden overtones to reveal a helping hand.")
+                        .font(.system(size: 14)).foregroundColor(.white)
+                        .multilineTextAlignment(.center).frame(maxWidth: min(w - 70, 294))
+                }
+            } else if h > 440 {
+                VStack(spacing: 7) {
+                    if lens.embedded {
+                        Text("Click the game  ·  WASD to move")
+                        Text("Space to jump  ·  Drag to look")
+                        Text("F or right click for gravity  ·  1–4 for tools")
+                    } else if vertical {
+                        Text("Drag to look  ·  Move with the stick")
+                        Text("Jump across or tap the gravity tool")
+                        Text(lens.expert ? "Retry returns to the last ring" : "Switch cycles through four tools")
+                    } else {
+                        Text("Drag to look  ·  Stick or WASD to run")
+                        Text("Space to jump  ·  Hold F for gravity")
+                        Text(lens.expert ? "R to retry the trial" : "1 – 4 to switch tools  ·  R to return")
+                    }
+                }.font(.system(size: 14, weight: .medium)).foregroundColor(.white)
+            }
+            HStack(spacing: 10) {
+                if lens.stage == .complete {
+                    SmallButton("Countermelody", highlight: true) { lens.confirm(world) }
+                    SmallButton("Encore") { lens.encore(world) }
+                    SmallButton("Explore") { lens.transition(.exploring) }
+                } else {
+                    FlightButton("Resume", main: true) { lens.transition(.exploring) }
+                    FlightButton("Checkpoint") {
+                        lens.watching = false
+                        lens.transition(.exploring)
+                        lens.controls.reset()
+                    }
+                }
+            }
+            HStack(spacing: 6) {
+                if world.recording.duration > 0 {
+                    SmallButton("Theater", highlight: true) { lens.openTheater(world) }
+                }
+                SmallButton(lens.muted ? "Sound on" : "Mute") { lens.muted.toggle() }
+                SmallButton("Title screen") {
+                    world.restore(Flight())
+                    lens.intro = 1
+                    lens.transition(.title)
+                }
+            }
+        }.padding(compact ? 15 : 28).background(Paint.night.opacity(0.95)).cornerRadius(28)
+    }
+}
+
+struct FlightTitle: View {
+    let size: CGFloat
+    var body: some View {
+        VStack(spacing: size * 0.015) {
+            HStack(spacing: size * 0.039) {
+                ZStack {
+                    Circle().stroke(Paint.cream, lineWidth: 0.16 * size)
+                        .frame(width: 0.737 * size, height: 0.737 * size)
+                    Ellipse().stroke(Paint.gold, lineWidth: size * 0.025)
+                        .frame(width: 1.1 * size, height: 0.28 * size)
+                        .rotationEffect(.degrees(-31))
+                    Circle().fill(Paint.gold).frame(width: size * 0.128, height: size * 0.128)
+                        .offset(x: -0.41 * size, y: 0.275 * size)
+                }.frame(width: 0.846 * size, height: 0.86 * size)
+                Text("RBIT").tracking(size * 0.018)
+                    .font(.system(size: size, weight: .black, design: .rounded)).foregroundColor(Paint.cream)
+            }
+            Text("THE LOST CHORD").tracking(size * 0.048)
+                .font(.system(size: size * 0.146, weight: .heavy))
+                .foregroundColor(Paint.gold)
+        }.accessibilityLabel("Orbit, The Lost Chord").allowsHitTesting(false)
+    }
+}
+
+struct FlightButton: View {
+    let name: String
+    var main = false
+    let compact: Bool
+    let go: () -> Void
+    init(_ name: String, main: Bool = false, compact: Bool = false, _ go: @escaping () -> Void) {
+        self.name = name
+        self.main = main
+        self.compact = compact
+        self.go = go
+    }
+    var body: some View {
+        Button(action: go) {
+            HStack(spacing: 14) {
+                Text(name).font(.system(size: main ? 17 : 14, weight: .bold, design: .rounded)).lineLimit(1)
+                if main && name == "Begin flight" {
+                    Text("→").font(.system(size: 23, weight: .bold))
+                }
+            }.foregroundColor(main ? Paint.night : Paint.cream)
+                .padding(.horizontal, main && !compact ? 26 : 16).frame(height: main ? 52 : 46)
+                .background(main ? Paint.gold : Color.white.opacity(0.13)).cornerRadius(28)
+        }.buttonStyle(.plain)
+    }
+}
+#endif
