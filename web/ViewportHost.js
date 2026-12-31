@@ -29,9 +29,20 @@ export function viewportHost() {
     // Saving is synchronous. Acquire the game's lock while it has focus,
     // before the pilot reaches a checkpoint. Never queue a write for later.
     let slot, checkpoint = null, conflict = false;
-    let locks, claim, release;
+    let locks, claim, release, turns;
     function claimSlot() {
         if (!locks || claim || conflict || !active || document.hidden || !document.hasFocus()) return;
+        // Some hosts keep two visible players focused. The next actual
+        // input can then ask the other window to yield the writer. No
+        // profiles cross this channel and it never authorizes a write.
+        if (!turns && typeof BroadcastChannel === "function") {
+            try {
+                turns = new BroadcastChannel(slot);
+                turns.onmessage = event => {
+                    if (event.data === "turn" && release) releaseSlot();
+                };
+            } catch {}
+        }
         const request = claim = new AbortController();
         locks.request(slot, {signal: request.signal}, () => {
             if (claim !== request) return;
@@ -45,7 +56,11 @@ export function viewportHost() {
         release?.();
         claim = release = undefined;
     }
-    window.addEventListener("pagehide", releaseSlot);
+    window.addEventListener("pagehide", () => {
+        releaseSlot();
+        turns?.close();
+        turns = undefined;
+    });
     window.addEventListener("pageshow", claimSlot);
     const movieRate = 30;
     let recorder, stream, output, mix, ticket = 0;
@@ -125,6 +140,7 @@ export function viewportHost() {
     function resume() {
         active = true;
         claimSlot();
+        if (claim && !release) turns?.postMessage("turn");
     }
     window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", () => {
@@ -165,6 +181,8 @@ export function viewportHost() {
             const name = key + "@" + gamePath;
             if (name !== slot) {
                 releaseSlot();
+                turns?.close();
+                turns = undefined;
                 slot = name;
                 checkpoint = null;
                 try { locks = navigator.locks; } catch {}

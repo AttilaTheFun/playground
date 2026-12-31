@@ -325,6 +325,22 @@ struct BrowserFlight {
         try wait("FROST")
         try wait("Drag Move toward the bell")
         try pause()
+        // In side-by-side windows both documents may stay focused. Give a
+        // second player a turn without sending the first one a blur event.
+        let yielded = try page.evaluate("""
+            (async () => {
+                const slot = "orbit-lost-chord-log-v1@/game/";
+                const other = new BroadcastChannel(slot);
+                try {
+                    const state = await navigator.locks.query();
+                    if (!state.held.some(lock => lock.name === slot)) return false;
+                    const ready = navigator.locks.request(slot, { signal: AbortSignal.timeout(4000) }, () => true);
+                    other.postMessage("turn");
+                    return await ready;
+                } finally { other.close(); }
+            })()
+            """)
+        guard yielded as? Bool == true else { throw Failure("The focused game did not yield the writer") }
         let data = try JSONEncoder().encode(tide)
         let opened = try page.send("Runtime.evaluate", [
             "userGesture": true, "returnByValue": true, "expression": """
