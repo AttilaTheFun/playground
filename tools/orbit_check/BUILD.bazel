@@ -27,9 +27,9 @@ swift_binary(
     name = "orbit-check",
     srcs = [
         "BrowserFlight.swift",
-        "Chrome.swift",
         "OrbitCheck.swift",
-        "Site.swift",
+        "//tools/browser_check:Chrome.swift",
+        "//tools/browser_check:Site.swift",
     ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
@@ -39,7 +39,10 @@ swift_binary(
 swift_test(
     name = "orbit_browser_test",
     size = "large",
-    srcs = ["OrbitBrowserTests.swift"],
+    srcs = [
+        "OrbitBrowserTests.swift",
+        "//tools/browser_check:StageSite.swift",
+    ],
     data = [
         ":orbit-check",
         "//Examples/Orbit:orbit_headless",
@@ -52,8 +55,8 @@ swift_test(
 swift_test(
     name = "site_test",
     srcs = [
-        "Site.swift",
         "SiteTests.swift",
+        "//tools/browser_check:Site.swift",
     ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],

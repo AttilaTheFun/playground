@@ -56,6 +56,15 @@ in its own view with a close button and an inspector for logs and the view
 hierarchy. The editor keeps the original text and previews have their own
 app storage. Opening or restoring a folder never compiles it.
 
+The Linux CI jobs run a Swift test in a fresh Chromium profile with no
+compiler bundle. It creates a package, edits its source, selects the
+manifest, then pastes a filename into Quick Open and presses Return in the
+same frame. It checks that the edited source opens and survives reload.
+
+```sh
+bazel test -c opt //tools/browser_check:editor_browser_test
+```
+
 With Chromium and `playwright-core` installed, check the actual picker,
 two-tab conflicts, downloads, reload, compiler errors and development-server
 boundary. The optional second test builds a trusted file-writing SwiftUI

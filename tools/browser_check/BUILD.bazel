@@ -1,0 +1,23 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+exports_files(
+    [
+        "Chrome.swift",
+        "Site.swift",
+        "StageSite.swift",
+    ],
+    visibility = ["//tools/orbit_check:__pkg__"],
+)
+
+swift_test(
+    name = "editor_browser_test",
+    srcs = [
+        "Chrome.swift",
+        "EditorBrowserTests.swift",
+        "Site.swift",
+        "StageSite.swift",
+    ],
+    data = ["//web/shaker_web_application:shaker_web_application_site"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
