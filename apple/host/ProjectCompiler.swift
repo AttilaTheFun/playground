@@ -37,7 +37,7 @@ enum ProjectCompiler {
         let staging = files.temporaryDirectory.appendingPathComponent("shaker-app-" + UUID().uuidString, isDirectory: true)
         try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: staging) }
-        var names = [(String, String)]()
+        var names = [String: String]()
         var urls = [URL]()
         for (index, path) in sources.keys.sorted().enumerated() {
             try Task.checkCancellation()
@@ -48,7 +48,7 @@ enum ProjectCompiler {
             let name = "ShakerInput\(index).swift"
             let url = staging.appendingPathComponent(name)
             try Data(source.utf8).write(to: url, options: .withoutOverwriting)
-            names.append((name, path))
+            names[name] = path
             urls.append(url)
         }
         do {
@@ -56,9 +56,7 @@ enum ProjectCompiler {
             try Task.checkCancellation()
             return bytes
         } catch let error as CompileError {
-            var message = error.diagnostics
-            for (input, path) in names { message = message.replacingOccurrences(of: input, with: path) }
-            throw Problem(message: message)
+            throw Problem(message: ProjectExportInput.diagnostics(error.diagnostics, paths: names))
         }
     }
 }

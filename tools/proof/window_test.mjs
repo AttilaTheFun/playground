@@ -1,4 +1,4 @@
-// Run with node --test tools/proof/window_test.mjs. Exercise the same JXA
+// Run with bazel test //tools/proof:mac_window_test. Exercise the same JXA
 // used by screencapture with CoreGraphics' front-to-back window ordering.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

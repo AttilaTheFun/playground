@@ -6,6 +6,14 @@ public struct ProjectPreview: Sendable, Equatable {
     public let name: String
     public let source: String
 
+    /// Check identifiers even in nested canImport conditions. A name in a
+    /// comment or string literal doesn't introduce a package dependency.
+    static func usesIdentifier(_ name: String, in source: String) throws -> Bool {
+        guard source.contains(name) else { return false }
+        var scan = PreviewScanner(source, mode: .mask)
+        return try scan.usesIdentifier(name)
+    }
+
     /// Prepare the authored app for a compiler without Xcode's preview macros.
     public static func application(_ source: String) throws -> String {
         guard source.contains("#Preview") else { return source }
@@ -81,6 +89,8 @@ private struct PreviewScanner {
     private var mode: Mode
     private(set) var removed: [Range<Int>] = []
     private var index = 0
+    private var search: String?
+    private var found = false
     private var previewable: Int?
     private var nestedMain: Int?
 
@@ -196,6 +206,15 @@ private struct PreviewScanner {
             entries.append(tokens[first].start..<(try end(after: j - 1, in: tokens)))
         }
         return entries
+    }
+
+    mutating func usesIdentifier(_ name: String) throws -> Bool {
+        search = name
+        var previous: String?
+        while !found, let token = try next(depth: 0, after: previous) {
+            previous = token.text
+        }
+        return found
     }
 
     mutating func topLevel() throws -> [Token] {
@@ -349,6 +368,7 @@ private struct PreviewScanner {
             }
         }
         let word = String(decoding: bytes[start..<index], as: UTF8.self)
+        if let search, word == search { found = true }
         if word == "@Previewable" { previewable = start }
         if depth > 0 && word == "@main" { nestedMain = start }
         if word == "#Preview" {

@@ -53,11 +53,11 @@ enum ProjectExportAndroid {
         Problem(message: "Select a trusted Android SDK folder outside the project with Platform 35 and Build Tools 35.0.0.")
     }
 
-    static func build(site: [String: Data], name: String, sdk selection: URL, excluding roots: [URL]) throws -> Data {
+    static func build(site: [String: Data], job: ProjectExportJob, sdk selection: URL, excluding roots: [URL]) throws -> Data {
         let scope = selection.startAccessingSecurityScopedResource()
         defer { if scope { selection.stopAccessingSecurityScopedResource() } }
         let sdk = try SDK(selection, excluding: roots)
-        let project = try ProjectNative.android(site: site, name: name)
+        let project = try job.androidProject(site: site)
         // The project generator verifies that every asset stays below
         // assets/site with a unique filename on case-insensitive volumes.
         let main = "app/src/main/"

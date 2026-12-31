@@ -11,27 +11,69 @@ public struct ProjectExportInput: Sendable {
     private let path: String
     private let original: Data
 
+    private static func selection(_ summary: PackageSummary, _ product: String) -> (String, PackageSummary.Target)? {
+        let selected = product.isEmpty && summary.executables.count == 1 ? summary.executables[0] : product
+        guard let executable = summary.executableTargets[selected], let target = summary.targets[executable] else { return nil }
+        return (selected, target)
+    }
+
+    /// Index only. A package may also contain built-in products, but export
+    /// never substitutes one for a build or supplies its dependency graph.
+    public static func appFiles(package: SwiftPackageFolder?, project: ProjectFile?, product: String,
+                                hasUnsavedChanges: Bool) -> [String] {
+        guard let package else {
+            guard let project, project.isPlayerSource else { return [] }
+            return [project.file.lastPathComponent]
+        }
+        guard let summary = package.summary, !package.hasDraft("Package.swift") else { return [] }
+        if project?.file == package.root.appendingPathComponent("Package.swift"), hasUnsavedChanges { return [] }
+        guard let (selected, target) = selection(summary, product),
+              target.kind == .executable, target.resources.isEmpty, target.dependencies.isEmpty else { return [] }
+        // New Project declares ShakerScene even for a plain SwiftUI app.
+        // Validate that the saved build does not use it before compiling.
+        let bundled = OrbitExample.usesBundledShaker(summary)
+        guard target.productsByPackage.isEmpty ||
+                (bundled && target.productsByPackage == ["shaker": ["ShakerScene"]]) else { return [] }
+        let paths = summary.sourcePaths(for: selected, in: package.paths)
+        guard paths.count <= 1 || summary.dependencies.isEmpty || bundled else { return [] }
+        guard paths.count <= 256, paths.allSatisfy({ path in
+            let leaf = (path as NSString).lastPathComponent.lowercased()
+            return leaf != "package.swift" && !leaf.hasPrefix("package@swift-")
+        }) else { return [] }
+        return paths
+    }
+
+    private static func checkDependency(_ text: String, target: PackageSummary.Target) throws {
+        guard !target.productsByPackage.isEmpty else { return }
+        if try ProjectPreview.usesIdentifier("ShakerScene", in: text) {
+            throw ProjectExportError.requiresShakerScene
+        }
+    }
+
     public static func entry(package: SwiftPackageFolder?, project: ProjectFile?, product: String,
                              hasUnsavedChanges: Bool) -> String? {
-        guard let package else { return project?.isPlayerSource == true ? project?.file.lastPathComponent : nil }
-        guard let summary = package.summary, !package.hasDraft("Package.swift") else { return nil }
-        if project?.file == package.root.appendingPathComponent("Package.swift"), hasUnsavedChanges { return nil }
-        let selected = product.isEmpty && summary.executables.count == 1 ? summary.executables[0] : product
-        guard let executable = summary.executableTargets[selected] else { return nil }
-        // The Swift index omits resources, including entire resource-only
-        // targets. A single-file build cannot create their bundles.
-        var pending = [executable]
-        var visited = Set<String>()
-        while let name = pending.popLast() {
-            guard visited.insert(name).inserted else { continue }
-            guard let target = summary.targets[name], target.resources.isEmpty else { return nil }
-            pending += target.dependencies
+        let paths = appFiles(package: package, project: project, product: product, hasUnsavedChanges: hasUnsavedChanges)
+        return paths.count == 1 ? paths.first : nil
+    }
+
+    /// Multi-file builds always use a saved product. Keep the individual
+    /// files so Swift's file-scoped names, imports and access control survive.
+    public static func savedProduct(package: SwiftPackageFolder, project: ProjectFile?, product: String,
+                                    hasUnsavedChanges: Bool, source: String) throws -> ProjectProgram {
+        let paths = appFiles(package: package, project: project, product: product, hasUnsavedChanges: hasUnsavedChanges)
+        guard paths.count > 1, !hasUnsavedChanges, project?.hasUnsavedChanges != true,
+              let summary = package.summary, let (selected, target) = selection(summary, product)
+        else { throw ProjectExportError.changed }
+        let program = try ProjectProgram(package: package, product: selected, file: project)
+        for path in paths {
+            guard let bytes = program.sources[path] else { throw ProjectExportError.changed }
+            if project?.file == package.root.appendingPathComponent(path), !source.utf8.elementsEqual(bytes) {
+                throw ProjectExportError.changed
+            }
+            try ProjectExport.checkForPrivateMaterial(bytes, name: path)
+            try checkDependency(String(decoding: bytes, as: UTF8.self), target: target)
         }
-        let paths = summary.sourcePaths(for: selected, in: package.paths)
-        guard paths.count == 1, let path = paths.first else { return nil }
-        let leaf = (path as NSString).lastPathComponent.lowercased()
-        guard leaf != "package.swift", !leaf.hasPrefix("package@swift-") else { return nil }
-        return path
+        return program
     }
 
     public init(package: SwiftPackageFolder?, project: ProjectFile?, product: String,
@@ -51,6 +93,9 @@ public struct ProjectExportInput: Sendable {
                 guard !package.hasDraft(path) else { throw ProjectExportError.changed }
                 guard let saved = String(data: original, encoding: .utf8) else { throw ProjectError.invalidText }
                 text = saved
+            }
+            if let summary = package.summary, let (_, target) = Self.selection(summary, product) {
+                try Self.checkDependency(text, target: target)
             }
         } else {
             guard let project, project.isPlayerSource else { throw ProjectExportError.unsafePath }
@@ -72,7 +117,7 @@ public struct ProjectExportInput: Sendable {
     }
 
     private static func member(_ path: String, of product: String, in package: SwiftPackageFolder) throws -> Data {
-        guard let fresh = try SwiftPackageFolder(opening: package.directory), fresh.summary == package.summary,
+        guard let fresh = try SwiftPackageFolder(opening: package.directory), fresh.manifestBytes == package.manifestBytes,
               entry(package: fresh, project: nil, product: product, hasUnsavedChanges: false) == path else {
             throw ProjectExportError.changed
         }
@@ -82,6 +127,10 @@ public struct ProjectExportInput: Sendable {
     /// Keep previews in editable Xcode projects. Remove the plain Isomer
     /// import that portable templates also carry in their header.
     public var appleSource: String {
+        Self.appleSource(text)
+    }
+
+    private static func appleSource(_ text: String) -> String {
         text.replacingOccurrences(of: #"(?m)^[ \t]*import[ \t]+Isomer[ \t]*\r?$"#, with: "", options: .regularExpression)
     }
 
@@ -89,6 +138,26 @@ public struct ProjectExportInput: Sendable {
     /// when the editor is currently displaying a different preview.
     public func appleApplication() throws -> String {
         try ProjectPreview.application(appleSource)
+    }
+
+    public static func appleApplications(_ program: ProjectProgram) throws -> [String] {
+        try appleInputs(program).map { $0.source }
+    }
+
+    public static func appleInputs(_ program: ProjectProgram) throws -> [(path: String, source: String)] {
+        try program.sources.sorted { $0.key < $1.key }.map { path, source in
+            (path, try ProjectPreview.application(appleSource(String(decoding: source, as: UTF8.self))))
+        }
+    }
+
+    /// Replace only a diagnostic's location. A real file can itself be
+    /// called ShakerInput1.swift, and a message can quote a staged name.
+    public static func diagnostics(_ text: String, paths: [String: String]) -> String {
+        text.components(separatedBy: "\n").map { line in
+            guard let colon = line.firstIndex(of: ":"),
+                  let path = paths[String(line[..<colon])] else { return line }
+            return path + String(line[colon...])
+        }.joined(separator: "\n")
     }
 
     /// The bundled compiler supports its own SwiftUI and Observation
@@ -108,15 +177,26 @@ public struct ProjectExportInput: Sendable {
     // Deliberately conservative, including comments and inactive blocks.
     // Export an Xcode project for custom imports, macros or wrappers.
     public static func validateDirectBuild(_ source: String) throws {
+        try validateDirectBuild([source])
+    }
+
+    public static func validateDirectBuild(_ sources: [String]) throws {
         let unsupported = [
             #"\bmacro\b|\bimport\b(?![ \t]+(?:SwiftUI|Swift|Foundation|Observation|Combine|CoreGraphics|Darwin)[ \t]*(?://[^\r\n]*)?(?:\r?\n|$))"#,
             #"#\s*(?!(?:if|elseif|else|endif|available|unavailable|selector)\b)"#,
             #"@\s*(?!(?:main|MainActor|State|StateObject|Environment|EnvironmentObject|ObservedObject|Binding|AppStorage|SceneStorage|Published|ViewBuilder|FocusState|GestureState|Namespace|ScaledMetric|AccessibilityFocusState|escaping|Sendable|available|preconcurrency)\b)"#,
         ]
-        guard source.utf8.count <= 1_048_576, source.contains("@main"), source.contains("import SwiftUI"),
-              !unsupported.contains(where: { source.range(of: $0, options: .regularExpression) != nil }) else {
+        guard sources.count <= 256, sources.contains(where: { $0.contains("@main") && $0.contains("import SwiftUI") }) else {
             throw ProjectExportError.unsupportedApp
         }
-        try ProjectExport.checkForPrivateMaterial(Data(source.utf8), name: "App.swift")
+        var remaining = 1_048_576
+        for source in sources {
+            guard source.utf8.count <= remaining,
+                  !unsupported.contains(where: { source.range(of: $0, options: .regularExpression) != nil }) else {
+                throw ProjectExportError.unsupportedApp
+            }
+            remaining -= source.utf8.count
+            try ProjectExport.checkForPrivateMaterial(Data(source.utf8), name: "App.swift")
+        }
     }
 }

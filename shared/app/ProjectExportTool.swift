@@ -8,7 +8,7 @@ enum ProjectExportTool {
 
     private var recovery: String {
         switch self {
-        case .apple: "Check Xcode or export an Xcode project."
+        case .apple: "Check the installed SDK or open the exported sources in Xcode."
         case .android: "Check JDK 17 and Android SDK 35 or export an Android Studio project."
         }
     }

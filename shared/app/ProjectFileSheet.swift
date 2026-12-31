@@ -69,6 +69,7 @@ struct ProjectFileSheet: View {
     @State private var quickOpenChoice: String?
     @State private var sourceIndex: ProjectQuickOpen?
     @State private var showingExport = false
+    @State private var pendingExport: (product: String, revision: String)?
     @State private var initiallyRevealed: String?
     @State private var indexedItems: [ProjectTreeItem] = []
     @State private var askingToLeave = false
@@ -426,11 +427,20 @@ struct ProjectFileSheet: View {
         ProjectPaneActions(
             previewVisible: previewVisible, canReveal: project != nil && (package != nil || savedProjectID != nil),
             canSearch: sourceIndex != nil && !indexing && !compiling,
-            canExport: !indexing && !compiling && (project != nil || package != nil),
+            canExport: !indexing && !compiling && !conflict && (project != nil || package != nil),
             canRun: canRunProduct, undo: { draft.undo() }, redo: { draft.redo() },
             reveal: revealSelection, quickOpen: { showingQuickOpen = true },
-            export: { if flushEdits() { showingExport = true } },
+            export: prepareExport,
             togglePreview: { previewVisible.toggle() }, run: launchProduct)
+    }
+
+    private func prepareExport() {
+        guard !indexing, !compiling, !showingExport, !conflict, flushEdits() else { return }
+        guard let package else { showingExport = true; return }
+        // Autosave follows the active file, not additions to the directory.
+        // A manifest save may already have started this refresh.
+        pendingExport = (product, draft.revision)
+        if !indexing { open(package.root) }
     }
 
     @ToolbarContentBuilder private var editorTools: some ToolbarContent {
@@ -1065,6 +1075,9 @@ struct ProjectFileSheet: View {
                     rescanManifest = false
                     open(folder.root)
                 }
+                #if os(macOS) && canImport(ShakerProjectLibrary)
+                if !indexing { pendingExport = nil }
+                #endif
             }
             do {
                 let folder = try await task.value
@@ -1116,6 +1129,17 @@ struct ProjectFileSheet: View {
                     }
                     #if os(macOS) && canImport(ShakerProjectLibrary)
                     if existing == nil, project != nil { initiallyRevealed = selectedPath }
+                    if existing != nil, let request = pendingExport, !rescanManifest,
+                       embedded?.shelf.editorID == editorOwner {
+                        guard !conflict, !askingAboutEdits else { return }
+                        guard request.product == product, request.revision == draft.revision,
+                              project == nil || folder.paths.contains(where: { $0.utf8.elementsEqual(selectedPath.utf8) })
+                        else {
+                            status = "The project changed. Review the selected product and file, then choose Export again."
+                            return
+                        }
+                        showingExport = true
+                    }
                     #endif
                     return
                 }
