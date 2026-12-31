@@ -277,6 +277,7 @@ import Testing
     var flight = Flight()
     var actions = [String]()
     var held = false
+    #expect(flight.switchableTool == .attract)
     for sample in FlightTour.inputs {
         controls.key("Space", down: sample.jump)
         controls.key("KeyF", down: sample.action)
@@ -288,12 +289,14 @@ import Testing
             #expect(keys.text.contains(" F "))
             #expect(touch.text.contains(touch.action))
             #expect(keys.action == touch.action)
+            #expect(flight.switchableTool == nil)
             actions.append(keys.action)
         }
         held = input.action
         flight.step(input)
     }
     #expect(actions == ["Pull", "Flip", "Ring"])
+    #expect(flight.switchableTool == flight.tool)
     #expect(flight.won && flight.failures == 0)
 }
 

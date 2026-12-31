@@ -170,7 +170,7 @@ struct FlightDeck: View {
                     SmallButton("Play here") { lens.openReplay(world, .play) }
                 }
                 if offer.start > 0 {
-                    SmallButton("From the beginning") { lens.openReplay(world, .beginning) }
+                    SmallButton("Watch from start") { lens.openReplay(world, .beginning) }
                 }
             } else {
                 Text("Can’t open replay").font(.system(size: 22, weight: .bold)).foregroundColor(Paint.cream)
@@ -258,7 +258,7 @@ struct FlightDeck: View {
                         Text("F or right click for gravity  ·  1–4 for tools")
                     } else if touchHints {
                         Text("Drag to look  ·  Move with the stick")
-                        Text("Jump across or tap the gravity tool")
+                        Text("Tap Jump · Hold the gravity tool")
                         Text(lens.expert ? "Retry returns to the last ring" : "Switch cycles through four tools")
                     } else {
                         Text("Drag to look  ·  Stick or WASD to run")

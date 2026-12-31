@@ -229,16 +229,18 @@ private struct GravityPad: View {
                     lens.controls.setAction(true)
                 }).onDisappear { lens.controls.release(.gravity) }
                 .offset(x: -42 * u, y: -27 * u)
-            Button(action: {
-                lens.controls.usedTouchControls()
-                if retry { lens.controls.reset(); return }
-                let all = GravityTool.allCases
-                let i = all.firstIndex(of: lens.mode) ?? 0
-                lens.controls.select(all[(i + 1) % all.count])
-            }) {
-                Text(retry ? "Retry" : "Switch").font(.system(size: max(10, u * 13), weight: .bold)).foregroundColor(.white)
-                    .frame(width: u * 72, height: max(36, u * 44)).background(Paint.night.opacity(0.73)).cornerRadius(22)
-            }.buttonStyle(.plain).offset(x: -45 * u, y: 43 * u)
+            if retry || lens.mode != nil {
+                Button(action: {
+                    lens.controls.usedTouchControls()
+                    if retry { lens.controls.reset(); return }
+                    let all = GravityTool.allCases
+                    guard let mode = lens.mode, let i = all.firstIndex(of: mode) else { return }
+                    lens.controls.select(all[(i + 1) % all.count])
+                }) {
+                    Text(retry ? "Retry" : "Switch").font(.system(size: max(10, u * 13), weight: .bold)).foregroundColor(.white)
+                        .frame(width: u * 72, height: max(36, u * 44)).background(Paint.night.opacity(0.73)).cornerRadius(22)
+                }.buttonStyle(.plain).offset(x: -45 * u, y: 43 * u)
+            }
         }.frame(width: 180 * u, height: 146 * u)
     }
 }

@@ -478,6 +478,7 @@ struct BrowserFlight {
         try size(320, 568, initial: true)
         try page.send("Page.navigate", ["url": url])
         try wait("Shared flight", timeout: 45)
+        try wait("Watch from start")
         try tap("Play here")
         try wait("IN FLIGHT")
         // A recipient can steer the new take before returning to Theater.
@@ -673,13 +674,16 @@ struct BrowserFlight {
         try see("TIDE", 2, "Walk to the beacon")
         try settle(0.85)
         try hold("Move") { try see("TIDE", 2, "Hold Pull to catch the pearl") }
+        try checkLocalAction("Pull")
         try hold("Pull") { try see("TIDE", 3, "Jump to Ember") }
+        try wait("Switch")
 
         try settle(1)
         try tap("Jump")
         try see("EMBER", 3, "Walk into the glowing arch")
         try settle(1.25)
         try hold("Move") { try see("EMBER", 3, "Tap Flip to walk the ceiling") }
+        try checkLocalAction("Flip")
         try settle(0.3)
         try tap("Flip")
         try see("EMBER", 3, "Walk the ceiling to the bell")
@@ -697,6 +701,7 @@ struct BrowserFlight {
         try see("CHIME", 4, "Walk to the beacon")
         try settle(0.85)
         try hold("Move") { try see("CHIME", 4, "Wait for the bubble", "Tap Ring now") }
+        try checkLocalAction("Ring")
         // The first visible pulse might be ending as we release the stick.
         // A missed press must wait for another pulse, just like the player.
         let ring = try center("Ring")
@@ -899,6 +904,13 @@ struct BrowserFlight {
                 })()
                 """)
             guard ready as? Bool == true else { throw Failure("The game did not resize to landscape") }
+        }
+    }
+
+    private func checkLocalAction(_ label: String) throws {
+        let hud = try text()
+        guard hud.contains(label), !hud.contains("Switch") else {
+            throw Failure("A local \(label) action must replace the gravity tool and its Switch button")
         }
     }
 

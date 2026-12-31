@@ -104,6 +104,15 @@ enum WalkControl: Equatable {
 }
 
 extension Flight {
+    /// A local action owns the button until the pilot leaves or finishes it.
+    /// Cycling an invisible selection here would change the next field in flight.
+    var switchableTool: GravityTool? {
+        switch objective {
+        case .pearl, .latch, .resonance, .trial: nil
+        default: tool
+        }
+    }
+
     var firstWalk: Bool {
         ground == .frost && goal == .frost && encores == 0 && countermelody == nil
             && discoveryAge >= 2.45 && objective == .beacon
@@ -198,11 +207,12 @@ extension Flight {
     private var moving = false
     private var draggingLook = false
     private var returningPitch = false
+    private var releasedLook: (pitch: Float, ticks: Int)?
     let devices = OrbitDevices()
 
     init(menu: Bool = false) { inMenu = menu }
 
-    func resetView() { pitch = 0; dragTurn = 0 }
+    func resetView() { pitch = 0; dragTurn = 0; releasedLook = nil }
     func activate() { devices.activate(self) }
     func poll() { devices.poll(self) }
     func deactivate() {
@@ -223,6 +233,7 @@ extension Flight {
     /// rotation so the camera stops promptly after a fast flick.
     func look(by delta: SIMD2<Float>, dragging: Bool = false) {
         guard delta.x.isFinite, delta.y.isFinite else { return }
+        releasedLook = nil
         draggingLook = dragging
         if delta != .zero {
             usedTouchControls()
@@ -233,7 +244,10 @@ extension Flight {
         adjustPitch(delta.y * 0.004)
     }
 
-    func endLook() { draggingLook = false }
+    func endLook() {
+        if draggingLook && abs(pitch) > 0.5 { releasedLook = (pitch, 0) }
+        draggingLook = false
+    }
 
     /// Each gesture can end independently. A held key or a steady gamepad
     /// axis may not send another event until it changes.
@@ -300,6 +314,7 @@ extension Flight {
         moving = false
         draggingLook = false
         returningPitch = false
+        releasedLook = nil
     }
 
     /// Physical KeyboardEvent.code names on all platforms, plus MouseRight.
@@ -442,21 +457,34 @@ extension Flight {
         return input
     }
 
-    // A long swipe can put the entire pilot outside the frame. Ease back
-    // only on a fresh move or jump. Looking again takes control until the
-    // next departure, even if the player keeps walking.
+    // A fresh move or jump restores the horizon after a long swipe.
+    // Looking again during the walk always takes control.
     private func followMovement(_ input: FlightInput, in flight: Flight) {
         let walking = input.move != .zero
         if draggingLook || input.turn != 0 || padLook != .zero || input.reset {
             returningPitch = false
         } else if (walking && !moving) || (input.jump && !flight.jumpHeld) {
-            returningPitch = abs(pitch) > 0.32
+            returningPitch = returningPitch || releasedLook != nil || abs(pitch) > 0.32
         }
         moving = walking
         if returningPitch {
             pitch *= 1 - 7 * Flight.dt
             if abs(pitch) < 0.01 { pitch = 0; returningPitch = false }
         }
+
+        // On the first walk a swipe can hide both the pilot and the bell.
+        // End exactly level. PortraitPass treats any remaining tilt as
+        // a request to keep manual control over Eclipse.
+        guard let look = releasedLook else { return }
+        guard !walking, !input.jump, padLook == .zero, flight.firstWalk else {
+            releasedLook = nil
+            return
+        }
+        guard input.turn == 0 else { return }
+        let ticks = look.ticks + 1
+        let ease = Flight.smooth((Float(ticks) * Flight.dt - 0.65) / 0.7)
+        pitch = look.pitch * (1 - ease)
+        releasedLook = ease < 1 ? (look.pitch, ticks) : nil
     }
 
     // The ground turns under a stationary pilot. On the first straight

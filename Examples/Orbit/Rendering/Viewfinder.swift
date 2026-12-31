@@ -42,7 +42,7 @@ enum Stage { case title, exploring, paused, theater, complete }
     var notes = ""
     var hint = ""
     private(set) var stickBearing: SIMD2<Float>?
-    var mode = GravityTool.attract
+    private(set) var mode: GravityTool? = .attract
     var field = "Attract"
     var watching = false
     var expert = false
@@ -434,7 +434,8 @@ enum Stage { case title, exploring, paused, theater, complete }
         let tally = isExpert ? "✦ " + String(flight.countermelody?.cleared.count ?? 0) + "/6"
             : "♪ " + String(flight.lit.count) + "/6"
         if notes != tally { notes = tally }
-        if mode != flight.tool { mode = flight.tool }
+        let available = flight.switchableTool
+        if mode != available { mode = available }
         let walk: WalkControl = watching || editor.visible ? .watching : controls.walkControl
         let guide = flight.controlPrompt(keyboard: keyboardControls, trial: trial, walk: walk)
         let showBearing = stage == .exploring && !keyboardControls && walk == .touch && recent.move == .zero
