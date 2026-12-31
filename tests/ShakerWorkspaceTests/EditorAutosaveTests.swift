@@ -112,7 +112,8 @@ private struct AutosaveFixture {
     var file = try f.open()
     try saves.flush(file: &file, draft: SourceDraft("first"))
     let old = try #require(try f.history(saves).first)
-    for _ in 0..<128 {
+    try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: old.path)
+    for _ in 0..<1_000 {
         try Data().write(to: saves.directory.appendingPathComponent("Original — test — \(UUID().uuidString).swift"))
     }
     let unrelated = saves.directory.appendingPathComponent("MyNotes.swift")
@@ -123,11 +124,15 @@ private struct AutosaveFixture {
     #expect(throws: (any Error).self) { try next.flush(file: &file, draft: draft) }
     #expect(try f.contents() == Data("first".utf8))
     #expect(try Data(contentsOf: old) == f.original)
-    #expect(try f.history(next).count == 130)
+    #expect(try f.history(next).count == 1_002)
     try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: f.source.path)
     try next.flush(file: &file, draft: draft)
     #expect(try f.contents() == Data("latest".utf8))
-    #expect(try f.history(next).count == 129)
+    #expect(try f.history(next).count == 1_001)
+    // The oldest copy belongs to another open editor. Retire newer copies
+    // from closed sessions in preference to that one.
+    withExtendedLifetime(saves) {}
+    #expect(try Data(contentsOf: old) == f.original)
     #expect(try Data(contentsOf: unrelated) == Data("notes".utf8))
 }
 
@@ -142,4 +147,105 @@ private struct AutosaveFixture {
     }
     #expect(try f.contents() == f.original)
     #expect(try FileManager.default.contentsOfDirectory(atPath: f.project.path).sorted() == ["Main.swift", "Package.swift"])
+}
+
+@MainActor @Test func autosavePreservesEachDiskVersionAfterReloadAndConflictRecovery() throws {
+    let f = try AutosaveFixture()
+    defer { f.clean() }
+    let saves = EditorAutosave(applicationSupport: f.support)
+    var file = try f.open()
+    try saves.flush(file: &file, draft: SourceDraft("one"))
+    let external = Data("changed on disk".utf8)
+    try external.write(to: f.source, options: .atomic)
+    #expect(try file?.refresh() == true)
+    try saves.flush(file: &file, draft: SourceDraft("two"))
+    let newest = Data("another editor".utf8)
+    try newest.write(to: f.source, options: .atomic)
+    let mine = SourceDraft("mine")
+    #expect(throws: ProjectError.conflict) { try saves.flush(file: &file, draft: mine) }
+    #expect(try f.history(saves).count == 2)
+    // The editor explicitly chooses its own draft after reading the conflict.
+    file = try f.open()
+    try saves.flush(file: &file, draft: mine)
+    try saves.flush(file: &file, draft: SourceDraft("and one more keystroke"))
+    let copies = try f.history(saves).map { try Data(contentsOf: $0) }
+    #expect(copies.count == 3)
+    #expect(Set(copies) == [f.original, external, newest])
+    #expect(try f.contents() == Data("and one more keystroke".utf8))
+}
+
+@MainActor @Test func autosaveRecognizesMatchingExternalSaveBeforeTheNextKeystroke() throws {
+    let f = try AutosaveFixture()
+    defer { f.clean() }
+    let saves = EditorAutosave(applicationSupport: f.support)
+    var file = try f.open()
+    try saves.flush(file: &file, draft: SourceDraft("one"))
+    let shared = Data("same result".utf8)
+    try shared.write(to: f.source, options: .atomic)
+    try saves.flush(file: &file, draft: SourceDraft("same result"))
+    #expect(try f.history(saves).count == 1)
+    try saves.flush(file: &file, draft: SourceDraft("new change"))
+    #expect(try Set(f.history(saves).map { try Data(contentsOf: $0) }) == [f.original, shared])
+}
+
+@MainActor @Test func autosaveAcceptsALinkedHomeAndRejectsARedirectedBackupLeaf() throws {
+    let f = try AutosaveFixture()
+    defer { f.clean() }
+    let fm = FileManager.default
+    let home = f.support.deletingLastPathComponent()
+    let link = home.appendingPathComponent("LinkedHome", isDirectory: true)
+    try fm.createSymbolicLink(at: link, withDestinationURL: home)
+    let saves = EditorAutosave(applicationSupport: link.appendingPathComponent("Support", isDirectory: true))
+    #expect(saves.directory.deletingLastPathComponent().deletingLastPathComponent().path == f.support.path)
+    var file = try f.open()
+    try saves.flush(file: &file, draft: SourceDraft("one"))
+    let first = try #require(try f.history(saves).first)
+    #expect(try Data(contentsOf: first) == f.original)
+    try fm.moveItem(at: saves.directory, to: home.appendingPathComponent("History"))
+    try fm.createSymbolicLink(at: saves.directory, withDestinationURL: f.project)
+    #expect(throws: EditorAutosave.Failure.recovery) {
+        try saves.flush(file: &file, draft: SourceDraft("two"))
+    }
+    #expect(try f.contents() == Data("one".utf8))
+    #expect(try fm.contentsOfDirectory(atPath: f.project.path).sorted() == ["Main.swift", "Package.swift"])
+}
+
+@MainActor @Test func autosaveExplainsWhenApplicationSupportIsInTheProject() throws {
+    let f = try AutosaveFixture()
+    defer { f.clean() }
+    let saves = EditorAutosave(applicationSupport: f.project)
+    var file = try f.open()
+    #expect(throws: EditorAutosave.Failure.overlap) {
+        try saves.flush(file: &file, draft: SourceDraft("mine"))
+    }
+    #expect(!FileManager.default.fileExists(atPath: saves.directory.deletingLastPathComponent().path))
+    #expect(try f.contents() == f.original)
+}
+
+@MainActor @Test func autosaveProtectsEveryOpenVersionAndResumesAfterClosure() throws {
+    let f = try AutosaveFixture()
+    defer { f.clean() }
+    var file = try f.open()
+    var first: EditorAutosave? = EditorAutosave(applicationSupport: f.support)
+    try first?.flush(file: &file, draft: SourceDraft("one"))
+    let second = EditorAutosave(applicationSupport: f.support)
+    let original = try #require(try f.history(second).first)
+    // Model a full history with a sparse file, without loading 128 MiB.
+    let handle = try FileHandle(forWritingTo: original)
+    try handle.truncate(atOffset: 128 * 1024 * 1024)
+    try handle.close()
+    let edit = SourceDraft("two")
+    #expect(throws: EditorAutosave.Failure.capacity) {
+        try second.flush(file: &file, draft: edit)
+    }
+    #expect(try f.contents() == Data("one".utf8))
+    #expect(try f.history(second) == [original])
+    #expect(second.pending == nil)
+    withExtendedLifetime(first) {}
+    first = nil
+    try second.flush(file: &file, draft: edit)
+    #expect(try f.contents() == Data("two".utf8))
+    #expect(!FileManager.default.fileExists(atPath: original.path))
+    let last = try #require(try f.history(second).first)
+    #expect(try Data(contentsOf: last) == Data("one".utf8))
 }
