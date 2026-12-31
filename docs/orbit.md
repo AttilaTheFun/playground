@@ -4,18 +4,79 @@ Six worlds are singing out of tune. Step off the Meadow, follow the sound
 and bring all six voices home. After the first flight, listen for the
 overtones. Each changes what you hear on the next trip.
 
-On the Mac, run `swift run --package-path Examples Orbit` from a checkout.
-For a browser build, run `bazel build -c opt //Examples/Orbit:web_site`
+## Fly in Shaker
+
+On Mac, select **Orbit** in the sidebar and choose **Project → Run** (⌘R).
+The game opens in a separate window. If Orbit is hidden, choose **File →
+Examples → Show Orbit**. If that menu is missing, choose **SwiftUI** in
+**Settings → Rendering** and reopen Shaker.
+
+On iPhone or iPad, open **Orbit** and tap **Run**.
+
+Shaker includes the game and its Swift source. You can fly offline from
+the first launch. **Orbit** in the sidebar is your editable copy. The
+**Examples** project beside it contains Slalom and Reading Room.
+
+Updates keep your files. To try the latest source without disturbing your
+copy, Control-click **Orbit** on Mac and choose **Save Fresh Copy of Orbit…**.
+On iPhone or iPad, choose **+ → New Project…**, pick the **Orbit** template
+and give the new project a different name.
+
+Choose **Begin flight**. If you see **Continue**, choose **Flights → Begin
+flight** to start on the Meadow. At **Jump to Frost**, click inside the
+game and press **Space**, or tap **Jump**. After landing, walk to the
+beacon to hear the second voice.
+
+- Move with WASD, turn with ← and → or drag to look. Keys 1–4 select
+  Attract, Repel, Anchor and Tether. Hold F or the right mouse button
+  to use the tool. R returns to a checkpoint and P pauses.
+- On a touchscreen, move with the left stick and drag to look. Tap **Switch**
+  to cycle through tools and press the named tool to use it.
+
+In the running game’s toolbar, choose **Show Inspector** (⌥⌘I on Mac).
+Select a planet and try **Gravity**, or change **Jump speed** under
+**Traveler**. These adjustments are recorded with the flight. If paused,
+choose **Resume** to feel the change. In the inline preview, click **Edit**
+while flying to adjust gravity.
+
+## Add a midair boost on Mac
+
+1. In the editor, choose **File → Open Quickly…** (⇧⌘O) and open
+   `Gravity.swift`. Choose **View → Show Preview** (⌥⌘Return) if needed.
+2. Click **Start Live Preview** if the preview is stopped. Wait for **Live**.
+3. In `gravityV1`, replace `return 0` with `return airborne * 4.0`.
+   Shaker autosaves. If prompted, review the change and click **Apply**.
+   Wait for **Live**, **Ground 0.0** and **Air 4.0**.
+4. Play beside the code or click **Show Running Orbit** if you used **Run**.
+   Choose **Begin flight** if needed. Click the game, press and release
+   **Space** to jump, then press it again in midair for a 4 m/s push forward.
+   To undo the edit, click in the source and choose **Edit → Undo** (⌘Z).
+
+If the edit fails to compile, **Previous version** means the last working
+function is still active. Fix the error or undo the edit.
+
+Only `gravityV1` updates live. Preview and Run use the built-in game and
+warn when they leave out changes to other Swift files. To run those edits,
+Control-click **Orbit** in the sidebar, choose **Show in Finder** and open
+that folder’s `Package.swift` in Xcode, or run `swift run Orbit` in the folder.
+
+## Try the jump again
+
+After a jump, press **T** or choose **Pause → Theater**. Choose **Last jump**
+or drag the timeline, then drag the scene to change the camera. **Back**
+returns to the moment you opened Theater. **Play here** lets you fly from
+the selected moment. After taking a different path, reopen Theater and
+choose **Swap takes** to compare it with the original.
+
+## Build outside Shaker
+
+On Mac, run `swift run --package-path Examples Orbit` from a trusted
+checkout. For a browser build, run `bazel build -c opt //Examples/Orbit:web_site`
 and serve the generated directory over HTTPS or localhost.
 
-Use the left stick to move, drag to look, and tap Jump just as you leave
-the ground. On a keyboard use WASD, the arrow keys and Space. Use F or
-the secondary mouse button to engage the selected tool. Keys 1 to 4
-select attract, repel, anchor and tether. R returns to a checkpoint.
-P pauses and T opens Theater. To try the crossing again, rewind to the
-approach, move the camera and resume from there.
-
 ## Replay without a display
+
+Run these commands from the checkout.
 
 ```bash
 swift run --package-path Examples Orbit --record Dawn.orbit
@@ -27,11 +88,11 @@ starts from the same initial world. Shared takes can span up to one hour
 and contain up to 72,000 control changes in 16 MiB. The recorded camera
 is independent of the angle you choose to watch from in Theater.
 
-The repository's Examples workspace builds against its parent package.
-The standalone Orbit project instead pins the public Shaker Swift package
-to the release version shipped with Shaker. SwiftPM needs network access
-for its first fetch. A draft’s new package resolves once its tag is public.
-Only the game, its manifest and notices belong in that copy.
+The repository’s Examples workspace builds against its parent package.
+Shaker bundles the same game sources with a standalone `Package.swift`
+that pins a published version of Shaker on GitHub. SwiftPM needs network
+access for its first fetch outside the app. The editable project contains
+only the game, its manifest and notices.
 
 See [the Linux checks](../tools/orbit_check/README.md) for automated
 flight, browser and package tests, and [ShakerWorld](world.md) for the

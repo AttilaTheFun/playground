@@ -23,13 +23,17 @@ import Testing
     #expect(Set(StarterPackage.files.keys) == Set(folder.paths))
 }
 
-/// Exercise the resource that goes in Shaker.app with the editor's real
-/// package reader, including the path expected by the live Gravity editor.
-@Test func orbitAndItsWebDownloadUseTheSameGameAndPinnedFramework() throws {
+private func orbitRunfiles() throws -> URL {
     let env = ProcessInfo.processInfo.environment
     let runfiles = try #require(env["TEST_SRCDIR"])
     let workspace = try #require(env["TEST_WORKSPACE"])
-    let sources = URL(fileURLWithPath: runfiles).appendingPathComponent(workspace)
+    return URL(fileURLWithPath: runfiles).appendingPathComponent(workspace)
+}
+
+/// Exercise the resource that goes in Shaker.app with the editor's real
+/// package reader, including the path expected by the live Gravity editor.
+@Test func orbitAndItsWebDownloadUseTheSameGameAndPinnedFramework() throws {
+    let sources = try orbitRunfiles()
     let catalog = sources.appendingPathComponent("Examples/Orbit/OrbitProject.json")
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -105,4 +109,52 @@ import Testing
         let original = try Data(contentsOf: sources.appendingPathComponent(source))
         #expect(try Data(contentsOf: folder.appendingPathComponent(notice)) == original)
     }
+}
+
+@Test func bundledOrbitOpensOfflineAndKeepsTheUsersOnlyCopyOnUpgrade() throws {
+    let catalog = try orbitRunfiles().appendingPathComponent("Examples/Orbit/OrbitProject.json")
+    let original = try Data(contentsOf: catalog)
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? files.removeItem(at: root) }
+
+    // An unrelated project with the same name must never become the example.
+    let other = root.appendingPathComponent("Orbit", isDirectory: true)
+    try files.createDirectory(at: other, withIntermediateDirectories: true)
+    let otherFile = other.appendingPathComponent("Package.swift")
+    let otherBytes = Data("// my own project".utf8)
+    try otherBytes.write(to: otherFile)
+
+    let installed = try OrbitExample.install(in: root) { original }
+    let url = try #require(installed.url)
+    let package = try #require(try SwiftPackageFolder(opening: url))
+    let path = try #require(package.openingSource(for: "Orbit"))
+    #expect(path == "Orbit/Abilities/Gravity.swift")
+    var gravity = try package.open(path)
+    // Run can identify and read the whole game without a checkout or a
+    // Package.resolved. The host uses the linked renderer for this product.
+    let run = try ProjectProgram(package: package, product: "Orbit", file: gravity)
+    #expect(run.example == .orbit)
+    #expect(run.sources[path] == gravity.original)
+    #expect(!files.fileExists(atPath: url.appendingPathComponent(".build").path))
+    #expect(!files.fileExists(atPath: url.appendingPathComponent("Package.resolved").path))
+    let saved = gravity.original + Data("\n// my extra boost\n".utf8)
+    gravity.draft = saved
+    try gravity.save()
+
+    // A replacement bundle is unavailable on this launch. Reading the
+    // installed project, hiding it and restoring it must all work anyway.
+    func unavailable() throws -> Data { throw ProjectError.missing }
+    #expect(try OrbitExample.install(in: root, catalog: unavailable) == installed)
+    #expect(try OrbitExample.setRemoved(true, in: root) == .removed)
+    #expect(try OrbitExample.install(in: root) { original } == .removed)
+    #expect(try OrbitExample.restore(in: root, catalog: unavailable) == installed)
+    #expect(try OrbitExample.previous(in: root) == nil)
+    let reopened = try #require(try SwiftPackageFolder(opening: url))
+    let next = try ProjectProgram(package: reopened, product: "Orbit", file: reopened.open(path))
+    #expect(next.example == .orbit)
+    #expect(next.sources[path] == saved)
+    #expect(try Data(contentsOf: otherFile) == otherBytes)
+    #expect(try Data(contentsOf: catalog) == original)
+    #expect(try files.contentsOfDirectory(atPath: root.path).sorted() == ["BundledOrbit", "Orbit"])
 }
