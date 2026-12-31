@@ -37,6 +37,17 @@ struct ProjectStartup {
         }
     }
 
+    /// A .ips has a one-line header followed by the incident. Never collect a
+    /// report from the Mac app, an earlier launch or another simulator.
+    static func matchesIncident(_ data: Data, udid: String, pid: Int32) -> Bool {
+        struct Incident: Decodable { let pid: Int32; let procPath: String }
+        guard pid > 1, UUID(uuidString: udid) != nil, let line = data.firstIndex(of: 10),
+              let crash = try? JSONDecoder().decode(Incident.self, from: data[(line + 1)...])
+        else { return false }
+        return crash.pid == pid && crash.procPath.contains("/Devices/\(udid)/data/")
+            && crash.procPath.hasSuffix("/Shaker.app/Shaker")
+    }
+
     private var root: URL {
         URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent("Library/Application Support/shaker")
     }
@@ -252,6 +263,32 @@ struct ProjectStartup {
         }
     }
 
+    // On failure only. Run before the next launch, while this simulator
+    // still exists. Keep evidence outside the release's pictures.
+    private static func diagnose(_ folder: URL, udid: String, pid: Int32, since: Date) throws {
+        let list = try tool("xcrun", ["simctl", "list", "devices", "-j"], "checking simulator ownership")
+        guard pid > 1, ProjectStartup.owns(udid, devices: Data(list.utf8), parent: getppid()) else {
+            throw Failure("Expected this proof's simulator and app process")
+        }
+        let reports = files.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports")
+        let entries = try? files.contentsOfDirectory(at: reports, includingPropertiesForKeys: nil)
+        for url in entries ?? [] where url.lastPathComponent.hasPrefix("Shaker-") && url.pathExtension == "ips" {
+            guard let info = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey,
+                                                                 .isSymbolicLinkKey, .fileSizeKey]),
+                  info.isRegularFile == true, info.isSymbolicLink == false,
+                  let date = info.contentModificationDate, date >= since,
+                  let size = info.fileSize, size < 16 * 1024 * 1024,
+                  let data = try? Data(contentsOf: url),
+                  ProjectStartup.matchesIncident(data, udid: udid, pid: pid) else { continue }
+            try data.write(to: folder.appendingPathComponent("Shaker.ips"))
+            break
+        }
+        let output = try tool("xcrun", ["simctl", "spawn", udid, "log", "show", "--style", "compact",
+                                        "--last", "3m", "--info", "--predicate", "process == \"Shaker\" AND processID == \(pid)"],
+                              "reading the simulator app log")
+        try Data(output.utf8.suffix(2 * 1024 * 1024)).write(to: folder.appendingPathComponent("Shaker.log"))
+    }
+
     static func main() {
         do {
             try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -261,6 +298,8 @@ struct ProjectStartup {
                 try mac(URL(fileURLWithPath: args[2]))
             } else if args.count == 5, args[1] == "--ios", args[3] == "--udid" {
                 try ios(URL(fileURLWithPath: args[2]), udid: args[4])
+            } else if args.count == 6, args[1] == "--diagnose", let pid = Int32(args[4]), let since = Double(args[5]) {
+                try diagnose(URL(fileURLWithPath: args[2]), udid: args[3], pid: pid, since: Date(timeIntervalSince1970: since))
             } else {
                 throw Failure("Use --mac <app or zip> or --ios <simulator app> --udid <proof device>")
             }

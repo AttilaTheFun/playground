@@ -2,6 +2,20 @@ import Foundation
 import ShakerWorkspace
 import Testing
 
+@Test func crashEvidenceIsForThisAppOnThisDeviceInThisLaunch() {
+    let id = UUID().uuidString
+    func report(_ path: String) -> Data {
+        Data("{}\n{\"pid\":232,\"procPath\":\"\(path)\"}".utf8)
+    }
+    let path = "/Library/Developer/CoreSimulator/Devices/\(id)/data/Containers/Bundle/Application/A/Shaker.app/Shaker"
+    #expect(ProjectStartup.matchesIncident(report(path), udid: id, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(report(path), udid: id, pid: 231))
+    #expect(!ProjectStartup.matchesIncident(report(path), udid: UUID().uuidString, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(report("/Applications/Shaker.app/Shaker"), udid: id, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(report(path + "Preview"), udid: id, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(Data("bad report".utf8), udid: id, pid: 232))
+}
+
 @Test func onlyTheCreatingProcessMayResetItsDisposableProofSimulator() throws {
     let id = UUID().uuidString
     func devices(name: String = "proof-200", state: String = "Booted") throws -> Data {

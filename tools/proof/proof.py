@@ -321,10 +321,11 @@ def shoot_shaker(review, platform, device, orientation, launcher, waits):
 def check_project_startup(work, *arguments):
     """Check the actual project list after the ordinary captures, on this host only."""
     checker = os.path.join(work, "check-startup")
-    sh(["xcrun", "swiftc", "-j", "1", "-parse-as-library", "-D", "STARTUP_PROOF",
-        os.path.join(ROOT, "tools/proof/ProjectStartup.swift"), "-o", checker], timeout=120)
+    if not os.path.exists(checker):
+        sh(["xcrun", "swiftc", "-j", "1", "-parse-as-library", "-D", "STARTUP_PROOF",
+            os.path.join(ROOT, "tools/proof/ProjectStartup.swift"), "-o", checker], timeout=120)
     if subprocess.run([checker, *arguments]).returncode:
-        raise RuntimeError("Shaker project list check failed")
+        raise RuntimeError(f"Shaker {arguments[0]} check failed")
 
 
 # --- iOS (a simulator lease: since Shireworks put its `ios` leases in
@@ -410,7 +411,9 @@ class LocalSimulator:
         for key, value in environment.items():
             variables["SIMCTL_CHILD_" + key] = value
         try:
-            sh(["xcrun", "simctl", "launch", self.udid, bundle], env=variables, timeout=300)
+            result = sh(["xcrun", "simctl", "launch", self.udid, bundle], env=variables, timeout=300)
+            match = re.search(re.escape(bundle) + r":\s*(\d+)\s*$", result.stdout)
+            return match[1] if match else None
         except subprocess.TimeoutExpired as error:
             raise RuntimeError("Waited 300 s for simctl to launch Shaker in the iPhone simulator") from error
 
@@ -458,31 +461,47 @@ def ios(review, ipa):
             simulator.install_ipa(ipa)
         simulator.prepare()
 
-        def launcher(environment, wait, path):
+        def capture(environment, wait, path, folder):
             # Closed first: launched with another app in front, iOS shows a
             # "◀ <that app>" link in the status bar.
             simulator.terminate(APP["bundle"])
-            home = path + ".home.png"
+            home = os.path.join(folder, "home.png")
+            frame = os.path.join(folder, "last.png")
             simulator.screenshot(home)
-            simulator.launch(APP["bundle"], {**HELD_ENVIRONMENT, **environment})
+            launched = time.time()
+            pid = simulator.launch(APP["bundle"], {**HELD_ENVIRONMENT, **environment})
             # `wait` counts from the app's first picture of its own: on a busy
             # machine that alone can take longer. Two in a row: one can be of
             # the app opening over the home screen, its launch screen next.
             def drawn():
                 for _ in range(2):
-                    simulator.screenshot(path)
-                    if not has_drawn(path, home):
+                    simulator.screenshot(frame)
+                    if not has_drawn(frame, home):
                         return False
                 return True
             started = time.time()
             shown = wait_until(drawn, 120)
-            os.remove(home)
             if not shown:
-                os.remove(path)
+                if env.get("here") and pid:
+                    try:
+                        check_project_startup(work, "--diagnose", folder, simulator.udid, pid, str(launched))
+                    except Exception as error:
+                        log(f"diagnostics failed: {error}")
                 raise RuntimeError(f"{APP['name']} drew nothing in 2 minutes")
             log(f"{os.path.basename(path)}: drawn {time.time() - started:.0f} s after its launch")
             time.sleep(wait)
-            steady_shot(simulator.screenshot, path)
+            steady_shot(simulator.screenshot, frame)
+            os.replace(frame, path)
+
+        def launcher(environment, wait, path):
+            # An intermediate frame is evidence on failure, never a release picture.
+            with tempfile.TemporaryDirectory(dir=review.folder) as folder:
+                try:
+                    capture(environment, wait, path, folder)
+                except Exception:
+                    name = os.path.splitext(os.path.basename(path))[0]
+                    shutil.copytree(folder, os.path.join(review.folder, "ios-failures", name))
+                    raise
 
         shoot_shaker(review, "ios", "iPhone (simulator)", "portrait", launcher, {"open": 5, "run": 25})
         simulator.terminate(APP["bundle"])
