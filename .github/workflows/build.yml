@@ -315,6 +315,11 @@ jobs:
             "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" \
               --codesign "juicebox-ci run --root -- codesign" .ci/simulator/*
           fi
+      - name: Check the exported Mac app and iPhone IPA before signing
+        if: env.APPLE == 'true'
+        run: |
+          unset NIMBUS_GRANT NIMBUS_KEYS ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN GH_TOKEN GITHUB_TOKEN
+          juicebox-ci run --timeout 560 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS /bin/bash tests/e2e/mac_project_exports.sh --bundles
       - name: Mac project runs, storage and editor stdio before signing
         if: env.APPLE == 'true'
         run: |
