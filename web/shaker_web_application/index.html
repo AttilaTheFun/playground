@@ -47,7 +47,7 @@
     }
     import { boot } from "./runtime/boot.js";
     import { Dependencies } from "./app_bridge.js";
-    import { createRunner } from "./hot_runner.js";
+    import { createRunner, topModal } from "./hot_runner.js";
     import { createFolderPicker } from "./folder_picker.js";
     import { projectKeychain, removeSharedKeychain } from "./run_services.js";
 
@@ -149,9 +149,13 @@
             return mountProject(await shell, container, sendEvent);
           } : null,
     });
-    // Esc ends a run, as the Mac's Stop does, beside the bar's own Stop: the
-    // page's runs aren't left by a shake (PlatformAdaptations.swift).
-    window.addEventListener("keydown", (event) => { if (event.key === "Escape") runner.stop(); });
+    // A menu or sheet above the game gets Escape first. The Run cover
+    // itself holds the run host. Keys inside Orbit stay in its iframe.
+    window.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
+      const top = topModal();
+      if (!top || top.querySelector(".run-host")) runner.stop();
+    });
     // The app's run cover hosts the build: its `surface` host view mounts here.
     window.isoSurfaceMount = (name, element, send) => { if (name === "run") runner.mount(element, send); };
     // The compiler runs in a worker made when it's asked for and ended once
@@ -285,9 +289,8 @@
     const notifyOrbit = () => window.dispatchEvent(new CustomEvent("iso:openurl", {
       detail: location.origin + location.pathname,
     }));
-    const modal = () => document.querySelector('[aria-modal="true"]');
     const afterModal = new MutationObserver(() => {
-      if (modal()) return;
+      if (topModal()) return;
       afterModal.disconnect();
       if (pendingOrbitLink) notifyOrbit();
     });
@@ -300,7 +303,7 @@
       ...createFolderPicker(),
       hasOrbit() { return !!orbit; },
       takeOrbitLink() {
-        if (pendingOrbitLink && modal()) {
+        if (pendingOrbitLink && topModal()) {
           afterModal.observe(document.body, { childList: true, subtree: true });
           return "";
         }

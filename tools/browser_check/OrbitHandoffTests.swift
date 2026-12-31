@@ -98,6 +98,7 @@ import Testing
         throw Failure("\(error). Last frame: \(message)")
     }
     #expect(page.loaded.contains("orbit/ftls.wasm"))
+    try player.checkGameEscape()
     try player.click("span", text: "Edit")
     try player.wait("\(hud)?.includes('2.5 m')", for: "remixed orbit radius")
     try player.click("span", text: "Swift")
@@ -117,6 +118,13 @@ import Testing
     try editor.wait("!\(frame) && \(code)?.value.includes('gravityV1')", for: "Stop returning to Gravity.swift")
     let saved = try #require(try page.evaluate("\(code).value") as? String)
     #expect(saved.utf8.elementsEqual(swift.utf8))
+    // When the toolbar has focus, Escape still stops a normal Run.
+    try editor.click(run)
+    try editor.wait("!!\(frame)", for: "running Orbit again")
+    try editor.click(#"[aria-label="Show Inspector"]"#)
+    try editor.wait("document.body.innerText.includes('Run Log')", for: "Run toolbar focus")
+    try editor.escape()
+    try editor.wait("!\(frame) && \(code)?.value.includes('gravityV1')", for: "Escape ending Run")
     try editor.checkLiveOrbit(player: player, code: code, source: swift)
 
     // Editing any other file must yield a diagnostic, never a stock launch.
@@ -138,6 +146,22 @@ import Testing
 }
 
 private extension Editor {
+    func escape() throws {
+        for type in ["rawKeyDown", "keyUp"] {
+            try page.send("Input.dispatchKeyEvent", ["type": type, "key": "Escape", "code": "Escape",
+                                                    "windowsVirtualKeyCode": 27])
+        }
+    }
+
+    func checkGameEscape() throws {
+        let hud = "\(document)?.body?.innerText"
+        try escape()
+        try wait("\(hud)?.includes('Flight paused')", for: "Escape pausing Orbit")
+        try escape()
+        try wait("\(hud)?.includes('Edit') && !\(hud)?.includes('Flight paused')",
+                 for: "Escape returning to flight")
+    }
+
     func checkDraftHistory(source: String, downloads: URL) throws {
         let field = #"\#(document).querySelector('textarea[aria-label="Gravity.swift"]')"#
         let hud = "\(document).body.innerText"
@@ -225,6 +249,28 @@ private extension Editor {
         try player.click("span", text: "Jump")
         try player.wait("\(hud)?.includes('FROST')", for: "landing in the inline flight")
         _ = try page.evaluate("globalThis.previewDocument = \(player.document); true")
+        try player.wait("\(hud)?.includes('Drag Move toward the bell')", for: "touch hint on Frost")
+        try player.checkGameEscape()
+
+        // The game had keyboard focus. An incoming link must take
+        // Escape away from the game until the question is answered.
+        let link = try #require(FlightRemix(source: source, tuning: []).fragment())
+        _ = try page.evaluate("location.hash = '\(link)'; true")
+        try wait("document.body.innerText.includes('Open Orbit in Shaker?')", for: "link over focused flight")
+        try escape()
+        try wait("!document.body.innerText.includes('Open Orbit in Shaker?')", for: "Escape canceling link")
+        try #require(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
+        try player.wait("\(hud)?.includes('FROST') && \(hud)?.includes('Edit')", for: "unpaused game after Escape")
+
+        // Escape belongs to the editor's menu first. Stopping this
+        // preview would discard a flight that has no saved checkpoint.
+        try click(#"[aria-label="Project Options"]"#)
+        try wait("document.body.innerText.includes('New Orbit Project')", for: "project menu over the flight")
+        try escape()
+        try wait("!document.body.innerText.includes('New Orbit Project')", for: "Escape dismissing project menu")
+        try #require(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
+        let keyboardHint = "\(hud)?.includes('Use WASD to reach the bell')"
+        try player.wait(keyboardHint, for: "flight after closing the menu")
 
         // Editing the source leaves the inline flight running.
         func replaceSource(_ text: String) throws {
@@ -260,7 +306,6 @@ private extension Editor {
                  for: "recovery after aborted Gravity.swift save")
         // Canceling a link in this tab must leave both the unsaved text
         // and the running game in place.
-        let link = try #require(FlightRemix(source: source, tuning: []).fragment())
         _ = try page.evaluate("location.hash = '\(link)'; true")
         try wait("!location.hash && document.body.innerText.includes('Open Orbit in Shaker?')",
                  for: "review pasted link during live preview")
@@ -301,7 +346,7 @@ private extension Editor {
             ])
             try wait("document.querySelector('[aria-label=\"\(action)\"]')?.getClientRects().length", for: action)
             try #require(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
-            try wait("\(live) && \(hud)?.includes('Drag Move toward the bell')", for: "Frost preview at width \(width)")
+            try wait("\(live) && \(keyboardHint)", for: "Frost preview at width \(width)")
             if width == 320 || width == 568 {
                 // The inspector and the Swift reader both need a visible
                 // way back in either orientation, even with the code open.
@@ -313,7 +358,7 @@ private extension Editor {
                 try player.wait("\(hud)?.includes('Swift ZIP')", for: "inline Swift reader")
                 #expect(try page.evaluate("\(hud)?.includes('This flight only')") as? Bool == false)
                 try player.click("span", text: "Done")
-                try player.wait("\(hud)?.includes('FROST') || \(hud)?.includes('Drag Move toward the bell')",
+                try player.wait("\(hud)?.includes('FROST') || \(keyboardHint)",
                                 for: "return to the flight")
             }
         }
@@ -331,6 +376,11 @@ private extension Editor {
         try wait("!\(player.document) && !\(live)", for: "reload ending live preview")
         #expect(try page.evaluate("\(code).value") as? String == boosted)
         #expect(try page.evaluate(#"!!document.querySelector('[aria-label="Preview Gravity.swift"]')"#) as? Bool == true)
+        try approve()
+        try wait(live, for: "preview before Escape in editor", timeout: 45)
+        try click(#"textarea[aria-label="Code"]"#)
+        try escape()
+        try wait("!\(player.document) && !\(live)", for: "Escape ending preview from editor")
     }
 }
 
