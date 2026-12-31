@@ -14,10 +14,12 @@ import AppKit
     let title: String
     let paths: [String]
     let content: AnyView?
+    let notice: String?
     let orbit: OrbitSession?
     let guest: AppleRun?
 
-    init(title: String, paths: [String], orbit: OrbitSession? = nil, content: AnyView) {
+    init(title: String, paths: [String], orbit: OrbitSession? = nil, notice: String? = nil, content: AnyView) {
+        self.notice = notice
         self.title = title
         self.paths = paths
         self.orbit = orbit
@@ -30,6 +32,7 @@ import AppKit
         self.paths = paths
         orbit = nil
         content = nil
+        notice = nil
         // Only an explicit Run of a checked, pre-existing library entry
         // can use its own persistent app identity. Folder builds and
         // source previews receive a new isolated runtime every time.
@@ -39,6 +42,23 @@ import AppKit
     }
 
     func stop() { guest?.stop() }
+}
+
+struct ExampleNotice: View {
+    let message: String
+
+    var body: some View {
+        Label {
+            Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "info.circle")
+        }
+        .font(.callout)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.bar)
+        .accessibilityIdentifier("built-in-example-notice")
+    }
 }
 
 struct RunningProject: View {
@@ -52,7 +72,10 @@ struct RunningProject: View {
                 if let guest = instance.guest {
                     AppleRunSurface(run: guest, onStopped: close)
                 } else if let content = instance.content {
-                    content
+                    VStack(spacing: 0) {
+                        if let message = instance.notice { ExampleNotice(message: message) }
+                        content
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -58,6 +58,13 @@ final class TimedEngine: WasmRuntime {
             MainActor.assumeIsolated { self?.treeArrived() }
         }
         try inner.launch(wasm: wasm, hostImports: imports)
+        if editorGuest {
+            // With no services installed, WasmKit skips the registrations
+            // that normally start the Swift task executor. Install only
+            // the SDK's guest factory. The host table stays empty, so the
+            // guest still cannot resolve a TimerService or any other service.
+            try inner.call("swift_ffi_platform_services_register_TimerService", [])
+        }
     }
 
     private func treeArrived() {

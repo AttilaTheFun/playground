@@ -7,17 +7,29 @@ import ShakerWorkspace
 import SwiftUI
 
 @MainActor @Observable
-private final class PreviewReview {
-    static let shared = PreviewReview()
+private final class PreviewReviewStore {
+    static let shared = PreviewReviewStore()
     private static let key = "dev.isomer.shaker.mcp.pendingReview.v1"
-    private var paths = Set(UserDefaults.standard.stringArray(forKey: PreviewReview.key) ?? [])
-
-    func contains(_ file: URL) -> Bool { paths.contains(file.path) }
+    private(set) var pending = PreviewReview(paths: UserDefaults.standard.stringArray(forKey: PreviewReviewStore.key) ?? [])
 
     func set(_ file: URL, required: Bool) {
-        guard contains(file) != required else { return }
-        if required { paths.insert(file.path) } else { paths.remove(file.path) }
-        UserDefaults.standard.set(Array(paths), forKey: Self.key)
+        let changed = pending.contains(file) != required
+        guard required || changed else { return }
+        pending.set(file, required: required)
+        if changed { persist() }
+    }
+
+    func approve(_ request: PreviewReview, compiled: [URL]) -> Bool {
+        guard let next = pending.approving(request, compiled: compiled) else { return false }
+        if !request.isEmpty {
+            pending = next
+            persist()
+        }
+        return true
+    }
+
+    private func persist() {
+        UserDefaults.standard.set(pending.paths, forKey: Self.key)
         // Record the review before the editor can autosave the new source.
         _ = UserDefaults.standard.synchronize()
     }
@@ -32,8 +44,12 @@ final class LiveEditorAgent {
     // written by an edit-only client.
     // An edit-only change can now outlive its window. Keep the review
     // requirement across a disconnect, project switch, or app relaunch.
-    func needsReview(_ file: URL) -> Bool { PreviewReview.shared.contains(file) }
-    func approve(_ file: URL) { PreviewReview.shared.set(file, required: false) }
+    var pendingReview: PreviewReview { PreviewReviewStore.shared.pending }
+    func needsReview(_ file: URL) -> Bool { pendingReview.contains(file) }
+    func approve(_ file: URL) { PreviewReviewStore.shared.set(file, required: false) }
+    func approve(_ request: PreviewReview, compiled: [URL]) -> Bool {
+        PreviewReviewStore.shared.approve(request, compiled: compiled)
+    }
     @ObservationIgnored private var attachment: UUID?
     @ObservationIgnored private var owner: UUID?
     @ObservationIgnored private var focusedFile: URL?
@@ -95,7 +111,7 @@ final class LiveEditorAgent {
         let mayPreview = access.allowsPreview
         let editor = EditorConnection(file: file, read: { draft.wrappedValue }, write: { next in
             if !mayPreview && next.revision != draft.wrappedValue.revision {
-                PreviewReview.shared.set(file, required: true)
+                PreviewReviewStore.shared.set(file, required: true)
             }
             draft.wrappedValue = next
         })

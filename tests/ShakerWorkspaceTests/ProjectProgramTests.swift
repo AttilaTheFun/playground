@@ -157,3 +157,72 @@ private func workspace(_ test: (URL) throws -> Void) throws {
         try program.validate()
     }
 }
+
+@Test func builtInRunComparesSourceBytesAndOnlyIgnoresAnActiveGravityHook() throws {
+    try workspace { base in
+        let course = "Sources/Slalom/Course.swift"
+        let scene = "Sources/ReadingRoom/Scene.swift"
+        let gravity = "Orbit/Abilities/Gravity.swift"
+        let orbit = "Orbit/SolarSystem.swift"
+        let catalog = [
+            "Package.swift": """
+            import PackageDescription
+            let package = Package(name: "Examples", products: [
+                .executable(name: "Slalom", targets: ["Slalom"]),
+                .executable(name: "ReadingRoom", targets: ["ReadingRoom"]),
+                .executable(name: "Orbit", targets: ["Orbit"])
+            ], dependencies: [
+                .package(url: "\(OrbitExample.shakerURL)", exact: "\(OrbitExample.shakerVersion)")
+            ], targets: [
+                .executableTarget(name: "Slalom"), .executableTarget(name: "ReadingRoom"),
+                .executableTarget(name: "Orbit", path: "Orbit")
+            ])
+            """,
+            "Sources/Slalom/SlalomApp.swift": "struct SlalomApp {}",
+            "Sources/Slalom/SlalomScene.swift": "struct SlalomScene {}",
+            course: "// café",
+            "Sources/ReadingRoom/ReadingRoomApp.swift": "struct ReadingRoomApp {}",
+            "Sources/ReadingRoom/ReadingRoomView.swift": "struct ReadingRoomView {}",
+            scene: "let weight = 2",
+            "Orbit/OrbitApp.swift": "struct OrbitApp {}",
+            gravity: "let gravity = 1", orbit: "let worlds = 6",
+            "Orbit/Music/Score.swift": "let bpm = 123"
+        ]
+        let root = try ExampleLibrary.create(catalog, at: base.appendingPathComponent("Examples"))
+        func stage(_ name: String) throws -> ProjectProgram {
+            let folder = try #require(try SwiftPackageFolder(opening: root))
+            let program = try ProjectProgram(package: folder, product: name, file: nil)
+            #expect(program.example?.rawValue == name)
+            return program
+        }
+        for name in ["Slalom", "ReadingRoom", "Orbit"] {
+            let stock = try stage(name)
+            #expect(stock.exampleEdits(comparedTo: catalog, liveGravity: false) == nil)
+        }
+        let preview = try stage("Slalom").exampleEdits(comparedTo: catalog, liveGravity: false,
+                                                        draft: (course, "// new speed"))
+        #expect(preview?.paths == [course])
+        #expect(preview?.canBuild == true)
+        #expect(preview?.notice.contains("Course.swift") == true)
+        // Canonically equivalent Swift strings can contain different bytes.
+        try Data("// cafe\u{301}".utf8).write(to: root.appendingPathComponent(course))
+        #expect(try stage("Slalom").exampleEdits(comparedTo: catalog, liveGravity: false)?.paths == [course])
+        #expect(try stage("ReadingRoom").exampleEdits(comparedTo: catalog, liveGravity: false) == nil)
+        try Data("let weight = 4".utf8).write(to: root.appendingPathComponent(scene))
+        let room = try #require(try stage("ReadingRoom").exampleEdits(comparedTo: catalog, liveGravity: false))
+        #expect(room.paths == [scene])
+        #expect(!room.canBuild && room.notice.contains("Scene.swift") && room.notice.contains("SwiftPM"))
+        try Data("let gravity = 2".utf8).write(to: root.appendingPathComponent(gravity))
+        let live = try stage("Orbit")
+        #expect(live.exampleEdits(comparedTo: catalog, liveGravity: true) == nil)
+        #expect(live.exampleEdits(comparedTo: catalog, liveGravity: false)?.paths == [gravity])
+        try Data("let worlds = 8".utf8).write(to: root.appendingPathComponent(orbit))
+        let structural = try #require(try stage("Orbit").exampleEdits(comparedTo: catalog, liveGravity: true))
+        #expect(structural.paths == [orbit])
+        #expect(!structural.canBuild && structural.notice.contains("SolarSystem.swift"))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Orbit/Music/Score.swift"))
+        try Data("// new".utf8).write(to: root.appendingPathComponent("Orbit/Extra.swift"))
+        #expect(try stage("Orbit").exampleEdits(comparedTo: catalog, liveGravity: true)?.paths ==
+                ["Orbit/Extra.swift", "Orbit/Music/Score.swift", orbit])
+    }
+}

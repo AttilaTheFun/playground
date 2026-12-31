@@ -35,6 +35,41 @@ public struct ProjectProgram: Sendable {
     public enum Example: String, Equatable, Sendable {
         case orbit = "Orbit", readingRoom = "ReadingRoom", slalom = "Slalom"
     }
+
+    /// Only the original target's Swift files belong to a built-in game.
+    /// A test or another product changing in the same folder has no effect.
+    public struct ExampleEdits: Equatable, Sendable {
+        public let paths: [String]
+        public let canBuild: Bool
+
+        public var notice: String {
+            let first = (paths[0] as NSString).lastPathComponent
+            let files = paths.count == 1 ? first : first + " and \(paths.count - 1) more"
+            let next = canBuild ? "Choose Run to build your changes." : "Build the package in Xcode or with SwiftPM."
+            return "Playing the built-in version. Changes to \(files) aren’t included. \(next)"
+        }
+    }
+
+    /// Compare the bytes a Run was staged from. The editor may also have
+    /// an unsaved draft, which is checked only for the inline preview.
+    public func exampleEdits(comparedTo catalog: [String: String], liveGravity: Bool,
+                             draft: (path: String, text: String)? = nil) -> ExampleEdits? {
+        guard let example else { return nil }
+        let prefix = example == .orbit ? "Orbit/" : "Sources/\(example.rawValue)/"
+        let expected = catalog.keys.filter { $0.hasPrefix(prefix) && $0.hasSuffix(".swift") }
+        let paths = Set(expected).union(sources.keys).filter { path in
+            if liveGravity, example == .orbit, path == "Orbit/Abilities/Gravity.swift" { return false }
+            guard path.hasPrefix(prefix), let original = catalog[path], let saved = sources[path] else { return true }
+            if let draft, draft.path == path { return !draft.text.utf8.elementsEqual(original.utf8) }
+            return !saved.elementsEqual(original.utf8)
+        }.sorted()
+        guard !paths.isEmpty else { return nil }
+        let target = folder?.summary?.targets[product]
+        let canBuild = example == .slalom && target?.dependencies.isEmpty == true
+            && target?.productsByPackage.isEmpty == true && target?.resources.isEmpty == true
+        return ExampleEdits(paths: paths, canBuild: canBuild)
+    }
+
     public enum Issue: Error, LocalizedError, Equatable {
         case unavailable, library, unsupportedDependency, multipleModules, resources, changed, tooLarge, missingSource
         public var errorDescription: String? {

@@ -28,8 +28,8 @@ Hacker News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, 
 
 | | Target | Renderer | Projects (compiler) | A run |
 | --- | --- | --- | --- | --- |
-| iOS | `//apple/shaker_ios_application` | SwiftUI or Metal | swift-frontend and lld linked into the app | Package products open in a sheet. SwiftUI builds run as Wasm. Orbit, Slalom and Reading Room run natively. |
-| macOS | `//apple/shaker_macos_application` | SwiftUI or Metal | swift-frontend and wasm-ld in the app, run as processes | Package products open in a separate window. SwiftUI builds run as Wasm. Orbit, Slalom and Reading Room run natively. |
+| iOS | `//apple/shaker_ios_application` | SwiftUI or Metal | swift-frontend and lld linked into the app | Package products open in a sheet. SwiftUI builds and edits to Slalom run as Wasm. The original examples run natively. |
+| macOS | `//apple/shaker_macos_application` | SwiftUI or Metal | swift-frontend and wasm-ld in the app, run as processes | Package products open in a separate window. SwiftUI builds and edits to Slalom run as Wasm. The original examples run natively. |
 | Android | `//android/shaker_android_application` | Compose, OpenGL | swift-frontend and wasm-ld in the APK | its own window (WasmKit), or a web page in the app |
 | Web | `//web/shaker_web_application` | React, WebGPU | the compiler as WebAssembly, in a Worker | in the page |
 | Linux | `//linux/shaker_linux_application` | OpenGL | swift-frontend and wasm-ld beside the app, run as processes | its own window (WasmKit) |

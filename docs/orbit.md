@@ -29,7 +29,8 @@ is independent of the angle you choose to watch from in Theater.
 
 The repository's Examples workspace builds against its parent package.
 The standalone Orbit project instead pins the public Shaker Swift package
-to a specific commit. SwiftPM needs network access for its first fetch.
+to the release version shipped with Shaker. SwiftPM needs network access
+for its first fetch. A draft’s new package resolves once its tag is public.
 Only the game, its manifest and notices belong in that copy.
 
 See [the Linux checks](../tools/orbit_check/README.md) for automated
