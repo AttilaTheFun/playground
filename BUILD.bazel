@@ -298,6 +298,7 @@ swift_library(
     name = "ShakerPreviewWorker",
     srcs = [
         "Sources/shaker/GameWorker.swift",
+        "Sources/shaker/LiveFunctionWorker.swift",
         "Sources/shaker/ScreenModule.swift",
         "Sources/shaker/ScreenPlan.swift",
         "Sources/shaker/ScreenWorker.swift",
@@ -311,6 +312,27 @@ swift_library(
         "@shaker_ftls//:FTLS",
         "@swiftpkg_swift_argument_parser//:ArgumentParser",
     ],
+)
+
+swift_binary(
+    name = "live_function_worker",
+    testonly = True,
+    srcs = ["tests/LiveFunctionTests/Worker.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":ShakerMCP", ":ShakerPreviewWorker"],
+)
+
+swift_test(
+    name = "LiveFunctionTests",
+    srcs = [
+        "tests/LiveFunctionTests/LiveFunctionTests.swift",
+        "//shared/app:LiveFunctionEditor.swift",
+    ],
+    data = [":live_function_worker"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":ShakerMCP", ":ShakerWorkspace"],
 )
 
 swift_binary(

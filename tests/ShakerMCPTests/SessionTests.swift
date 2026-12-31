@@ -560,14 +560,27 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
   await b.use(draft)
   let first = await a.connect(URL(fileURLWithPath: "/private/a/App.swift"))
   let second = await b.connect(URL(fileURLWithPath: "/private/b/App.swift"))
-  let one = try #require(await endpoint.attach(first))
+  let report: DesktopEditorEndpoint.LiveReader = { revision in
+    .init(name: "jumpV1", installed: revision, samples: [0, 4], diagnostic: nil, calls: 2, lastValue: 3)
+  }
+  let one = try #require(await endpoint.attach(first, live: report))
   let source = try fields(await tool(session, "inspect"))
   #expect(source["file"] as? String == "App.swift")
   let revision = try #require(source["revision"] as? String)
+  if preview {
+    let status = try #require(source["liveFunction"] as? Object)
+    #expect(status["installedRevision"] as? String == revision)
+    #expect(status["samples"] as? [Float] == [0, 4])
+    #expect(status["calls"] as? Int == 2)
+    #expect(status["lastValue"] as? Float == 3)
+  } else {
+    #expect(source["liveFunction"] == nil)
+  }
   let cursor = try #require(source["nextCursor"] as? String)
   let tail = try fields(await tool(session, "inspect", ["cursor": cursor]))
   #expect(tail["source"] as? String == "unique text")
   #expect(tail["revision"] as? String == revision)
+  #expect(tail["liveFunction"] == nil)
   let two = try #require(await endpoint.attach(second))
   #expect(one != two)
   await endpoint.detach(one)
@@ -576,6 +589,7 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
   _ = try await denied("inspect", ["cursor": cursor])
   _ = try await denied("replace_source", ["revision": revision, "match": "unique", "source": "lost"])
   let current = try fields(await tool(session, "inspect"))
+  #expect(current["liveFunction"] == nil)
   let active = try #require(current["revision"] as? String)
   #expect(active != revision)
   if preview {
