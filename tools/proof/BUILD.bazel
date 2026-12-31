@@ -17,6 +17,7 @@ sh_test(
 swift_test(
     name = "project_startup_test",
     srcs = ["ProjectStartup.swift", "ProjectStartupTests.swift"],
+    data = ["proof.py"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = ["//:ShakerWorkspace"],
 )

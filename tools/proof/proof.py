@@ -187,9 +187,21 @@ def phone_screen(path):
         return picture.convert("L").resize((60, 130))
 
 
-def on_home(shot, home):
-    from PIL import ImageChops, ImageStat
-    return ImageStat.Stat(ImageChops.difference(shot, home)).mean[0] < 8
+def similar(first, second):
+    # Equal-sized grayscale thumbnails. As before, mean difference below 8.
+    return sum(abs(a - b) for a, b in zip(first, second)) < 8 * len(first)
+
+
+def settled_home(first, second, detailed, home, outgoing):
+    if home is not None and similar(first, home) and similar(second, home):
+        return home
+    if first != second or not detailed:
+        return None
+    # Icons can appear well before the wallpaper. Only learn a changed
+    # home screen if we can rule out the app still being on screen.
+    if home is not None and (outgoing is None or similar(second, outgoing)):
+        return None
+    return second
 
 
 def has_detail(shot):
@@ -201,7 +213,7 @@ def has_detail(shot):
 def has_drawn(path, home):
     """Neither the home screen nor the one-colour launch screen."""
     shot = phone_screen(path)
-    return not on_home(shot, home) and has_detail(shot)
+    return not similar(shot.tobytes(), home) and has_detail(shot)
 
 
 def wait_until(check, seconds):
@@ -477,9 +489,10 @@ def ios(review, ipa):
         # This is a new install. Learn the home screen once before the first
         # launch. After terminate returns the previous app may still be on
         # screen, even for several pictures. Never use it as a new baseline.
-        home = None
+        home = outgoing = None
 
         def capture(environment, wait, path, folder):
+            nonlocal outgoing
             # Closed first: launched with another app in front, iOS shows a
             # "◀ <that app>" link in the status bar.
             simulator.terminate(APP["bundle"])
@@ -488,19 +501,17 @@ def ios(review, ipa):
             def returned():
                 nonlocal home
                 simulator.screenshot(before)
-                first = phone_screen(before)
-                if home is not None and not on_home(first, home):
-                    return False
+                first = phone_screen(before).tobytes()
                 simulator.screenshot(before)
                 second = phone_screen(before)
-                if home is not None:
-                    return on_home(second, home)
-                if first != second or not has_detail(second):
+                candidate = settled_home(first, second.tobytes(), has_detail(second), home, outgoing)
+                if candidate is None:
                     return False
-                home = second
+                home = candidate
                 return True
             if not wait_until(returned, 60):
                 raise RuntimeError("The iPhone did not settle on the home screen in a minute")
+            outgoing = None
             launched = time.time()
             pid = simulator.launch(APP["bundle"], {**HELD_ENVIRONMENT, **environment})
             # `wait` counts from the app's first picture of its own: on a busy
@@ -525,6 +536,7 @@ def ios(review, ipa):
                     except Exception as error:
                         log(f"diagnostics failed: {error}")
                 raise RuntimeError("Shaker disappeared before capture" if shown else "Shaker drew nothing in 2 minutes")
+            outgoing = phone_screen(frame).tobytes()
             os.replace(frame, path)
 
         def launcher(environment, wait, path):
