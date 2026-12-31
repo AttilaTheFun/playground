@@ -203,9 +203,8 @@ private actor LiveCompiler {
 
     /// Only an input edge calls the worker. Compilation and validation run
     /// elsewhere. Both the new and fallback function share the same deadline.
-    func evaluate(_ input: SIMD4<Float>) -> Float {
+    func evaluate(_ input: SIMD4<Float>, before deadline: DispatchTime = .now() + .milliseconds(6)) -> Float {
         guard let installed else { return 0 }
-        let deadline = DispatchTime.now() + .milliseconds(6)
         let result: Float
         do {
             result = try installed.worker.call(input, within: spec.range, before: deadline)
