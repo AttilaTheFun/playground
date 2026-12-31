@@ -2,26 +2,27 @@ import Foundation
 import IsomerFFI
 
 @ExportedEnum
-public enum FolderPickerKey: String { case sourceFolder }
+public enum BrowserProjectKey: String { case projectHost }
 
 /// Only Shaker gets this service. A project run never receives the picker
 /// or any handles to the selected files.
 @ExportedInterface(namespace: "shaker_web")
-public protocol SourceFolderService {
+public protocol BrowserProjectService {
     func choose() -> Bool
     func listing() async throws -> String
     func read(index: Int32) async throws -> String
     func releaseSelection()
+    func compileStandalone(source: String) async throws -> String
 }
 
 @MainActor
-enum FolderPicker {
-    static let service: (any SourceFolderService)? = {
-        (dependencies[FolderPickerKey.sourceFolder] as? () -> any SourceFolderService)?()
-            ?? dependencies[FolderPickerKey.sourceFolder] as? any SourceFolderService
+enum BrowserProjectHost {
+    static let service: (any BrowserProjectService)? = {
+        (dependencies[BrowserProjectKey.projectHost] as? () -> any BrowserProjectService)?()
+            ?? dependencies[BrowserProjectKey.projectHost] as? any BrowserProjectService
     }()
 
-    static func collect(_ picker: any SourceFolderService) async throws -> (BrowserFolder, String)? {
+    static func collect(_ picker: any BrowserProjectService) async throws -> (BrowserFolder, String)? {
         defer { picker.releaseSelection() }
         let result = try await picker.listing()
         guard !result.isEmpty else { return nil }

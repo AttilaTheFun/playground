@@ -926,7 +926,7 @@ struct ProjectView: View {
         Task { @MainActor in
             defer { if request == id { request = nil } }
             do {
-                let url = try await ProjectBuilds.shared.run(project: session.projectID, source: source, onWeb: onWeb) {
+                let url = try await ProjectBuilds.shared.run(project: session.projectID, source: source, onWeb: onWeb, standalone: true) {
                     request == id && session.store.source(session.projectID).utf8.elementsEqual(source.utf8)
                 }
                 guard request == id else { return }

@@ -28,7 +28,7 @@ struct BrowserProjectMenu: View {
     private func choose() {
         guard !importing else { return }
         // Start synchronously while the browser counts this gesture.
-        guard let picker = FolderPicker.service, picker.choose() else {
+        guard let picker = BrowserProjectHost.service, picker.choose() else {
             failure = "This browser couldn’t open a folder picker. Try Open again in a browser that supports folder selection."
             return
         }
@@ -36,7 +36,7 @@ struct BrowserProjectMenu: View {
         Task { @MainActor in
             defer { importing = false }
             do {
-                if let (folder, name) = try await FolderPicker.collect(picker) {
+                if let (folder, name) = try await BrowserProjectHost.collect(picker) {
                     try opened(folder, name)
                 }
             } catch {
@@ -65,6 +65,7 @@ struct BrowserFolderRow: View {
                         Label(item.name, systemImage: item.name == "Package.swift" ? "shippingbox" : "doc")
                             .foregroundColor(selected && folder.selected == slot ? .accentColor : .primary)
                             .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .help(item.id)
                     .accessibilityIdentifier("swift-file-" + item.id)
@@ -128,8 +129,8 @@ struct BrowserFolderPage: View {
         .onAppear { if folder.text == nil { folder.select(slot) } }
         .onDisappear { request = nil }
         .onChange(of: slot) { _ in request = nil }
-        .sheet(isPresented: Binding(get: { diagnostics != nil }, set: { if !$0 { diagnostics = nil } })) {
-            BuildDiagnosticsSheet(diagnostics: diagnostics ?? "")
+        .browserBuildError($diagnostics) {
+            if let application = folder.application { run(application, slot: folder.selected) }
         }
         .runCover(isPresented: $running)
     }

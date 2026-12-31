@@ -30,7 +30,7 @@ final class ProjectBuilds {
         else { waiting.removeFirst().resume() }
     }
 
-    func run(project: String, source: String, onWeb: Bool = false,
+    func run(project: String, source: String, onWeb: Bool = false, standalone: Bool = false,
              current: () -> Bool) async throws -> URL? {
         await acquire()
         defer { release() }
@@ -39,7 +39,18 @@ final class ProjectBuilds {
         if installed?.project != project || installed?.source.utf8.elementsEqual(source.utf8) != true {
             // Some hosts reuse the linker output path, even on failure.
             installed = nil
+            #if os(WASI)
+            // Only the standalone project view opts into the development
+            // server. Imported folders and new callers always compile locally.
+            let diagnostics: String
+            if standalone, !project.hasPrefix("folder-"), let service = BrowserProjectHost.service {
+                diagnostics = try await service.compileStandalone(source: source)
+            } else {
+                diagnostics = try await host.compile(source: source)
+            }
+            #else
             let diagnostics = try await host.compile(source: source)
+            #endif
             guard diagnostics.isEmpty else { throw Problem(description: diagnostics) }
             installed = (project, source)
             try validate(current)
