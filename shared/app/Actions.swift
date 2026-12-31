@@ -33,6 +33,14 @@ public final class ShakerActions {
     #endif
 
     #if os(macOS)
+    enum LibraryRequest { case restoreOrbit, restoreExamples, revealBackups, revealRecovery, openFile }
+    private(set) var libraryRequest: LibraryRequest?
+    private(set) var libraryRequests = 0
+    func request(_ item: LibraryRequest) {
+        libraryRequest = item
+        libraryRequests += 1
+    }
+
     private(set) var newPackageRequests = 0
     public func newPackage() { newPackageRequests += 1 }
     private(set) var openPackageRequests = 0

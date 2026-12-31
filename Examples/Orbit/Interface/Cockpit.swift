@@ -88,7 +88,7 @@ struct Cockpit: View {
                     lens.controls.releaseAll()
                     lens.watching = false
                 }.offset(y: base - 33)
-            } else if lens.embedded {
+            } else if lens.keyboardControls {
                 let movement = w < 380 ? "WASD move · Space jump" : "WASD to move · Space to jump"
                 let tools = "Drag to look · F to " + lens.field.lowercased()
                 let keys = movement + (w < 570 ? "\n" : " · ") + tools

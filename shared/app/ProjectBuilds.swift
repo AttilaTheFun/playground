@@ -6,7 +6,7 @@ import Foundation
 final class ProjectBuilds {
     static let shared = ProjectBuilds()
 
-    private var installed: (project: String, source: String)?
+    private var installed: (project: String, source: String, target: Bool)?
     private var inUse = false
     private var waiting = [CheckedContinuation<Void, Never>]()
 
@@ -31,19 +31,53 @@ final class ProjectBuilds {
     }
 
     func run(project: String, source: String, onWeb: Bool = false, standalone: Bool = false,
+             browserTarget: Bool = false,
+             beforeLaunch: (() async throws -> Void)? = nil,
              current: () -> Bool) async throws -> URL? {
+        try await build(project: project, source: source, for: onWeb ? .preview : .run,
+                        standalone: standalone, browserTarget: browserTarget, beforeLaunch: beforeLaunch, current: current).url
+    }
+
+    #if os(macOS)
+    /// Snapshot this build before another project takes the compiler slot.
+    /// Export never runs the app or starts the preview server.
+    func webExport(project: String, source: String) async throws -> (runtime: URL, wasm: Data) {
+        let result = try await build(project: project, source: source, for: .website, current: { true })
+        guard let site = result.url, let bytes = result.wasm else {
+            throw Problem(description: "This build has no web preview. Choose a built website folder.")
+        }
+        return (site, bytes)
+    }
+    #endif
+
+    private enum Destination {
+        case run, preview
+        #if os(macOS)
+        case website
+        #endif
+    }
+
+    private func build(project: String, source: String, for destination: Destination,
+                       standalone: Bool = false, browserTarget: Bool = false, beforeLaunch: (() async throws -> Void)? = nil,
+                       current: () -> Bool) async throws -> (url: URL?, wasm: Data?) {
         await acquire()
         defer { release() }
         guard let host = ShakerHost.service else { throw Problem(description: "No compiler available.") }
         try validate(current)
-        if installed?.project != project || installed?.source.utf8.elementsEqual(source.utf8) != true {
+        if installed?.project != project || installed?.target != browserTarget ||
+            installed?.source.utf8.elementsEqual(source.utf8) != true {
             // Some hosts reuse the linker output path, even on failure.
             installed = nil
             #if os(WASI)
             // Only the standalone project view opts into the development
             // server. Imported folders and new callers always compile locally.
             let diagnostics: String
-            if standalone, !project.hasPrefix("folder-"), let service = BrowserProjectHost.service {
+            if browserTarget {
+                guard !standalone, project.hasPrefix("folder-"), let service = BrowserProjectHost.service else {
+                    throw Problem(description: "The browser target compiler is unavailable.")
+                }
+                diagnostics = try await service.compileTarget(sources: source)
+            } else if standalone, !project.hasPrefix("folder-"), let service = BrowserProjectHost.service {
                 diagnostics = try await service.compileStandalone(source: source)
             } else {
                 diagnostics = try await host.compile(source: source)
@@ -52,12 +86,34 @@ final class ProjectBuilds {
             let diagnostics = try await host.compile(source: source)
             #endif
             guard diagnostics.isEmpty else { throw Problem(description: diagnostics) }
-            installed = (project, source)
+            installed = (project, source, browserTarget)
             try validate(current)
         }
-        if onWeb { return try host.publishWebRun() }
-        _ = try await host.run(project: project)
-        return nil
+        switch destination {
+        case .run:
+            if let beforeLaunch {
+                try await beforeLaunch()
+                try validate(current)
+            }
+            _ = try await host.run(project: project)
+            #if os(WASI)
+            if !current() {
+                host.stop()
+                throw Problem(description: "The selection or source changed during launch. Run again.")
+            }
+            #endif
+            return (nil, nil)
+        case .preview:
+            return (try host.publishWebRun(), nil)
+        #if os(macOS)
+        case .website:
+            let site = host.webRunSite(), binary = host.lastBuildPath()
+            guard !site.isEmpty, !binary.isEmpty else { return (nil, nil) }
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: binary))
+            try Task.checkCancellation()
+            return (URL(fileURLWithPath: site, isDirectory: true), bytes)
+        #endif
+        }
     }
 
     private func validate(_ current: () -> Bool) throws {

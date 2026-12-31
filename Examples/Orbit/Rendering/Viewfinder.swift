@@ -13,7 +13,7 @@ enum Stage { case title, exploring, paused, theater, complete }
 
 @MainActor @Observable final class OrbitLens {
     var stage = Stage.title
-    var embedded = false
+    var keyboardControls = false
     var hasInspector = false
     var focused = false
     @ObservationIgnored let film = Theater()
@@ -244,7 +244,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             : "♪ " + String(flight.lit.count) + "/6"
         if notes != tally { notes = tally }
         if mode != flight.tool { mode = flight.tool }
-        let guide = flight.controlPrompt(keyboard: embedded, trial: trial)
+        let guide = flight.controlPrompt(keyboard: keyboardControls, trial: trial)
         if field != guide.action { field = guide.action }
         var prompt = guide.text
         if flight.discoveryAge < 2.45 {

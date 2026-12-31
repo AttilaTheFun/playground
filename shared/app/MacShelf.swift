@@ -10,7 +10,10 @@ import UniformTypeIdentifiers
 /// The sidebar owns references, never the user's external directories.
 /// Only the selected package has an active editor and agent connection.
 @MainActor @Observable final class MacShelf {
+    static let orbit = "/orbit"
     static let examples = "/examples"
+    static let previousExamples = "/examples/previous"
+    static let previousOrbit = "/orbit/previous"
     static let file = "/file"
     static func tag(_ project: ProjectLibrary.Project) -> String { "/package/" + project.id }
 
@@ -23,6 +26,7 @@ import UniformTypeIdentifiers
     private(set) var chosenDirectory: PackageDirectory?
     private(set) var openID = UUID()
     var expanded: Set<String> = []
+    var revealID = UUID()
     private(set) var index: [String: [ProjectTreeItem]] = [:]
     private(set) var indexError: [String: String] = [:]
     private(set) var omissions: [String: PackageInventory.Omission] = [:]
@@ -54,6 +58,9 @@ import UniformTypeIdentifiers
     }
 
     func url(for id: String?, store: WebProjectStore) -> URL? {
+        if id == Self.orbit { return store.orbit }
+        if id == Self.previousOrbit { return store.previousOrbit }
+        if id == Self.previousExamples { return store.previousExamples }
         if id == Self.examples { return store.examples }
         if id == Self.file || (current != nil && id == current.map(Self.tag)) { return external }
         return nil
@@ -94,7 +101,7 @@ import UniformTypeIdentifiers
                         if let project, let db { folder = try db.reopen(project, granted: url, includingResources: true) }
                         else if let local = try SwiftPackageFolder(opening: url, includingResources: true) { folder = local }
                         else { throw ProjectLibrary.Failure.notPackage }
-                        return (ProjectTreeItem.tree(paths: folder.paths, inventory: folder.inventory), folder.inventory?.omission)
+                        return (ProjectTreeItem.tree(paths: folder.paths, inventory: folder.inventory, summary: folder.summary), folder.inventory?.omission)
                     }
                 }.value
                 guard scans[tag] == token else { return }
@@ -158,38 +165,124 @@ import UniformTypeIdentifiers
         } catch { self.error = error.localizedDescription }
     }
 
-    func open(create: Bool = false, relink: ProjectLibrary.Project? = nil,
+    private(set) var savingOrbit = false
+
+    /// An upgrade leaves the user's first copy alone. Export the bundled
+    /// package into a new folder without switching the running editor.
+    func saveOrbitCopy() {
+        guard !savingOrbit else { return }
+        guard let library else { error = ProjectLibrary.Failure.incompatibleDatabase.localizedDescription; return }
+        let panel = NSSavePanel()
+        panel.title = "Save Fresh Copy of Orbit"
+        panel.message = "Choose a new folder name for the Orbit included with this version of Shaker. " +
+            "The copy will appear in the sidebar. Your current project will stay open."
+        panel.nameFieldStringValue = "Orbit Copy"
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let choice = panel.url else { return }
+        savingOrbit = true
+        Task {
+            defer { savingOrbit = false }
+            let saved: URL
+            do {
+                saved = try await Task.detached(priority: .userInitiated) {
+                    let scoped = choice.startAccessingSecurityScopedResource()
+                    defer { if scoped { choice.stopAccessingSecurityScopedResource() } }
+                    return try OrbitExample.saveFreshCopy(to: choice, catalog: WebProjectStore.orbitCatalog)
+                }.value
+            } catch {
+                if (error as? CocoaError)?.code == .fileWriteFileExists || (error as? POSIXError)?.code == .EEXIST {
+                    self.error = "That name is taken. Choose a new name for your copy of Orbit."
+                } else if let issue = error as? ProjectError {
+                    switch issue {
+                    case .unsafeFile, .conflict:
+                        self.error = "Choose an unused name in a writable folder and try saving Orbit again."
+                    case .oversized:
+                        self.error = "The bundled Orbit package exceeds the size limit for a new copy."
+                    default: self.error = issue.description
+                    }
+                } else if error is DecodingError {
+                    self.error = "Shaker couldn’t read the bundled Orbit package."
+                } else {
+                    self.error = "Couldn’t save a fresh copy of Orbit. " + error.localizedDescription
+                }
+                return
+            }
+            do {
+                let scoped = saved.startAccessingSecurityScopedResource()
+                defer { if scoped { saved.stopAccessingSecurityScopedResource() } }
+                let data = try saved.bookmarkData(options: [.minimalBookmark], includingResourceValuesForKeys: nil,
+                                                  relativeTo: nil)
+                let project = try library.open(saved, bookmark: data, select: false)
+                try library.remember(project, executable: "Orbit", product: "Orbit", source: "Orbit/Abilities/Gravity.swift")
+                projects = try library.snapshot().projects.filter { !$0.isVirtual }
+            } catch {
+                self.error = "The package was saved at " + saved.path +
+                    " but couldn’t be added to the sidebar. " + error.localizedDescription
+            }
+        }
+    }
+
+    private static func chooseTemplate(for directory: URL) -> AppleProjectTemplate? {
+        let options = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28), pullsDown: false)
+        options.addItems(withTitles: AppleProjectTemplate.allCases.map(\.rawValue))
+        options.setAccessibilityLabel("Template")
+        let choices = NSAlert()
+        choices.messageText = "Choose a template"
+        choices.informativeText = "Create a Swift package in “" + directory.lastPathComponent + "”."
+        choices.accessoryView = options
+        choices.addButton(withTitle: "Create")
+        choices.addButton(withTitle: "Cancel")
+        guard choices.runModal() == .alertFirstButtonReturn, let name = options.titleOfSelectedItem else { return nil }
+        return AppleProjectTemplate(rawValue: name)
+    }
+
+    func open(create: Bool = false, file: Bool = false, relink: ProjectLibrary.Project? = nil,
               store: WebProjectStore, apply: @escaping (String) -> Void) {
-        let url: URL
+        // Menu shortcuts reach this method during a SwiftUI transaction.
+        // AppKit rejects runModal() at that point, so start the panel
+        // asynchronously and check the live draft once it finishes.
+        let picker: NSSavePanel
         if create {
             let panel = NSSavePanel()
-            panel.title = "New Swift Package"
-            panel.prompt = "Create"
+            panel.title = "New Project"
+            panel.prompt = "Next"
+            panel.message = "Choose a name and location for a new project folder."
             panel.nameFieldStringValue = "My App"
             panel.canCreateDirectories = true
-            guard panel.runModal() == .OK, let choice = panel.url else { return }
-            url = choice
+            picker = panel
         } else {
             let panel = NSOpenPanel()
-            panel.title = relink == nil ? "Open Swift File or Package" : "Choose Project Folder Again"
-            panel.canChooseFiles = relink == nil
-            panel.canChooseDirectories = true
+            panel.title = file ? "Open Swift File" : (relink == nil ? "Open" : "Choose Project Folder Again")
+            panel.message = file ? "Choose a Swift source file." : "Choose a project folder containing Package.swift."
+            panel.canChooseFiles = file
+            panel.canChooseDirectories = !file
             panel.allowsMultipleSelection = false
-            panel.allowedContentTypes = [.folder, .swiftSource]
-            guard panel.runModal() == .OK, let choice = panel.url else { return }
-            // Selecting Package.swift grants access to just that file.
-            url = choice
+            panel.allowedContentTypes = file ? [.swiftSource] : [.folder]
+            picker = panel
         }
+        picker.begin { [self] response in
+            guard response == .OK, let url = picker.url else { return }
+            // A modal template chooser starts its own event loop. Dismiss
+            // the location panel first so the two panels never overlap.
+            picker.orderOut(nil)
+            let template = create ? Self.chooseTemplate(for: url) : nil
+            guard !create || template != nil else { return }
+            accept(url, template: template, relink: relink, store: store, apply: apply)
+        }
+    }
+
+    private func accept(_ url: URL, template: AppleProjectTemplate?, relink: ProjectLibrary.Project?,
+                        store: WebProjectStore, apply: @escaping (String) -> Void) {
         proceed { [self] in
             do {
-                let folder = create ? try StarterApp.create(named: url.lastPathComponent, in: url.deletingLastPathComponent(),
-                    counter: TemplateSources.byName["Counter.swift"] ?? "") : url
+                let folder = try template?.make(at: url) ?? url
                 let scoped = folder.startAccessingSecurityScopedResource()
                 defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
                 let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
-                if path == store.examples?.standardizedFileURL.resolvingSymlinksInPath().path {
+                for tag in [Self.orbit, Self.examples, Self.previousOrbit, Self.previousExamples]
+                    where path == self.url(for: tag, store: store)?.standardizedFileURL.resolvingSymlinksInPath().path {
                     if relink != nil { throw ProjectLibrary.Failure.duplicate }
-                    select(Self.examples, apply: apply)
+                    select(tag, apply: apply)
                     return
                 }
                 if try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
@@ -213,7 +306,7 @@ import UniformTypeIdentifiers
                     current = project
                     openID = UUID()
                     external = folder
-                    created = create
+                    created = template == .app || template == .counter
                     apply(Self.tag(project))
                 } else {
                     guard folder.pathExtension == "swift" else { throw ProjectLibrary.Failure.invalidPath }

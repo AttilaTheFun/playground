@@ -15,6 +15,13 @@ struct FlightDeck: View {
     let w: CGFloat
     let h: CGFloat
     var vertical: Bool { h > w * 1.04 }
+    private var touchHints: Bool {
+        #if os(iOS)
+        true
+        #else
+        vertical
+        #endif
+    }
     var compact: Bool { w < 690 || h < 490 }
 
     var body: some View {
@@ -131,11 +138,11 @@ struct FlightDeck: View {
                 }
             } else if h > 440 {
                 VStack(spacing: 7) {
-                    if lens.embedded {
+                    if lens.keyboardControls {
                         Text("Click the game  ·  WASD to move")
                         Text("Space to jump  ·  Drag to look")
                         Text("F or right click for gravity  ·  1–4 for tools")
-                    } else if vertical {
+                    } else if touchHints {
                         Text("Drag to look  ·  Move with the stick")
                         Text("Jump across or tap the gravity tool")
                         Text(lens.expert ? "Retry returns to the last ring" : "Switch cycles through four tools")

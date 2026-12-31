@@ -32,11 +32,13 @@ final class TimedEngine: WasmRuntime {
     let inner: any WasmRuntime
     private var timings: EngineTimings
     private let report: (EngineTimings) -> Void
+    private let editorGuest: Bool
     private var launched: CFAbsoluteTime = 0
     private var eventSent: CFAbsoluteTime?
 
-    init(_ inner: any WasmRuntime, engine: String, report: @escaping (EngineTimings) -> Void) {
+    init(_ inner: any WasmRuntime, engine: String, editorGuest: Bool = false, report: @escaping (EngineTimings) -> Void) {
         self.inner = inner
+        self.editorGuest = editorGuest
         self.timings = EngineTimings(engine: engine)
         self.report = report
     }
@@ -44,6 +46,12 @@ final class TimedEngine: WasmRuntime {
     func launch(wasm: [UInt8], hostImports: WasmHostImports) throws {
         launched = CFAbsoluteTimeGetCurrent()
         var imports = hostImports
+        if editorGuest {
+            // Source in an opened package has no permission to read the
+            // pasteboard, launch another app or request platform commands.
+            imports.onPlatformCommand = { _, _ in }
+            imports.hostValue = { key in key == "reduceMotion" ? hostImports.hostValue(key) : nil }
+        }
         let onRenderTree = hostImports.onRenderTree
         imports.onRenderTree = { [weak self] bytes in
             onRenderTree(bytes)
@@ -66,7 +74,9 @@ final class TimedEngine: WasmRuntime {
     }
 
     func installDependencies(prefix: String, _ dependencies: [String: SwiftFFIDependency]) {
-        inner.installDependencies(prefix: prefix, dependencies)
+        // Filter at the runtime boundary, after WasmView has merged its
+        // standard Foundation networking hosts into the dependency table.
+        inner.installDependencies(prefix: prefix, editorGuest ? [:] : dependencies)
     }
 
     @discardableResult

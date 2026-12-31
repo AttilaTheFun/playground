@@ -11,7 +11,9 @@ import SwiftUI
 @MainActor @Observable
 final class DesktopAgentAccess {
     static let shared = DesktopAgentAccess()
-    private static let preference = "dev.isomer.shaker.mcp.access.v1"
+    // The old grant covered the draft only. Disk writes need a fresh choice.
+    private static let preference = "dev.isomer.shaker.mcp.access.v2"
+    private static let previousPreference = "dev.isomer.shaker.mcp.access.v1"
     private(set) var enabled = false
     private(set) var allowsPreview = false
     private(set) var address = ""
@@ -30,6 +32,10 @@ final class DesktopAgentAccess {
     func restore() {
         guard !restored else { return }
         restored = true
+        if UserDefaults.standard.string(forKey: Self.previousPreference) != nil {
+            UserDefaults.standard.removeObject(forKey: Self.previousPreference)
+            message = "Shaker now autosaves edits. Allow access again to reconnect your agent."
+        }
         switch UserDefaults.standard.string(forKey: Self.preference) {
         case "edit": enable(preview: false)
         case "preview" where LiveEditorAgent.worker != nil: enable(preview: true)
@@ -82,9 +88,10 @@ final class DesktopAgentAccess {
         #endif
     }
 
-    func attach(_ editor: EditorConnection, file: URL, screen: EditorScreen?) -> UUID? {
+    func attach(_ editor: EditorConnection, file: URL, screen: EditorScreen?,
+                live: DesktopEditorEndpoint.LiveReader? = nil) -> UUID? {
         guard file.pathExtension.lowercased() == "swift",
-              let id = endpoint?.attach(editor, screen: screen) else {
+              let id = endpoint?.attach(editor, screen: screen, live: live) else {
             editor.disconnect()
             return nil
         }
@@ -149,6 +156,7 @@ struct DesktopAgentSettings: View {
         Section("Local access") {
             if access.enabled {
                 LabeledContent("Permission", value: access.allowsPreview ? "Edit and preview" : "Edit")
+                Text("Edits are saved to the active file automatically. Shaker never commits to Git.")
                 #if os(macOS)
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     LabeledContent("Desktop", value: access.hasDesktopClient ? "Connected" : "Waiting for a client")
@@ -158,7 +166,7 @@ struct DesktopAgentSettings: View {
                 Button("Disconnect and Turn Off") { access.disconnect() }
                     .accessibilityIdentifier("mcp-disable")
             } else {
-                Text("MCP is off. Allow local apps running as you to read and edit the active Swift file, including unsaved changes. You control Save.")
+                Text("MCP is off. Allow local apps running as you to read and edit the active Swift file, including unsaved changes. Shaker writes edits to disk automatically. Git commits are up to you.")
                 Text("Access follows you when you switch files or projects. It stays on across launches until you disconnect.")
                 Button("Allow Editing") { access.enable(preview: false) }
                     .accessibilityIdentifier("mcp-enable")
@@ -207,6 +215,23 @@ struct DesktopAgentSettings: View {
 
 #if os(macOS)
 /// This shortcut and the Settings sidebar choose the very same pane.
+struct ActiveMCPButton: View {
+    private let access = DesktopAgentAccess.shared
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            Button { access.disconnect() } label: {
+                Label(access.fileName == nil ? "MCP paused" :
+                      (access.hasDesktopClient ? "Desktop connected" : "MCP on"), systemImage: "cable.connector")
+                    .labelStyle(.titleAndIcon)
+            }
+            .accessibilityIdentifier("mcp-disconnect")
+            .accessibilityLabel("Disconnect MCP")
+            .help("Disconnect MCP")
+        }
+    }
+}
+
 public struct MCPSettingsButton: View {
     @Environment(\.openSettings) private var openSettings
     public init() {}

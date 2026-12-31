@@ -20,12 +20,6 @@ struct ShakerApp: App {
     @NSApplicationDelegateAdaptor(EditorTerminationDelegate.self) private var editorTermination
     #endif
 
-    /// What the menu commands ask of the shell, and whether they can.
-    @State private var actions = ShakerActions.shared
-    #if os(macOS) && canImport(ShakerProjectLibrary)
-    @FocusedValue(\.projectPanes) private var panes
-    #endif
-
     init() {
         ShakerHost.service = AppleHost()
         #if os(macOS) && canImport(ShakerStudio)
@@ -87,68 +81,7 @@ struct ShakerApp: App {
             .defaultSize(width: 1280, height: 820)
             .windowResizability(.contentMinSize)
         #endif
-        .commands {
-            // File › New Project (⌘N), in place of New Window: one window
-            // holds every project.
-            CommandGroup(replacing: .newItem) {
-                #if os(macOS) && canImport(ShakerWorkspace)
-                if AppleHost.shellRenderer != "metal" {
-                    #if canImport(ShakerProjectLibrary)
-                    Button("New Swift Package…") { actions.newPackage() }
-                        .keyboardShortcut("n", modifiers: [.command, .shift])
-                        .disabled(!actions.canMakeProjects)
-                    Button("Open Swift File or Package…") { actions.openPackage() }
-                        .keyboardShortcut("o")
-                        .disabled(!actions.canMakeProjects)
-                    #else
-                    Button("New or Open Swift Package…") { actions.openPackage() }
-                        .keyboardShortcut("o")
-                        .disabled(!actions.canMakeProjects)
-                    #endif
-                }
-                #endif
-                Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
-                    .keyboardShortcut("n")
-                    .disabled(!actions.canMakeProjects)
-            }
-            // Project › Run (⌘R): the project open, as its bar's Run.
-            CommandMenu("Project") {
-                #if os(macOS) && canImport(ShakerMCP)
-                if AppleHost.shellRenderer != "metal" {
-                    MCPSettingsButton()
-                    Divider()
-                }
-                #endif
-                Button("Run") { (ShellBridge.run ?? actions.run)() }
-                    .keyboardShortcut("r")
-                    .disabled(!actions.projectOpen)
-            }
-            // View › Show Sidebar (⌃⌘S), and on the Mac below it Search
-            // Projects.
-            SidebarCommands()
-            #if os(macOS) && canImport(ShakerStudio)
-            StudioCommands()
-            #endif
-            #if os(macOS)
-            // View › Search Projects (⌥⌘F, Mail's and Notes' key for
-            // searching the list): the sidebar's field. ⌘F stays Edit ›
-            // Find's, the code editor's find bar.
-            CommandGroup(after: .sidebar) {
-                #if canImport(ShakerProjectLibrary)
-                if let panes {
-                    Button(panes.sourceVisible ? "Hide Source" : "Show Source", action: panes.toggleSource)
-                        .keyboardShortcut(.return, modifiers: [.command, .option])
-                    Button(panes.inspectorVisible ? "Hide Inspector" : "Show Inspector", action: panes.toggleInspector)
-                        .keyboardShortcut("i", modifiers: [.command, .option])
-                }
-                #endif
-                Button("Search Projects") { focusProjectSearch() }
-                    .keyboardShortcut("f", modifiers: [.command, .option])
-            }
-            #endif
-            // Help › Report a Bug… (⌥⌘B), the shake's twin on the Mac.
-            ShakeKitCommands()
-        }
+        .commands { ShakerMenuCommands() }
         #if os(macOS)
         // Shaker › Settings… (⌘,): the Mac's place for them; the iPhone
         // and iPad have the sidebar's gear.
@@ -162,6 +95,131 @@ struct ShakerApp: App {
     }
 }
 
+/// Focus follows the editor window. Observing its actions in the App
+/// itself would recreate the root view, which publishes new actions on
+/// every render and can keep the main run loop busy indefinitely.
+private struct ShakerMenuCommands: Commands {
+    /// What the menu commands ask of the shell, and whether they can.
+    private let actions = ShakerActions.shared
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    @FocusedValue(\.projectPanes) private var panes
+    #endif
+
+    #if os(macOS) && canImport(ShakerProjectLibrary)
+    /// Source edits and MCP edits share SourceDraft, even after an autosave.
+    /// Field editors and other windows retain their native undo managers.
+    private func editHistory(redo: Bool) {
+        let window = NSApp.keyWindow
+        let text = window?.firstResponder as? NSTextView
+        if let panes, text?.isFieldEditor != true, window?.attachedSheet == nil,
+           window?.sheetParent == nil, text == nil || text?.identifier?.rawValue == "shaker-source" {
+            if redo { panes.redo() } else { panes.undo() }
+        } else if let manager = text?.undoManager ?? window?.undoManager {
+            if redo { manager.redo() } else { manager.undo() }
+        }
+    }
+    #endif
+
+    var body: some Commands {
+        // File › New Project (⌘N), in place of New Window: one window
+        // holds every project.
+        CommandGroup(replacing: .newItem) {
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            if AppleHost.shellRenderer != "metal" {
+                Button("New Project…") { actions.newPackage() }
+                    .keyboardShortcut("n")
+                    .disabled(!actions.canMakeProjects)
+                Button("Open…") { actions.openPackage() }
+                    .keyboardShortcut("o")
+                    .disabled(!actions.canMakeProjects)
+                Button("Open Quickly…") { panes?.quickOpen() }
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .disabled(panes?.canSearch != true)
+                Button("Open Swift File…") { actions.request(.openFile) }
+                    .disabled(!actions.canMakeProjects)
+                Divider()
+                Button("Export…") { panes?.export() }
+                    .disabled(panes?.canExport != true)
+                Menu("Examples") {
+                    Button("Show Orbit") { actions.request(.restoreOrbit) }
+                    Button("Show Examples") { actions.request(.restoreExamples) }
+                }
+                Divider()
+                Button("Show Recovery Copies in Finder") { actions.request(.revealRecovery) }
+                Button("Show Backup in Finder") { actions.request(.revealBackups) }
+            } else {
+                Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
+                    .keyboardShortcut("n").disabled(!actions.canMakeProjects)
+            }
+            #else
+            Button("New Project…") { (ShellBridge.newProject ?? actions.newProject)() }
+                .keyboardShortcut("n").disabled(!actions.canMakeProjects)
+            #if os(macOS) && canImport(ShakerWorkspace)
+            Button("New or Open Swift Package…") { actions.openPackage() }
+                .keyboardShortcut("o").disabled(!actions.canMakeProjects)
+            #endif
+            #endif
+        }
+        #if os(macOS) && canImport(ShakerProjectLibrary)
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo") { editHistory(redo: false) }
+                .keyboardShortcut("z")
+            Button("Redo") { editHistory(redo: true) }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
+        #endif
+        // Project › Run (⌘R): the project open, as its bar's Run.
+        CommandMenu("Project") {
+            #if os(macOS) && canImport(ShakerMCP)
+            if AppleHost.shellRenderer != "metal" {
+                MCPSettingsButton()
+                Divider()
+            }
+            #endif
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            Button("Run") {
+                if let panes { panes.run() } else { (ShellBridge.run ?? actions.run)() }
+            }
+            .keyboardShortcut("r")
+            .disabled(!(panes?.canRun ?? actions.projectOpen))
+            Button("Stop") { ProjectRunWindow.shared.stop() }
+                .keyboardShortcut(".").disabled(!ProjectRunWindow.shared.isOpen)
+            #else
+            Button("Run") { (ShellBridge.run ?? actions.run)() }
+                .keyboardShortcut("r")
+                .disabled(!actions.projectOpen)
+            #endif
+        }
+        // View › Show Sidebar (⌃⌘S), and on the Mac below it Search
+        // Projects.
+        SidebarCommands()
+        #if os(macOS) && canImport(ShakerStudio)
+        StudioCommands()
+        #endif
+        #if os(macOS)
+        // View › Search Projects (⌥⌘F, Mail's and Notes' key for
+        // searching the list): the sidebar's field. ⌘F stays Edit ›
+        // Find's, the code editor's find bar.
+        CommandGroup(after: .sidebar) {
+            #if canImport(ShakerProjectLibrary)
+            Button("Reveal in Project Navigator") { panes?.reveal() }
+                .keyboardShortcut("j", modifiers: [.command, .shift])
+                .disabled(panes?.canReveal != true)
+            Button(panes?.previewVisible == true ? "Hide Preview" : "Show Preview") {
+                panes?.togglePreview()
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .option])
+            .disabled(panes == nil)
+            #endif
+            Button("Search Projects") { focusProjectSearch() }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+        }
+        #endif
+        // Help › Report a Bug… (⌥⌘B), the shake's twin on the Mac.
+        ShakeKitCommands()
+    }
+}
+
 #if os(macOS)
 /// The sidebar's search field, given the keyboard: NavigationUI's
 /// ListSearchChrome keeps its focus to itself, so it is found in the window
@@ -172,7 +230,7 @@ private func focusProjectSearch() {
     guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let root = window.contentView else { return }
     func field(in view: NSView) -> NSTextField? {
         if let field = view as? NSTextField, field.isEditable,
-           (field.placeholderString ?? field.placeholderAttributedString?.string) == "Search projects" {
+           ["Search projects", "Projects and files"].contains(field.placeholderString ?? field.placeholderAttributedString?.string ?? "") {
             return field
         }
         for child in view.subviews {
