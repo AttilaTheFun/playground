@@ -194,6 +194,19 @@ extension Flight {
 
     func endLook() { draggingLook = false }
 
+    /// Each gesture can end independently. A held key or a steady gamepad
+    /// axis may not send another event until it changes.
+    enum Pointer { case move, look, gravity, secondary }
+
+    func release(_ pointer: Pointer) {
+        switch pointer {
+        case .move: setMove(.zero)
+        case .look: endLook()
+        case .gravity: setAction(false)
+        case .secondary: key("MouseRight", down: false)
+        }
+    }
+
     func setJump(_ held: Bool) {
         if held { usedTouchControls() }
         touchJump = held

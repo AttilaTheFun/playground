@@ -61,7 +61,10 @@ extension OrbitLens {
             case "%": film.captureEnded(ok: value == "ready")
             case ":": break
             default:
-                if line == "blur" || line == "unfocus" { controls.loseFocus() }
+                // SwiftUI resets the canceled drag. Only the secondary
+                // mouse button is handled outside the gesture system.
+                if line == "cancel" { controls.release(.secondary) }
+                else if line == "blur" || line == "unfocus" { controls.loseFocus() }
                 else { controls.releaseAll() }
                 if line == "blur", stage == .exploring { transition(.paused) }
             }

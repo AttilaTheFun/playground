@@ -2,12 +2,19 @@
 import Foundation
 import SwiftUI
 
+// GestureState resets on cancellation as well as on lift. Keep the visual
+// offset and the release of its control together even on a very short tap.
+private struct Contact {
+    var offset = CGSize.zero
+    let end: () -> Void
+}
+
 struct Cockpit: View {
     let world: Expedition
     let lens: OrbitLens
     let w: CGFloat
     let h: CGFloat
-    @State private var previous = CGSize.zero
+    @GestureState(reset: { touch, _ in touch?.end() }) private var look: Contact? = nil
 
     private var hintColor: Color {
         if lens.releaseReady { return Paint.sea }
@@ -31,13 +38,14 @@ struct Cockpit: View {
         let focused = lens.editor.focused && layout.size >= 96
         return ZStack {
             Color.clear.frame(width: w, height: h).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                .gesture(DragGesture(minimumDistance: 0).updating($look) { event, touch, _ in
                     let d = event.translation
+                    let previous = touch?.offset ?? .zero
                     let change = SIMD2(Float(d.width - previous.width), Float(d.height - previous.height))
                     if focused { lens.editor.turnModel(change) }
                     else { lens.controls.look(by: change, dragging: true) }
-                    previous = d
-                }.onEnded { _ in previous = .zero; lens.controls.endLook() })
+                    touch = Contact(offset: d) { [controls = lens.controls] in controls.release(.look) }
+                })
             if !strip && (!lens.editor.visible || !short) {
                 HStack(spacing: w < 340 ? 4 : 8) {
                     if focused {
@@ -155,8 +163,9 @@ private struct Stick: View {
     let controls: OrbitControls
     let r: CGFloat
     let bearing: SIMD2<Float>?
-    @State private var travel = CGSize.zero
+    @GestureState(reset: { touch, _ in touch?.end() }) private var drag: Contact? = nil
     var body: some View {
+        let travel = drag?.offset ?? .zero
         ZStack {
             Circle().fill(Paint.night.opacity(0.56)).frame(width: r * 2, height: r * 2)
             Circle().stroke(Color.white.opacity(0.44), lineWidth: 1.5).frame(width: r * 1.82, height: r * 1.82)
@@ -176,20 +185,16 @@ private struct Stick: View {
                 }
             }
         }.frame(width: r * 2, height: r * 2).contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+            .gesture(DragGesture(minimumDistance: 0).updating($drag) { event, touch, _ in
                 let x = event.location.x - r
                 let y = event.location.y - r
-                if travel == .zero { controls.usedTouchControls() }
+                if touch == nil { controls.usedTouchControls() }
                 let k = max(0.59 * r, (x * x + y * y).squareRoot())
-                travel = CGSize(width: x / k * r * 0.59, height: y / k * r * 0.59)
+                let offset = CGSize(width: x / k * r * 0.59, height: y / k * r * 0.59)
+                touch = Contact(offset: offset) { [controls] in controls.release(.move) }
                 controls.setMove([Float(x / k), -Float(y / k)])
-            }.onEnded { _ in release() })
-            .onDisappear { release() }.accessibilityLabel("Move")
-    }
-
-    func release() {
-        controls.setMove(.zero)
-        travel = .zero
+            })
+            .onDisappear { controls.release(.move) }.accessibilityLabel("Move")
     }
 }
 
@@ -197,9 +202,10 @@ private struct GravityPad: View {
     let lens: OrbitLens
     let unit: CGFloat
     let recovery: Bool
-    @State private var active = false
+    @GestureState(reset: { touch, _ in touch?.end() }) private var hold: Contact? = nil
 
     var body: some View {
+        let active = hold != nil
         let u = unit
         let d = u * 92
         let s = u * 80
@@ -218,13 +224,11 @@ private struct GravityPad: View {
                 .foregroundColor(active ? Paint.night : Paint.sea)
                 .frame(width: s, height: s).background(active ? Paint.sea : Paint.night.opacity(0.83))
                 .cornerRadius(s / 2).contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in
-                    active = true
+                .gesture(DragGesture(minimumDistance: 0).updating($hold) { _, touch, _ in
+                    touch = Contact { [controls = lens.controls] in controls.release(.gravity) }
                     lens.controls.setAction(true)
-                }.onEnded { _ in
-                    lens.controls.setAction(false)
-                    active = false
-                }).offset(x: -42 * u, y: -27 * u)
+                }).onDisappear { lens.controls.release(.gravity) }
+                .offset(x: -42 * u, y: -27 * u)
             Button(action: {
                 lens.controls.usedTouchControls()
                 if retry { lens.controls.reset(); return }

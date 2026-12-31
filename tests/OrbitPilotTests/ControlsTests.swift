@@ -1,6 +1,35 @@
 import Foundation
 import Testing
 
+@MainActor @Test func canceledTouchesReleaseOnlyTheirOwnControls() {
+    let c = OrbitControls()
+    c.setMove([0, -1])
+    c.setAction(true)
+    c.gamepad(left: [0, -1], right: .zero, buttons: 1 << 7)
+    #expect(c.sample() == FlightInput(action: true))
+
+    // The pointer cancellation notice can precede SwiftUI's gesture reset.
+    // No new pad event arrives while the stick and trigger are steady.
+    c.release(.secondary)
+    #expect(c.sample() == FlightInput(action: true))
+    c.release(.move)
+    c.release(.gravity)
+    for _ in 0..<4 { #expect(c.sample() == FlightInput(move: [0, 1], action: true)) }
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    #expect(c.sample() == FlightInput())
+
+    c.key("KeyW", down: true)
+    c.key("MouseRight", down: true)
+    c.setAction(true)
+    #expect(c.sample() == FlightInput(move: [0, 1], action: true))
+    c.release(.secondary)
+    #expect(c.sample() == FlightInput(move: [0, 1], action: true))
+    c.release(.gravity)
+    #expect(c.sample() == FlightInput(move: [0, 1]))
+    c.key("KeyW", down: false)
+    #expect(c.sample() == FlightInput())
+}
+
 @MainActor @Test func orbitHoldsControlsPerDeviceAndCatchesShortTaps() {
     let c = OrbitControls()
     c.setJump(true)

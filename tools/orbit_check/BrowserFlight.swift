@@ -40,6 +40,23 @@ struct BrowserFlight {
         };
         """#
 
+    /// Oppose the controller's forward motion with a backward drag. When
+    /// the browser cancels that finger the unchanged stick must still walk.
+    private func cancelTouch(at stick: [Double]) throws {
+        try touch("touchStart", stick)
+        try touch("touchMove", [stick[0], stick[1] + 54])
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() =>
+                [{mapping:"standard", axes:[0,-1,0,0], buttons:[]}]}); true
+            """)
+        defer { _ = try? page.evaluate("delete navigator.getGamepads") }
+        try wait("Left stick toward the bell")
+        guard try !text().contains("Move") else { throw Failure("Touch stick did not move") }
+        try touch("touchCancel")
+        try wait("Move")
+        try wait("♪ 2/6")
+    }
+
     func run(pilot: Bool, tour: Bool) throws {
         try page.open(downloads: downloads)
         try page.send("Page.addScriptToEvaluateOnNewDocument", ["source": Self.observe])
@@ -65,11 +82,9 @@ struct BrowserFlight {
         try wait("Drag Move toward the bell")
         let stick = try center("Move")
         try refuseCheckpoint()
-        try touch("touchStart", stick)
-        try touch("touchMove", [stick[0], stick[1] - 54])
+        try cancelTouch(at: stick)
+        try tap("Move")
         try wait("Jump to Tide")
-        try touch("touchEnd")
-        try wait("♪ 2/6")
         try recoverCheckpoint()
         try tap("Switch")
         try wait("Repel")
