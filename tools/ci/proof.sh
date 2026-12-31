@@ -291,6 +291,11 @@ else
 fi
 # The proof's writer, for the stage that writes it (a Linux container's).
 if stages compare; then
+    # The simulator sees the checkout, but not this container's RUNNER_TEMP.
+    if [[ -n "${RUNNER_TEMP:-}" && -d "$parts/proof-part-ios/ios-failures" ]]; then
+        mkdir -p "$RUNNER_TEMP/execution-logs"
+        cp -R "$parts/proof-part-ios/ios-failures" "$RUNNER_TEMP/execution-logs/"
+    fi
     swiftc -O -o "$work/proof_write" "$ROOT/tools/ci/proof_write.swift"
 fi
 python="${PROOF_PYTHON:-${shoot_python:-python3}}"

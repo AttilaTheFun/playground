@@ -2,6 +2,50 @@ import Foundation
 import ShakerWorkspace
 import Testing
 
+@Test func theWallpaperCanArriveAfterTheFirstLaunch() throws {
+    // Exercise the capture script's decision on tiny grayscale pictures.
+    // The simulator and Pillow are only needed to take real screenshots.
+    let check = Process()
+    check.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    let env = ProcessInfo.processInfo.environment
+    check.currentDirectoryURL = URL(fileURLWithPath: try #require(env["TEST_SRCDIR"]))
+        .appendingPathComponent(try #require(env["TEST_WORKSPACE"])).appendingPathComponent("tools/proof")
+    check.arguments = ["python3", "-IBc", """
+        import runpy
+        settle = runpy.run_path("proof.py")["settled_home"]
+        bare, paper, app = [bytes([0, 255, x, x]) for x in (0, 100, 200)]
+        assert settle(bare, bare, True, None, None) == bare
+        assert settle(app, app, True, bare, app) is None
+        near = bytes([0, 255, 186, 186])
+        assert settle(near, near, True, bare, app) is None
+        edge = bytes([0, 255, 184, 184])
+        assert settle(edge, edge, True, bare, app) == edge
+        assert settle(app, paper, True, bare, app) is None
+        assert settle(paper, paper, True, bare, app) == paper
+        assert settle(app, app, True, paper, app) is None
+        assert settle(paper, paper, True, paper, app) == paper
+        assert settle(bare, bare, True, paper, None) is None
+        assert settle(bytes(4), bytes(4), False, paper, app) is None
+        """]
+    try check.run()
+    check.waitUntilExit()
+    #expect(check.terminationStatus == 0)
+}
+
+@Test func crashEvidenceIsForThisAppOnThisDeviceInThisLaunch() {
+    let id = UUID().uuidString
+    func report(_ path: String) -> Data {
+        Data("{}\n{\"pid\":232,\"procPath\":\"\(path)\"}".utf8)
+    }
+    let path = "/Library/Developer/CoreSimulator/Devices/\(id)/data/Containers/Bundle/Application/A/Shaker.app/Shaker"
+    #expect(ProjectStartup.matchesIncident(report(path), udid: id, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(report(path), udid: id, pid: 231))
+    #expect(!ProjectStartup.matchesIncident(report(path), udid: UUID().uuidString, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(report("/Applications/Shaker.app/Shaker"), udid: id, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(report(path + "Preview"), udid: id, pid: 232))
+    #expect(!ProjectStartup.matchesIncident(Data("bad report".utf8), udid: id, pid: 232))
+}
+
 @Test func onlyTheCreatingProcessMayResetItsDisposableProofSimulator() throws {
     let id = UUID().uuidString
     func devices(name: String = "proof-200", state: String = "Booted") throws -> Data {
