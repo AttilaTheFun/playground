@@ -10,6 +10,14 @@ struct WalkingGuide {
     let center, nose, wing, lift: Vector3
     let paper, shadow, edge: Vector3
 
+    /// Keep the idle stick's gold fleck steady until the bearing moves
+    /// by about its own width (eight degrees on the rim).
+    static func firstWalkBearing(_ flight: Flight, keeping previous: SIMD2<Float>?) -> SIMD2<Float>? {
+        guard flight.firstWalk, let next = bearing(flight) else { return nil }
+        if let previous, previous.x * next.x + previous.y * next.y > 0.99 { return previous }
+        return next
+    }
+
     /// A chance encounter gets only a pair of rose tracks at the feet.
     /// Save the paper guide for players who have actually joined a trail.
     static func nearbyOvertone(_ f: Flight) -> Vector3? {

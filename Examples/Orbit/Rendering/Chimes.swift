@@ -68,12 +68,27 @@ extension OrbitMesh {
         }
         for bubble in flight.bubbles where intro < 0.1 && (flight.position - bubble.center).length < 21 {
             let chime = flight.objective == .resonance && bubble == flight.chimeBubble
+            let depth = 1 - bubble.rate(at: flight.position)
             for k in 0..<3 {
                 let a = Float(k) * 2.094 + time * 0.2
                 let x = Vector3(cos(a), 0, sin(a)) * bubble.radius
                 let y = Vector3(0,bubble.radius,0)
-                halo(at: bubble.center, x: x, y: y, width: chime ? 0.014 : 0.007, color: tint(0x9af5ff),
+                halo(at: bubble.center, x: x, y: y, width: chime ? 0.014 : 0.007 + depth * 0.012, color: tint(0x9af5ff),
                      start: time*0.66+Float(k), arc: 4.1, steps: 30)
+                // One winding dial in the first field. Its ticks move with
+                // local time and come to life as the pilot crosses the rim.
+                if k == 0 && flight.firstTransfer && bubble != flight.chimeBubble {
+                    for i in 0..<9 {
+                        let angle = time * 0.66 + Float(i) * 0.5
+                        let spoke = x * cos(angle) + y * sin(angle)
+                        let across = y * cos(angle) - x * sin(angle)
+                        let start = bubble.center + spoke
+                        let width = across * (0.009 + depth * 0.012)
+                        let length: Float = i.isMultiple(of: 4) ? 0.065 : 0.034
+                        tri(start - width, start + width, start - spoke * (length + depth * 0.05),
+                            i == 0 ? gold : tint(0x91fcff), glow: 1)
+                    }
+                }
             }
         }
     }

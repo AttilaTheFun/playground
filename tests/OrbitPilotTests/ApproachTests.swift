@@ -3,6 +3,58 @@ import ShakerGeometry
 import ShakerWorld
 import Testing
 
+private func firstFrostLanding() -> Flight {
+    var flight = Flight()
+    flight.step(.init(jump: true))
+    for _ in 0..<360 where flight.ground == nil { flight.step(.init()) }
+    return flight
+}
+
+@MainActor @Test func firstWalkNamesTheControlThatThePlayerUsed() {
+    let flight = firstFrostLanding()
+    let controls = OrbitControls()
+    func prompt() -> String {
+        flight.controlPrompt(keyboard: false, trial: nil, walk: controls.walkControl).text
+    }
+    let touch = "Drag Move toward the bell"
+    let keys = "Use WASD to reach the bell"
+    #expect(prompt() == touch)
+    #expect(flight.controlPrompt(keyboard: true, trial: nil).text == keys)
+    #expect(flight.controlPrompt(keyboard: false, trial: nil, walk: .watching).text == "Walk to the bell")
+    controls.key("Space", down: true)
+    controls.key("Space", down: false)
+    #expect(prompt() == keys)
+    // A touch jump after branching a keyboard flight in Theater.
+    controls.releaseAll()
+    controls.setJump(true)
+    controls.setJump(false)
+    controls.gamepad(left: [0.01, 0], right: .zero, buttons: 0)
+    #expect(prompt() == touch)
+    controls.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(prompt() == "Left stick toward the bell")
+    controls.gamepad(left: [0, -1], right: .zero, buttons: 0)
+    controls.setMove([0, 1])
+    controls.gamepad(left: [0, -1], right: .zero, buttons: 0)
+    #expect(prompt() == touch)
+}
+
+@Test func frostStickGlintTracksThePaperGuideUntilTheBellWakes() throws {
+    var flight = firstFrostLanding()
+    let arrow = try #require(WalkingGuide.bearing(flight))
+    #expect(WalkingGuide.firstWalkBearing(flight, keeping: nil) == arrow)
+    let shifted = arrow * cos(Float(0.05)) + SIMD2(-arrow.y, arrow.x) * sin(Float(0.05))
+    #expect(WalkingGuide.firstWalkBearing(flight, keeping: shifted) == shifted)
+    #expect(WalkingGuide.firstWalkBearing(flight, keeping: -arrow) == arrow)
+    var encore = flight
+    encore.encores = 1
+    #expect(WalkingGuide.firstWalkBearing(encore, keeping: arrow) == nil)
+    for _ in 0..<95 { flight.step(.init(move: [0, 1])) }
+    #expect(flight.checkpoint == .frost)
+    #expect(WalkingGuide.firstWalkBearing(flight, keeping: arrow) == nil)
+    #expect(flight.controlPrompt(keyboard: false, trial: nil).text == "Jump to Tide")
+    #expect(arrival(.tide, delay: 0).controlPrompt(keyboard: false, trial: nil).text == "Walk to the beacon")
+}
+
 // Face the target, then wait on the rotating ground. Tide starts on the
 // usual landing latitude. At Ember's pole the arch rotates in plain view.
 private func arrival(_ planet: PlanetID, delay: Int) -> Flight {

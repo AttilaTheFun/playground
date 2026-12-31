@@ -4,11 +4,33 @@ enum OrbitCommand: Equatable {
     case pause, theater, back, confirm
 }
 
+enum WalkControl {
+    case touch, keyboard, controller, watching
+
+    var instruction: String {
+        switch self {
+        case .touch: "Drag Move toward the bell"
+        case .keyboard: "Use WASD to reach the bell"
+        case .controller: "Left stick toward the bell"
+        case .watching: "Walk to the bell"
+        }
+    }
+}
+
 extension Flight {
+    var firstWalk: Bool {
+        ground == .frost && goal == .frost && encores == 0 && countermelody == nil
+            && discoveryAge >= 2.45 && objective == .beacon
+    }
+
     /// The embedded Mac player has a Jump button and keyboard controls. Only
     /// the touch layout has a second button named Pull, Flip or Ring.
-    func controlPrompt(keyboard: Bool, trial: TrialPresentation?) -> (action: String, text: String) {
+    func controlPrompt(keyboard: Bool, trial: TrialPresentation?,
+                       walk: WalkControl = .touch) -> (action: String, text: String) {
         switch objective {
+        case .beacon where firstWalk:
+            let input: WalkControl = keyboard && walk == .touch ? .keyboard : walk
+            return (tool.rawValue.capitalized, input.instruction)
         case .trial:
             return ((trial?.tool ?? tool).rawValue.capitalized, hint)
         case .pearl:
@@ -43,6 +65,7 @@ extension Flight {
     private var dragTurn: Float = 0
     private enum Approach { case waiting, walking(Float), manual }
     private var approach = Approach.waiting
+    private(set) var walkControl = WalkControl.touch
     private(set) var pitch: Float = 0
     let devices = OrbitDevices()
 
@@ -57,24 +80,32 @@ extension Flight {
     /// The virtual stick is normalized and points forward at +Y.
     func setMove(_ v: SIMD2<Float>) {
         touchMove = Self.stick(v, deadZone: 0.05)
+        if touchMove != .zero { usedTouchControls() }
         if touchMove == .zero, case .walking = approach { approach = .manual }
     }
+
+    func usedTouchControls() { walkControl = .touch }
 
     /// Pointer deltas are measured in screen points. Bound the accumulated
     /// rotation so the camera stops promptly after a fast flick.
     func look(by delta: SIMD2<Float>) {
         guard delta.x.isFinite, delta.y.isFinite else { return }
-        if delta != .zero { approach = .manual }
+        if delta != .zero {
+            usedTouchControls()
+            approach = .manual
+        }
         dragTurn = min(0.38, max(-0.38, dragTurn + delta.x * 0.005))
         adjustPitch(delta.y * 0.004)
     }
 
     func setJump(_ held: Bool) {
+        if held { usedTouchControls() }
         touchJump = held
         updateButtons()
     }
 
     func setAction(_ held: Bool) {
+        if held { usedTouchControls() }
         touchAction = held
         updateButtons()
     }
@@ -111,6 +142,7 @@ extension Flight {
             return
         }
         guard keys.insert(code).inserted else { return }
+        walkControl = .keyboard
         updateButtons()
         switch code {
         case "KeyR": reset()
@@ -128,11 +160,14 @@ extension Flight {
 
     /// Standard Gamepad axes (+Y down), with bit N for button N.
     func gamepad(left: SIMD2<Float>, right: SIMD2<Float>, buttons: UInt32) {
+        // Idle polls and a held axis must not take the hint back from a tap.
+        let wasIdle = padMove == .zero && padLook == .zero
         padMove = Self.stick([left.x, -left.y], deadZone: 0.16)
         padLook = Self.stick(right, deadZone: 0.14)
         suppressed &= buttons
         let active = buttons & ~suppressed
         let pressed = active & ~self.buttons
+        if pressed != 0 || (wasIdle && (padMove != .zero || padLook != .zero)) { walkControl = .controller }
         self.buttons = active
         updateButtons()
         if pressed & 1 != 0 { enqueue(.confirm) }

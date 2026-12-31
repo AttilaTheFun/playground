@@ -33,6 +33,7 @@ enum Stage { case title, exploring, paused, theater, complete }
     var status = ""
     var notes = ""
     var hint = ""
+    private(set) var stickBearing: SIMD2<Float>?
     var mode = GravityTool.attract
     var field = "Attract"
     var watching = false
@@ -43,10 +44,13 @@ enum Stage { case title, exploring, paused, theater, complete }
     var trialName = ""
     var charge = 0
     var releaseReady = false
+    var bubbleTint = 0
     @ObservationIgnored private var log = FlightLog()
     var savedOvertones: Set<PlanetID> { log.earned }
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var tour: [FlightInput] = []
+    @ObservationIgnored private var tourRecovery = TourRecovery()
+    @ObservationIgnored private var resumingTour = false
     @ObservationIgnored private var celebrated = false
     @ObservationIgnored let controls = OrbitControls()
     var opening: OrbitOpeningSettings?
@@ -143,6 +147,8 @@ enum Stage { case title, exploring, paused, theater, complete }
     }
 
     func transition(_ stage: Stage) {
+        tourRecovery = TourRecovery()
+        resumingTour = watching && stage == .exploring
         if stage != .exploring {
             editor.end()
             editor.visible = false
@@ -197,11 +203,18 @@ enum Stage { case title, exploring, paused, theater, complete }
             }
         }
         if stage == .exploring {
-            intro = max(0, intro - 1.42 * dt)
-            world.advance(at: now, didAdvance: { flight in
+            func didAdvance(_ flight: Flight) {
                 portraitPass.advance(flight, turn: recent.turn, pitch: controls.pitch)
-                if !muted { sound.step(flight) }
-            }) {
+                if !muted { sound.step(flight, tour: watching, interval: interval) }
+            }
+            intro = max(0, intro - 1.42 * dt)
+            // Blur and resume can both arrive before another draw.
+            if resumingTour {
+                world.resynchronize()
+                resumingTour = false
+            }
+            let ready = watching && !muted && sound.webReady
+            let steps = world.advance(at: now, didAdvance: didAdvance) {
                 let command = controls.sample(for: watching ? nil : world.state)
                 if watching && world.tick < tour.count {
                     recent = tour[world.tick]
@@ -214,6 +227,13 @@ enum Stage { case title, exploring, paused, theater, complete }
                 }
                 if let adjustment = editor.action() { recent.tune = adjustment }
                 return recent
+            }
+            if watching {
+                tourRecovery.advance(world, interval: interval, steps: steps, inputs: tour,
+                                     ready: ready && sound.webReady) { input, flight in
+                    recent = input
+                    didAdvance(flight)
+                }
             }
             if log.capture(world, watching: watching) {
                 Logbook.save(log)
@@ -246,13 +266,18 @@ enum Stage { case title, exploring, paused, theater, complete }
         if trialName != name { trialName = name }
         let ready = trial?.ready ?? false
         if releaseReady != ready { releaseReady = ready }
+        if bubbleTint != flight.bubbleTint { bubbleTint = flight.bubbleTint }
         let level = Int(min(1, max(0, trial?.progress ?? 0)) * 40)
         if charge != level { charge = level }
         let tally = isExpert ? "✦ " + String(flight.countermelody?.cleared.count ?? 0) + "/6"
             : "♪ " + String(flight.lit.count) + "/6"
         if notes != tally { notes = tally }
         if mode != flight.tool { mode = flight.tool }
-        let guide = flight.controlPrompt(keyboard: keyboardControls, trial: trial)
+        let walk: WalkControl = watching || editor.visible ? .watching : controls.walkControl
+        let guide = flight.controlPrompt(keyboard: keyboardControls, trial: trial, walk: walk)
+        let showBearing = stage == .exploring && !keyboardControls && walk == .touch && recent.move == .zero
+        let bearing = showBearing ? WalkingGuide.firstWalkBearing(flight, keeping: stickBearing) : nil
+        if stickBearing != bearing { stickBearing = bearing }
         if field != guide.action { field = guide.action }
         var prompt = guide.text
         if flight.discoveryAge < 2.45 {

@@ -8,6 +8,13 @@ struct BrowserFlight {
 
     private static let observe = #"""
         const check = window.orbitCheck = {frames:0, draws:0, starts:0, seconds:0, peak:0, errors:[]};
+        check.maxQueue = 0;
+        check.modelFrames = 0;
+        const viewport = GPURenderPassEncoder.prototype.setViewport;
+        GPURenderPassEncoder.prototype.setViewport = function(x, y, w, h, ...depth) {
+            if (x > 0 && y > 0 && w > 0 && w === h) check.modelFrames++;
+            return viewport.call(this, x, y, w, h, ...depth);
+        };
         const configure = GPUCanvasContext.prototype.configure;
         GPUCanvasContext.prototype.configure = function(options) {
             options.device.addEventListener("uncapturederror", e => check.errors.push(e.error.message));
@@ -25,6 +32,7 @@ struct BrowserFlight {
             if (b && b.numberOfChannels === 2) {
                 check.starts++;
                 check.seconds += b.duration;
+                check.maxQueue = Math.max(check.maxQueue, args[0] + b.duration - this.context.currentTime);
                 const left = b.getChannelData(0), right = b.getChannelData(1);
                 for (let i=0; i<left.length; i+=16) check.peak = Math.max(check.peak, Math.abs(left[i]), Math.abs(right[i]));
             }
@@ -54,7 +62,7 @@ struct BrowserFlight {
         try tap("Jump")
         try wait("IN FLIGHT")
         try wait("FROST")
-        try wait("Walk to the beacon")
+        try wait("Drag Move toward the bell")
         let stick = try center("Move")
         try touch("touchStart", stick)
         try touch("touchMove", [stick[0], stick[1] - 54])
@@ -74,16 +82,46 @@ struct BrowserFlight {
             try tap("Flights")
             try tap("Watch flight")
             try wait("Take over")
+            try wait("IN FLIGHT")
+            try interruptGuide()
             for text in ["FROST", "TIDE", "EMBER", "CHIME", "Jump to swing around Eclipse", "Glide home", "Dawn returns"] {
                 try wait(text, timeout: 45)
             }
             try wait("Six voices brought the sun back.")
             print("Orbit's guided flight completed in landscape.")
             try checkFrameAndSound()
+            try tap("Title screen")
+            try tap("Flights")
+            try tap("Watch flight")
+            try wait("IN FLIGHT")
+            try tap("Take over")
+            try wait("Move")
+            try tap("Switch")
+            try wait("Repel")
+            try key("p", "KeyP", 80)
+            try wait("Flight paused")
+            try checkFrameAndSound()
         } else {
             try pause()
         }
         try remix()
+    }
+
+    private func interruptGuide() throws {
+        // Exercise the same host path as switching tabs. A blur stops the
+        // active sources immediately and no queued inputs may resume them.
+        let starts = try page.evaluate("window.dispatchEvent(new Event('blur')); orbitCheck.starts") as? Int
+        try wait("Flight paused")
+        guard let starts, starts > 0, try page.evaluate("orbitCheck.starts") as? Int == starts else {
+            throw Failure("The watched flight did not stop its audio when the page lost focus")
+        }
+        _ = try page.evaluate("window.dispatchEvent(new Event('focus')); true")
+        try tap("Resume")
+        try wait("Take over")
+        try wait("FROST")
+        guard let after = try page.evaluate("orbitCheck.starts") as? Int, after > starts else {
+            throw Failure("Audio did not restart with the watched flight")
+        }
     }
 
     private func missedLanding() throws {
@@ -118,7 +156,7 @@ struct BrowserFlight {
         try wait("Jump to Frost")
         try tap("Jump")
         try wait("FROST")
-        try wait("Walk to the beacon")
+        try wait("Drag Move toward the bell")
         try pause()
         print("Orbit saved a missed landing on Tide and landed on Frost after rewinding.")
     }
@@ -133,6 +171,8 @@ struct BrowserFlight {
         try tap("Begin flight")
         try tap("Edit")
         try wait("Gravity")
+        try tap("Focus")
+        try wait("Follow")
         try slider("End", 35)
         try wait("40.0 m/s²")
         try slider("End", 35, row: 3)
@@ -141,6 +181,11 @@ struct BrowserFlight {
         try wait("0.8 m")
         try tap("Redo")
         try wait("2.5 m")
+        guard let frames = try page.evaluate("orbitCheck.modelFrames") as? Int, frames > 0 else {
+            throw Failure("The orbit editor did not draw the planet in its own viewport")
+        }
+        try tap("Follow")
+        try wait("Focus")
         try tap("Traveler")
         try wait("Run")
         try slider("Home", 36)
@@ -295,7 +340,7 @@ struct BrowserFlight {
         try see("MEADOW", 1, "Jump to Frost")
         try settle(0.8)
         try tap("Jump")
-        try see("FROST", 1, "Walk to the beacon")
+        try see("FROST", 1, "Drag Move toward the bell")
         try settle(0.8)
         try hold("Move") { try see("FROST", 2, "Jump to Tide") }
 
@@ -565,6 +610,7 @@ struct BrowserFlight {
               let frames = report["frames"] as? Int, frames > 10,
               let draws = report["draws"] as? Int, draws > frames,
               let starts = report["starts"] as? Int, starts > 3,
+              let queue = report["maxQueue"] as? Double, queue > 0, queue <= 0.200001,
               let peak = report["peak"] as? Double, peak > 0, peak < 1,
               report["saved"] as? Bool == true,
               let storage = report["storage"] as? [String], storage.allSatisfy(owned),
@@ -572,6 +618,6 @@ struct BrowserFlight {
               page.loaded.isSuperset(of: ["index.html", "runtime/boot.js", "app.wasm", "ViewportHost.js"]) else {
             throw Failure("Orbit rendering, audio, storage or load failure: \(String(describing: snapshot).prefix(500))")
         }
-        print("Orbit checked \(frames) GPU submissions, \(starts) stereo buffers and \(page.loaded.count) local resources.")
+        print("Orbit checked \(frames) GPU submissions, \(starts) stereo buffers, a peak queue of \(queue * 1000) ms and \(page.loaded.count) local resources.")
     }
 }

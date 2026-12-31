@@ -12,6 +12,36 @@ struct LiveFunctionSpec: Sendable {
     let samples: [SIMD4<Float>]
 }
 
+/// A running worker tells us which samples to show. Only the selected
+/// source tells us whether those samples match the current draft.
+struct LiveFunctionStatus {
+    enum State: String {
+        case compiling = "Compiling…"
+        case builtIn = "Built-in version"
+        case previous = "Previous version"
+        case running = "Running"
+        case live = "Live"
+    }
+    enum Action { case openSource, apply }
+    let state: State
+    let action: Action?
+
+    init(installed: String?, selected: String?, retained: String?, compiling: Bool,
+         failed: Bool, automatic: Bool) {
+        if compiling { state = .compiling }
+        else if let installed {
+            if failed { state = .previous }
+            else if let selected { state = selected == installed ? .live : .previous }
+            else if let retained, retained != installed { state = .previous }
+            else { state = .running }
+        } else { state = .builtIn }
+
+        if selected == nil { action = .openSource }
+        else if !automatic || failed { action = .apply }
+        else { action = nil }
+    }
+}
+
 private actor LiveCompiler {
     let executable: URL
     let spec: LiveFunctionSpec
@@ -61,7 +91,7 @@ private actor LiveCompiler {
     @ObservationIgnored private var previous: Version?
     @ObservationIgnored private weak var activity: Activity?
     @ObservationIgnored private var evaluatedRevision: String?
-    @ObservationIgnored private var retained: (url: URL, base: Data, draft: SourceDraft)?
+    @ObservationIgnored private var retained: (url: URL, base: Data, draft: SourceDraft, installed: String?)?
     private var installed: Version?
     private(set) var compiling = false
     private(set) var diagnostic = ""
@@ -91,10 +121,18 @@ private actor LiveCompiler {
               calls: activity?.calls, lastValue: activity?.lastValue)
     }
 
+    func status(selected: String?, automatic: Bool) -> LiveFunctionStatus {
+        // A Run launched from a sibling file stages a fresh revision. An
+        // older retained draft can no longer establish a pending change.
+        let known = retained?.installed == revision ? retained?.draft.revision : nil
+        return LiveFunctionStatus(installed: revision, selected: selected, retained: known,
+                                  compiling: compiling, failed: !diagnostic.isEmpty, automatic: automatic)
+    }
+
     // The package picker stores the draft bytes. Retain its Undo history
     // only while both the base file and draft still match byte for byte.
     func retain(_ file: ProjectFile, draft: SourceDraft) {
-        retained = (file.file, file.original, draft)
+        retained = (file.file, file.original, draft, revision)
         retained?.draft.endTyping()
     }
 
@@ -105,22 +143,31 @@ private actor LiveCompiler {
         return retained.draft
     }
 
-    func update(_ draft: SourceDraft, current: () -> Bool) async {
-        guard !Task.isCancelled, current() else { return }
+    // An existing installation can survive a failed update. Only a successful
+    // update of the requested draft can authorize a new Run window.
+    enum Update: Equatable {
+        case installed
+        case rejected(String)
+        case superseded
+    }
+
+    @discardableResult
+    func update(_ draft: SourceDraft, current: () -> Bool) async -> Update {
+        guard !Task.isCancelled, current() else { return .superseded }
         // Restoring an unchanged draft after browsing another file must
         // preserve the running worker. Failed requests can be retried.
         let request = UUID()
         ticket = request
         if installed?.revision == draft.revision && diagnostic.isEmpty {
             compiling = false
-            return
+            return .installed
         }
         compiling = true
         defer { if request == ticket { compiling = false } }
         do {
             let start = ProcessInfo.processInfo.systemUptime
             let (worker, samples, compileMS) = try await compiler.prepare(draft.text)
-            guard request == ticket, !Task.isCancelled, current() else { return }
+            guard request == ticket, !Task.isCancelled, current() else { return .superseded }
             if let spare = previous?.worker { Task { await compiler.recycle(spare) } }
             previous = installed
             activity?.clear()
@@ -128,10 +175,12 @@ private actor LiveCompiler {
                                 prepareMS: (ProcessInfo.processInfo.systemUptime - start) * 1000)
             evaluatedRevision = draft.revision
             diagnostic = ""
+            return .installed
         } catch {
-            guard request == ticket, !Task.isCancelled, current() else { return }
+            guard request == ticket, !Task.isCancelled, current() else { return .superseded }
             evaluatedRevision = draft.revision
             diagnostic = String(describing: error)
+            return .rejected(diagnostic)
         }
     }
 

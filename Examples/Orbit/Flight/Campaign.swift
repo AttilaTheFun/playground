@@ -70,7 +70,9 @@ extension Flight {
             case .ember: return "Jump to Ember"
             default: return "Jump to Chime"
             }
-        case .crossing: return guided ? "Steer gently to land" : "Steer in the air"
+        case .crossing:
+            if firstTransfer { return "Coast through the time bubble" }
+            return guided ? "Steer gently to land" : "Steer in the air"
         case .beacon: return "Walk to the beacon"
         case .returnToPad: return secretProximity > 0.45 ? "Follow the hidden tone" : "Return to the lit beacon"
         case .recover: return "Retry from your last beacon"
@@ -89,6 +91,19 @@ extension Flight {
             return clueWorld == .meadow ? "One echo remains. Pause to listen" : "Carry the chord to the beacon"
         case .dawn: return allSecrets ? "The whole sky sings" : "The lost chord rings again"
         }
+    }
+
+    /// The unsteered first leap already lands by the bell. Let the pilot
+    /// feel the local clock before asking for a midair correction.
+    var firstTransfer: Bool {
+        guided && checkpoint == .meadow && goal == .frost && countermelody == nil
+    }
+
+    /// Six shades keep the overlay still between the two edges of the
+    /// bubble. The underlying simulation and music use the continuous rate.
+    var bubbleTint: Int {
+        guard firstTransfer else { return 0 }
+        return Int((Self.smooth((1 - timeScale) / 0.44) * 5).rounded())
     }
 
     var nearBeacon: Bool { ground == goal && (position - destination).length <= 1.55 }

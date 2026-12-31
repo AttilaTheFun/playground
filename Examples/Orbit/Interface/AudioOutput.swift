@@ -10,7 +10,9 @@ import Foundation
     private let player = OrbitPlayer()
     #endif
 
-    func step(_ flight: Flight) {
+    var webReady: Bool { startup.webReady }
+
+    func step(_ flight: Flight, tour: Bool = false, interval: Double = 0) {
         if !startup.live {
             guard startup.begin(at: ProcessInfo.processInfo.systemUptime, start: {
                 #if os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
@@ -22,7 +24,7 @@ import Foundation
         }
         score.follow(flight)
         score.render(frames: OrbitScore.framesPerTick, into: &pcm)
-        if pcm.count >= 2 * AudioStartup.framesPerBuffer { send() }
+        if pcm.count >= 2 * AudioStartup.framesPerBuffer { send(tour: tour, interval: interval) }
     }
 
     func stop() {
@@ -37,14 +39,14 @@ import Foundation
         pcm.removeAll(keepingCapacity: true)
     }
 
-    private func send() {
+    private func send(tour: Bool = false, interval: Double = 0) {
         #if os(WASI)
         let samples = pcm.withUnsafeBytes { Data($0).base64EncodedString() }
         let limit = AudioStartup.webStartLimit(frames: pcm.count / 2)
-        if platformView?.submit(samples: samples, rate: Double(OrbitScore.sampleRate),
-                                lead: startup.webLead, limit: limit) == true {
-            startup.submittedWebBuffer()
-        }
+        let lead = startup.leadForWeb(tour: tour, interval: interval)
+        let accepted = platformView?.submit(samples: samples, rate: Double(OrbitScore.sampleRate),
+                                            lead: lead, limit: limit)
+        startup.submittedWebBuffer(accepted: accepted == true)
         #elseif os(iOS) || os(macOS) || os(tvOS) || os(visionOS)
         player.submit(pcm)
         #endif

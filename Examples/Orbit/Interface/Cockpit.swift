@@ -9,6 +9,13 @@ struct Cockpit: View {
     let h: CGFloat
     @State private var previous = CGSize.zero
 
+    private var hintColor: Color {
+        if lens.releaseReady { return Paint.sea }
+        if lens.bubbleTint == 0 { return Paint.cream }
+        let amount = Double(lens.bubbleTint) / 5
+        return Color(red: 1 - 0.55 * amount, green: 0.977, blue: 0.877 + 0.123 * amount)
+    }
+
     var body: some View {
         let narrow = w < 670
         let u: CGFloat = min(1, min(w / 369, h / 424))
@@ -70,7 +77,7 @@ struct Cockpit: View {
                             .font(.system(size: 11, weight: .heavy)).foregroundColor(Paint.gold)
                     }
                     Text(lens.hint).font(.system(size: narrow ? 14 : 15, weight: .semibold))
-                        .foregroundColor(lens.releaseReady ? Paint.sea : Paint.cream).multilineTextAlignment(.center)
+                        .foregroundColor(hintColor).multilineTextAlignment(.center)
                     if trial {
                         ZStack(alignment: .leading) {
                             Paint.cream.opacity(0.23).frame(width: 156, height: 5)
@@ -101,6 +108,7 @@ struct Cockpit: View {
             } else if lens.watching {
                 FlightButton("Take over", main: true) {
                     lens.controls.releaseAll()
+                    lens.controls.usedTouchControls()
                     lens.watching = false
                 }.offset(y: base - 33)
             } else if lens.keyboardControls {
@@ -119,7 +127,7 @@ struct Cockpit: View {
                     lens.controls.setJump(false)
                 }.offset(x: w / 2 - 63, y: h / 2 - 38)
             } else {
-                Stick(controls: lens.controls, r: u * 70)
+                Stick(controls: lens.controls, r: u * 70, bearing: lens.stickBearing)
                     .offset(x: 73 * u - side, y: base - 74 * u)
                 GravityPad(lens: lens, unit: u, recovery: world.state.objective == .recover || world.state.drifting)
                     .offset(x: side - 90 * u, y: base - 73 * u)
@@ -135,6 +143,7 @@ struct Cockpit: View {
 private struct Stick: View {
     let controls: OrbitControls
     let r: CGFloat
+    let bearing: SIMD2<Float>?
     @State private var travel = CGSize.zero
     var body: some View {
         ZStack {
@@ -145,11 +154,21 @@ private struct Stick: View {
                 .offset(x: travel.width, y: travel.height)
             if travel == .zero {
                 Text("Move").font(.system(size: r * 0.18, weight: .bold)).foregroundColor(Paint.night)
+                if let bearing {
+                    // Match the gold diamonds suspended below the bell.
+                    ZStack {
+                        Paint.night.frame(width: r * 0.21, height: r * 0.21)
+                        Paint.gold.frame(width: r * 0.15, height: r * 0.15)
+                    }.rotationEffect(.degrees(45))
+                        .offset(x: 0.91 * r * CGFloat(bearing.x), y: -0.91 * r * CGFloat(bearing.y))
+                        .allowsHitTesting(false)
+                }
             }
         }.frame(width: r * 2, height: r * 2).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { event in
                 let x = event.location.x - r
                 let y = event.location.y - r
+                if travel == .zero { controls.usedTouchControls() }
                 let k = max(0.59 * r, (x * x + y * y).squareRoot())
                 travel = CGSize(width: x / k * r * 0.59, height: y / k * r * 0.59)
                 controls.setMove([Float(x / k), -Float(y / k)])
@@ -196,6 +215,7 @@ private struct GravityPad: View {
                     active = false
                 }).offset(x: -42 * u, y: -27 * u)
             Button(action: {
+                lens.controls.usedTouchControls()
                 if retry { lens.controls.reset(); return }
                 let all = GravityTool.allCases
                 let i = all.firstIndex(of: lens.mode) ?? 0
