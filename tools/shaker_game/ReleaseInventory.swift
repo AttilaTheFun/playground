@@ -3,7 +3,7 @@ import Foundation
 
 /// Review the GNU tar.gz produced by package_site.sh. No member is
 /// materialized on disk, so later entries cannot overwrite earlier ones.
-enum ReleaseInventory {
+struct ReleaseInventory {
     static let game = Set("""
         FTLS-LICENSE.txt IsomerThirdPartyNotices.txt LICENSE OrbitCredits.txt Swift-LICENSE.txt
         SwiftPreview.js ViewportHost.js WASI-LICENSES.txt app.wasm app_bridge.js assets/OrbitSource.json
@@ -16,8 +16,10 @@ enum ReleaseInventory {
         runtime/symbols.js swift_ffi_runtime.js swift_ffi_thread.js webview.html worker.js
         """.split(whereSeparator: \.isWhitespace).map { "orbit/" + String($0) }).union(["examples/orbit/index.html"])
 
-    // The only pictures on the rest of the site are the Shaker icons and
-    // four splash illustrations. A newly captured image can't replace one.
+    // The approved Orbit screenshot is required alongside the icons and
+    // splash illustrations. No other capture may take its place.
+    static let screenshot = "assets/orbit.webp"
+    static let approved = File(size: 115_840, digest: "9e5862ad90f7667aaabe262e05d43496540caca6d638ed82678932e4cd3d5cfc")
     private static let pictures = [
         "assets/Shaker-1024.png": "5eba9bd4f92e60e8755c4f83ce4bc5adedb75684685e6f3bada76d157aaf61b8",
         "app/assets/Shaker-1024.png": "5eba9bd4f92e60e8755c4f83ce4bc5adedb75684685e6f3bada76d157aaf61b8",
@@ -32,7 +34,63 @@ enum ReleaseInventory {
         let size: Int
     }
 
-    static func check(archive: URL, manifest: String) throws -> String {
+    struct File: Equatable {
+        let size: Int
+        let digest: String
+        var fields: String { "\(size)\t\(digest)" }
+    }
+
+    private let files: [String: File]
+
+    var site: String { rows(files) }
+    var orbit: String { rows(files.filter { Self.game.contains($0.key) }) }
+
+    private func rows(_ entries: [String: File]) -> String {
+        entries.map { "\($0.key)\t\($0.value.fields)\n" }.sorted().joined()
+    }
+
+    /// The full site TSV can serve unchanged as the next release's baseline.
+    func changes(since baseline: String) throws -> (summary: String, table: String) {
+        guard baseline.utf8.count > 1, baseline.hasSuffix("\n") else {
+            throw ValidationError("Expected a nonempty, newline-terminated site inventory.")
+        }
+        var old = [String: File](), seen = Set<String>()
+        var previous = "", oldBytes = 0
+        for line in baseline.dropLast().split(separator: "\n", omittingEmptySubsequences: false) {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard fields.count == 3, let size = Int(fields[1]), size >= 0, fields[1] == String(size),
+                  size <= Int.max - oldBytes, fields[2].utf8.count == 64,
+                  fields[2].utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+            else { throw ValidationError("Invalid site inventory row \(old.count + 1).") }
+            let path = String(fields[0])
+            guard Self.validPath(path), path > previous, seen.insert(path.lowercased()).inserted
+            else { throw ValidationError("Unsafe, duplicate or unsorted site path on row \(old.count + 1).") }
+            old[path] = File(size: size, digest: String(fields[2]))
+            previous = path
+            oldBytes += size
+        }
+
+        var table = "Path\tChange\tOld bytes\tOld SHA-256\tNew bytes\tNew SHA-256\n"
+        var added = 0, removed = 0, changed = 0
+        let absent = "-\t-"
+        for path in Set(old.keys).union(files.keys).sorted() {
+            let before = old[path], after = files[path]
+            guard before != after else { continue }
+            let change: String
+            if before == nil { change = "added"; added += 1 }
+            else if after == nil { change = "removed"; removed += 1 }
+            else { change = "changed"; changed += 1 }
+            table += "\(path)\t\(change)\t\(before?.fields ?? absent)\t\(after?.fields ?? absent)\n"
+        }
+        let bytes = files.values.reduce(0) { $0 + $1.size }
+        let summary = "\(old.count) files (\(oldBytes) bytes) → \(files.count) files (\(bytes) bytes). " +
+            "\(added) added, \(removed) removed, \(changed) changed, \(files.count - added - changed) unchanged."
+        return (summary, table)
+    }
+
+    // The command always uses the reviewed image. Small test archives
+    // substitute a known three-byte fixture without shipping another image.
+    static func check(archive: URL, manifest: String, image: File = approved) throws -> Self {
         let type = try FileManager.default.attributesOfItem(atPath: archive.path)[.type] as? FileAttributeType
         guard type == .typeRegular else { throw ValidationError("Expected a regular site archive.") }
         var old = [String: String]()
@@ -45,8 +103,8 @@ enum ReleaseInventory {
         guard old.count == 16, old.keys.filter({ $0.hasPrefix("play/") }).count == 13,
               old.keys.filter({ $0.hasPrefix("runtime/ftls/") }).count == 3
         else { throw ValidationError("Expected the reviewed pages.sha256.") }
-        let members = try list(archive, expected: game.union(old.keys))
-        var rows = [String]()
+        let members = try list(archive, expected: game.union(old.keys).union([screenshot]))
+        var files = [String: File]()
         // GNU tar -O concatenates regular members in archive order. Read
         // precisely the sizes listed above, including files outside Orbit.
         try tar(archive, ["--extract", "--to-stdout"]) { stream in
@@ -58,17 +116,27 @@ enum ReleaseInventory {
                           !part.isEmpty else { throw ValidationError("Incomplete member \(path).") }
                     data.append(part)
                 }
-                if let expected = old[path] ?? pictures[path] {
-                    guard try sha256(data) == expected else { throw ValidationError("Changed release file \(path).") }
+                let file = File(size: data.count, digest: try sha256(data))
+                if path == screenshot {
+                    guard file == image else { throw ValidationError("Changed release file \(path).") }
+                } else if let expected = old[path] ?? pictures[path] {
+                    guard file.digest == expected else { throw ValidationError("Changed release file \(path).") }
                 } else {
                     try checkContent(data, path: path)
-                    if game.contains(path) {
-                        rows.append("\(path)\t\(data.count)\t\(try sha256(data))\n")
-                    }
                 }
+                files[path] = file
             }
         }
-        return rows.sorted().joined()
+        return Self(files: files)
+    }
+
+    // Both sides reach the job summary. Keep the same unambiguous ASCII
+    // paths for the archived site and for files removed since publication.
+    private static func validPath(_ path: String) -> Bool {
+        !path.isEmpty && path.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_./".contains($0)) }
+            && path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
+                !$0.isEmpty && $0 != "." && $0 != ".."
+            }
     }
 
     private static func list(_ archive: URL, expected: Set<String>) throws -> [Member] {
@@ -86,9 +154,7 @@ enum ReleaseInventory {
             if path.hasPrefix("./") { path.removeFirst(2) }
             if directory && path.hasSuffix("/") { path.removeLast() }
             if directory && path.isEmpty && fields[5] == "./" { path = "." }
-            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-            guard path.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_./".contains($0)) }),
-                  (directory && path == ".") || parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
+            guard (directory && path == ".") || validPath(path),
                   seen.insert(path.lowercased()).inserted
             else { throw ValidationError("Unsafe or duplicate archive path \(path).") }
             let key = path.lowercased()
@@ -98,7 +164,7 @@ enum ReleaseInventory {
             if protected {
                 guard directory ? expected.contains(where: { $0.hasPrefix(path + "/") }) : expected.contains(path)
                 else { throw ValidationError("Unexpected site entry \(path).") }
-            } else if !directory && pictures[path] == nil {
+            } else if !directory && path != screenshot && pictures[path] == nil {
                 let suffix = (path as NSString).pathExtension
                 let compressed = suffix == "gz" && (path.hasPrefix("app/toolchain/") || path.hasPrefix("app/prebuilt/"))
                 let excluded = ["screenshot", "movie", "replay", "flight", "recording", "gallery", "capture"]

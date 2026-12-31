@@ -39,8 +39,8 @@ full, free some space and choose **Retry save** to save the missed checkpoint.
 
 Choose **Begin flight**. If you see **Continue**, choose **Flights → Begin
 flight** to start on the Meadow. At **Jump to Frost**, click inside the
-game and press **Space**, or tap **Jump**. After landing, walk to the
-beacon to hear the second voice.
+game and press **Space**, or tap **Jump**. Coast to Frost without steering.
+After landing, walk to the beacon to hear the second voice.
 
 - Move with WASD, turn with ← and → or drag to look. Keys 1–4 select
   Attract, Repel, Anchor and Tether. Hold F or the right mouse button
@@ -48,14 +48,15 @@ beacon to hear the second voice.
 - On a touchscreen, move with the left stick and drag to look. Tap **Switch**
   to cycle through tools and press the named tool to use it.
 
-In the running game’s toolbar, choose **Show Inspector** (⌥⌘I on Mac).
-Select a planet and try **Gravity**, or change **Jump speed** under
-**Traveler**. These adjustments are recorded with the flight. If paused,
-choose **Resume** to feel the change. In the inline preview, click **Edit**
-while flying to adjust gravity.
+In the Mac Run window, choose **Show Inspector** (⌥⌘I). On iPhone, iPad,
+in a browser or in an inline preview, choose **Edit** while flying.
+Select a planet and try **Gravity**, or choose **Traveler** and change
+**Jump speed** (**Jump** in the game). These adjustments are recorded with
+the flight. If paused, choose **Resume** to feel the change.
 
-Try setting Frost’s **Orbit period** to 8 seconds, then increase **Orbit
-radius** to 2.5 m. Watch the moon move farther across the sky. You can
+Set Frost’s **Orbit period** to 8 seconds, then increase **Orbit radius**
+to 2.5 m. In the game these are **Period** and **Orbit**.
+Watch the moon move farther across the sky. You can
 also change the orbit while standing on Frost. Your boots follow the
 ground as it moves, and a jump carries that motion into space. Set the
 radius to zero to stop the moon on its path. **Spin** still turns the
@@ -84,8 +85,9 @@ Finder**. Open its `Package.swift` in Xcode or run `swift run Orbit` in the fold
 
 ## Edit a browser copy
 
-On a site that bundles Orbit and Shaker, choose **Swift → Open in Shaker**
-in Orbit, then **Create Copy** in the new tab. You can also download
+On a site that bundles Orbit and Shaker, begin a flight and choose
+**Edit → Swift → Open in Shaker**, then **Create Copy** in the new tab.
+You can also download
 **Swift ZIP** from Orbit and choose **+ → Open Orbit ZIP…** in Shaker.
 Each opens a separate browser copy at `Gravity.swift`. To start fresh
 in Shaker, choose **+ → New Orbit Project**.

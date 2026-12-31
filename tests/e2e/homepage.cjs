@@ -55,7 +55,12 @@ async function main() {
         const links=await visit("")
         assert.ok(links.includes(base+"app/"))
         assert.ok(links.includes(base+"play/"))
+        assert.ok(links.includes(base+"orbit/"))
+        assert.ok(links.includes(base+"examples/orbit/"))
+        await page.waitForFunction(()=>[...document.images].some(i=>i.src.includes("orbit.webp") && i.naturalWidth))
         assert.ok(links.includes(base+"documentation/downloads/"))
+        await page.getByText("Watch",{exact:true}).click()
+        await page.waitForFunction(()=>[...document.images].some(i=>i.src.includes("meridian.webp") && i.naturalWidth))
         await page.getByText("Room",{exact:true}).click()
         await page.waitForFunction(()=>[...document.links].some(a=>a.innerText.includes("Explore") &&
             a.href.endsWith("/examples/living-room/")))
@@ -89,8 +94,25 @@ async function main() {
                 }
             }
         }
+        await page.setViewportSize({width:320,height:568})
+        await visit("")
+        const play = page.getByRole("link",{name:/Play Orbit/i})
+        assert.equal(await play.count(),1)
+        const bounds = await play.boundingBox()
+        assert.ok(bounds && bounds.y>=0 && bounds.y+bounds.height<=568,
+            "The smallest phone should show Play Orbit beside the cover without scrolling")
+        assert.equal(await play.evaluate(a=>a.href),base+"orbit/")
         await page.setViewportSize({width:390,height:844})
         await page.emulateMedia({colorScheme:"dark"})
+        const mobile=await visit("")
+        assert.ok(mobile.includes(base+"orbit/"))
+        await play.waitFor({state:"visible"})
+        const compact = await play.boundingBox()
+        assert.ok(compact && compact.y+compact.height<=390,"Play sits beside the Orbit tab")
+        await page.getByRole("link",{name:/astronaut/i}).click()
+        await page.waitForURL(base+"examples/orbit/")
+        await page.waitForFunction(()=>window.__isoLastTree &&
+            [...document.links].some(a=>a.innerText.includes("Play Orbit") && a.href.endsWith("/shaker/orbit/")))
         await visit("documentation/")
         await page.getByText("Browse +",{exact:true}).click()
         await page.getByText("3D Studio",{exact:true}).click()

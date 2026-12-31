@@ -39,7 +39,8 @@
 #      template then builds nothing in the browser (shaker#117).
 #   5. Writes the archive: the site at its root, with a .nojekyll, every file
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
-#   6. Checks that exact archive and writes the Orbit inventory beside it.
+#   6. Checks that exact archive and writes the Orbit and site inventories
+#      and the changes since the published release beside it.
 #
 # Then, by hand: `gh release upload <tag> shaker-site.tar.gz` (before
 # the release is published, or `gh workflow run build.yml -f run=pages -f tag=<tag>` after). Run in
@@ -174,10 +175,19 @@ fi
 # Inspect the bytes the release will attach, including the original player
 # and its compilers. Keep the review inventory outside the public site.
 # Keep /shaker/orbit/ stable. Orbit keys Continue and discoveries by folder.
-"$INVENTORY" --archive "$OUT" --manifest "$ROOT/tools/shaker_game/pages.sha256" \
-    --output "$OUT.orbit.tsv"
+BASELINE=0.73.1
+SUMMARY="$("$INVENTORY" --archive "$OUT" --manifest "$ROOT/tools/shaker_game/pages.sha256" \
+    --output "$OUT.orbit.tsv" --baseline "$ROOT/tools/shaker_game/site-$BASELINE.tsv" --report-prefix "$OUT")"
+echo "$SUMMARY"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
+        echo "### Public site changes since $BASELINE"
+        echo "$SUMMARY"
+        echo
+        echo '```'
+        cat "$OUT.changes.tsv"
+        echo '```'
+        echo
         echo '### Orbit game and guide'
         echo 'The 16 player and runtime files match pages.sha256.'
         echo

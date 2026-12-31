@@ -22,6 +22,13 @@ private let site = URL(fileURLWithPath: "web/splash_web_application/site", isDir
         #expect(guide.contains(action))
     }
     let home = try page("")
+    #expect(home.contains(#"href="./orbit/""#) && home.contains("Play Orbit"))
+    #expect(home.contains(#"href="./play/""#) && home.contains("Play Slalom"))
+    #expect(home.contains(#"href="./examples/orbit/""#))
+    #expect(home.contains(#"src="./assets/orbit.webp""#))
+    #expect(home.contains(#"aria-label="Orbit’s little astronaut waves"#))
+    let still = site.appendingPathComponent("assets/orbit.webp")
+    #expect(try Data(contentsOf: still).count == 115_840)
     let player = try page("orbit/")
     #expect(player.contains("Orbit · The Lost Chord"))
     // A subdirectory install has no control over the host's /favicon.ico.

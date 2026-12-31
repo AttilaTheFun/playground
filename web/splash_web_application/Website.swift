@@ -67,7 +67,7 @@ struct Welcome: View {
     let width: CGFloat
     let compact: Bool
     var body: some View {
-        let size: CGFloat = compact ? 42 : min(60, width * 0.135)
+        let size: CGFloat = compact ? min(42, width * 0.118) : min(60, width * 0.135)
         return VStack(alignment: .leading, spacing: 20) {
             Text("Swift apps and 3D scenes.")
                 .font(.system(size: size, weight: .bold)).tracking(-size * 0.04)
@@ -82,8 +82,11 @@ struct Welcome: View {
                 Destination("Quick Start", site.url("quick-start/"), filled: false)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Destination("Play and remix Slalom →", site.url("play/"))
-                Text("Play links include the whole Swift source. Keep private code out of shared games.")
+                HStack(spacing: 18) {
+                    Destination("Orbit guide →", site.url("examples/orbit/"))
+                    Destination("Play Slalom →", site.url("play/"))
+                }
+                Text("Remix links include Swift code. Keep private code out.")
                     .font(.system(size: 14)).lineSpacing(3).opacity(0.76)
                     .fixedSize(horizontal: false, vertical: true)
                 Destination("Download native apps ↓", site.url("documentation/downloads/"))
@@ -114,35 +117,70 @@ struct Picture: View {
 struct Showcase: View {
     let site: SiteAddress
     let width: CGFloat
-    @State private var selected = 0
+    @State private var selected = Work.orbit
     @Environment(\.colorScheme) private var scheme
+
+    private enum Work: String {
+        case orbit = "Orbit", watch = "Watch", room = "Room", ceramics = "Ceramics"
+
+        var picture: (file: String, label: String, path: String) {
+            switch self {
+            case .orbit:
+                ("orbit", "Orbit’s little astronaut waves from a green planet beneath an icy moon.", "examples/orbit/")
+            case .watch: ("meridian", "Meridian pocket watch", "examples/meridian/")
+            case .room: ("studio", "Sunday afternoon in 3D Studio", "examples/living-room/")
+            case .ceramics: ("eclipse", "Eclipse ceramics", "documentation/studio/")
+            }
+        }
+    }
+
     var body: some View {
-        let watch = selected == 0
-        let file = watch ? "meridian" : selected == 1 ? "studio" : "eclipse"
-        let label =
-            watch ? "Meridian pocket watch" : selected == 1 ? "Sunday afternoon in 3D Studio" : "Eclipse ceramics"
-        let path = watch ? "examples/meridian/" : selected == 1 ? "examples/living-room/" : "documentation/studio/"
+        let (file, label, path) = selected.picture
         return VStack(spacing: 12) {
             Link(destination: site.url(path)) {
                 Picture(site: site, file: file, label: label, width: width)
             }.buttonStyle(.plain)
-            HStack(spacing: 6) {
-                tab("Watch", 0)
-                tab("Room", 1)
-                tab("Ceramics", 2)
-                Spacer(minLength: 0)
-                Destination("Explore →", site.url(path))
+            if width < 352 {
+                HStack(spacing: 8) { tabs }
+                action(path, short: false)
+            } else {
+                HStack(spacing: 6) {
+                    tabs
+                    Spacer(minLength: 0)
+                    action(path, short: width < 420)
+                }
             }
         }.frame(width: width)
     }
-    func tab(_ label: String, _ i: Int) -> some View {
+
+    @ViewBuilder private func action(_ path: String, short: Bool) -> some View {
+        if selected == .orbit {
+            Link(destination: site.url("orbit/")) {
+                Text(short ? "Play →" : "Play Orbit →")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(scheme == .dark ? Site.dark : Site.light)
+                    .frame(height: 44)
+            }.buttonStyle(.plain).accessibilityLabel("Play Orbit")
+        } else {
+            Destination(short ? "Guide →" : "Explore →", site.url(path))
+        }
+    }
+
+    @ViewBuilder private var tabs: some View {
+        tab(.orbit)
+        tab(.watch)
+        tab(.room)
+        tab(.ceramics)
+    }
+
+    private func tab(_ work: Work) -> some View {
         let accent = scheme == .dark ? Site.dark : Site.light
         return Button {
-            selected = i
+            selected = work
         } label: {
-            Text(label).font(.system(size: width < 400 ? 12 : 14, weight: .semibold))
-                .foregroundColor(accent).padding(.horizontal, width < 400 ? 6 : 12).frame(height: 40)
-                .background(Capsule().fill(accent.opacity(selected == i ? 0.14 : 0)))
+            Text(work.rawValue).font(.system(size: width < 440 ? 13 : 14, weight: .semibold))
+                .foregroundColor(accent).padding(.horizontal, width < 440 ? 6 : 12).frame(height: 44)
+                .background(Capsule().fill(accent.opacity(selected == work ? 0.14 : 0)))
         }.buttonStyle(.plain)
     }
 }
