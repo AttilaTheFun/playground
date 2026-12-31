@@ -15,11 +15,16 @@ package on Linux.
 
 The installed folders are editable Swift packages. Each pins Shaker on
 GitHub to the version shipped with the app. Opening a folder never runs
-its manifest or downloads dependencies. The Apple apps play the examples
-built into Shaker. Only Orbit’s `gravityV1` can be replaced live on Mac.
-For other source changes, open the edited package in Xcode or use SwiftPM
-in its folder. The first external build may need network access. A draft’s
-new packages resolve externally once its release tag is published.
+its manifest or downloads dependencies. The Apple apps play the original
+examples immediately. Change `gateWidth()` in Slalom’s `Course.swift` and
+choose **Run** to build your version as WebAssembly. The inline preview
+keeps playing the original and identifies the changed file.
+
+On Mac, Orbit’s `gravityV1` can be replaced live. For other changes to
+Orbit or Reading Room, Shaker identifies which changes the built-in game
+leaves out. Open the edited package in Xcode or use SwiftPM in its folder.
+The first external build may need network access. A draft’s new packages
+resolve externally once its release tag is published.
 
 On Mac, Control-click a package and choose **Show in Finder** to locate
 your copy. **Remove from Sidebar** keeps the files. Use **File → Examples**

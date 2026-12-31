@@ -6,6 +6,19 @@ import SwiftUI
 import Orbit
 import SlalomGame
 import ReadingRoom
+
+private enum InstalledExample {
+    // Use the immutable catalogs shipped with this app. The copies in the
+    // project directory are user files and may have been edited or replaced.
+    private static let orbit = Result { try OrbitExample.bundledFiles(WebProjectStore.orbitCatalog()) }
+
+    static func edits(_ program: ProjectProgram, liveGravity: Bool,
+                      draft: (path: String, text: String)? = nil) throws -> ProjectProgram.ExampleEdits? {
+        guard let sample = program.example else { return nil }
+        let catalog = sample == .orbit ? try orbit.get() : StarterPackage.files
+        return program.exampleEdits(comparedTo: catalog, liveGravity: liveGravity, draft: draft)
+    }
+}
 #endif
 #if os(macOS) && canImport(ShakerProjectLibrary)
 import AppKit
@@ -72,6 +85,9 @@ struct ProjectFileSheet: View {
     @State private var reloadChoice = false
     @State private var diskChoice: ProjectFile?
     @State private var rescanManifest = false
+    #if canImport(Orbit) && (os(macOS) || os(iOS))
+    @State private var exampleNotice: (editor: UUID, product: String, message: String)?
+    #endif
     #if os(iOS) || os(macOS)
     @Environment(\.scenePhase) private var phase
     #endif
@@ -385,7 +401,7 @@ struct ProjectFileSheet: View {
                 sourceColumn
                     .frame(minWidth: 300, idealWidth: 470, maxWidth: .infinity, maxHeight: .infinity)
                 if previewVisible {
-                    desktopPreview
+                    checkedPreview(desktopPreview)
                         .frame(minWidth: 280, idealWidth: 540, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -717,7 +733,7 @@ struct ProjectFileSheet: View {
                     }
                     if mobilePreview {
                         if mobileSize != .compact { Divider() }
-                        mobileCanvas.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        checkedPreview(mobileCanvas).frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                     }
                 } else if indexing {
                     ProgressView("Opening package…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1411,6 +1427,53 @@ struct ProjectFileSheet: View {
     }
 
     #if canImport(Orbit) && (os(macOS) || os(iOS))
+    private var liveGravityAvailable: Bool {
+        #if os(macOS) && canImport(ShakerMCP)
+        liveProduct != nil && LiveEditorAgent.worker != nil
+        #else
+        false
+        #endif
+    }
+
+    private struct CheckExample: Equatable {
+        let editor: UUID
+        let product, revision: String
+        let active, liveGravity: Bool
+    }
+
+    // Inline examples stay native. Comparing against the installed *copy*
+    // would hide edits, and a file list alone cannot identify original bytes.
+    private func checkedPreview<Content: View>(_ content: Content) -> some View {
+        let check = CheckExample(editor: editID, product: product, revision: draft.revision,
+                                 active: phase == .active, liveGravity: liveGravityAvailable)
+        return VStack(spacing: 0) {
+            if let issue = exampleNotice, issue.product == check.product, issue.editor == check.editor {
+                ExampleNotice(message: issue.message)
+            }
+            content
+        }
+        .task(id: check) {
+            guard check.active else { return }
+            guard let folder = package, ProjectProgram.example(in: folder, product: check.product) != nil else {
+                exampleNotice = nil
+                return
+            }
+            let selection = dirty ? (path: selectedPath, text: text) : nil
+            do {
+                if selection != nil { try await Task.sleep(for: .milliseconds(250)) }
+                let message = try await Task.detached(priority: .utility) {
+                    let program = try ProjectProgram(package: folder, product: check.product, file: nil)
+                    return try InstalledExample.edits(program, liveGravity: check.liveGravity, draft: selection)?.notice
+                }.value
+                guard !Task.isCancelled else { return }
+                exampleNotice = message.map { (check.editor, check.product, $0) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                exampleNotice = (check.editor, check.product, "Playing the built-in version. Refresh files to check for changes.")
+            }
+        }
+    }
+
     private var canRunProduct: Bool {
         guard !compiling, !indexing, !conflict else { return false }
         if let package {
@@ -1427,27 +1490,31 @@ struct ProjectFileSheet: View {
         let folder = package
         let file = project
         let legacyID = folder == nil && runID == savedProjectID ? savedProjectID : nil
+        let liveGravity = liveGravityAvailable
         let title = selected.isEmpty ? (store.projects.first { $0.id == legacyID }?.name
             ?? file?.file.deletingPathExtension().lastPathComponent ?? "App") : selected
         compiling = true
         Task { @MainActor in
             defer { compiling = false }
             do {
-                let (program, wasm) = try await Task.detached(priority: .userInitiated) {
+                let (program, edits, wasm) = try await Task.detached(priority: .userInitiated) {
                     let program = try ProjectProgram(package: folder, product: selected, file: file)
-                    let wasm = program.example == nil ? try ProjectCompiler.build(program) : nil
+                    let edits = try InstalledExample.edits(program, liveGravity: liveGravity)
+                    let build = program.example == nil || edits?.canBuild == true
+                    let wasm = build ? try ProjectCompiler.build(program) : nil
                     if let legacyID {
                         let checked = try ProjectCopies.savedFile(id: legacyID, in: ShakerFiles.root)
                         guard checked.file == file?.file, checked.original == program.sources["App.swift"] else {
                             throw ProjectProgram.Issue.changed
                         }
                     }
-                    return (program, wasm)
+                    return (program, edits, wasm)
                 }.value
                 guard request == editID, selected == product, revision == draft.revision else { return }
                 let paths = program.sources.keys.sorted()
                 let next: ProjectInstance
-                switch program.example {
+                exampleNotice = edits.map { (request, selected, $0.notice) }
+                switch wasm == nil ? program.example : nil {
                 case .orbit:
                     let session = OrbitSession()
                     let content: AnyView
@@ -1471,14 +1538,16 @@ struct ProjectFileSheet: View {
                     #else
                     content = AnyView(OrbitScreen(session: session))
                     #endif
-                    next = ProjectInstance(title: "Orbit", paths: paths, orbit: session, content: content)
+                    next = ProjectInstance(title: "Orbit", paths: paths, orbit: session, notice: edits?.notice, content: content)
                     #if os(macOS) && canImport(ShakerMCP) && canImport(ShakerProjectLibrary)
                     liveRunID = live == nil ? nil : next.id
                     #endif
                 case .slalom:
-                    next = ProjectInstance(title: "Slalom", paths: paths, content: AnyView(SlalomScene()))
+                    next = ProjectInstance(title: "Slalom", paths: paths, notice: edits?.notice,
+                                           content: AnyView(SlalomScene()))
                 case .readingRoom:
-                    next = ProjectInstance(title: "Reading Room", paths: paths, content: AnyView(ReadingRoomView()))
+                    next = ProjectInstance(title: "Reading Room", paths: paths, notice: edits?.notice,
+                                           content: AnyView(ReadingRoomView()))
                 case nil:
                     guard let wasm else { throw ProjectProgram.Issue.unavailable }
                     next = ProjectInstance(title: title, paths: paths, wasm: wasm, savedProjectID: legacyID)

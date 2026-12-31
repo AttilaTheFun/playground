@@ -226,10 +226,12 @@ dependencies, multiple local targets, resources or unsupported APIs.
 On Mac, choose **File → Examples → Show Examples** to try Slalom or
 Reading Room. Pick **Slalom** or **ReadingRoom** in the toolbar and press
 ⌘R. Drag the skier between the gates or choose **Push vase** to see the
-impact. **Orbit**, **Slalom** and **ReadingRoom** use the native builds included
-in Shaker when the package structure and dependency match. On Mac you can
-[change Orbit’s jump impulse live](mac-agent.md). To try other changes to
-these examples, build the edited package with SwiftPM. See [the example
+impact. The original examples use native builds included in Shaker.
+**Run** recompiles Slalom’s edited Swift files as WebAssembly. A notice
+in the preview identifies changes that require Run. On Mac you can
+[change Orbit’s jump impulse live](mac-agent.md). The preview and Run
+window name changes to Orbit or Reading Room that require an external
+build with SwiftPM or Xcode. See [the example
 packages](../Examples/README.md).
 
 ## Edit together in a desktop window
