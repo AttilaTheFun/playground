@@ -36,13 +36,43 @@ public struct ProjectProgram: Sendable {
         case orbit = "Orbit", readingRoom = "ReadingRoom", slalom = "Slalom"
     }
 
+    /// Earlier projects can still play the linked game, but a remix must
+    /// account for the complete source of the version its recipient opens.
+    public struct EarlierOrbit: LocalizedError, Sendable {
+        public init?(in folder: SwiftPackageFolder, product: String) {
+            guard let pin = folder.summary?.dependencies.first,
+                  !pin.matches(url: OrbitExample.shakerURL, exact: OrbitExample.shakerVersion),
+                  ProjectProgram.example(in: folder, product: product) == .orbit else { return nil }
+        }
+
+        private var newProject: String {
+            #if os(iOS)
+            "Projects → + → New Project… → Orbit"
+            #else
+            "File → New Project… → Orbit"
+            #endif
+        }
+
+        fileprivate func notice(liveGravity: Bool) -> String {
+            let edits = liveGravity ? "Only gravityV1 can update live." : "Gravity.swift edits aren’t applied here."
+            return "Built-in Orbit uses newer code. \(edits) For matching source, choose \(newProject)."
+        }
+
+        public var errorDescription: String? {
+            "Remix links need the current Orbit source. This project uses an earlier version. " +
+            "Choose \(newProject) and copy your Gravity.swift changes into the new project."
+        }
+    }
+
     /// Only the original target's Swift files belong to a built-in game.
     /// A test or another product changing in the same folder has no effect.
     public struct ExampleEdits: Equatable, Sendable {
         public let paths: [String]
         public let canBuild: Bool
+        fileprivate let upgradeNotice: String?
 
         public var notice: String {
+            if let upgradeNotice { return upgradeNotice }
             let first = (paths[0] as NSString).lastPathComponent
             let files = paths.count == 1 ? first : first + " and \(paths.count - 1) more"
             let next = canBuild ? "Choose Run to build your changes." : "Build the package in Xcode or with SwiftPM."
@@ -67,7 +97,8 @@ public struct ProjectProgram: Sendable {
         let target = folder?.summary?.targets[product]
         let canBuild = example == .slalom && target?.dependencies.isEmpty == true
             && target?.productsByPackage.isEmpty == true && target?.resources.isEmpty == true
-        return ExampleEdits(paths: paths, canBuild: canBuild)
+        let upgrade = folder.flatMap { EarlierOrbit(in: $0, product: product) }
+        return ExampleEdits(paths: paths, canBuild: canBuild, upgradeNotice: upgrade?.notice(liveGravity: liveGravity))
     }
 
     public enum Issue: Error, LocalizedError, Equatable {

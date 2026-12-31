@@ -116,6 +116,42 @@ func native073ProjectsKeepTheirOriginalPinAndEditsAcrossUpgrade(from072: Bool) t
     }
 }
 
+@Test func earlierOrbitExplainsHowToCarryAnEditIntoMatchingSources() throws {
+    try installed([:]) { root in
+        let original = try #require(try OrbitExample.install(in: root, catalog: orbit073).url)
+        let gravity = "Orbit/Abilities/Gravity.swift"
+        let boost = Data(gravity073.replacingOccurrences(of: "return 0", with: "return airborne * 4.0").utf8)
+        try boost.write(to: original.appendingPathComponent(gravity))
+        let folder = try #require(try SwiftPackageFolder(opening: original))
+        let program = try ProjectProgram(package: folder, product: "Orbit", file: nil)
+        let issue = try #require(ProjectProgram.EarlierOrbit(in: folder, product: "Orbit"))
+        #expect(issue.localizedDescription.contains("New Project"))
+        #expect(issue.localizedDescription.contains("Gravity.swift"))
+        #expect(!issue.localizedDescription.contains("Restore"))
+
+        var catalog = try OrbitExample.bundledFiles(orbit073())
+        let manifest = try #require(catalog["Package.swift"])
+        catalog["Package.swift"] = manifest.replacingOccurrences(of: "0.73.1", with: OrbitExample.shakerVersion)
+        catalog["Orbit/Abilities/OrbitDocument.swift"] = "// Added after 0.73"
+        for live in [false, true] {
+            let edits = try #require(program.exampleEdits(comparedTo: catalog, liveGravity: live))
+            #expect(edits.paths.contains(gravity) == !live)
+            #expect(edits.notice.contains("New Project"))
+            #expect(edits.notice.contains(live ? "gravityV1" : "Gravity.swift"))
+            #expect(!edits.notice.contains("OrbitDocument.swift"))
+        }
+
+        let copy = try OrbitExample.saveFreshCopy(to: root.appendingPathComponent("New Orbit")) {
+            try JSONEncoder().encode(catalog)
+        }
+        let fresh = try #require(try SwiftPackageFolder(opening: copy))
+        #expect(ProjectProgram.EarlierOrbit(in: fresh, product: "Orbit") == nil)
+        #expect(try Data(contentsOf: copy.appendingPathComponent(gravity)) == Data(gravity073.utf8))
+        #expect(try Data(contentsOf: original.appendingPathComponent(gravity)) == boost)
+        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing }.url == original)
+    }
+}
+
 @Test func examples072AndBuild7OrbitRemainIndependentEditablePackages() throws {
     try installed(examples072.merging(orbitBuild7) { first, _ in first }) { root in
         let examples = try #require(try ExampleLibrary.install(in: root) { examples073 })
