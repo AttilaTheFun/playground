@@ -1,27 +1,41 @@
 import Foundation
+import ShakerWorkspace
 
-/// Embed the installed Examples manifest verbatim. It has a released Shaker
-/// dependency, and contains just the products copied into this directory.
+/// Keep the checkout's standalone apps and source player intact. Install
+/// one ordinary SwiftPM directory with Sources and Tests for both products.
 @main struct StarterPackage {
     enum Failure: Error { case missingManifest, invalidSource(String) }
+
+    static func destination(_ source: String) throws -> String {
+        if source == "Examples/StarterPackage.swift.fixture" { return "Package.swift" }
+        if source == "Examples/Slalom/Main.swift" { return "Sources/Slalom/Course.swift" }
+        let parts = source.components(separatedBy: "/")
+        guard parts.count == 5, parts[0] == "Examples",
+              ["ReadingRoom", "Slalom"].contains(parts[1]),
+              parts[4].hasSuffix(".swift"), !source.contains("..") else {
+            throw Failure.invalidSource(source)
+        }
+        switch parts[2] {
+        case "Sources": return "Sources/\(parts[1])/\(parts[4])"
+        case "Tests": return "Tests/\(parts[3])/\(parts[4])"
+        default: throw Failure.invalidSource(source)
+        }
+    }
 
     static func main() throws {
         let arguments = CommandLine.arguments
         guard arguments.count >= 3 else { throw Failure.missingManifest }
         var entries = [String: String]()
         for source in arguments.dropFirst(2) {
-            let path: String
-            if source == "Examples/StarterPackage.swift.fixture" {
-                path = "Package.swift"
-            } else {
-                guard source.hasPrefix("Examples/"), source.hasSuffix(".swift"),
-                      !source.contains("..") else { throw Failure.invalidSource(source) }
-                path = String(source.dropFirst("Examples/".count))
-            }
+            let path = try destination(source)
             guard entries[path] == nil else { throw Failure.invalidSource(source) }
             entries[path] = try String(contentsOfFile: source, encoding: .utf8)
         }
-        guard entries["Package.swift"]?.isEmpty == false else { throw Failure.missingManifest }
+        guard let manifest = entries["Package.swift"], manifest.contains("__SHAKER_URL__"),
+              manifest.contains("__SHAKER_REVISION__") else { throw Failure.missingManifest }
+        entries["Package.swift"] = manifest
+            .replacingOccurrences(of: "__SHAKER_URL__", with: OrbitExample.shakerURL)
+            .replacingOccurrences(of: "__SHAKER_REVISION__", with: OrbitExample.shakerRevision)
 
         var lines = ["#if canImport(ShakerWorkspace)", "enum StarterPackage {",
                      "    static let files: [String: String] = ["]

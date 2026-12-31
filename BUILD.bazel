@@ -440,6 +440,6 @@ swift_test(
 
 filegroup(
     name = "starter_sources",
-    srcs = ["Examples/StarterPackage.swift.fixture"] + glob(["Examples/ReadingRoom/Sources/ReadingRoom/*.swift"]),
+    srcs = ["Examples/StarterPackage.swift.fixture"],
     visibility = ["//shared/app:__pkg__"],
 )

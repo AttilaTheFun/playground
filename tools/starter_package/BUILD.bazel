@@ -5,4 +5,5 @@ swift_binary(
     srcs = ["StarterPackage.swift"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     visibility = ["//shared/app:__pkg__"],
+    deps = ["//:ShakerWorkspace"],
 )
