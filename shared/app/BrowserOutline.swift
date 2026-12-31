@@ -173,7 +173,10 @@ struct BrowserQuickOpen: View {
             HStack {
                 TextField("Find a file", text: $query)
                     .focused($focused)
-                    .onSubmit { if let first = matches.first { open(first) } }
+                    .onSubmit {
+                        // Return can arrive before the list renders the last keystroke.
+                        if let first = folder.quickOpen.matches(query).first { open(first) }
+                    }
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
             }
             if matches.isEmpty { Text("No matching files").foregroundColor(.secondary) }

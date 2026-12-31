@@ -17,22 +17,9 @@ struct OrbitCheck: ParsableCommand {
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: work) }
         try RecordingCheck(executable: URL(fileURLWithPath: orbit)).verify(in: work)
-        let browser = try Chrome(path: chromePath(), site: Site(root: URL(fileURLWithPath: site)), work: work)
+        let browser = try Chrome(path: chrome ?? Chrome.executable(), site: Site(root: URL(fileURLWithPath: site)), work: work)
         defer { browser.close() }
         try BrowserFlight(page: browser).run(pilot: pilot, tour: tour)
-    }
-
-    private func chromePath() throws -> String {
-        if let chrome { return chrome }
-        let env = ProcessInfo.processInfo.environment
-        let bins = (env["PATH"] ?? "").split(separator: ":").map(String.init)
-        let paths = ["CHROME", "CDP_CHROME", "CHROMIUM"].compactMap { env[$0] }
-            + ["/opt/chrome/chrome"]
-            + bins.flatMap { bin in ["google-chrome", "chromium", "chrome"].map { bin + "/" + $0 } }
-        guard let chrome = paths.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw ValidationError("Pass --chrome or set CHROME")
-        }
-        return chrome
     }
 }
 

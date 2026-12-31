@@ -25,12 +25,12 @@ struct Site {
         // No implicit network fallback, including root-relative links. A game
         // that only works at the domain root can't be shared in a subfolder.
         guard address.hasPrefix(Self.address), let path = URL(string: address)?.path,
-              path.hasPrefix("/game/") || path == "/game" else { throw Failure("Request outside Orbit: \(address.prefix(120))") }
+              path.hasPrefix("/game/") || path == "/game" else { throw Failure("Request outside the site: \(address.prefix(120))") }
         let name = path == "/game" || path == "/game/" ? "index.html" : String(path.dropFirst(6))
         let base = root.resolvingSymlinksInPath()
         let file = base.appendingPathComponent(name).resolvingSymlinksInPath()
         guard file.path.hasPrefix(base.path + "/"), try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-        else { throw Failure("Invalid Orbit resource \(name)") }
+        else { throw Failure("Invalid site resource \(name)") }
         let types = ["html": "text/html; charset=utf-8", "js": "text/javascript", "mjs": "text/javascript",
                      "json": "application/json", "wasm": "application/wasm", "png": "image/png", "css": "text/css",
                      "ttf": "font/ttf", "otf": "font/otf", "woff": "font/woff", "woff2": "font/woff2"]

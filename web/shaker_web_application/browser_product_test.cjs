@@ -145,6 +145,18 @@ async function check(browser, folder) {
     await source(files["Package.swift"]);
     await shot("dependencies");
     await page.keyboard.press(modifier + "+Shift+o");
+    // A paste followed by Return can happen before the next list render.
+    // The empty query still has Package.swift first at this point.
+    await page.getByPlaceholder("Find a file").evaluate(field => {
+      field.focus();
+      field.value = "GardenApp";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "Enter", code: "Enter", bubbles: true, cancelable: true
+      }));
+    });
+    await source(files[entry]);
+    await page.keyboard.press(modifier + "+Shift+o");
     await page.getByPlaceholder("Find a file").fill("garden pc");
     await text(card).waitFor();
     await shot("quick-open");

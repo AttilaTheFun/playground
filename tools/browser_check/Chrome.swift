@@ -16,9 +16,23 @@ final class Chrome {
     private let site: Site
     private let log: URL
     private(set) var loaded = Set<String>()
+    private let missing: Set<String>
 
-    init(path: String, site: Site, work: URL) throws {
+    static func executable() throws -> String {
+        let env = ProcessInfo.processInfo.environment
+        let bins = (env["PATH"] ?? "").split(separator: ":").map(String.init)
+        let paths = ["CHROME", "CDP_CHROME", "CHROMIUM"].compactMap { env[$0] }
+            + ["/opt/chrome/chrome"]
+            + bins.flatMap { bin in ["google-chrome", "chromium", "chrome"].map { bin + "/" + $0 } }
+        guard let chrome = paths.first(where: FileManager.default.isExecutableFile(atPath:)) else {
+            throw Failure("Set CHROME to a Chrome for Testing or Chromium executable")
+        }
+        return chrome
+    }
+
+    init(path: String, site: Site, work: URL, missing: Set<String> = []) throws {
         self.site = site
+        self.missing = missing
         log = work.appendingPathComponent("chrome.log")
         var actions = posix_spawn_file_actions_t()
         posix_spawn_file_actions_init(&actions)
@@ -116,9 +130,13 @@ final class Chrome {
                 guard let request = event["request"] as? Object, let url = request["url"] as? String,
                       let key = event["requestId"] as? String, request["method"] as? String == "GET"
                 else { throw Failure("Unexpected browser request") }
-                // Chromium asks for this independently of the game.
+                // Chromium asks for this independently of the page.
                 if url == "https://orbit.test/favicon.ico" {
                     _ = try post("Fetch.fulfillRequest", ["requestId": key, "responseCode": 204])
+                    continue
+                }
+                if missing.contains(url) {
+                    _ = try post("Fetch.fulfillRequest", ["requestId": key, "responseCode": 404])
                     continue
                 }
                 let asset = try site.asset(url)
@@ -128,9 +146,9 @@ final class Chrome {
                     "body": asset.data.base64EncodedString(),
                 ])
             case "Runtime.exceptionThrown", "Inspector.targetCrashed":
-                throw Failure("Orbit browser error: \(String(describing: event).prefix(700))")
+                throw Failure("Browser error: \(String(describing: event).prefix(700))")
             case "Runtime.consoleAPICalled" where event["type"] as? String == "error":
-                throw Failure("Orbit console error: \(String(describing: event["args"]).prefix(500))")
+                throw Failure("Console error: \(String(describing: event["args"]).prefix(500))")
             default: break
             }
         }
@@ -139,7 +157,7 @@ final class Chrome {
     func evaluate(_ expression: String) throws -> Any? {
         let reply = try send("Runtime.evaluate", ["expression": expression, "returnByValue": true, "awaitPromise": true])
         guard reply["exceptionDetails"] == nil, let result = reply["result"] as? Object else {
-            throw Failure("Orbit page evaluation failed: \(String(describing: reply).prefix(600))")
+            throw Failure("Page evaluation failed: \(String(describing: reply).prefix(600))")
         }
         return result["value"]
     }
