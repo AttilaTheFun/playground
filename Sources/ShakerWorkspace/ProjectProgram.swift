@@ -90,8 +90,20 @@ public struct ProjectProgram: Sendable {
         let paths = Set(expected).union(sources.keys).filter { path in
             if liveGravity, example == .orbit, path == "Orbit/Abilities/Gravity.swift" { return false }
             guard path.hasPrefix(prefix), let original = catalog[path], let saved = sources[path] else { return true }
-            if let draft, draft.path == path { return !draft.text.utf8.elementsEqual(original.utf8) }
-            return !saved.elementsEqual(original.utf8)
+            func matches(_ source: String) -> Bool {
+                if let draft, draft.path == path { return draft.text.utf8.elementsEqual(source.utf8) }
+                return saved.elementsEqual(source.utf8)
+            }
+            if matches(original) { return false }
+
+            // The 0.73.1 catalog still included the checkout's conditional
+            // import. Reconstruct that exact entry from trusted bytes only.
+            let header = "#if canImport(SwiftUI)\n"
+            guard example == .slalom, path == "Sources/Slalom/SlalomApp.swift",
+                  folder?.summary?.dependencies.first?.matches(url: OrbitExample.shakerURL, exact: "0.73.1") == true,
+                  original.utf8.starts(with: header.utf8) else { return true }
+            let conditional = "#if !SWIFT_PACKAGE && canImport(SlalomGame)\nimport SlalomGame\n#endif\n"
+            return !matches(header + conditional + original.dropFirst(header.count))
         }.sorted()
         guard !paths.isEmpty else { return nil }
         let target = folder?.summary?.targets[product]
