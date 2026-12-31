@@ -50,6 +50,17 @@ public struct ProjectExportInput: Sendable {
         }
     }
 
+    private static func checkSource(_ bytes: Data, path: String) throws {
+        do {
+            try ProjectExport.checkForPrivateMaterial(bytes, name: path)
+        } catch ProjectExportError.privateMaterial {
+            // Show enough of the package path to distinguish duplicate names.
+            // Never include a machine path or the matching content.
+            _ = try ProjectExport.components(path)
+            throw ProjectExportError.privateMaterial(path)
+        }
+    }
+
     public static func entry(package: SwiftPackageFolder?, project: ProjectFile?, product: String,
                              hasUnsavedChanges: Bool) -> String? {
         let paths = appFiles(package: package, project: project, product: product, hasUnsavedChanges: hasUnsavedChanges)
@@ -70,7 +81,7 @@ public struct ProjectExportInput: Sendable {
             if project?.file == package.root.appendingPathComponent(path), !source.utf8.elementsEqual(bytes) {
                 throw ProjectExportError.changed
             }
-            try ProjectExport.checkForPrivateMaterial(bytes, name: path)
+            try checkSource(bytes, path: path)
             try checkDependency(String(decoding: bytes, as: UTF8.self), target: target)
         }
         return program
@@ -181,22 +192,27 @@ public struct ProjectExportInput: Sendable {
     }
 
     public static func validateDirectBuild(_ sources: [String]) throws {
+        try validateDirectBuild(inputs: sources.map { ("App.swift", $0) })
+    }
+
+    public static func validateDirectBuild(inputs: [(path: String, source: String)]) throws {
         let unsupported = [
             #"\bmacro\b|\bimport\b(?![ \t]+(?:SwiftUI|Swift|Foundation|Observation|Combine|CoreGraphics|Darwin)[ \t]*(?://[^\r\n]*)?(?:\r?\n|$))"#,
             #"#\s*(?!(?:if|elseif|else|endif|available|unavailable|selector)\b)"#,
             #"@\s*(?!(?:main|MainActor|State|StateObject|Environment|EnvironmentObject|ObservedObject|Binding|AppStorage|SceneStorage|Published|ViewBuilder|FocusState|GestureState|Namespace|ScaledMetric|AccessibilityFocusState|escaping|Sendable|available|preconcurrency)\b)"#,
         ]
-        guard sources.count <= 256, sources.contains(where: { $0.contains("@main") && $0.contains("import SwiftUI") }) else {
+        guard inputs.count <= 256,
+              inputs.contains(where: { $0.source.contains("@main") && $0.source.contains("import SwiftUI") }) else {
             throw ProjectExportError.unsupportedApp
         }
         var remaining = 1_048_576
-        for source in sources {
+        for (path, source) in inputs {
             guard source.utf8.count <= remaining,
                   !unsupported.contains(where: { source.range(of: $0, options: .regularExpression) != nil }) else {
                 throw ProjectExportError.unsupportedApp
             }
             remaining -= source.utf8.count
-            try ProjectExport.checkForPrivateMaterial(Data(source.utf8), name: "App.swift")
+            try checkSource(Data(source.utf8), path: path)
         }
     }
 }

@@ -16,7 +16,11 @@ func compile(_ name: String, files: [(String, String)]) throws {
         return file
     }
     let process = SceneProcess()
+    var stage: String?
     let module = try compiler.compile(files: inputs, sdk: sdk, temporaryRoot: output) { tool, args, env in
+        if tool == compiler.frontend, let home = env["HOME"] {
+            stage = URL(fileURLWithPath: home).lastPathComponent
+        }
         var environment = env
         #if os(Linux)
         let library = root.deletingLastPathComponent().appendingPathComponent("lib").path
@@ -24,6 +28,10 @@ func compile(_ name: String, files: [(String, String)]) throws {
         #endif
         return process.run(tool, args, environment)
     }
+    guard let stage, stage.hasPrefix("shaker-build-"), module.range(of: Data(stage.utf8)) == nil else {
+        throw CompileError(diagnostics: "Expected a \(name) module free of its compiler staging directory.")
+    }
+    print("PASS \(name) contains no compiler staging directory")
     try module.write(to: folder.appendingPathComponent("app.wasm"), options: .withoutOverwriting)
     print("Built \(name) from \(inputs.map(\.lastPathComponent).joined(separator: ", ")) (\(module.count) bytes)")
 }
