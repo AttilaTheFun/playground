@@ -33,8 +33,9 @@ In a browser, two tabs playing the same copy can reach different bells.
 If another tab saved first, pause and choose **Open newer save** to leave
 your current flight and fly from its checkpoint. **Resume** keeps this
 flight in memory without replacing the other save. You can still export
-it from Theater. If storage is full, free some space and choose **Retry
-save** to save the missed checkpoint.
+it from Theater. Removing a browser project leaves its checkpoint in
+site storage, where it still counts against the limit. If storage is
+full, free some space and choose **Retry save** to save the missed checkpoint.
 
 Choose **Begin flight**. If you see **Continue**, choose **Flights → Begin
 flight** to start on the Meadow. At **Jump to Frost**, click inside the

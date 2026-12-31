@@ -379,7 +379,16 @@ struct BrowserFlight {
             (() => {
                 const key = "orbit-lost-chord-log-v1@/game/";
                 const save = Storage.prototype.setItem;
-                const test = window.saveCheck = {prior:localStorage.getItem(key), attempts:[]};
+                const test = window.saveCheck = {prior:localStorage.getItem(key), attempts:[], retained:[]};
+                // Removing a project does not remove the player's profile.
+                // Those keys still occupy space and must survive quota recovery.
+                const old = test.prior || "2\\n0\\n0\\n\\n";
+                for (let i = 0; i < 3; i++) {
+                    const other = key + "shaker-folder-" + crypto.randomUUID();
+                    save.call(localStorage, other, old);
+                    test.retained.push([other, old]);
+                }
+                test.intact = () => test.retained.every(([name, bytes]) => localStorage.getItem(name) === bytes);
                 Storage.prototype.setItem = function(k, value) {
                     if (this === localStorage && k === key) {
                         test.attempts.push(value);
@@ -397,13 +406,15 @@ struct BrowserFlight {
         try wait("Couldn’t save progress.")
         try tap("Retry save")
         let unchanged = try page.evaluate("""
-            saveCheck.attempts.length === 2 && saveCheck.prior === localStorage.getItem("orbit-lost-chord-log-v1@/game/")
+            saveCheck.attempts.length === 2 && saveCheck.intact() &&
+                saveCheck.prior === localStorage.getItem("orbit-lost-chord-log-v1@/game/")
             """)
         guard unchanged as? Bool == true else { throw Failure("A failed save changed Continue or retried automatically") }
         try tap("Retry save")
         let profile = try savedFlight()
         guard let attempts = try page.evaluate("saveCheck.attempts") as? [String],
               attempts == [profile, profile, profile], profile.contains("\nFrost\n"),
+              try page.evaluate("saveCheck.intact()") as? Bool == true,
               try !text().contains("Retry save") else { throw Failure("Retry did not save the original Frost checkpoint") }
         try tap("Resume")
         try wait("Jump to Tide")
