@@ -83,7 +83,7 @@ struct LiveProductStatus: View {
             if !live.diagnostic.isEmpty {
                 Text(verbatim: live.diagnostic).foregroundStyle(.secondary)
                     .lineLimit(3)
-            } else if !automatic {
+            } else if !automatic, selectedRevision != nil {
                 Text("Choose Apply to run changes to this draft.")
             }
         }.font(.footnote)

@@ -63,7 +63,7 @@ final class TimedEngine: WasmRuntime {
             // that normally start the Swift task executor. Install only
             // the SDK's guest factory. The host table stays empty, so the
             // guest still cannot resolve a TimerService or any other service.
-            try inner.call("swift_ffi_platform_services_register_TimerService", [])
+            try EditorGuestLaunch.registerTimer { try inner.call($0, []) }
         }
     }
 

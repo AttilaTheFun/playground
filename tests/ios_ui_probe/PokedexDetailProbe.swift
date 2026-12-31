@@ -2,6 +2,16 @@ import XCTest
 
 final class PokedexDetailProbe: XCTestCase {
     @MainActor
+    private func assertSourceEditor(_ app: XCUIApplication) {
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["run-product"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["toggle-preview"].exists)
+        XCTAssertFalse(app.buttons["Edit source"].exists)
+        XCTAssertFalse(app.buttons["Save"].exists)
+        XCTAssertFalse(app.buttons["stop-running-app"].exists)
+    }
+
+    @MainActor
     func testDetailArtwork() throws {
         let app = XCUIApplication()
         app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "Pokédex"
@@ -44,12 +54,14 @@ final class PokedexDetailProbe: XCTestCase {
         func dump(_ name: String) {
             try? app.debugDescription.write(toFile: outDir + "/\(name).txt", atomically: true, encoding: .utf8)
         }
-        let play = app.buttons["Run"].firstMatch
+        assertSourceEditor(app)
+        let play = app.buttons["run-product"].firstMatch
         XCTAssertTrue(play.waitForExistence(timeout: 30), "no play button")
         play.tap()
         _ = app.staticTexts["Building…"].firstMatch.waitForExistence(timeout: 5)
         let row = app.staticTexts["Bulbasaur"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 180), "native run never showed the list")
+        XCTAssertTrue(app.buttons["show-inspector"].exists)
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Grass"].firstMatch.waitForExistence(timeout: 15), "detail never pushed")
         sleep(3)
@@ -58,16 +70,13 @@ final class PokedexDetailProbe: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 3), "pushed screen has no back button")
         back.tap(); sleep(2); dump("flow_after_back")
         XCTAssertTrue(app.staticTexts["Ivysaur"].firstMatch.waitForExistence(timeout: 5), "back did not pop to the list")
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(play.waitForExistence(timeout: 30))
-        app.buttons["Edit"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 10), "no editor sheet")
-        sleep(2)
+        app.buttons["stop-running-app"].firstMatch.tap()
+        assertSourceEditor(app)
         dump("flow_editor")
-        app.buttons["Cancel"].firstMatch.tap()
-        sleep(1)
-        app.buttons["Run on the web"].firstMatch.tap()
+        play.press(forDuration: 1)
+        let web = app.buttons["run-web"].firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 5))
+        web.tap()
         XCTAssertTrue(app.staticTexts["Bulbasaur"].firstMatch.waitForExistence(timeout: 120), "web run never showed the list")
         sleep(3)
         dump("flow_web")
@@ -102,9 +111,8 @@ final class PokedexDetailProbe: XCTestCase {
         app.launchEnvironment.removeValue(forKey: "ISO_SHAKER_RUN_PROJECT")
         app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Pokédex"
         app.launch()
-        XCTAssertTrue(app.navigationBars["Pokédex"].firstMatch.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["App.swift"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Run project"].exists)
+        assertSourceEditor(app)
+        XCTAssertTrue((app.textViews.firstMatch.value as? String)?.contains("struct ") == true)
         XCTAssertFalse(app.staticTexts["Bulbasaur"].exists)
     }
 
@@ -225,17 +233,41 @@ final class PokedexDetailProbe: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["ISO_SHAKER_OPEN_PROJECT"] = "Counter"
         app.launch()
-        XCTAssertTrue(app.staticTexts["App.swift"].firstMatch.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Run project"].exists)
+        assertSourceEditor(app)
+        let original = try XCTUnwrap(app.textViews.firstMatch.value as? String)
+        XCTAssertTrue(original.contains("@main"))
         XCTAssertFalse(app.buttons["Model"].exists)
         XCTAssertFalse(app.buttons["Attach"].exists)
-        let edit = app.buttons["Edit source"].firstMatch
-        XCTAssertTrue(edit.waitForExistence(timeout: 10))
-        edit.tap()
-        let cancel = app.buttons["Cancel"].firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-        cancel.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "ISO_SHAKER_OPEN_PROJECT")
+        app.launchEnvironment["ISO_SHAKER_EDIT_PROJECT"] = "Counter"
+        app.launch()
+        assertSourceEditor(app)
+        XCTAssertEqual(app.textViews.firstMatch.value as? String, original)
+    }
+
+    /// A saved source requested at startup runs once. A subsequent tap on
+    /// the same library entry opens the editor without starting another run.
+    @MainActor
+    func testReturningToLaunchProjectDoesNotRunItAgain() throws {
+        let app = XCUIApplication()
+        app.launchEnvironment["ISO_SHAKER_RUN_PROJECT"] = "2048"
+        app.launch()
+        let stop = app.buttons["stop-running-app"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 180))
+        stop.tap()
+        assertSourceEditor(app)
+        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        let projects = app.buttons["Projects"].firstMatch
+        XCTAssertTrue(projects.waitForExistence(timeout: 5))
+        projects.tap()
+        let row = app.buttons["2048"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        assertSourceEditor(app)
+        XCTAssertFalse(stop.waitForExistence(timeout: 3))
     }
 
     /// Create a Counter from the template picker and open its source.
