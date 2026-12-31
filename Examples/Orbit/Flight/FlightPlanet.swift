@@ -1,10 +1,6 @@
 import Foundation
 import ShakerGeometry
 
-enum PlanetID: Int, CaseIterable, Codable, Sendable {
-    case meadow, frost, tide, ember, chime, eclipse
-}
-
 /// Prescribed circular paths keep the transfer windows open. The explorer
 /// moves independently under the vector sum of the planets' gravitational fields.
 struct FlightPlanet: Codable, Equatable, Sendable {
@@ -45,17 +41,17 @@ struct FlightPlanet: Codable, Equatable, Sendable {
     /// Live center of the circular path, including a radius change in progress.
     var pivot: Vector3 { origin - Vector3(0, 0, adjustment?.radius ?? orbitRadius) }
 
-    init(_ id: PlanetID, _ origin: Vector3, radius: Float, gravity: Float, spin: Float,
-         orbitRadius: Float, orbitPeriod: Float) {
+    init(_ id: PlanetID, _ origin: Vector3, radius: Float) {
+        let settings = id.defaults
         self.id = id
         self.origin = origin
         self.center = origin
         self.radius = radius
-        self.gravity = gravity
-        self.spin = spin
-        self.orbitRadius = orbitRadius
-        self.orbitPeriod = orbitPeriod
-        velocity = [orbitRadius * (2 * .pi / orbitPeriod), 0, 0]
+        self.gravity = settings.gravity
+        self.spin = settings.spin
+        self.orbitRadius = settings.orbitRadius
+        self.orbitPeriod = settings.orbitPeriod
+        velocity = [settings.orbitRadius * (2 * .pi / settings.orbitPeriod), 0, 0]
     }
 
     mutating func adjustOrbit(to radius: Float) {
@@ -96,11 +92,11 @@ struct FlightPlanet: Codable, Equatable, Sendable {
     }
 
     static let system: [FlightPlanet] = [
-        FlightPlanet(.meadow, .zero, radius: 9, gravity: 9.81, spin: 0.058, orbitRadius: 0.8, orbitPeriod: 49),
-        FlightPlanet(.frost, [0, 11, -19], radius: 5.4, gravity: 12, spin: -0.12, orbitRadius: 1.4, orbitPeriod: 29),
-        FlightPlanet(.tide, [17, 15, -30], radius: 7, gravity: 9, spin: 0.09, orbitRadius: 1, orbitPeriod: 38),
-        FlightPlanet(.ember, [35, 13, -19], radius: 6.2, gravity: 11, spin: -0.08, orbitRadius: 1, orbitPeriod: 43),
-        FlightPlanet(.chime, [33, 8, 1], radius: 5.8, gravity: 10, spin: 0.13, orbitRadius: 1, orbitPeriod: 32),
-        FlightPlanet(.eclipse, [17, 7, 9], radius: 4.2, gravity: 22, spin: -0.22, orbitRadius: 0, orbitPeriod: 60),
+        FlightPlanet(.meadow, .zero, radius: 9),
+        FlightPlanet(.frost, [0, 11, -19], radius: 5.4),
+        FlightPlanet(.tide, [17, 15, -30], radius: 7),
+        FlightPlanet(.ember, [35, 13, -19], radius: 6.2),
+        FlightPlanet(.chime, [33, 8, 1], radius: 5.8),
+        FlightPlanet(.eclipse, [17, 7, 9], radius: 4.2),
     ]
 }

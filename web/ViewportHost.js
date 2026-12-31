@@ -5,7 +5,11 @@ import {swiftPreview} from "./SwiftPreview.js";
 export function viewportHost() {
     // Separate exports on one origin keep independent checkpoints. A remix
     // fragment, cache query or explicit index.html still opens the same game.
-    const gamePath = new URL(".", import.meta.url).pathname;
+    // Running the same game from two Shaker projects must not replace
+    // either checkpoint or the one from playing the public link.
+    const folder = window.parent !== window && /^shaker-folder-[a-f0-9-]{36}$/i.test(window.name)
+        ? window.name : "";
+    const gamePath = new URL(".", import.meta.url).pathname + folder;
     const typing = e => e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.nodeName);
     const events = [];
     const pending = [];
@@ -58,6 +62,9 @@ export function viewportHost() {
     });
     window.addEventListener("contextmenu", e => { if (!typing(e)) e.preventDefault(); });
     window.addEventListener("pointerdown", e => {
+        // Touch controls consume the gesture, so a tap in the game
+        // doesn't necessarily move keyboard focus off Shaker's toolbar.
+        if (folder && !typing(e) && !document.hasFocus()) window.focus();
         unlock();
         active = true;
         input = e.pointerType;

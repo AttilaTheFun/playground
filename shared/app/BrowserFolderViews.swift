@@ -12,35 +12,54 @@ struct BrowserProjectMenu: View {
         Menu {
             Button("Open…", systemImage: "folder") { choose() }
             Button("New Project…", systemImage: "doc.badge.plus", action: create)
+            Button("Open Orbit ZIP…", systemImage: "doc.zipper") { choose(archive: true) }
+            if BrowserProjectHost.service?.hasOrbit() == true {
+                Button("New Orbit Project", systemImage: "globe.americas") { newOrbit() }
+            }
         } label: {
             Label("Project Options", systemImage: "plus")
         }
         .accessibilityIdentifier("project-options")
         .help("Open a folder of Swift files in this browser or create a project")
         .disabled(importing)
-        .alert("Couldn’t open the folder", isPresented: Binding(
+        .alert("Couldn’t open the project", isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } }
         )) { Button("OK") { failure = nil } } message: {
             Text(failure ?? "")
         }
     }
 
-    private func choose() {
+    private func newOrbit() {
+        guard !importing else { return }
+        importing = true
+        Task { @MainActor in
+            defer { importing = false }
+            do {
+                let copy = try await BrowserProjectHost.copyOrbit(link: nil)
+                try opened(copy, "Orbit")
+            } catch {
+                failure = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            }
+        }
+    }
+
+    private func choose(archive: Bool = false) {
         guard !importing else { return }
         // Start synchronously while the browser counts this gesture.
-        guard let picker = BrowserProjectHost.service, picker.choose() else {
-            failure = "This browser couldn’t open a folder picker. Try Open again in a browser that supports folder selection."
+        guard let picker = BrowserProjectHost.service, archive ? picker.chooseOrbitZIP() : picker.choose() else {
+            failure = archive ? "This browser couldn’t open the file picker. Try again."
+                : "This browser couldn’t open a folder picker. Try Open again in a browser that supports folder selection."
             return
         }
         importing = true
         Task { @MainActor in
             defer { importing = false }
             do {
-                if let (folder, name) = try await BrowserProjectHost.collect(picker) {
+                if let (folder, name) = try await BrowserProjectHost.collect(picker, archive: archive) {
                     try opened(folder, name)
                 }
             } catch {
-                failure = (error as? BrowserSelection.Failure)?.errorDescription
+                failure = (error as? LocalizedError)?.errorDescription
                     ?? "Check access to the selected Swift files and storage for this site, then try again."
             }
         }
@@ -208,6 +227,15 @@ struct BrowserFolderPage: View {
             defer { if request == id { request = nil } }
             var program: BrowserProgram?
             do {
+                if BrowserOrbit.matches(action, in: folder) {
+                    try await ProjectBuilds.shared.runOrbit(in: folder) { request == id && active() }
+                    guard request == id, active() else {
+                        ShakerHost.service?.stop()
+                        return
+                    }
+                    running = true
+                    return
+                }
                 let build = try await BrowserProgram(action, in: folder)
                 program = build
                 _ = try await ProjectBuilds.shared.run(project: build.project, source: build.source,
@@ -221,7 +249,7 @@ struct BrowserFolderPage: View {
                 else { running = true }
             } catch {
                 if request == id, active() {
-                    let message = String(describing: error)
+                    let message = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
                     diagnostics = program?.diagnostics(message) ?? message
                 }
             }

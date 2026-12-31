@@ -22,9 +22,12 @@ exports_files(
 swift_library(
     name = "app_lib",
     srcs = [
+        "BrowserOrbit.swift",
         "FolderPicker.swift",
+        "OrbitSourceArchive.swift",
         "WebApp.swift",
         "//:browser_project_sources",
+        "//Examples/Orbit:Abilities/OrbitDocument.swift",
         "//shared/app:srcs",
     ],
     alwayslink = True,
@@ -136,11 +139,16 @@ sh_test(
     ],
 )
 
+exports_files(["OrbitSourceArchive.swift"], visibility = ["//:__pkg__"])
+
 swift_test(
     name = "browser_folder_test",
     srcs = [
         "BrowserFolderTests.swift",
+        "BrowserOrbit.swift",
+        "BrowserOrbitTests.swift",
         "//:browser_project_sources",
+        "//Examples/Orbit:Abilities/OrbitDocument.swift",
         "//shared/app:BrowserFolder.swift",
         "//shared/app:BrowserProgram.swift",
     ],

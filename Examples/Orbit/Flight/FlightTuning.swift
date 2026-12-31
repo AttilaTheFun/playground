@@ -1,38 +1,5 @@
 import Foundation
 
-/// Inspector events travel with the controller sample. A movie therefore
-/// has the same planetary fields and movement settings on replay.
-struct FlightTuning: Codable, Equatable, Sendable {
-    enum Property: String, CaseIterable, Codable, Sendable {
-        case gravity, spin, orbitPeriod, orbitRadius, walkSpeed, jumpSpeed, steering, toolPower
-
-        var perPlanet: Bool {
-            switch self {
-            case .gravity, .spin, .orbitPeriod, .orbitRadius: true
-            case .walkSpeed, .jumpSpeed, .steering, .toolPower: false
-            }
-        }
-
-        var range: ClosedRange<Float> {
-            switch self {
-            case .gravity: return 0...40
-            case .spin: return -1.5...1.5
-            case .orbitPeriod: return 8...180
-            // Even the widest circles leave clearance between every pair.
-            case .orbitRadius: return 0...2.5
-            case .walkSpeed: return 1...12
-            case .jumpSpeed: return 2...14
-            case .steering: return 0...12
-            case .toolPower: return 0...60
-            }
-        }
-    }
-
-    var property: Property
-    var value: Float
-    var planet: PlanetID = .meadow
-}
-
 extension FlightInput {
     /// Keep unbounded external axes and non-finite values out of the
     /// previous-input snapshot, even when a controller disconnects mid-tick.

@@ -25,6 +25,8 @@ public protocol ViewportService {
     func evaluateFunction(token: String, a: Double, b: Double, c: Double, d: Double) -> Double
     func linkFragment() -> String
     func copyFragment(fragment: String) -> String
+    func canOpenShaker() -> Bool
+    func openShaker(fragment: String) -> Bool
     func downloadPackage(value: String, name: String) -> Bool
     func canLinkFile() -> Bool
     func fileAction(action: String, name: String, token: String) -> Bool

@@ -13,11 +13,28 @@ swift_test(
     name = "editor_browser_test",
     srcs = [
         "Chrome.swift",
+        "Editor.swift",
         "EditorBrowserTests.swift",
         "Site.swift",
         "StageSite.swift",
     ],
     data = ["//web/shaker_web_application:shaker_web_application_site"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+swift_test(
+    name = "orbit_handoff_test",
+    size = "large",
+    srcs = [
+        "Chrome.swift",
+        "Editor.swift",
+        "OrbitHandoffTests.swift",
+        "Site.swift",
+        "StageSite.swift",
+        "//Examples/Orbit:Abilities/OrbitDocument.swift",
+    ],
+    data = ["//web/splash_web_application:site"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
 )

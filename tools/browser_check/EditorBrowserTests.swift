@@ -28,38 +28,7 @@ import Testing
     #expect(!page.loaded.contains { $0.hasPrefix("toolchain/") })
 }
 
-private struct Editor {
-    let page: Chrome
-
-    private func wait(_ expression: String, for step: String) throws {
-        let deadline = Date().addingTimeInterval(15)
-        repeat {
-            if try page.evaluate("Boolean(\(expression))") as? Bool == true { return }
-            Thread.sleep(forTimeInterval: 0.05)
-        } while Date() < deadline
-        throw Failure("Editor timed out during \(step)")
-    }
-
-    private func click(_ selector: String, text: String? = nil) throws {
-        let match = text.map { " && e.textContent.trim() === '\($0)'" } ?? ""
-        let target = "Array.from(document.querySelectorAll('\(selector)')).find(e => e.getClientRects().length\(match))"
-        try wait(target, for: text ?? selector)
-        let position = try page.evaluate("""
-            (() => {
-                const target = \(target);
-                target.scrollIntoView({block:'nearest'});
-                const r = target.getBoundingClientRect();
-                return [r.x + r.width/2, r.y + r.height/2];
-            })()
-            """)
-        let xy = try #require(position as? [Double])
-        for type in ["mousePressed", "mouseReleased"] {
-            try page.send("Input.dispatchMouseEvent", [
-                "type": type, "button": "left", "clickCount": 1, "x": xy[0], "y": xy[1],
-            ])
-        }
-    }
-
+private extension Editor {
     func check() throws {
         try click(#"[aria-label="Project Options"]"#)
         try click("span", text: "New Project…")

@@ -77,6 +77,9 @@ public struct ShakerRoot: View {
     @State private var showNewProject = false
     #if os(WASI)
     @State private var creationError: String?
+    @State private var orbitLink = ""
+    @State private var reviewingOrbit = false
+    @State private var openingOrbit = false
     #endif
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
@@ -338,6 +341,26 @@ public struct ShakerRoot: View {
     private var navigation: some View { ordinaryNavigation }
     #endif
 
+    #if os(WASI)
+    private func openOrbitCopy() {
+        let link = orbitLink
+        orbitLink = ""
+        guard !link.isEmpty, !openingOrbit else { return }
+        openingOrbit = true
+        Task { @MainActor in
+            defer { openingOrbit = false }
+            do {
+                let copy = try await BrowserProjectHost.copyOrbit(link: link)
+                try store.register(copy, named: "Orbit")
+                search = ""
+                selection = copy.id
+            } catch {
+                creationError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            }
+        }
+    }
+    #endif
+
     private func makeProject() {
         #if os(macOS) && canImport(ShakerProjectLibrary)
         actions.newPackage()
@@ -405,6 +428,15 @@ public struct ShakerRoot: View {
         .platformCommand("nextRenderer", nextRenderer ?? "")
         .platformCommand("projectRenderer", projectRenderer, on: .wasm)
         #if os(WASI)
+        .overlay {
+            if openingOrbit { ProgressView("Opening Orbit…") }
+        }
+        .alert("Open Orbit in Shaker?", isPresented: $reviewingOrbit) {
+            Button("Create Copy") { openOrbitCopy() }
+            Button("Cancel", role: .cancel) { orbitLink = "" }
+        } message: {
+            Text("Create a project in this browser with the link’s Gravity.swift and inspector settings. Review the code before you run it.")
+        }
         .alert("Couldn’t create the project", isPresented: Binding(
             get: { creationError != nil }, set: { if !$0 { creationError = nil } }
         )) { Button("OK") { creationError = nil } } message: {
@@ -434,6 +466,12 @@ public struct ShakerRoot: View {
             actions.canMakeProjects = hasProjects
             updateProjectCommands(selection)
             openFirstPageIfWide()
+            #if os(WASI)
+            if hasProjects, let link = BrowserProjectHost.service?.takeOrbitLink(), !link.isEmpty {
+                orbitLink = link
+                reviewingOrbit = true
+            }
+            #endif
             startLaunchRun()
         }
         .task { startLaunchRun() }

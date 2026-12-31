@@ -173,6 +173,7 @@ else
 fi
 # Inspect the bytes the release will attach, including the original player
 # and its compilers. Keep the review inventory outside the public site.
+# Keep /shaker/orbit/ stable. Orbit keys Continue and discoveries by folder.
 "$INVENTORY" --archive "$OUT" --manifest "$ROOT/tools/shaker_game/pages.sha256" \
     --output "$OUT.orbit.tsv"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

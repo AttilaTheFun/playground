@@ -20,6 +20,10 @@ export function swiftPreview(download) {
         notices.push(JSON.stringify({event,token,value}));
     };
     const file = localFile(send);
+    const editor = document.head.querySelector('meta[name="shaker-editor"][content="../app/"]')?.content;
+    const canOpenShaker = () => window.top === window &&
+        (location.protocol === "https:" || location.protocol === "http:") &&
+        !!editor;
     const version = new URL(import.meta.url).search;
     let catalog, compiler, signature, latest;
     let prepared, active, previous;
@@ -122,6 +126,17 @@ export function swiftPreview(download) {
                     () => send("manual", "", url.href));
             } catch { send("manual", "", url.href); }
             return url.href;
+        },
+        canOpenShaker,
+        openShaker(fragment) {
+            if (!canOpenShaker() || !fragment.startsWith("#orbit1.") || fragment.length > 16384) return false;
+            try {
+                const url = new URL(editor, location.href);
+                url.hash = fragment;
+                // With noopener the return value is null even when the tab opens.
+                window.open(url.href, "_blank", "noopener,noreferrer");
+                return true;
+            } catch { return false; }
         },
         downloadPackage(value, name) {
             try {

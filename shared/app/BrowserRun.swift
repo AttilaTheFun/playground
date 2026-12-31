@@ -67,8 +67,29 @@ struct BrowserRun: View {
     let leave: () -> Void
     let stopped: () -> Void
     @State private var inspecting = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        // Moving a mounted iframe between DOM nodes reloads it. Keep
+        // the run in the first column even with the inspector closed.
+        HStack(spacing: 0) {
+            run.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if inspecting && sizeClass == .regular {
+                Divider()
+                inspectorPanel.frame(width: 340)
+            }
+        }
+        .inspector(isPresented: Binding(
+            get: { sizeClass == .compact && inspecting },
+            set: { if sizeClass == .compact { inspecting = $0 } }
+        )) { inspectorPanel }
+    }
+
+    private var inspectorPanel: some View {
+        BrowserRunInspector { inspecting = false }
+    }
+
+    private var run: some View {
         NavigationStack {
             RunSurfaceView(onStopped: stopped)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,9 +109,6 @@ struct BrowserRun: View {
                             .help(inspecting ? "Hide Inspector" : "Show Inspector")
                     }
                 }
-        }
-        .inspector(isPresented: $inspecting) {
-            BrowserRunInspector { inspecting = false }
         }
     }
 }

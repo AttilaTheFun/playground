@@ -24,6 +24,8 @@ private let site = URL(fileURLWithPath: "web/splash_web_application/site", isDir
     let home = try page("")
     let player = try page("orbit/")
     #expect(player.contains("Orbit · The Lost Chord"))
+    #expect(player.contains(#"<meta name="shaker-editor" content="../app/">"#))
+    #expect(try page("app/").contains(#"<meta name="shaker-orbit" content="../orbit/">"#))
     for asset in ["app.wasm", "ftls.wasm", "assets/OrbitSource.json"] {
         #expect(!home.contains("orbit/" + asset))
         #expect(!guide.contains("orbit/" + asset))
