@@ -61,14 +61,38 @@ async function check({ mode, local = true, dev = false, scope, scene = false, op
   }
 }
 
+async function failedCompiler() {
+  const context = vm.createContext({ self: { location: new URL("https://app.invalid/") }, URL });
+  vm.runInContext(worker, context);
+  vm.runInContext('toolchain = { modules: { frontend: async () => ({}), linker: async () => ({}) } }', context);
+  for (const error of [new RangeError(source), new WebAssembly.RuntimeError(source), new Error(source)]) {
+    const result = await context.invokeCompiler(async tool => {
+      await tool.modules.frontend();
+      throw error;
+    }, source);
+    assert.match(result.diagnostics, /^The Swift compiler stopped\./);
+    assert(!result.diagnostics.includes(source));
+    if (error.name === "RangeError") assert.match(result.diagnostics, /memory/);
+  }
+  const diagnostics = { ok: false, diagnostics: "App.swift:2:1: expected declaration" };
+  assert.equal(await context.invokeCompiler(async () => diagnostics, source), diagnostics);
+  vm.runInContext('toolchain.modules.linker = async () => { throw Error("missing linker") }', context);
+  await assert.rejects(context.invokeCompiler(async tool => {
+    await tool.modules.frontend();
+    await tool.modules.linker();
+  }, source), /missing linker/);
+}
+
 (async () => {
   scan(site);
+  await failedCompiler();
   for (const mode of ["missing", "offline", "broken", "no SDK"]) {
     for (const local of [true, false]) {
       await check({ mode, local, scope: "standalone" });
       await check({ mode, local, scope: "folder" });
     }
     await check({ mode, dev: true, scope: "folder" });
+    await check({ mode, dev: true, scope: "local" });
     await check({ mode, dev: true });
   }
   await check({ dev: true, local: false, scope: "standalone" });
