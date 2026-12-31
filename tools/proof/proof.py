@@ -75,6 +75,10 @@ SHAKER_SHOTS = [
                                                        "ISO_SHAKER_CANNED_NETWORK": "1"}, "run"),
 ]
 
+# On Apple platforms Open and Edit both land in the source editor now.
+# Preserve both launch routes and picture different source files.
+APPLE_PROJECT = ("project", "A project (Counter)", {"ISO_SHAKER_OPEN_PROJECT": "Counter"}, "open")
+
 # What the app is launched with, whatever the machine: UTC, so anything it
 # shows of the clock shows the same on GitHub's runners (UTC) and Shireworks'
 #  Macs (US Eastern), as the rule for pictures asks (a fixed time
@@ -177,19 +181,27 @@ def steady_shot(shoot, path, tries=6, pause=2.0):
             return
 
 
-def has_drawn(path, home):
-    """Whether an iPhone's shot shows an app that has drawn: neither the home
-    screen it was launched from (`home`, a shot of it) nor the one-colour
-    launch screen, on which two shots in a row are the same too."""
-    from PIL import Image, ImageChops, ImageStat
-    def small(name):
-        return Image.open(name).convert("L").resize((60, 130))
-    shot = small(path)
-    if ImageStat.Stat(ImageChops.difference(shot, small(home))).mean[0] < 8:
-        return False
+def phone_screen(path):
+    from PIL import Image
+    with Image.open(path) as picture:
+        return picture.convert("L").resize((60, 130))
+
+
+def on_home(shot, home):
+    from PIL import ImageChops, ImageStat
+    return ImageStat.Stat(ImageChops.difference(shot, home)).mean[0] < 8
+
+
+def has_detail(shot):
     # Below the status bar and clear of the screen's round corners.
     low, high = shot.crop((8, 16, 52, 114)).getextrema()
     return high - low > 8
+
+
+def has_drawn(path, home):
+    """Neither the home screen nor the one-colour launch screen."""
+    shot = phone_screen(path)
+    return not on_home(shot, home) and has_detail(shot)
 
 
 def wait_until(check, seconds):
@@ -308,7 +320,8 @@ def shoot_shaker(review, platform, device, orientation, launcher, waits):
     name = f"{platform}-shaker"
     out = review.dir(name)
     shots = []
-    for slug, title, environment, kind in SHAKER_SHOTS:
+    for shot in SHAKER_SHOTS:
+        slug, title, environment, kind = APPLE_PROJECT if platform in ("ios", "macos") and shot[0] == "project" else shot
         capture = f"{slug}.png"
         try:
             launcher(environment, waits[kind], os.path.join(out, capture))
@@ -461,13 +474,33 @@ def ios(review, ipa):
             simulator.install_ipa(ipa)
         simulator.prepare()
 
+        # This is a new install. Learn the home screen once before the first
+        # launch. After terminate returns the previous app may still be on
+        # screen, even for several pictures. Never use it as a new baseline.
+        home = None
+
         def capture(environment, wait, path, folder):
             # Closed first: launched with another app in front, iOS shows a
             # "◀ <that app>" link in the status bar.
             simulator.terminate(APP["bundle"])
-            home = os.path.join(folder, "home.png")
+            before = os.path.join(folder, "before.png")
             frame = os.path.join(folder, "last.png")
-            simulator.screenshot(home)
+            def returned():
+                nonlocal home
+                simulator.screenshot(before)
+                first = phone_screen(before)
+                if home is not None and not on_home(first, home):
+                    return False
+                simulator.screenshot(before)
+                second = phone_screen(before)
+                if home is not None:
+                    return on_home(second, home)
+                if first != second or not has_detail(second):
+                    return False
+                home = second
+                return True
+            if not wait_until(returned, 60):
+                raise RuntimeError("The iPhone did not settle on the home screen in a minute")
             launched = time.time()
             pid = simulator.launch(APP["bundle"], {**HELD_ENVIRONMENT, **environment})
             # `wait` counts from the app's first picture of its own: on a busy
@@ -481,16 +514,17 @@ def ios(review, ipa):
                 return True
             started = time.time()
             shown = wait_until(drawn, 120)
-            if not shown:
+            if shown:
+                log(f"{os.path.basename(path)}: drawn {time.time() - started:.0f} s after its launch")
+                time.sleep(wait)
+                steady_shot(simulator.screenshot, frame)
+            if not shown or not has_drawn(frame, home):
                 if env.get("here") and pid:
                     try:
                         check_project_startup(work, "--diagnose", folder, simulator.udid, pid, str(launched))
                     except Exception as error:
                         log(f"diagnostics failed: {error}")
-                raise RuntimeError(f"{APP['name']} drew nothing in 2 minutes")
-            log(f"{os.path.basename(path)}: drawn {time.time() - started:.0f} s after its launch")
-            time.sleep(wait)
-            steady_shot(simulator.screenshot, frame)
+                raise RuntimeError("Shaker disappeared before capture" if shown else "Shaker drew nothing in 2 minutes")
             os.replace(frame, path)
 
         def launcher(environment, wait, path):
