@@ -236,7 +236,11 @@ private struct SceneFrame {
             view.right.w = sky.scale.x
             view.vertical.w = sky.scale.y
         }
+        // The sky has no model transform. Its origin column carries the
+        // disk projection once per view, including the inspector and film.
+        view.origin = OrbitLight.eclipseView(from: camera.eye - eclipse.center, angle: diskAngle)
         draw(triangle, sky: true)
+        view.origin = .zero
         if let region = focus?.viewport {
             view.forward = frustum.forward
             view.right = frustum.right

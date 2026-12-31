@@ -48,13 +48,13 @@ struct EclipseTrial: Codable, Equatable, Sendable {
     }
 
     func presentation(in flight: Flight) -> TrialPresentation {
-        let hint: String
-        if flight.actionLock && !far.complete { hint = "Release Repel for the outer ring" }
-        else if !near.complete { hint = "Coast through the first ring" }
-        else if ready { hint = dot(outward, flight.right) < 0 ? "Steer left or hold Repel" : "Steer right or hold Repel" }
-        else if far.complete { hint = "Ride the curve toward home" }
-        else { hint = "Release and coast through the outer ring" }
-        return TrialPresentation(name: "Eclipse bend", hint: hint, tool: .repel, rings: [near, far],
+        let cue: TrialCue
+        if flight.actionLock && !far.complete { cue = .release("for the outer ring") }
+        else if !near.complete { cue = .guide("Coast through the first ring") }
+        else if ready { cue = .steer(dot(outward, flight.right) < 0 ? "left" : "right") }
+        else if far.complete { cue = .guide("Ride the curve toward home") }
+        else { cue = .release("and coast") }
+        return TrialPresentation(name: "Eclipse bend", cue: cue, tool: .repel, rings: [near, far],
                                  progress: min(1, max(0, impulse / Self.correction)), ready: ready)
     }
 

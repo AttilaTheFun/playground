@@ -80,9 +80,14 @@ struct Flight: Codable, Equatable, Sendable {
     var checkpoint: PlanetID = .meadow
     var guided: Bool { ground == nil && flightDuration > 0 }
     var jumpHeld: Bool { previous.jump }
+    /// The tick just before the press that actually launched the pilot.
+    /// It follows the same snapshots as the flight, including when a branch
+    /// starts before takeoff or a buffered press spans a checkpoint.
+    private(set) var lastJumpTick: Int?
     private var flightDuration: Float = 0
     private var arrivalUp = Vector3(0, 1, 0)
     private var departureUp = Vector3(0, 1, 0)
+    private static let jumpBuffer = 15
     private var bufferedJump: Int = 0
     private var bufferedBoost: Float = 0
     /// Remaining time in the automatic look toward our next destination.
@@ -154,7 +159,7 @@ struct Flight: Codable, Equatable, Sendable {
                 bufferedJump = 0
                 bufferedBoost = 0
             } else {
-                bufferedJump = 15
+                bufferedJump = Self.jumpBuffer
                 bufferedBoost = input.boost ?? 0
             }
         }
@@ -176,6 +181,7 @@ struct Flight: Codable, Equatable, Sendable {
             let expert = trialWorld == .ember
             if !expert || !swing(input, dt: dt) {
                 let drop = wasInverted && (bufferedJump > 0 || (pressed && (!expert || emberBell)))
+                if drop && bufferedJump > 0 { rememberJump() }
                 rideStrip(stick, dt: dt, drop: drop, assist: abs(input.turn) < 0.05)
             }
             bufferedJump = 0
@@ -295,7 +301,14 @@ struct Flight: Codable, Equatable, Sendable {
         velocity = world.surfaceVelocity(at: position) + stride
     }
 
+    private mutating func rememberJump() {
+        // The flight tick has already advanced and the buffer counted down
+        // for this step. A fresh press therefore seeks back exactly one tick.
+        lastJumpTick = tick - (Self.jumpBuffer - bufferedJump)
+    }
+
     private mutating func launch(offered: Bool) {
+        rememberJump()
         bufferedJump = 0
         flightDuration = 0
         // Honour a press on the outer edge even if walking this tick

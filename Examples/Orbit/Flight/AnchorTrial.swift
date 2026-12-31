@@ -43,13 +43,13 @@ struct AnchorTrial: Codable, Equatable, Sendable {
         return (offset + drift * 0.18).length <= ring.radius || offset.length <= 0.68 * ring.radius
     }
 
-    func hint(in flight: Flight) -> String {
+    func cue(in flight: Flight) -> TrialCue {
         guard inviting(flight) else {
-            if flight.toolTarget != nil { return "Release Anchor to skate" }
-            return "Skate to plate \(completed + 1) of 3"
+            if flight.toolTarget != nil { return .release("to skate") }
+            return .guide("Skate to plate \(completed + 1) of 3")
         }
-        if ready { return "Release Anchor now" }
-        return held > 0 ? "Keep holding for the pulse" : "Hold Anchor against the wind"
+        if ready { return .release("now") }
+        return .hold(held > 0 ? "for the pulse" : "against the wind")
     }
 }
 

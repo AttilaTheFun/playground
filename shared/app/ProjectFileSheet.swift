@@ -543,8 +543,10 @@ struct ProjectFileSheet: View {
             .onAppear {
                 host.shelf.editorID = editorOwner
                 host.shelf.beforeLeaving = canNavigate
+                ProjectRunWindow.shared.setEditorVisible(true, for: liveRunID)
             }
             .onDisappear {
+                ProjectRunWindow.shared.setEditorVisible(false, for: liveRunID)
                 if host.shelf.editorID == editorOwner {
                     host.shelf.beforeLeaving = nil
                     host.shelf.editorID = nil

@@ -46,14 +46,14 @@ struct PulseTrial: Codable, Equatable, Sendable {
 
     func presentation(in flight: Flight) -> TrialPresentation {
         let ready = ready(in: flight)
-        let hint: String
-        if !atPole && flight.actionLock { hint = "Release Tether for the next wave" }
-        else if !touching(flight) { hint = atPole ? "Return to the middle ring" : "Stand on ring \(completed + 1) of 2" }
-        else if atPole && flight.jumpHeld { hint = "Release Jump for the next wave" }
-        else if atPole { hint = ready ? "Jump now to swing past Eclipse" : "Jump as the wave crosses the middle" }
-        else { hint = ready ? "Tap Tether now" : "Tap Tether when the wave peaks" }
+        let cue: TrialCue
+        if !atPole && flight.actionLock { cue = .release("for the next wave") }
+        else if !touching(flight) { cue = .guide(atPole ? "Return to the middle ring" : "Stand on ring \(completed + 1) of 2") }
+        else if atPole && flight.jumpHeld { cue = .releaseJump }
+        else if atPole { cue = .jump(ready ? "now to swing past Eclipse" : "as the wave crosses the middle") }
+        else { cue = .press(ready ? "now" : "when the wave peaks") }
         let rings = (0...2).map { ring($0, on: flight.planet(.chime)) }
-        return TrialPresentation(name: "Chime wave", hint: hint, tool: .tether,
+        return TrialPresentation(name: "Chime wave", cue: cue, tool: .tether,
                                  rings: rings, progress: ready ? 1 : progress(in: flight), ready: ready)
     }
 }

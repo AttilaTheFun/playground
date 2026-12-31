@@ -734,11 +734,12 @@ private extension Controls {
         return try runSelectedProduct(title: title, editor: editor)
     }
 
-    func runSelectedProduct(title: String, editor: AXUIElement) throws -> AXUIElement {
+    func runSelectedProduct(title: String, editor: AXUIElement, replacing prior: AXUIElement? = nil) throws -> AXUIElement {
         try axPress(menuItem("Run"), name: "Run \(title)")
         let product = try waitFor("separate \(title) window", seconds: 25) {
             let all = windows
             guard all.contains(where: { CFEqual($0, editor) }) else { return nil }
+            if let prior, all.contains(where: { CFEqual($0, prior) }) { return nil }
             return all.first {
                 !CFEqual($0, editor) && value($0, "AXTitle") as? String == title
                     && value($0, "AXMinimized") as? Bool != true
@@ -876,6 +877,40 @@ private extension Controls {
         return orbit
     }
 
+    func checkRunOwnership(_ orbit: AXUIElement, editor host: AXUIElement, client: Desktop) throws -> AXUIElement {
+        func detached(_ window: AXUIElement) -> AXUIElement? {
+            first(in: window) { value($0, "AXIdentifier") as? String == "detached-orbit-run" }
+        }
+        func checkAttached(_ window: AXUIElement) throws {
+            try focus(window)
+            let toggle = try waitFor("Orbit inspector button") {
+                first(in: window) { value($0, "AXIdentifier") as? String == "show-inspector" }
+            }
+            try axPress(toggle, name: "Show Inspector")
+            _ = try locate("Focus on planet", in: window)
+            guard detached(window) == nil else { throw Failure("New Orbit run appeared detached") }
+            try focus(host)
+        }
+
+        try checkAttached(orbit)
+        try openPackage(fixture.examples)
+        let manifest = try String(contentsOf: fixture.examples.appendingPathComponent("Package.swift"), encoding: .utf8)
+        _ = try editor(manifest, in: host)
+        _ = try waitFor("detached notice in the original inspector") { detached(orbit) }
+        try openPackage(fixture.orbit)
+        _ = try editor(fixture.original, in: host)
+        _ = try button(.live, in: host)
+        _ = try editing(client, file: "Gravity.swift", source: fixture.original)
+        guard detached(orbit) != nil, find(.resumeFlight, in: orbit) != nil else {
+            throw Failure("Reopening Orbit lost or reattached the paused flight")
+        }
+
+        let replacement = try runSelectedProduct(title: "Orbit", editor: host, replacing: orbit)
+        try checkAttached(replacement)
+        try report.note("The paused Run stayed detached through Examples and back. Only a fresh Run replaced it.")
+        return replacement
+    }
+
     func checkInlineStop(_ client: Desktop) throws {
         let source = try editor(fixture.original)
         guard let owner = value(source, "AXWindow"), CFGetTypeID(owner) == AXUIElementGetTypeID()
@@ -908,7 +943,8 @@ private extension Controls {
         _ = try waitFor("Orbit title in the separate window") { title(in: orbit) }
         _ = try stopInline(orbit)
         let edited = try checkAirborneRun(client, editor: host)
-        let idle = try stopInline(edited)
+        let replacement = try checkRunOwnership(edited, editor: host, client: client)
+        let idle = try stopInline(replacement)
 
         try button(.live, in: host)()
         let play = try waitFor("restarted Orbit title inside the editor") { title(in: host) }

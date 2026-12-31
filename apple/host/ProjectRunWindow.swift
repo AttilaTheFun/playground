@@ -101,8 +101,24 @@ struct RunningProject: View {
             }
             .inspector(isPresented: $inspecting) {
                 Group {
-                    if let session = instance.orbit { OrbitInspector(session: session) }
-                    else { RunInspector(instance: instance) }
+                    if let session = instance.orbit {
+                        OrbitInspector(session: session)
+                            #if os(macOS)
+                            .safeAreaInset(edge: .top, spacing: 0) {
+                                if ProjectRunWindow.shared.detachedOrbitID == instance.id {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("Detached from editor").font(.headline)
+                                            .accessibilityIdentifier("detached-orbit-run")
+                                        Text("Gravity.swift edits won’t reach this flight. To replace it, open Orbit and choose Project → Run.")
+                                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .padding(12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(.bar)
+                                }
+                            }
+                            #endif
+                    } else { RunInspector(instance: instance) }
                 }
                 .inspectorColumnWidth(min: 245, ideal: 285, max: 440)
                 #if os(iOS)
@@ -162,6 +178,7 @@ private struct RunInspector: View {
 @MainActor @Observable final class ProjectRunWindow {
     static let shared = ProjectRunWindow()
     private(set) var instance: ProjectInstance?
+    private(set) var detachedOrbitID: UUID?
     var isOpen: Bool { instance != nil }
     @ObservationIgnored private var window: NSWindow?
     @ObservationIgnored private var delegate: CloseDelegate?
@@ -198,6 +215,13 @@ private struct RunInspector: View {
         window.makeKeyAndOrderFront(nil)
     }
 
+    // Editor views can overlap during navigation. Only the original editor
+    // holds this Run ID, even when a new editor opens the very same package.
+    func setEditorVisible(_ visible: Bool, for runID: UUID?) {
+        guard let runID, instance?.id == runID, instance?.orbit != nil else { return }
+        detachedOrbitID = visible ? nil : runID
+    }
+
     func show() { window?.makeKeyAndOrderFront(nil) }
 
     func stop() {
@@ -208,6 +232,7 @@ private struct RunInspector: View {
     private func clear() {
         let previous = instance
         instance = nil
+        detachedOrbitID = nil
         window?.delegate = nil
         delegate = nil
         window = nil

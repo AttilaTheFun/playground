@@ -215,7 +215,12 @@ enum Stage { case title, exploring, paused, theater, complete }
             }
             let ready = watching && !muted && sound.webReady
             let steps = world.advance(at: now, didAdvance: didAdvance) {
-                let command = controls.sample(for: watching ? nil : world.state)
+                #if os(WASI)
+                let allowPadRetry = !editor.visible && !swift.visible
+                #else
+                let allowPadRetry = !editor.visible
+                #endif
+                let command = controls.sample(for: watching ? nil : world.state, allowPadRetry: allowPadRetry)
                 if watching && world.tick < tour.count {
                     recent = tour[world.tick]
                 } else {

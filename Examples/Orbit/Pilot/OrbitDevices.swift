@@ -124,6 +124,7 @@ import GameController
         if pad.buttonA.isPressed { buttons |= 1 }
         if pad.buttonB.isPressed { buttons |= 1 << 1 }
         if pad.buttonX.isPressed { buttons |= 1 << 2 }
+        if pad.buttonY.isPressed { buttons |= 1 << 3 }
         if pad.rightTrigger.isPressed { buttons |= 1 << 7 }
         if pad.buttonOptions?.isPressed == true { buttons |= 1 << 8 }
         if pad.buttonMenu.isPressed { buttons |= 1 << 9 }
@@ -134,7 +135,9 @@ import GameController
         controls.gamepad(
             left: [pad.leftThumbstick.xAxis.value, -pad.leftThumbstick.yAxis.value],
             right: [pad.rightThumbstick.xAxis.value, -pad.rightThumbstick.yAxis.value],
-            buttons: buttons
+            buttons: buttons,
+            labels: PadButtons(jump: pad.buttonA.localizedName, action: pad.rightTrigger.localizedName,
+                               retry: pad.buttonY.localizedName, face: pad.buttonX.localizedName)
         )
         #endif
     }

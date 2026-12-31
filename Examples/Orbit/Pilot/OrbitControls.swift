@@ -4,14 +4,53 @@ enum OrbitCommand: Equatable {
     case pause, theater, back, confirm
 }
 
-enum WalkControl {
-    case touch, keyboard, controller, watching
+/// Standard gamepads identify positions. Only native controllers tell us
+/// the button names, which can differ even for the same physical layout.
+struct PadButtons: Equatable, Sendable {
+    var jump: String
+    var action: String
+    var retry: String
+    var face: String
+
+    init(jump: String? = nil, action: String? = nil, retry: String? = nil, face: String? = nil) {
+        func label(_ name: String?, _ fallback: String) -> String {
+            guard let name, !name.isEmpty, name.count <= 14, !name.contains(where: \.isNewline),
+                  !name.allSatisfy(\.isWhitespace) else { return fallback }
+            return name
+        }
+        self.jump = label(jump, "bottom button")
+        self.action = label(action, "right trigger")
+        self.retry = label(retry, "top button")
+        self.face = label(face, "left face button")
+    }
+}
+
+enum WalkControl: Equatable {
+    case touch, keyboard, gamepad(PadButtons), watching
+    static let controller = Self.gamepad(PadButtons())
+    private static let keys = PadButtons(jump: "Space", action: "F", retry: "R")
+
+    var buttons: PadButtons? {
+        switch self {
+        case .touch, .watching: nil
+        case .keyboard: Self.keys
+        case .gamepad(let pad): pad
+        }
+    }
+
+    var movement: String? {
+        switch self {
+        case .touch, .watching: nil
+        case .keyboard: "WASD"
+        case .gamepad: "Left stick"
+        }
+    }
 
     var instruction: String {
         switch self {
         case .touch: "Drag Move toward the bell"
         case .keyboard: "Use WASD to reach the bell"
-        case .controller: "Left stick toward the bell"
+        case .gamepad: "Left stick toward the bell"
         case .watching: "Walk to the bell"
         }
     }
@@ -27,21 +66,57 @@ extension Flight {
     /// the touch layout has a second button named Pull, Flip or Ring.
     func controlPrompt(keyboard: Bool, trial: TrialPresentation?,
                        walk: WalkControl = .touch) -> (action: String, text: String) {
-        switch objective {
-        case .beacon where firstWalk:
-            let input: WalkControl = keyboard && walk == .touch ? .keyboard : walk
-            return (tool.rawValue.capitalized, input.instruction)
+        let input: WalkControl = keyboard && walk == .touch ? .keyboard : walk
+        let keys = input.buttons
+        let field = (trial?.tool ?? tool).rawValue.capitalized
+        if discoveryAge < 2 { return (field, hint) }
+        if canLaunch && jumpHeld, let keys { return (field, "Release \(keys.jump), then jump") }
+        if recoveryHint != nil { return (field, hint) }
+        if orbiting != nil {
+            if case .gamepad = input { return (field, "Pull left stick back to land") }
+            return (field, input == .keyboard ? "Hold S to land" : hint)
+        }
+        let target = objective
+        if drifting || target == .recover {
+            if case .gamepad(let pad) = input { return (field, "Press \(pad.retry) to retry") }
+            return (field, hint)
+        }
+        switch target {
+        case .launch:
+            if case .gamepad(let pad) = input { return (field, hint + " · " + pad.jump) }
+            return (field, hint)
+        case .sling:
+            if case .gamepad(let pad) = input { return (field, "Swing past Eclipse · " + pad.jump) }
+            return (field, hint)
+        case .beacon:
+            if firstWalk { return (field, input.instruction) }
+            return (field, input.movement.map { "\($0) to the beacon" } ?? hint)
+        case .cave:
+            return (field, input.movement.map { "\($0) into the glowing arch" } ?? hint)
+        case .ceiling:
+            return (field, input.movement.map { "\($0) to the ceiling bell" } ?? hint)
         case .trial:
-            return ((trial?.tool ?? tool).rawValue.capitalized, hint)
+            guard let trial else { return (field, hint) }
+            let press = input == .watching ? "Use" : keys == nil ? "Tap" : "Press"
+            return (field, trial.cue.text(tool: keys?.action ?? field, jump: keys?.jump,
+                                          retry: keys?.retry, press: press))
         case .pearl:
-            return ("Pull", keyboard ? "Hold F to catch the pearl" : "Hold Pull to catch the pearl")
+            if input == .watching { return ("Pull", "Pull in the pearl") }
+            if case .gamepad(let pad) = input { return ("Pull", "Hold \(pad.action) for the pearl") }
+            return ("Pull", "Hold \(keys?.action ?? "Pull") to catch the pearl")
         case .latch:
-            return ("Flip", keyboard ? "Press F to walk the ceiling" : "Tap Flip to walk the ceiling")
+            if input == .watching { return ("Flip", "Flip onto the ceiling") }
+            if case .gamepad(let pad) = input { return ("Flip", "Press \(pad.action) to flip") }
+            return ("Flip", input == .keyboard ? "Press F to walk the ceiling" : "Tap Flip to walk the ceiling")
+        case .drop:
+            return (field, keys.map { "Press \($0.jump) to drop" } ?? hint)
         case .resonance:
+            if actionLock, let keys { return ("Ring", "Release \(keys.action)") }
             guard chimeReady && !actionLock else { return ("Ring", hint) }
-            return ("Ring", keyboard ? "Press F to ring now" : "Tap Ring now")
+            if input == .watching { return ("Ring", "Ring the bell now") }
+            return ("Ring", keys.map { "Press \($0.action) to ring now" } ?? "Tap Ring now")
         default:
-            return (tool.rawValue.capitalized, hint)
+            return (field, hint)
         }
     }
 }
@@ -57,9 +132,11 @@ extension Flight {
     private var padLook = SIMD2<Float>.zero
     private var buttons: UInt32 = 0
     private var suppressed: UInt32 = 0
+    private var usesFaceButton = false
     private var jumpButton = Button()
     private var actionButton = Button()
     private var checkpoint = false
+    private var padRetry = false
     private var tool: GravityTool?
     private var commands: [OrbitCommand] = []
     private var dragTurn: Float = 0
@@ -129,6 +206,7 @@ extension Flight {
         jumpButton = Button()
         actionButton = Button()
         checkpoint = false
+        padRetry = false
         tool = nil
         commands.removeAll(keepingCapacity: true)
         dragTurn = 0
@@ -159,7 +237,8 @@ extension Flight {
     }
 
     /// Standard Gamepad axes (+Y down), with bit N for button N.
-    func gamepad(left: SIMD2<Float>, right: SIMD2<Float>, buttons: UInt32) {
+    func gamepad(left: SIMD2<Float>, right: SIMD2<Float>, buttons: UInt32,
+                 labels: @autoclosure () -> PadButtons = PadButtons()) {
         // Idle polls and a held axis must not take the hint back from a tap.
         let wasIdle = padMove == .zero && padLook == .zero
         padMove = Self.stick([left.x, -left.y], deadZone: 0.16)
@@ -167,11 +246,19 @@ extension Flight {
         suppressed &= buttons
         let active = buttons & ~suppressed
         let pressed = active & ~self.buttons
-        if pressed != 0 || (wasIdle && (padMove != .zero || padLook != .zero)) { walkControl = .controller }
+        let actionChanged = active & Self.actionMask != 0 && (active ^ self.buttons) & Self.actionMask != 0
+        if pressed != 0 || actionChanged || (wasIdle && (padMove != .zero || padLook != .zero)) {
+            var pad = labels()
+            // Keep the chosen tool button through a walk to the next bell.
+            if actionChanged { usesFaceButton = active & (1 << 2) != 0 }
+            if usesFaceButton { pad.action = pad.face }
+            walkControl = .gamepad(pad)
+        }
         self.buttons = active
         updateButtons()
         if pressed & 1 != 0 { enqueue(.confirm) }
         if pressed & (1 << 1) != 0 { enqueue(.back) }
+        if pressed & (1 << 3) != 0 { padRetry = true }
         if pressed & (1 << 8) != 0 { enqueue(.theater) }
         if pressed & (1 << 9) != 0 { enqueue(.pause) }
         if pressed & (1 << 12) != 0 { select(.attract) }
@@ -184,7 +271,14 @@ extension Flight {
         commands.isEmpty ? nil : commands.removeFirst()
     }
 
-    func sample(for flight: Flight? = nil) -> FlightInput {
+    func sample(for flight: Flight? = nil, allowPadRetry: Bool = true) -> FlightInput {
+        // Watch and Theater sample without a live flight. Consume the edge
+        // there too so it cannot reset the pilot when control returns.
+        if padRetry, allowPadRetry, let flight,
+           flight.objective == .recover || flight.drifting || flight.trialWorld != nil {
+            checkpoint = true
+        }
+        padRetry = false
         let right: Float = keys.contains("KeyD") ? 1 : 0
         let left: Float = keys.contains("KeyA") ? 1 : 0
         let forward: Float = keys.contains("KeyW") || keys.contains("ArrowUp") ? 1 : 0

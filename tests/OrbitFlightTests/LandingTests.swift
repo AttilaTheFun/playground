@@ -100,7 +100,8 @@ import Testing
     let file = try JSONDecoder().decode(FlightArchive.self, from: test.fixture)
     let cut = try file.recording()
     #expect(cut == original)
-    #expect(test.launch == 3897 && cut.launch(before: cut.duration) > test.launch)
+    #expect(test.launch == 3897)
+    #expect(cut.controls.contains { $0.time > test.launch && $0.value.jump })
     #expect(test.branch.hasPrefix("chime-meadow-"))
     #expect(test.outcome == "eclipse@4150" && cut.duration == 4150)
     let check = try LandingTest.check(file)
@@ -111,6 +112,9 @@ import Testing
 
     let replay = Expedition(clock: .init(.manual)) { SolarSystem() }
     try replay.load(cut)
+    replay.seek(to: cut.duration)
+    replay.seekToLastJump()
+    #expect(replay.tick == test.launch && replay.state.ground == .chime)
     replay.seek(to: check.approach)
     #expect(replay.state == approach)
     replay.seek(to: cut.duration - 1)

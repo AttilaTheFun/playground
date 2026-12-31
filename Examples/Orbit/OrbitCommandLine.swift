@@ -88,7 +88,7 @@ struct OrbitEntry {
         try world.load(take)
         world.seek(to: take.duration)
         let end = world.state
-        world.seek(to: take.launch(before: world.tick))
+        world.seekToLastJump()
         world.seek(to: take.duration)
         guard end == world.state,
               args.first == "--replay" || (end.won && end.failures == 0 && end.dawn == 1) else {

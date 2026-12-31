@@ -52,14 +52,14 @@ struct AttractTrial: Codable, Equatable, Sendable {
         let spot = TrialRing(center: world.center + up * (world.radius + 0.07), normal: up,
                              radius: 0.94, active: !ready, complete: false, tool: .attract)
         let rings = [spot, hoop(0, in: world, active: ready), hoop(1, in: world, active: ready)]
-        let hint: String
-        if flight.actionLock { hint = "Release to find the next pearl" }
-        else if !pulling && flight.energy < 0.55 { hint = "Release to recharge Attract" }
-        else if missed { hint = pulling ? "Release to call the pearl back" : "Let the pearl drift back" }
-        else if pulling { hint = "Steer the pearl through the hoop" }
-        else if ready { hint = "Hold Attract to pull the pearl" }
-        else { hint = "Stand in the shore ring" }
-        return TrialPresentation(name: "Tide crossing", hint: hint, tool: .attract,
+        let cue: TrialCue
+        if flight.actionLock { cue = .release("for the next pearl") }
+        else if !pulling && flight.energy < 0.55 { cue = .release("to recharge") }
+        else if missed { cue = pulling ? .release("to recall the pearl") : .guide("Let the pearl drift back") }
+        else if pulling { cue = .guide("Steer the pearl through the hoop") }
+        else if ready { cue = .hold("to pull the pearl") }
+        else { cue = .guide("Stand in the shore ring") }
+        return TrialPresentation(name: "Tide crossing", cue: cue, tool: .attract,
                                  rings: rings, progress: progress, ready: ready)
     }
 
