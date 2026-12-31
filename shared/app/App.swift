@@ -829,9 +829,13 @@ struct ProjectView: View {
                 CodeEditorView(text: text, fileName: "App.swift")
             }
         }
+        #if os(WASI)
+        .browserBuildError($buildFailure) { run() }
+        #else
         .sheet(isPresented: Binding(get: { buildFailure != nil }, set: { if !$0 { buildFailure = nil } })) {
             BuildDiagnosticsSheet(diagnostics: buildFailure ?? "")
         }
+        #endif
         .sheet(isPresented: Binding(get: { webRun != nil }, set: { if !$0 { webRun = nil } })) {
             WebRunSheet(url: webRun, title: session.store.projects.first(where: { $0.id == session.projectID })?.name ?? "Project")
         }
