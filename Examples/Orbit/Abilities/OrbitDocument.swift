@@ -195,7 +195,7 @@ public struct OrbitOpeningSettings: Equatable, Sendable {
         return Self(changes: changes)
     }
 
-    fileprivate static func source(for tuning: [FlightTuning]) -> String {
+    static func source(for tuning: [FlightTuning]) -> String {
         let entries = tuning.map {
             "        .init(property: .\($0.property.rawValue), value: \($0.value), planet: .\($0.planet)),"
         }.joined(separator: "\n")

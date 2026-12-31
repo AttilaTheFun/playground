@@ -70,6 +70,46 @@ private func download(_ catalog: [String: String], remix: FlightRemix) throws ->
     return files
 }
 
+@MainActor @Test func inspectorSavesOnlyAppliedSettingsAsTheSameSwiftAsTheBrowserZIP() throws {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    let editor = FlightEditor()
+    editor.synchronize(world.state)
+    @MainActor func export() throws -> Data { try editor.openingSettings(for: world.state) }
+    #expect(throws: FlightEditor.SettingsIssue.defaults) { try export() }
+
+    editor.planet = .frost
+    editor.begin(.orbitRadius)
+    editor.adjust(.orbitRadius, value: 2.25)
+    #expect(throws: FlightEditor.SettingsIssue.dragging) { try export() }
+    editor.end()
+    editor.adjust(.walkSpeed, value: 7)
+    editor.synchronize(world.state)
+    #expect(throws: FlightEditor.SettingsIssue.pending) { try export() }
+    #expect(world.tick == 0)
+
+    world.advance(FlightInput(tune: editor.action()))
+    #expect(throws: FlightEditor.SettingsIssue.pending) { try export() }
+    let traveler = try #require(editor.action())
+    #expect(throws: FlightEditor.SettingsIssue.stale) { try export() }
+    world.advance(FlightInput(tune: traveler))
+    let bytes = try export()
+    #expect(world.tick == 2 && editor.canUndo)
+    let remix = FlightRemix(source: "// private Gravity.swift", state: world.state)
+    let zip = try download(documentCatalog, remix: remix)
+    #expect(bytes == zip[OrbitOpeningSettings.path])
+    var original = documentCatalog
+    let imported = try #require(OrbitOpeningSettings.read(from: [OrbitOpeningSettings.path: bytes], comparingTo: &original))
+    #expect(imported.changes == [.init(property: .walkSpeed, value: 7),
+                                 .init(property: .orbitRadius, value: 2.25, planet: .frost)])
+
+    // A later Undo cannot change the document already in the system panel.
+    editor.applyHistory(back: true)
+    #expect(throws: FlightEditor.SettingsIssue.pending) { try export() }
+    world.advance(FlightInput(tune: editor.action()))
+    #expect(try export() != bytes)
+    #expect(bytes == Data(remix.setup.utf8))
+}
+
 @MainActor @Test func downloadedSettingsBecomeReplayableInputsOnlyOnANewFlight() throws {
     let settings = OrbitOpeningSettings.path
     let catalog = ["Package.swift": "// tools", FlightRemix.path: "// original",
