@@ -204,11 +204,11 @@ struct Article: View {
             Destination("Play Orbit →", site.url("orbit/"), filled: true)
             heading("Fly to Frost")
             paragraph(
-                "Choose Begin flight, then tap Jump or press Space to leave Meadow. Steer with the stick or WASD. On Frost, walk toward the beacon until you hear a new voice and see Jump to Tide."
+                "Choose Begin flight, then tap Jump or press Space to leave Meadow. Coast to Frost without steering. After landing, drag Move toward the bell or use WASD until you hear a new voice and see Jump to Tide."
             )
             heading("Give your jump a brake")
             paragraph(
-                "Open Swift. In Gravity.swift, replace return 0 inside gravityV1 with this code."
+                "Choose Edit → Swift. In Gravity.swift, replace return 0 inside gravityV1 with this code."
             )
             code(
                 """
@@ -220,15 +220,15 @@ struct Article: View {
                 "Choose Apply, then Done. Jump from a beacon, release Jump and tap it again in the air. Below 12 m/s you get a push. Above 12 m/s the same tap brakes your approach. Try holding forward as you fly."
             )
             paragraph(
-                "A compiler error leaves your last working code running. Open Swift and choose Undo to go back."
+                "A compiler error leaves your last working code running. Choose Undo in the Swift editor to go back."
             )
             heading("Share your remix")
             paragraph(
-                "After applying your edit, choose Swift → Copy link. Anyone with the link can read all of Gravity.swift and your inspector changes. They can review the code and choose Play remix or Original."
+                "After applying your edit, choose Copy link in the Swift editor. If you’re flying, open it with Edit → Swift. Anyone with the link can read all of Gravity.swift and your inspector changes. They can review the code and choose Play remix or Original."
             )
             heading("Edit a copy in Shaker")
             paragraph(
-                "On a site that bundles Orbit and Shaker, choose Swift → Open in Shaker, then Create Copy in the new tab. Or download Swift ZIP from Orbit and choose + → Open Orbit ZIP… in Shaker. Each route opens a separate browser copy at Gravity.swift."
+                "While flying on this site, choose Edit → Swift → Open in Shaker, then Create Copy in the new tab. Or download Swift ZIP from Orbit and choose + → Open Orbit ZIP… in Shaker. Each route opens a separate browser copy at Gravity.swift."
             )
             paragraph(
                 "Choose Run Product beside Orbit. Shaker rechecks the saved Swift files before opening the bundled game with your Gravity.swift and inspector settings. Review the edits and choose Play remix when prompted. For changes to other game files, unzip the Swift ZIP and build Examples/Package.swift with SwiftPM."
