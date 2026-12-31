@@ -53,11 +53,44 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(live.status(selected: nil, automatic: true).state == .previous)
     #expect(live.samples == [0, 0])
 
-    // Explicit Run while viewing the sibling creates its own staged draft.
-    await live.update(SourceDraft(burst)) { true }
+    // Explicit Run while viewing a sibling stages the saved Gravity.swift.
+    let staged = live.stagedDraft(file.original, at: file.file)
+    await live.update(staged) { true }
     #expect(live.status(selected: nil, automatic: true).state == .running)
     #expect(live.samples == [0, 4])
-    #expect(live.restore(file)?.revision == draft.revision)
+    var reopened = try #require(live.restore(file))
+    #expect(reopened.revision == draft.revision)
+    #expect(live.status(selected: reopened.revision, automatic: false).state == .live)
+    reopened.undo()
+    #expect(reopened.text == original)
+    #expect(live.status(selected: reopened.revision, automatic: false).state == .previous)
+}
+
+@MainActor @Test func siblingRunStagesOnlyTheExactSavedFile() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let path = directory.appendingPathComponent("Gravity.swift")
+    let other = directory.appendingPathComponent("Other.swift")
+    let saved = Data((burst + " // café").utf8)
+    try saved.write(to: path)
+    try saved.write(to: other)
+    let file = try ProjectFile(opening: path)
+    let live = LiveFunctionEditor(executable: worker, spec: spec)
+    let first = live.stagedDraft(saved, at: file.file)
+    #expect(try live.restore(ProjectFile(opening: other)) == nil)
+    #expect(live.restore(file)?.revision == first.revision)
+
+    var pending = first
+    pending.type(original)
+    live.retain(file, draft: pending)
+    let staged = live.stagedDraft(saved, at: file.file)
+    #expect(staged.revision != pending.revision && !staged.canUndo)
+    #expect(saved.elementsEqual(staged.text.utf8))
+    let changed = Data((burst + " // cafe\u{301}").utf8)
+    let external = live.stagedDraft(changed, at: file.file)
+    #expect(external.revision != staged.revision && changed.elementsEqual(external.text.utf8))
+    #expect(live.stagedDraft(changed, at: other).revision != external.revision)
 }
 
 @MainActor @Test func desktopDraftControlsTheRunningFunction() async throws {
@@ -138,6 +171,22 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let conditional = SourceDraft(signature + "{ return speed }")
     await live.update(conditional) { true }
     #expect(live.revision == conditional.revision && live.diagnostic.isEmpty)
+    #expect(live.evaluate(SIMD4(20, 4, 1, 1)) == 4)
+    #expect(live.revision == good.revision && !live.diagnostic.isEmpty)
+    #expect(live.evaluate(flight) == 4)
+}
+
+@MainActor @Test func repeatedInstallPreservesTheLastDistinctRuntimeFallback() async {
+    let live = LiveFunctionEditor(executable: worker, spec: spec)
+    let good = SourceDraft(burst)
+    await live.update(good) { true }
+    let conditional = SourceDraft(signature + "{ return speed }")
+    await live.update(conditional) { true }
+    #expect(live.revision == conditional.revision)
+    let identical = SourceDraft(conditional.text)
+    await live.update(identical) { true }
+    #expect(live.revision == identical.revision && live.diagnostic.isEmpty)
+    // Both workers would pass the two samples and reject this actual jump.
     #expect(live.evaluate(SIMD4(20, 4, 1, 1)) == 4)
     #expect(live.revision == good.revision && !live.diagnostic.isEmpty)
     #expect(live.evaluate(flight) == 4)

@@ -1694,7 +1694,8 @@ struct ProjectFileSheet: View {
                     if let entry = liveProduct, let worker = LiveEditorAgent.worker,
                        let bytes = program.sources[entry.source], let folder {
                         let evaluator = live ?? LiveFunctionEditor(executable: worker, spec: entry.function)
-                        let input = selectedPath == entry.source ? draft : SourceDraft(String(decoding: bytes, as: UTF8.self))
+                        let sourceURL = folder.root.appendingPathComponent(entry.source)
+                        let input = selectedPath == entry.source ? draft : evaluator.stagedDraft(bytes, at: sourceURL)
                         guard input.text.utf8.elementsEqual(bytes) else { throw ProjectProgram.Issue.changed }
                         let result = await evaluator.update(input) {
                             request == editID && selected == product && revision == draft.revision
@@ -1707,7 +1708,6 @@ struct ProjectFileSheet: View {
                             diagnostics = "\(entry.fileName)\n\n\(message)"
                             return
                         }
-                        let sourceURL = folder.root.appendingPathComponent(entry.source)
                         agent.approve(sourceURL)
                         live = evaluator
                         content = AnyView(OrbitScreen(session: session) { speed, gravity, energy, airborne in

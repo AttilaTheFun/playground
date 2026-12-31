@@ -80,6 +80,7 @@ private actor LiveCompiler {
     private struct Version {
         let worker: LiveFunction
         let revision: String
+        let source: String
         let samples: [Float]
         let compileMS: Double
         let prepareMS: Double
@@ -122,8 +123,7 @@ private actor LiveCompiler {
     }
 
     func status(selected: String?, automatic: Bool) -> LiveFunctionStatus {
-        // A Run launched from a sibling file stages a fresh revision. An
-        // older retained draft can no longer establish a pending change.
+        // A later installation supersedes the retained pending change.
         let known = retained?.installed == revision ? retained?.draft.revision : nil
         return LiveFunctionStatus(installed: revision, selected: selected, retained: known,
                                   compiling: compiling, failed: !diagnostic.isEmpty, automatic: automatic)
@@ -134,6 +134,18 @@ private actor LiveCompiler {
     func retain(_ file: ProjectFile, draft: SourceDraft) {
         retained = (file.file, file.original, draft, revision)
         retained?.draft.endTyping()
+    }
+
+    // Explicit Run from another file uses the saved source. Keep its
+    // revision for the next visit, including when Gravity was never open.
+    func stagedDraft(_ saved: Data, at url: URL) -> SourceDraft {
+        if let retained, retained.url.path.utf8.elementsEqual(url.path.utf8),
+           saved == retained.base, saved.elementsEqual(retained.draft.text.utf8) {
+            return retained.draft
+        }
+        let draft = SourceDraft(String(decoding: saved, as: UTF8.self))
+        retained = (url, saved, draft, revision)
+        return draft
     }
 
     func restore(_ file: ProjectFile) -> SourceDraft? {
@@ -168,10 +180,15 @@ private actor LiveCompiler {
             let start = ProcessInfo.processInfo.systemUptime
             let (worker, samples, compileMS) = try await compiler.prepare(draft.text)
             guard request == ticket, !Task.isCancelled, current() else { return .superseded }
-            if let spare = previous?.worker { Task { await compiler.recycle(spare) } }
-            previous = installed
+            // Undo or a new attachment can give identical code a new revision.
+            // Another copy of the same function would fail on the same jump.
+            let repeated = installed?.source.utf8.elementsEqual(draft.text.utf8) == true
+            let spare = repeated ? installed?.worker : previous?.worker
+            if let spare { Task { await compiler.recycle(spare) } }
+            if !repeated { previous = installed }
             activity?.clear()
-            installed = Version(worker: worker, revision: draft.revision, samples: samples, compileMS: compileMS,
+            installed = Version(worker: worker, revision: draft.revision, source: draft.text,
+                                samples: samples, compileMS: compileMS,
                                 prepareMS: (ProcessInfo.processInfo.systemUptime - start) * 1000)
             evaluatedRevision = draft.revision
             diagnostic = ""
