@@ -94,7 +94,7 @@ public actor AgentSession {
         tool(
           "replace_source",
           !live ? "Save UTF-8 Swift source without running it."
-            : "Replace one unique literal match with source, or omit match for a whole small file. One undoable edit. Returns a fresh revision for run.",
+            : "Replace one unique literal match, or omit match for a small file. The desktop editor autosaves the change to disk. Returns an undoable revision for run.",
           !live ? ["revision": string, "source": string]
             : ["revision": string, "source": string, "match": string], ["revision", "source"]),
       ]
@@ -253,7 +253,7 @@ public actor AgentSession {
   // returns to an unchanged draft with the same underlying revision.
   private func editorCall(
     _ name: String, _ args: Object, editor: EditorConnection, screen: EditorScreen?,
-    prefix: String, reset: Bool
+    prefix: String, reset: Bool, attachment: DesktopEditorEndpoint.Attachment? = nil
   ) async throws -> Object {
     func local(_ key: String) throws -> String? {
       guard let value = args[key] as? String else { return nil }
@@ -271,8 +271,12 @@ public actor AgentSession {
       let cursor = try local("cursor")
       let draft: EditorConnection.Snapshot
       let active: EditorScreen.Preview?
+      var live: DesktopEditorEndpoint.LiveStatus?
       if let screen {
         (draft, active) = try await screen.inspect(editor)
+      } else if let attachment, cursor == nil {
+        (draft, live) = try await attachment.inspect()
+        active = nil
       } else {
         draft = try await editor.inspect()
         active = nil
@@ -281,6 +285,16 @@ public actor AgentSession {
       info["revision"] = prefix + draft.revision
       if let next = info["nextCursor"] as? String { info["nextCursor"] = prefix + next }
       if let active, cursor == nil { info["active"] = try fields(active) }
+      if let live {
+        var status: Object = ["name": live.name, "samples": live.samples]
+        if let revision = live.installed { status["installedRevision"] = prefix + revision }
+        status["diagnostic"] = live.diagnostic
+        status["compileMS"] = live.compileMS
+        status["prepareMS"] = live.prepareMS
+        status["calls"] = live.calls
+        status["lastValue"] = live.lastValue
+        info["liveFunction"] = status
+      }
       return info
     }
     if name == "run" || name == "tap" {
@@ -337,7 +351,8 @@ public actor AgentSession {
       do {
         result = try text(await editorCall(
           name, args, editor: attachment.editor, screen: attachment.screen,
-          prefix: attachment.id.uuidString + ".", reset: name == "run" && resetOption()))
+          prefix: attachment.id.uuidString + ".", reset: name == "run" && resetOption(),
+          attachment: attachment))
       } catch {
         // Retired workers must not leak a late diagnostic to another editor.
         try await desktop.check(attachment.id)
