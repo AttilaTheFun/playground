@@ -92,6 +92,48 @@ import Testing
     }
 }
 
+@MainActor @Test func controllerRefocusRequiresANewPressToBranchAndNeutralSticksToMove() {
+    let c = OrbitControls()
+    c.changeStage(theater: true)
+    c.loseFocus()
+    let face: UInt32 = 1 << 2
+    c.gamepad(left: [0, -1], right: [1, 0], buttons: face)
+    #expect(c.nextCommand() == nil)
+    #expect(c.theaterCamera.move == .zero && c.theaterCamera.look == .zero)
+
+    // A fresh seek, a centered stick and a held button are independent.
+    c.gamepad(left: [0, -0.05], right: [0.8, 0], buttons: face | (1 << 15))
+    #expect(c.nextCommand() == .seek(120))
+    c.gamepad(left: [0, -1], right: [0.9, 0], buttons: face)
+    #expect(c.theaterCamera.move == [0, 1] && c.theaterCamera.look == .zero)
+    #expect(c.nextCommand() == nil)
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    c.gamepad(left: .zero, right: [1, 0], buttons: face)
+    #expect(c.theaterCamera.look == [1, 0])
+    #expect(c.nextCommand() == .playHere)
+}
+
+@MainActor @Test func refocusingIntoPauseSuppressesHeldConfirmWithoutBlockingOtherDevices() {
+    let c = OrbitControls()
+    c.loseFocus()
+    c.changeStage(theater: false)
+    c.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(c.nextCommand() == nil)
+    #expect(c.sample() == FlightInput())
+    c.key("Enter", down: true)
+    #expect(c.nextCommand() == .confirm)
+    c.changeStage(theater: false)
+    c.setJump(true)
+    #expect(c.sample().jump)
+    c.setJump(false)
+    c.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(c.sample() == FlightInput())
+    c.gamepad(left: .zero, right: .zero, buttons: 0)
+    c.gamepad(left: .zero, right: .zero, buttons: 1)
+    #expect(c.nextCommand() == .confirm)
+    #expect(c.sample().jump)
+}
+
 @MainActor @Test func orbitTapAndSpaceLaunchTheSameFlight() {
     let tap = OrbitControls()
     let key = OrbitControls()

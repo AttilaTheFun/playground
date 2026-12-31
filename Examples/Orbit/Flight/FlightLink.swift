@@ -34,15 +34,13 @@ struct FlightLink {
 
     static func fragment(_ recording: Recording<Flight>, start: Int) throws -> String {
         try check(start: start, duration: recording.duration)
-        // Even the shortest Timed<FlightInput> occupies more than 32 bytes.
-        // Avoid encoding a dense five-minute recording just to reject it.
-        guard recording.controls.count <= linkLimit / 32 else { throw Failure.linkSize }
-        guard let archive = try? FlightArchive(recording), (try? archive.recording()) != nil,
-              let data = try? archive.data() else { throw Failure.invalid }
         let suffix = ".\(start)"
-        guard prefix.utf8.count + (data.count + 2) / 3 * 4 + suffix.utf8.count <= linkLimit else {
-            throw Failure.linkSize
-        }
+        let budget = (linkLimit - prefix.utf8.count - suffix.utf8.count) / 4 * 3
+        // Even packed input needs one flag byte per event.
+        guard recording.controls.count <= budget else { throw Failure.linkSize }
+        guard let archive = try? FlightArchive(recording), (try? archive.recording()) != nil,
+              let data = try? archive.data(preferring: budget) else { throw Failure.invalid }
+        guard data.count <= budget else { throw Failure.linkSize }
         return prefix + encoded(data) + suffix
     }
 

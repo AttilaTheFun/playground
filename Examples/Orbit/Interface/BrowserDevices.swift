@@ -60,7 +60,8 @@ extension OrbitLens {
             case "%": film.captureEnded(ok: value == "ready")
             case ":": break
             default:
-                controls.releaseAll()
+                if line == "blur" || line == "unfocus" { controls.loseFocus() }
+                else { controls.releaseAll() }
                 if line == "blur", stage == .exploring { transition(.paused) }
             }
         }

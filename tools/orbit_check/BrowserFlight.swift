@@ -107,6 +107,7 @@ struct BrowserFlight {
         }
         try remix()
         try shareReplay(keeping: profile)
+        try shareAnalogFlight(keeping: profile)
     }
 
     private func interruptGuide() throws {
@@ -260,7 +261,9 @@ struct BrowserFlight {
             """)
         try tap("Copy replay link")
         try wait("Replay link copied")
-        let file = try Data(contentsOf: downloads.appendingPathComponent("Flight.orbit"))
+        let remix = downloads.appendingPathComponent("Remix.orbit")
+        try FileManager.default.moveItem(at: downloads.appendingPathComponent("Flight.orbit"), to: remix)
+        let file = try Data(contentsOf: remix)
         let encoded = file.base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_")
         let link = Site.address + "#take1." + encoded + ".0"
@@ -292,6 +295,70 @@ struct BrowserFlight {
         try wait("Continue")
         guard try savedFlight() == profile else { throw Failure("Playing from a replay replaced Continue") }
         print("Orbit copied a replay from a Swift remix, branched it and preserved the receiving profile.")
+    }
+
+    /// Open a normal, too-large-for-a-link file with the browser's picker.
+    /// The recipient gets just the URL. Check every tick after reopening it.
+    private func shareAnalogFlight(keeping profile: String) throws {
+        let controls: [Object] = (0..<360).map { tick in
+            let input: Object = [
+                "move": [Double(tick % 48) / 64, -Double(tick % 13) / 32],
+                "turn": Double(tick % 32) / 32, "jump": tick == 18,
+                "action": false, "reset": false, "encore": false,
+            ]
+            return ["time": tick, "value": input]
+        }
+        let take: Object = ["orbit": 1, "tickRate": 120, "ticks": controls.count, "controls": controls]
+        let original = try JSONSerialization.data(withJSONObject: take)
+        let file = downloads.appendingPathComponent("Analog.orbit")
+        try original.write(to: file, options: .withoutOverwriting)
+        try page.send("Page.setInterceptFileChooserDialog", ["enabled": true])
+        try tap("Open replay")
+        guard let root = try page.send("DOM.getDocument")["root"] as? Object,
+              let document = root["nodeId"] as? Int,
+              let field = try page.send("DOM.querySelector", [
+                "nodeId": document, "selector": "input[type=file][accept*='.orbit']",
+              ])["nodeId"] as? Int, field > 0 else { throw Failure("No Orbit replay picker") }
+        try page.send("DOM.setFileInputFiles", ["nodeId": field, "files": [file.path]])
+        try tap("Watch replay")
+        try wait("Play")
+        _ = try timeline { $0 == [3, 3] }
+        try tap("Export")
+        _ = try page.evaluate("""
+            Object.defineProperty(navigator.clipboard, "writeText",
+                {value: async value => { window.copiedReplay = value; }}); true
+            """)
+        try tap("Copy replay link")
+        try wait("Replay link copied")
+        let prefix = Site.address + "#take1."
+        guard let link = try page.evaluate("window.copiedReplay") as? String,
+              link.hasPrefix(prefix), link.hasSuffix(".0"),
+              link.utf8.count <= Site.address.utf8.count + 16_384 else {
+            throw Failure("No compact replay link")
+        }
+        let payload = link.dropFirst(prefix.count).dropLast(2)
+            .replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        guard let bytes = Data(base64Encoded: payload), bytes.count < original.count,
+              let packed = try JSONSerialization.jsonObject(with: bytes) as? Object,
+              packed["orbit"] as? Int == 2 else { throw Failure("Expected a packed flight") }
+        try bytes.write(to: downloads.appendingPathComponent("Packed.orbit"), options: .withoutOverwriting)
+        guard try savedFlight() == profile else { throw Failure("Opening an analog file replaced Continue") }
+
+        try page.open(downloads: downloads)
+        try size(390, 844, initial: true)
+        try page.send("Page.navigate", ["url": link])
+        try wait("Shared flight", timeout: 45)
+        try tap("Watch replay")
+        try wait("Play")
+        try tap("Export")
+        let output = downloads.appendingPathComponent("Flight.orbit")
+        try download("Replay file", "Flight.orbit")
+        let received = try Data(contentsOf: output)
+        guard let decoded = try JSONSerialization.jsonObject(with: received) as? NSDictionary,
+              decoded.isEqual(try JSONSerialization.jsonObject(with: original)) else {
+            throw Failure("Analog replay link changed the input stream")
+        }
+        print("Orbit kept all \(controls.count) analog samples in \(link.utf8.count) URL bytes from \(original.count) bytes of JSON.")
     }
 
     private func slider(_ name: String, _ number: Int, row: Int = 0) throws {
@@ -493,6 +560,37 @@ struct BrowserFlight {
         try touch("touchEnd")
     }
 
+    private func refocusController(at launch: [Double]) throws {
+        // Hold the bottom button in another window. Wait for actual device
+        // polls so a slow renderer can't skip either the hold or the release.
+        let ready = try page.evaluate("""
+            (async () => {
+                const button = {pressed:false};
+                let polls = 0;
+                Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() => {
+                    polls++;
+                    return [{mapping:"standard", axes:[0,0,0,0], buttons:[button]}];
+                }});
+                async function sampled() {
+                    const target = polls + 3;
+                    for (let i = 0; polls < target && i < 100; i++) await new Promise(requestAnimationFrame);
+                    return polls >= target;
+                }
+                if (!await sampled()) return false;
+                window.dispatchEvent(new Event("blur"));
+                button.pressed = true;
+                window.dispatchEvent(new Event("focus"));
+                if (!await sampled()) return false;
+                button.pressed = false;
+                return sampled();
+            })()
+            """)
+        guard ready as? Bool == true else { throw Failure("Orbit stopped polling the controller on refocus") }
+        guard try text().contains("Play"), try timeline() == launch else {
+            throw Failure("A button held outside Orbit started playback on refocus")
+        }
+    }
+
     private func theaterControls(at launch: [Double]) throws {
         // The clock displays tenths. Compare a one-second seek against
         // the frame selected by tapping Last jump, including the duration.
@@ -502,15 +600,12 @@ struct BrowserFlight {
         try key("j", "KeyJ", 74)
         _ = try timeline { $0 == launch }
 
-        // Hold the bottom button across polls. There should be one Play
+        // A fresh press after refocus should still give us one Play
         // edge, and Space should pause the same take partway through.
         do {
-            _ = try page.evaluate("""
-                Object.defineProperty(navigator, "getGamepads", {configurable:true, value:() => [
-                    {mapping:"standard", axes:[0,0,0,0], buttons:[{pressed:true}]}
-                ]}); true
-                """)
             defer { _ = try? page.evaluate("delete navigator.getGamepads") }
+            try refocusController(at: launch)
+            _ = try page.evaluate("navigator.getGamepads()[0].buttons[0].pressed = true")
             try wait("Pause")
             _ = try timeline { $0[0] > launch[0] }
             try key(" ", "Space", 32)

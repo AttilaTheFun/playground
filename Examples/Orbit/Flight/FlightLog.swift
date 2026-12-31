@@ -97,8 +97,7 @@ struct FlightLog {
         if live { earned.formUnion(current.secrets) }
         let changed = current.dawn && !unlocked || before != earned
         if current.dawn { unlocked = true }
-        guard live, world.tick <= Flight.tickRate * 3600, world.recording.controls.count < 12_000,
-              let value = try? FlightArchive(world.recording).data(),
+        guard live, let value = try? FlightArchive(world.recording).data(preferring: Self.limit),
               value.count <= Self.limit else { return changed }
         last = value
         location = String(describing: current.beacon).capitalized

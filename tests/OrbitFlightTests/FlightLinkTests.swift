@@ -113,7 +113,48 @@ private func replayLink(_ data: Data, cursor: String) -> String {
     for count in [180, 600] {
         let inputs = (0..<count).map { Timed(FlightInput(action: $0.isMultiple(of: 2)), at: $0) }
         let dense = try Recording(initial: Flight(), duration: count, controls: inputs)
-        #expect(throws: FlightLink.Failure.linkSize) { try FlightLink.fragment(dense, start: 0) }
+        let shared = try FlightLink.fragment(dense, start: count - 1)
+        let link = try FlightLink.read(shared)
+        #expect(link.start == count - 1 && link.recording == dense)
         #expect(try FlightLink.file(FlightArchive(dense).data()).recording == dense)
     }
+}
+
+@Test func packedReplayLinksRetainTheExactAnalogFlightAndOpeningEdits() throws {
+    let live = Expedition(clock: .init(.manual)) { SolarSystem() }
+    live.advance(.init(tune: .init(property: .walkSpeed, value: 7.25), overtones: 1))
+    for i in 1..<800 {
+        let x = Float(i) / 1_000
+        live.advance(.init(move: [x, 0.5 - x], jump: i == 25 || i == 75, airImpulse: i == 75 ? 2.125 : nil))
+    }
+    let archive = try FlightArchive(live.recording)
+    let plain = try archive.data()
+    let packed = try archive.data(preferring: 12_200)
+    #expect(plain.count > FlightLink.linkLimit)
+    #expect(String(decoding: plain, as: UTF8.self).contains("\"orbit\":1"))
+    let text = String(decoding: packed, as: UTF8.self)
+    #expect(text.contains("\"orbit\":2") && text.contains("\"count\":800"))
+    let fragment = try FlightLink.fragment(live.recording, start: 75)
+    #expect(fragment == replayLink(packed, cursor: "75"))
+    let copy = Expedition(clock: .init(.manual)) { SolarSystem() }
+    let link = try FlightLink.read(fragment)
+    try copy.load(link.recording)
+    copy.seek(to: link.start)
+    #expect(copy.tick == 75)
+    copy.seek(to: copy.recording.duration)
+    #expect(copy.state == live.state)
+    for bad in [
+        text.replacingOccurrences(of: "\"orbit\":2", with: "\"orbit\":1"),
+        text.replacingOccurrences(of: "\"orbit\":2", with: "\"orbit\":3"),
+        text.replacingOccurrences(of: "\"count\":800", with: "\"count\":799"),
+        text.replacingOccurrences(of: "\"ticks\":800", with: "\"ticks\":799")
+    ] {
+        #expect(throws: FlightLink.Failure.invalid) { try FlightLink.file(Data(bad.utf8)) }
+    }
+
+    let misplaced = try Recording(initial: Flight(), duration: 2, controls: [
+        Timed(FlightInput(), at: 0), Timed(FlightInput(overtones: 1), at: 1)
+    ])
+    let invalid = try FlightArchive(misplaced).data(preferring: 0)
+    #expect(throws: FlightLink.Failure.invalid) { try FlightLink.file(invalid) }
 }

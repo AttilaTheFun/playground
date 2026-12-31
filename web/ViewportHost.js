@@ -58,7 +58,8 @@ export function viewportHost() {
         events.length = 0;
         write("blur");
         active = false;
-        lastPad = "";
+        // Report the first poll after focus, even with no controller.
+        lastPad = undefined;
         // A suspended context freezes its clock. Discard the short queue
         // before it can play the previous scene on the next gesture.
         for (const block of pending) block.source.stop();
@@ -74,9 +75,9 @@ export function viewportHost() {
         };
         window.addEventListener("blur", () => {
             events.length = 0;
-            write("cancel");
+            write("unfocus");
             active = false;
-            lastPad = "";
+            lastPad = undefined;
             leaveEditor();
         });
         window.parent.addEventListener("blur", leaveEditor);

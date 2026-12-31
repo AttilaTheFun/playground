@@ -20,13 +20,13 @@ import AppKit
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { controls?.releaseAll() }
+        if window == nil { controls?.loseFocus() }
         if !embedded { window?.makeFirstResponder(self) }
     }
 
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
-        controls?.releaseAll()
+        controls?.loseFocus()
         return true
     }
 
@@ -97,7 +97,7 @@ import GameController
             forName: NSWindow.didResignKeyNotification, object: nil, queue: .main
         ) { [weak self, weak controls] _ in
             MainActor.assumeIsolated {
-                if self?.focused != true { controls?.releaseAll() }
+                if self?.focused != true { controls?.loseFocus() }
             }
         }
         #endif
@@ -119,7 +119,7 @@ import GameController
         // A system panel can suspend input without the viewport resigning
         // first responder. Its key-up events belong to the panel.
         let accepting = focused
-        if wasFocused && !accepting { controls.releaseAll() }
+        if wasFocused && !accepting { controls.loseFocus() }
         wasFocused = accepting
         guard accepting else { return }
         #endif

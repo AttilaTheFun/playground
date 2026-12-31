@@ -141,6 +141,8 @@ extension Flight {
     private var padLook = SIMD2<Float>.zero
     private var buttons: UInt32 = 0
     private var suppressed: UInt32 = 0
+    private var centerMove = false
+    private var centerLook = false
     private var usesFaceButton = false
     private var jumpButton = Button()
     private var actionButton = Button()
@@ -205,7 +207,15 @@ extension Flight {
         inTheater = theater
     }
 
-    /// Clear held and pending events when a window loses focus.
+    /// A button or stick may have moved in another app since our last
+    /// poll. Re-arm each control separately after observing it at rest.
+    func loseFocus() {
+        releaseAll()
+        suppressed = .max
+        centerMove = true
+        centerLook = true
+    }
+
     func releaseAll() {
         approach = .manual
         touchMove = .zero
@@ -272,6 +282,8 @@ extension Flight {
         let wasIdle = padMove == .zero && padLook == .zero
         padMove = Self.stick([left.x, -left.y], deadZone: 0.16)
         padLook = Self.stick(right, deadZone: 0.14)
+        if centerMove { centerMove = padMove != .zero; padMove = .zero }
+        if centerLook { centerLook = padLook != .zero; padLook = .zero }
         suppressed &= buttons
         let active = buttons & ~suppressed
         let pressed = active & ~self.buttons

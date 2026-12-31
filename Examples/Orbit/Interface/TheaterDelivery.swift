@@ -65,7 +65,7 @@ extension Theater {
     }
 
     func saveTake(_ world: Expedition) {
-        do { try save(FlightArchive(world.recording).data(), named: "Flight.orbit") }
+        do { try save(FlightArchive(world.recording).data(preferring: FlightLink.fileLimit), named: "Flight.orbit") }
         catch { message = "Couldn’t encode the replay." }
     }
 

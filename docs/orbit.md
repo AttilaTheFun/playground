@@ -113,6 +113,12 @@ Replays contain only flight inputs. Watching a shared flight or choosing
 The game can reopen flights up to five minutes long. Files can be up to
 1,000,000 bytes. If the URL fragment exceeds 16,384 characters, use a file.
 
+Short recordings keep their original JSON format. When a replay or a
+checkpoint would be too big, Orbit packs the button changes and exact
+stick values automatically. Open these compact recordings with the same
+version of Orbit or a newer one. **Continue** keeps the most recent
+checkpoint that fits in 900,000 bytes.
+
 ## Save a missed landing as a test
 
 Jump toward Frost and hold right to overshoot it. In **Theater → Export**,
