@@ -4,13 +4,22 @@ import Foundation
 /// has the same planetary fields and movement settings on replay.
 struct FlightTuning: Codable, Equatable, Sendable {
     enum Property: String, CaseIterable, Codable, Sendable {
-        case gravity, spin, orbitPeriod, walkSpeed, jumpSpeed, steering, toolPower
+        case gravity, spin, orbitPeriod, orbitRadius, walkSpeed, jumpSpeed, steering, toolPower
+
+        var perPlanet: Bool {
+            switch self {
+            case .gravity, .spin, .orbitPeriod, .orbitRadius: true
+            case .walkSpeed, .jumpSpeed, .steering, .toolPower: false
+            }
+        }
 
         var range: ClosedRange<Float> {
             switch self {
             case .gravity: return 0...40
             case .spin: return -1.5...1.5
             case .orbitPeriod: return 8...180
+            // Even the widest circles leave clearance between every pair.
+            case .orbitRadius: return 0...2.5
             case .walkSpeed: return 1...12
             case .jumpSpeed: return 2...14
             case .steering: return 0...12
@@ -32,7 +41,9 @@ extension FlightInput {
         sample.move.x = move.x.isFinite ? min(1, max(-1, move.x)) : 0
         sample.move.y = move.y.isFinite ? min(1, max(-1, move.y)) : 0
         sample.turn = turn.isFinite ? min(1, max(-1, turn)) : 0
-        if let tune, !tune.value.isFinite { sample.tune = nil }
+        if let tune, !tune.value.isFinite || (tune.property == .orbitRadius && tune.planet == .eclipse) {
+            sample.tune = nil
+        }
         if let boost { sample.boost = boost.isFinite ? min(20, max(-20, boost)) : nil }
         if let airImpulse {
             sample.airImpulse = airImpulse.isFinite ? min(12, max(-12, airImpulse)) : nil
@@ -48,6 +59,7 @@ extension Flight {
         case .gravity: return planet(id).gravity
         case .spin: return planet(id).spin
         case .orbitPeriod: return planet(id).orbitPeriod
+        case .orbitRadius: return planet(id).orbitRadius
         case .walkSpeed: return walkSpeed
         case .jumpSpeed: return jumpSpeed
         case .steering: return steering
@@ -64,6 +76,7 @@ extension Flight {
         case .gravity: planets[index].gravity = value
         case .spin: planets[index].spin = value
         case .orbitPeriod: planets[index].orbitPeriod = value
+        case .orbitRadius: planets[index].adjustOrbit(to: value)
         case .walkSpeed: walkSpeed = value
         case .jumpSpeed: jumpSpeed = value
         case .steering: steering = value

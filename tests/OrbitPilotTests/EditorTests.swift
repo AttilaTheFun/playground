@@ -1,6 +1,27 @@
 import ShakerWorld
 import Testing
 
+@MainActor @Test func oneDragSetsAnOrbitWithUndoEvenAfterSwitchingToTraveler() {
+    let editor = FlightEditor()
+    editor.planet = .tide
+    let original = editor.read(.orbitRadius)
+    editor.begin(.orbitRadius)
+    editor.adjust(.orbitRadius, value: 2)
+    editor.adjust(.orbitRadius, value: 2.25)
+    editor.end()
+    #expect(editor.action() == FlightTuning(property: .orbitRadius, value: 2.25, planet: .tide))
+    #expect(editor.action() == nil)
+    editor.traveler = true
+    editor.applyHistory(back: true)
+    #expect(!editor.traveler && !editor.canUndo && editor.canRedo)
+    #expect(editor.action() == FlightTuning(property: .orbitRadius, value: original, planet: .tide))
+    editor.planet = .eclipse
+    editor.adjust(.orbitRadius, value: 1)
+    #expect(editor.action() == nil)
+    editor.applyHistory(back: false)
+    #expect(editor.planet == .tide && editor.read(.orbitRadius) == 2.25)
+}
+
 @MainActor @Test func draggingGravityChangesOnePlanetOnTheNextTickAndReplays() throws {
     let world = Expedition { SolarSystem() }
     let editor = FlightEditor()

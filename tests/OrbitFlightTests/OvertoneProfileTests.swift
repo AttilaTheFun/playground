@@ -70,6 +70,35 @@ private func previousProfile() throws -> String {
     }
 }
 
+@Test func dawnSuggestsTheNextUncollectedBeaconInFlightOrder() {
+    var flight = Flight()
+    flight.won = true
+    for (index, id) in [PlanetID.frost, .tide, .ember, .chime].enumerated() {
+        let progress = flight.overtoneProgress(including: flight.secrets)
+        #expect(progress.count == index)
+        #expect(progress.hint.contains("Encore"))
+        #expect(progress.hint.contains(String(describing: id).capitalized))
+        #expect(progress.hint.contains("pause to listen"))
+        flight.secrets.insert(id)
+    }
+    let last = flight.overtoneProgress(including: [])
+    #expect(last.count == 4 && last.hint.contains("Explore"))
+    flight.step(.init(listen: true))
+    #expect(flight.trail?.planet == .meadow)
+}
+
+@Test func watchedDawnOnlyOffersExploreWhenTheClueIsAvailableInThisFlight() {
+    var flight = Flight()
+    for input in FlightTour.inputs { flight.step(input) }
+    #expect(flight.won && !flight.canListen)
+    let saved: Set<PlanetID> = [.frost, .tide, .ember, .chime]
+    let last = flight.overtoneProgress(including: saved)
+    #expect(last.count == 4 && last.hint.contains("Encore") && last.hint.contains("Meadow"))
+    let complete = flight.overtoneProgress(including: saved.union([.meadow]))
+    #expect(complete.count == 5 && complete.hint.contains("guiding hand"))
+    #expect(flight.secrets.isEmpty)
+}
+
 @Test func invalidOrMidJourneyOvertoneEventsCannotAddNotes() throws {
     for bad in [UInt8(0), 32, 255] {
         let world = World(clock: .init(.manual)) { SolarSystem() }

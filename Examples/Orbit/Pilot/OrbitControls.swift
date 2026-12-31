@@ -35,8 +35,8 @@ extension Flight {
     private var padLook = SIMD2<Float>.zero
     private var buttons: UInt32 = 0
     private var suppressed: UInt32 = 0
-    private var jumpTap = false
-    private var actionTap = false
+    private var jumpButton = Button()
+    private var actionButton = Button()
     private var checkpoint = false
     private var tool: GravityTool?
     private var commands: [OrbitCommand] = []
@@ -70,13 +70,13 @@ extension Flight {
     }
 
     func setJump(_ held: Bool) {
-        if held && !touchJump { jumpTap = true }
         touchJump = held
+        updateButtons()
     }
 
     func setAction(_ held: Bool) {
-        if held && !touchAction { actionTap = true }
         touchAction = held
+        updateButtons()
     }
 
     func select(_ tool: GravityTool) { self.tool = tool }
@@ -95,8 +95,8 @@ extension Flight {
         // Ignore the same physical buttons until their next release.
         suppressed |= buttons
         buttons = 0
-        jumpTap = false
-        actionTap = false
+        jumpButton = Button()
+        actionButton = Button()
         checkpoint = false
         tool = nil
         commands.removeAll(keepingCapacity: true)
@@ -105,11 +105,14 @@ extension Flight {
 
     /// Physical KeyboardEvent.code names on all platforms, plus MouseRight.
     func key(_ code: String, down: Bool) {
-        if !down { keys.remove(code); return }
+        if !down {
+            keys.remove(code)
+            updateButtons()
+            return
+        }
         guard keys.insert(code).inserted else { return }
+        updateButtons()
         switch code {
-        case "Space": jumpTap = true
-        case "KeyF", "MouseRight": actionTap = true
         case "KeyR": reset()
         case "Digit1": select(.attract)
         case "Digit2": select(.repel)
@@ -131,12 +134,9 @@ extension Flight {
         let active = buttons & ~suppressed
         let pressed = active & ~self.buttons
         self.buttons = active
-        if pressed & 1 != 0 {
-            jumpTap = true
-            enqueue(.confirm)
-        }
+        updateButtons()
+        if pressed & 1 != 0 { enqueue(.confirm) }
         if pressed & (1 << 1) != 0 { enqueue(.back) }
-        if pressed & Self.actionMask != 0 { actionTap = true }
         if pressed & (1 << 8) != 0 { enqueue(.theater) }
         if pressed & (1 << 9) != 0 { enqueue(.pause) }
         if pressed & (1 << 12) != 0 { select(.attract) }
@@ -163,13 +163,11 @@ extension Flight {
         let turn = min(1, max(-1, arrows + padLook.x + pan))
         adjustPitch(padLook.y * 1.8 * Flight.dt)
         if checkpoint { pitch = 0; dragTurn = 0 }
-        let jump = jumpTap || touchJump || keys.contains("Space") || buttons & 1 != 0
-        let action = actionTap || touchAction || keys.contains("KeyF") || keys.contains("MouseRight")
-            || buttons & Self.actionMask != 0
+        // A takeover can start on the guide's jump or a locked device.
+        let jump = jumpButton.sample(initiallyHeld: flight?.jumpHeld == true, reset: checkpoint)
+        let action = actionButton.sample(initiallyHeld: flight?.actionLock == true, reset: checkpoint)
         var input = FlightInput(move: move, turn: turn, jump: jump, action: action, reset: checkpoint, tool: tool)
         if let flight { input.move = walk(input, in: flight) }
-        jumpTap = false
-        actionTap = false
         checkpoint = false
         tool = nil
         return input
@@ -219,6 +217,42 @@ extension Flight {
     }
 
     private static let actionMask: UInt32 = (1 << 2) | (1 << 7)
+
+    // A second device joining a hold must not fire the ability again.
+    private func updateButtons() {
+        jumpButton.update(touchJump || keys.contains("Space") || buttons & 1 != 0)
+        actionButton.update(touchAction || keys.contains("KeyF") || keys.contains("MouseRight")
+            || buttons & Self.actionMask != 0)
+    }
+
+    /// Flight detects a new press from consecutive ticks. If the player
+    /// releases and presses between samples, give the release its own tick.
+    private struct Button {
+        private var held = false
+        private var presses = 0
+        private var previous: Bool?
+
+        mutating func update(_ down: Bool) {
+            // Keep a double tap, without playing back a long input backlog.
+            if down && !held { presses = min(2, presses + 1) }
+            held = down
+        }
+
+        mutating func sample(initiallyHeld: Bool, reset: Bool) -> Bool {
+            if reset { presses = 0 }
+            let down: Bool
+            if presses == 0 {
+                down = held
+            } else if previous ?? initiallyHeld {
+                down = false
+            } else {
+                presses -= 1
+                down = true
+            }
+            previous = down
+            return down
+        }
+    }
 
     private static func stick(_ v: SIMD2<Float>, deadZone: Float) -> SIMD2<Float> {
         let length = (v.x * v.x + v.y * v.y).squareRoot()

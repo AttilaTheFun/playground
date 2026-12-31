@@ -23,6 +23,9 @@ import Testing
     #expect(FlightRemix.read("#orbit2." + url.dropFirst(8)) == nil)
     #expect(FlightRemix(source: String(repeating:"x", count: 8193), state: flight).fragment() == nil)
     var broken = remix
+    broken.tuning.append(.init(property: .orbitRadius, value: 1.5, planet: .eclipse))
+    #expect(broken.fragment() == nil)
+    broken = remix
     broken.tuning.append(.init(property: .spin, value: 999))
     #expect(broken.fragment() == nil)
     broken.tuning = remix.tuning + remix.tuning

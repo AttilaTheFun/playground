@@ -4,9 +4,17 @@ import Observation
 /// A slider writes controller events, never world state. Coalesce changes to
 /// one property during a tick, but keep a full drag as one Undo operation.
 @MainActor @Observable final class FlightEditor {
-    var visible = false
+    var visible = false {
+        didSet { if !visible { focused = false } }
+    }
     var planet: PlanetID = .meadow
-    var traveler = false
+    var traveler = false {
+        didSet { if traveler { focused = false } }
+    }
+    var focused = false
+    @ObservationIgnored var layout: FocusLayout?
+    @ObservationIgnored private var yaw: Float = 0.45
+    @ObservationIgnored private var elevation: Float = 0.31
     private var values = Flight()
     private var undo: [FlightTuning] = []
     private var redo: [FlightTuning] = []
@@ -16,6 +24,8 @@ import Observation
 
     func reset() {
         visible = false
+        yaw = 0.45
+        elevation = 0.31
         pending.removeAll()
         undo.removeAll()
         redo.removeAll()
@@ -27,6 +37,17 @@ import Observation
         if let ground = f.ground { planet = ground }
         synchronize(f)
         visible = true
+    }
+
+    func turnModel(_ delta: SIMD2<Float>) {
+        guard focused, delta.x.isFinite, delta.y.isFinite else { return }
+        yaw = (yaw - delta.x * 0.012).truncatingRemainder(dividingBy: 2 * .pi)
+        elevation = max(0.14, min(1.1, elevation + delta.y * 0.009))
+    }
+
+    func model(_ f: Flight, width: Int, height: Int) -> PlanetFocus? {
+        guard focused, let viewport = layout?.pixels(width: width, height: height) else { return nil }
+        return PlanetFocus(f.planet(planet), viewport: viewport, yaw: yaw, elevation: elevation)
     }
 
     /// Retain changes awaiting their simulation tick, including when paused.
@@ -67,7 +88,7 @@ import Observation
     }
 
     func adjust(_ key: FlightTuning.Property, value: Float) {
-        guard value.isFinite else { return }
+        guard value.isFinite, key != .orbitRadius || planet != .eclipse else { return }
         let value = min(key.range.upperBound, max(key.range.lowerBound, value))
         guard read(key) != value else { return }
         let single = !editing
@@ -83,7 +104,7 @@ import Observation
         previous.value = values.value(for: change.property, planet: change.planet)
         if back { redo.append(previous) } else { undo.append(previous) }
         planet = change.planet
-        traveler = ![.gravity, .spin, .orbitPeriod].contains(change.property)
+        traveler = !change.property.perPlanet
         write(change)
     }
 }

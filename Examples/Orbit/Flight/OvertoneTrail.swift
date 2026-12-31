@@ -1,3 +1,4 @@
+import Foundation
 import ShakerGeometry
 
 /// Local directions lead around the authored rocks, trees and arch. The
@@ -56,6 +57,23 @@ extension Flight {
     }
 
     var canListen: Bool { trail != nil || clueWorld != nil }
+
+    /// Encore carries saved notes even after a guided flight. Explore
+    /// stays in this flight, so it can only offer a clue available now.
+    func overtoneProgress(including earned: Set<PlanetID>) -> (count: Int, hint: String) {
+        let found = secrets.union(earned)
+        for id in [PlanetID.frost, .tide, .ember, .chime] where !found.contains(id) {
+            let name = String(describing: id).capitalized
+            return (found.count, "Choose Encore, light \(name)’s beacon, then pause to listen.")
+        }
+        if found.contains(.meadow) {
+            return (found.count, "Your overtones reveal a guiding hand in every Countermelody trial.")
+        }
+        if clueWorld == .meadow {
+            return (found.count, "Choose Explore, then pause on Meadow to listen for the last overtone.")
+        }
+        return (found.count, "Choose Encore, then pause to listen when you return to Meadow.")
+    }
 
     mutating func listen(on id: PlanetID) {
         let body = planet(id)

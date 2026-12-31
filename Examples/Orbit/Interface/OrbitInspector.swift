@@ -40,9 +40,15 @@ import SwiftUI
                         Text(String(describing: id).capitalized).tag(id)
                     }
                 }
+                Toggle("Focus on planet", isOn: Binding(
+                    get: { editor.focused }, set: { editor.focused = $0 }
+                )).disabled(!editable || lens.stage != .exploring)
                 parameter(.gravity, "Gravity", "m/s²")
                 parameter(.spin, "Spin", "rad/s")
-                if editor.planet != .eclipse { parameter(.orbitPeriod, "Orbit period", "s") }
+                if editor.planet != .eclipse {
+                    parameter(.orbitPeriod, "Orbit period", "s")
+                    parameter(.orbitRadius, "Orbit radius", "m")
+                }
             }
             Section("Traveler") {
                 parameter(.walkSpeed, "Run speed", "m/s")
@@ -76,6 +82,7 @@ import SwiftUI
         }
         .onDisappear {
             editor.end()
+            editor.focused = false
             lens.hasInspector = false
         }
     }
