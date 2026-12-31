@@ -69,6 +69,15 @@ struct Result {
 
     var diagnostic: String { output + "\n" + errors }
 
+    /// Keep tool diagnostics on one line, without exposing the build folder.
+    var summary: String {
+        let lines = diagnostic.split(whereSeparator: \.isNewline).map { line in
+            String(line).replacingOccurrences(of: #"/[^:\n]*/"#, with: "", options: .regularExpression)
+        }
+        let message = lines.isEmpty ? "no diagnostic" : String(lines.joined(separator: " | ").prefix(800))
+        return "exit \(status), \(message)"
+    }
+
     func requireSuccess(_ operation: String) throws {
         guard status == 0 else { throw Failure("\(operation) exited \(status)") }
     }
@@ -84,28 +93,32 @@ enum Artifact: String, CaseIterable {
         let verify = ["--verify", "--strict"] + (self == .app ? ["--deep"] : [])
         let assess = ["-a", "-vv", "-t"] + (self == .app ? ["exec"] : ["open", "--context", "context:primary-signature"])
         let codesign = "/usr/bin/codesign", spctl = "/usr/sbin/spctl"
-        try run(codesign, verify + [original]).requireSuccess("codesign \(rawValue)")
+        let intact = try run(codesign, verify + [original])
+        guard intact.status == 0 else { throw Failure("codesign \(rawValue) failed (\(intact.summary))") }
         try run("/usr/bin/xcrun", ["stapler", "validate", original]).requireSuccess("stapler \(rawValue)")
         let decision = try run(spctl, assess + [original])
-        try decision.requireSuccess("spctl \(rawValue)")
-        guard decision.diagnostic.split(whereSeparator: \.isNewline).contains("source=Notarized Developer ID") else {
-            throw Failure("spctl did not report a notarized Developer ID for the \(rawValue)")
+        guard decision.status == 0,
+              decision.diagnostic.split(whereSeparator: \.isNewline).contains("source=Notarized Developer ID") else {
+            throw Failure("spctl did not report a notarized Developer ID for the \(rawValue) (\(decision.summary))")
         }
 
         let signature = try run(codesign, verify + [changed])
         let policy = try run(spctl, assess + [changed])
-        guard signature.status == 1, Self.rejection(signature.diagnostic) else {
-            throw Failure("codesign did not reject the changed \(rawValue) as invalid (exit \(signature.status))")
-        }
-        guard [1, 3].contains(policy.status), Self.rejection(policy.diagnostic) else {
-            throw Failure("spctl did not reject the changed \(rawValue) as invalid (exit \(policy.status))")
+        guard signature.status == 1, rejection(signature, changed: changed, codesign: true),
+              [1, 3].contains(policy.status), rejection(policy, changed: changed, codesign: false) else {
+            throw Failure("Expected rejection of the changed \(rawValue). codesign (\(signature.summary)), spctl (\(policy.summary))")
         }
     }
 
-    private static func rejection(_ message: String) -> Bool {
-        let text = message.lowercased()
-        return ["rejected", "invalid signature", "signature invalid", "not signed", "code or signature",
-                "sealed resource", "signature has been modified", "info.plist file modified"].contains { text.contains($0) }
+    // Both tools report the path and the precise mutation. Only codesign on
+    // the app added an architecture line on the arm64 release host.
+    private func rejection(_ result: Result, changed: String, codesign: Bool) -> Bool {
+        let reason = self == .app
+            ? "invalid Info.plist (plist or signature have been modified)"
+            : "invalid signature (code or signature have been modified)"
+        let expected = "\(changed): \(reason)"
+        let lines = result.diagnostic.split(whereSeparator: \.isNewline).map(String.init)
+        return lines == [expected] || (codesign && self == .app && lines == [expected, "In architecture: arm64"])
     }
 
     static func changeApp(_ app: URL) throws {

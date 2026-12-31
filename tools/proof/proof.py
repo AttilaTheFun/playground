@@ -318,6 +318,15 @@ def shoot_shaker(review, platform, device, orientation, launcher, waits):
     review.cell(name, device, orientation, shots)
 
 
+def check_project_startup(work, *arguments):
+    """Check the actual project list after the ordinary captures, on this host only."""
+    checker = os.path.join(work, "check-startup")
+    sh(["xcrun", "swiftc", "-j", "1", "-parse-as-library", "-D", "STARTUP_PROOF",
+        os.path.join(ROOT, "tools/proof/ProjectStartup.swift"), "-o", checker], timeout=120)
+    if subprocess.run([checker, *arguments]).returncode:
+        raise RuntimeError("Shaker project list check failed")
+
+
 # --- iOS (a simulator lease: since Shireworks put its `ios` leases in
 # its primary macOS VM, the simulator isn't on this Mac, so everything goes
 # through Shireworks' API: simctl, put, get, screenshot. PROOF_IOS=local:
@@ -400,7 +409,10 @@ class LocalSimulator:
         variables = dict(os.environ)
         for key, value in environment.items():
             variables["SIMCTL_CHILD_" + key] = value
-        subprocess.run(["xcrun", "simctl", "launch", self.udid, bundle], env=variables, capture_output=True)
+        try:
+            sh(["xcrun", "simctl", "launch", self.udid, bundle], env=variables, timeout=300)
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError("Waited 300 s for simctl to launch Shaker in the iPhone simulator") from error
 
     def screenshot(self, path):
         sh(["xcrun", "simctl", "io", self.udid, "screenshot", "--mask=black", path])
@@ -440,7 +452,8 @@ def ios(review, ipa):
             work = tempfile.mkdtemp(prefix="proof-ios-")
             sh(["unzip", "-q", ipa, "-d", work])
             payload = os.path.join(work, "Payload")
-            simulator.install(os.path.join(payload, os.listdir(payload)[0]))
+            app = os.path.join(payload, os.listdir(payload)[0])
+            simulator.install(app)
         else:
             simulator.install_ipa(ipa)
         simulator.prepare()
@@ -473,6 +486,8 @@ def ios(review, ipa):
 
         shoot_shaker(review, "ios", "iPhone (simulator)", "portrait", launcher, {"open": 5, "run": 25})
         simulator.terminate(APP["bundle"])
+        if env.get("here"):
+            check_project_startup(work, "--ios", app, "--udid", simulator.udid)
     finally:
         if env.get("here"):
             sh(["xcrun", "simctl", "shutdown", env["SHIREWORKS_UDID"]], check=False)
@@ -656,6 +671,7 @@ def macos_here(review, archive):
         shoot_shaker(review, "macos", f"Mac (macOS {version})", "landscape", launcher, {"open": 6, "run": 30})
     finally:
         stop()
+    check_project_startup(work, "--mac", bundle)
 
 
 def macos_slot(review, archive):

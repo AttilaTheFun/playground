@@ -30,13 +30,10 @@ struct Editor {
         let projects = Projects(support: home.appendingPathComponent("Library/Application Support"), signed: signed)
         try projects.seed(template)
         let reports = try exercise(projects, trusted: trusted)
-        try projects.verifyBundledVersions(releaseVersion)
-        if let code = try projects.verify(reports) {
-            print("::warning::Signed Keychain write unavailable in juicebox (OSStatus \(code)). Check it on the draft.")
-        } else if signed {
-            say("Signed guest Keychain values were isolated and retained.")
-        }
+        try projects.verify(reports)
+        if signed { say("Signed guest Keychain values were isolated and retained.") }
         say("First → Second → First files and preferences were isolated and retained.")
+        try projects.verifyBundledVersions(releaseVersion)
     }
 
     private func exercise(_ projects: Projects, trusted: Bool) throws -> [String] {

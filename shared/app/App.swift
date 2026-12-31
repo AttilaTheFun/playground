@@ -269,6 +269,7 @@ public struct ShakerRoot: View {
         if let orbit = store.orbit, query.isEmpty || "Orbit".localizedStandardContains(query) {
             Button { openMobilePackage(orbit) } label: { Label("Orbit", systemImage: "globe.americas") }
                 .accessibilityIdentifier("open-orbit")
+                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .orbit) }
                 .contextMenu { Button("Remove from Sidebar") { store.removeOrbit() } }
         }
         if let previous = store.previousOrbit, query.isEmpty || "Orbit (Previous)".localizedStandardContains(query) {
@@ -276,6 +277,7 @@ public struct ShakerRoot: View {
         }
         if let previous = store.previousExamples, query.isEmpty || "Examples (Previous)".localizedStandardContains(query) {
             Button { openMobilePackage(previous) } label: { Label("Examples (Previous)", systemImage: "clock.arrow.circlepath") }
+                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .previousExamples) }
         }
         if let error = store.orbitError { Text(error).font(.footnote) }
         ForEach(mobileShelf.projects.filter { query.isEmpty || $0.name.localizedStandardContains(query) }) { project in
@@ -668,6 +670,9 @@ public struct ShakerRoot: View {
                             Label("Examples", systemImage: "folder")
                         }
                         .accessibilityIdentifier("open-examples")
+                        #if os(iOS)
+                        .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .examples) }
+                        #endif
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button("Delete", role: .destructive) { deletingExamples = true }
                         }
@@ -748,6 +753,9 @@ public struct ShakerRoot: View {
             }
         }
         .projectListStyle()
+        #if os(iOS) && canImport(ShakerWorkspace)
+        .onAppear { ProjectLaunchProbe.current?.appeared(store) }
+        #endif
     }
 
     private var offersScenes: Bool {
