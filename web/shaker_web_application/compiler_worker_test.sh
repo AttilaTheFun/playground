@@ -83,9 +83,41 @@ async function failedCompiler() {
   }, source), /missing linker/);
 }
 
+async function localTarget() {
+  const result = [], requests = [];
+  const self = { location: new URL("http://127.0.0.1:8090/"), postMessage: message => result.push(message) };
+  const fetch = async (url, options = {}) => {
+    requests.push([url, options.method || "GET"]);
+    return new Response("", { status: 404 });
+  };
+  const context = vm.createContext({ self, URL, fetch });
+  vm.runInContext(worker + "\n" + extra, context);
+  const target = [source, "private let helper = 2"];
+  for (const data of [{ target, scope: "standalone" }, { target, source }, { target: [] },
+                      { target: [source, 1] }, { target: Array(257).fill("") }]) {
+    await self.onmessage({ data: { id: 1, scope: "local", ...data } });
+    assert.match(result.at(-1).diagnostics, /Invalid local Swift target/);
+  }
+  assert.deepEqual(requests, []);
+  await self.onmessage({ data: { id: 2, scope: "local", target } });
+  assert.equal(result.at(-1).unavailable, true);
+  assert.deepEqual(requests, [["./toolchain/manifest.json", "GET"]]);
+  vm.runInContext('toolchainState = "wasm"; toolchain = { modules: { frontend: async () => ({}) } }', context);
+  context.compileInBrowser = inputs => context.invokeCompiler(async (tool, files) => {
+    assert.deepEqual(files, target);
+    await tool.modules.frontend();
+    throw new WebAssembly.RuntimeError(files[0]);
+  }, inputs);
+  await self.onmessage({ data: { id: 3, scope: "local", target } });
+  assert.match(result.at(-1).diagnostics, /WebAssembly trap/);
+  assert(!result.at(-1).diagnostics.includes(source));
+  assert.equal(requests.length, 1);
+}
+
 (async () => {
   scan(site);
   await failedCompiler();
+  await localTarget();
   for (const mode of ["missing", "offline", "broken", "no SDK"]) {
     for (const local of [true, false]) {
       await check({ mode, local, scope: "standalone" });

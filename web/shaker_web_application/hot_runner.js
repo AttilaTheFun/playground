@@ -19,8 +19,8 @@ export function createRunner({ dependencies, projectHost, onStop }) {
   // dev hook runs without the app's cover.
   const container = document.createElement("div");
   container.className = "run-host";
-  // Move one bar with the guest across DOM ref changes, canvas mounts and
-  // fallback. A touch browser can have neither motion permission nor Esc.
+  // A run outside the SwiftUI sheet still needs a stop control. The sheet
+  // and inline preview supply their own controls on all screen sizes.
   const bar = document.createElement("div");
   bar.className = "shaker-run-bar";
   bar.innerHTML = '<span>Running your build</span><button type="button" class="run-stop" aria-label="Stop">Stop</button>';

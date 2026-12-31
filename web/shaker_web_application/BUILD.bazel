@@ -24,6 +24,7 @@ swift_library(
     srcs = [
         "FolderPicker.swift",
         "WebApp.swift",
+        "//:browser_project_sources",
         "//shared/app:srcs",
     ],
     alwayslink = True,
@@ -139,7 +140,9 @@ swift_test(
     name = "browser_folder_test",
     srcs = [
         "BrowserFolderTests.swift",
+        "//:browser_project_sources",
         "//shared/app:BrowserFolder.swift",
+        "//shared/app:BrowserProgram.swift",
     ],
     copts = ["-DSHAKER_BROWSER_FOLDER_TESTS"],
 )
