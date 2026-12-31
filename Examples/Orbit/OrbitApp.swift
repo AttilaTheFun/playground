@@ -51,8 +51,9 @@ struct OrbitApp: App {
         set { lens.opening = newValue }
     }
 
-    public init(opening: OrbitOpeningSettings? = nil) {
+    public init(opening: OrbitOpeningSettings? = nil, savesProgress: Bool = true) {
         lens.opening = opening
+        lens.savesProgress = savesProgress
     }
 }
 

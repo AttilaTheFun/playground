@@ -51,6 +51,8 @@ enum Stage { case title, exploring, paused, theater, complete }
     var releaseReady = false
     var bubbleTint = 0
     @ObservationIgnored private var log = FlightLog()
+    @ObservationIgnored var savesProgress = true
+    private(set) var saveIssue: FlightLog.SaveIssue?
     var savedOvertones: Set<PlanetID> { replay.visiting ? [] : log.earned }
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var tour: [FlightInput] = []
@@ -73,6 +75,18 @@ enum Stage { case title, exploring, paused, theater, complete }
         showingFlights = visible
     }
 
+    private func updateProgress() {
+        resumeName = log.location
+        unlocked = log.unlocked
+        saveIssue = savesProgress ? log.saveIssue : nil
+    }
+
+    func retrySave() {
+        guard savesProgress, !replay.visiting else { return }
+        log.retry { Logbook.save($0) }
+        updateProgress()
+    }
+
     /// Confirm always follows the visible primary action. The list has
     /// several destinations and requires choosing one explicitly.
     func confirm(_ world: Expedition) {
@@ -93,6 +107,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             resumeName = ""
             return
         }
+        saveIssue = nil
         film.clear()
         watching = false
         editor.reset()
@@ -106,6 +121,7 @@ enum Stage { case title, exploring, paused, theater, complete }
 
     func start(_ world: Expedition, guided: Bool, trials: Bool = false) {
         log.start(world, guided: guided, trials: trials, settings: openingSettings)
+        saveIssue = nil
         tour = guided ? (trials ? FlightTour.countermelody : FlightTour.inputs) : []
         film.clear()
         editor.reset()
@@ -142,9 +158,11 @@ enum Stage { case title, exploring, paused, theater, complete }
         transition(.theater)
     }
 
-    /// Loading a take is an explicit action at the title. Watching uses
-    /// recorded impulses, even if this project has edited Gravity.swift.
-    func watchReplay(_ world: Expedition, fromStart: Bool = false) {
+    enum ReplayAction { case watch, beginning, play }
+
+    /// Playback uses the recorded impulses. Joining at the exact frame
+    /// gives control to this project's gravity function on the next tick.
+    func openReplay(_ world: Expedition, _ action: ReplayAction) {
         guard stage == .title, let link = replay.offer else { return }
         do { try world.load(link.recording) }
         catch { replay.dismiss(); return }
@@ -159,13 +177,16 @@ enum Stage { case title, exploring, paused, theater, complete }
         celebrated = false
         portraitPass = PortraitPass()
         controls.resetView()
-        world.seek(to: fromStart ? 0 : link.start)
+        world.seek(to: action == .beginning ? 0 : link.start)
         recent = world.recording.input(at: world.tick - 1) ?? FlightInput()
         previousStage = .title
         film.open(world)
         film.setDirector(true)
         transition(.theater)
-        film.toggle(world)
+        // Use the same branch as Theater. Swap takes and guest isolation
+        // work even when the player goes straight from the link to flight.
+        if action == .play { closeTheater(world, resumeHere: true) }
+        else { film.toggle(world) }
     }
 
     func returnToTitle(_ world: Expedition) {
@@ -234,9 +255,9 @@ enum Stage { case title, exploring, paused, theater, complete }
         #endif
         if !loaded {
             loaded = true
-            log = Logbook.load()
-            resumeName = log.location
-            unlocked = log.unlocked
+            savesProgress = savesProgress && Logbook.persistent
+            if savesProgress { log = Logbook.load() }
+            updateProgress()
         }
         if stage == .title { time += dt }
         lastFrame = now
@@ -252,6 +273,7 @@ enum Stage { case title, exploring, paused, theater, complete }
         while let command = controls.nextCommand(exporting: stage == .theater && film.exporting) {
             if replay.presenting {
                 if command == .back { replay.dismiss() }
+                else if command == .confirm { openReplay(world, .watch) }
                 continue
             }
             #if os(WASI)
@@ -320,10 +342,8 @@ enum Stage { case title, exploring, paused, theater, complete }
                     didAdvance(flight)
                 }
             }
-            if !replay.visiting && log.capture(world, watching: watching) {
-                Logbook.save(log)
-                resumeName = log.location
-                unlocked = log.unlocked
+            if !replay.visiting && log.capture(world, watching: watching, save: { !savesProgress || Logbook.save($0) }) {
+                updateProgress()
             }
             pitch += (controls.pitch-pitch) * min(1,dt*14)
         } else if stage == .theater {

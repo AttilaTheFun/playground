@@ -156,6 +156,9 @@ extension Flight {
     private var approach = Approach.waiting
     private(set) var walkControl = WalkControl.touch
     private(set) var pitch: Float = 0
+    private var moving = false
+    private var draggingLook = false
+    private var returningPitch = false
     let devices = OrbitDevices()
 
     func resetView() { pitch = 0; dragTurn = 0 }
@@ -177,15 +180,19 @@ extension Flight {
 
     /// Pointer deltas are measured in screen points. Bound the accumulated
     /// rotation so the camera stops promptly after a fast flick.
-    func look(by delta: SIMD2<Float>) {
+    func look(by delta: SIMD2<Float>, dragging: Bool = false) {
         guard delta.x.isFinite, delta.y.isFinite else { return }
+        draggingLook = dragging
         if delta != .zero {
             usedTouchControls()
             approach = .manual
+            returningPitch = false
         }
         dragTurn = min(0.38, max(-0.38, dragTurn + delta.x * 0.005))
         adjustPitch(delta.y * 0.004)
     }
+
+    func endLook() { draggingLook = false }
 
     func setJump(_ held: Bool) {
         if held { usedTouchControls() }
@@ -235,6 +242,9 @@ extension Flight {
         tool = nil
         commands.removeAll(keepingCapacity: true)
         dragTurn = 0
+        moving = false
+        draggingLook = false
+        returningPitch = false
     }
 
     /// Physical KeyboardEvent.code names on all platforms, plus MouseRight.
@@ -359,15 +369,35 @@ extension Flight {
         dragTurn -= pan * radiansPerTick
         let turn = min(1, max(-1, arrows + padLook.x + pan))
         adjustPitch(padLook.y * 1.8 * Flight.dt)
-        if checkpoint { pitch = 0; dragTurn = 0 }
+        if checkpoint { resetView() }
         // A takeover can start on the guide's jump or a locked device.
         let jump = jumpButton.sample(initiallyHeld: flight?.jumpHeld == true, reset: checkpoint)
         let action = actionButton.sample(initiallyHeld: flight?.actionLock == true, reset: checkpoint)
         var input = FlightInput(move: move, turn: turn, jump: jump, action: action, reset: checkpoint, tool: tool)
-        if let flight { input.move = walk(input, in: flight) }
+        if let flight {
+            followMovement(input, in: flight)
+            input.move = walk(input, in: flight)
+        }
         checkpoint = false
         tool = nil
         return input
+    }
+
+    // A long swipe can put the entire pilot outside the frame. Ease back
+    // only on a fresh move or jump. Looking again takes control until the
+    // next departure, even if the player keeps walking.
+    private func followMovement(_ input: FlightInput, in flight: Flight) {
+        let walking = input.move != .zero
+        if draggingLook || input.turn != 0 || padLook != .zero || input.reset {
+            returningPitch = false
+        } else if (walking && !moving) || (input.jump && !flight.jumpHeld) {
+            returningPitch = abs(pitch) > 0.32
+        }
+        moving = walking
+        if returningPitch {
+            pitch *= 1 - 7 * Flight.dt
+            if abs(pitch) < 0.01 { pitch = 0; returningPitch = false }
+        }
     }
 
     // The ground turns under a stationary pilot. On the first straight

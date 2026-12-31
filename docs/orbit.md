@@ -108,6 +108,10 @@ includes the whole flight and opens at the playhead. Copy at the end to
 start at the beginning. To share a file, choose **Export → Replay file**.
 On the title screen, choose **Open replay** and select the `.orbit` file.
 
+Choose **Watch replay** to see the sender's flight, or **Play here** to
+take the controls at the shared moment. Open **Theater → Swap takes** to
+compare your path with the original.
+
 Replays contain only flight inputs. Watching a shared flight or choosing
 **Play here** leaves **Continue** untouched. Export your take to keep it.
 The game can reopen flights up to five minutes long. Files can be up to
@@ -118,6 +122,11 @@ checkpoint would be too big, Orbit packs the button changes and exact
 stick values automatically. Open these compact recordings with the same
 version of Orbit or a newer one. **Continue** keeps the most recent
 checkpoint that fits in 900,000 bytes.
+
+If the browser cannot save progress, pause the flight and choose **Retry
+save** after freeing some storage. Orbit keeps the previous checkpoint
+until the write succeeds. Try again before leaving the flight. Inline
+editor previews have their own temporary progress.
 
 ## Save a missed landing as a test
 

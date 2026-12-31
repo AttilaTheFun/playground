@@ -55,3 +55,85 @@ import Testing
     #expect(world.state.won && world.state.dawn == 1)
     #expect(world.state.countermelody?.cleared.count == 6)
 }
+
+@Test func retryWritesTheFailedBeaconOnceEvenAfterFlyingFarther() throws {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    var log = FlightLog()
+    log.start(world, guided: false, trials: false)
+    var writes = 0
+    var stored = ""
+    func save(_ candidate: FlightLog) -> Bool {
+        writes += 1
+        if writes == 2 { return false }
+        stored = candidate.profile
+        return true
+    }
+    for input in FlightTour.inputs {
+        world.advance(input)
+        _ = log.capture(world, watching: false, save: save)
+        if world.state.checkpoint == .tide { break }
+    }
+    try #require(world.state.checkpoint == .tide && writes == 2)
+    #expect(log.saveIssue == .storage)
+    #expect(log.location == "Frost" && log.profile == stored)
+    let missed = world.recording
+    for _ in 0..<120 {
+        world.advance(.init())
+        _ = log.capture(world, watching: false, save: save)
+    }
+    #expect(writes == 2)
+    log.retry(save: save)
+    log.retry(save: save)
+    #expect(writes == 3 && log.saveIssue == nil && log.location == "Tide")
+    var cold = FlightLog(profile: stored)
+    try cold.resume(world)
+    #expect(world.recording == missed)
+}
+
+@Test func aLaterSaveOrANewFlightRetiresAnUnwrittenCheckpoint() throws {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    for restart in [false, true] {
+        var log = FlightLog()
+        log.start(world, guided: false, trials: false)
+        for input in FlightTour.inputs {
+            world.advance(input)
+            guard log.capture(world, watching: false, save: { $0.location != "Frost" }) else { continue }
+            if world.state.checkpoint == .frost {
+                try #require(log.saveIssue == .storage && log.last == nil && log.location.isEmpty)
+                if restart {
+                    log.start(world, guided: true, trials: false)
+                    break
+                }
+            }
+            if world.state.checkpoint == .tide { break }
+        }
+        #expect(log.saveIssue == nil)
+        #expect(log.location == (restart ? "" : "Tide"))
+        log.retry { _ in Issue.record("An old retry replaced a newer flight"); return true }
+    }
+}
+
+@Test func oversizedFlightWarnsWithoutWritingTheOldBeaconAgain() throws {
+    let world = Expedition(clock: .init(.manual)) { SolarSystem() }
+    var log = FlightLog()
+    log.start(world, guided: false, trials: false)
+    for input in FlightTour.inputs {
+        world.advance(input)
+        if log.last == nil { _ = log.capture(world, watching: false) }
+        if world.state.checkpoint == .tide { break }
+    }
+    try #require(world.state.checkpoint == .tide && log.location == "Frost")
+    let saved = try #require(log.last)
+    // A device change every tick also exceeds the compact representation.
+    for tick in 0..<10_000 {
+        world.advance(.init(tool: tick.isMultiple(of: 2) ? .anchor : .repel))
+    }
+    let changed = log.capture(world, watching: false) { _ in
+        Issue.record("A stale checkpoint was written again")
+        return false
+    }
+    #expect(changed)
+    #expect(log.saveIssue == .tooLarge)
+    #expect(log.location == "Frost" && log.last == saved)
+    log.retry { _ in Issue.record("An oversized flight cannot be retried"); return false }
+}

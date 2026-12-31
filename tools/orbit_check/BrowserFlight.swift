@@ -64,11 +64,13 @@ struct BrowserFlight {
         try wait("FROST")
         try wait("Drag Move toward the bell")
         let stick = try center("Move")
+        try refuseCheckpoint()
         try touch("touchStart", stick)
         try touch("touchMove", [stick[0], stick[1] - 54])
         try wait("Jump to Tide")
         try touch("touchEnd")
         try wait("♪ 2/6")
+        try recoverCheckpoint()
         try tap("Switch")
         try wait("Repel")
         print("Orbit touch reached Frost, lit the beacon and switched tools.")
@@ -252,6 +254,42 @@ struct BrowserFlight {
         return profile
     }
 
+    private func refuseCheckpoint() throws {
+        _ = try page.evaluate("""
+            (() => {
+                const key = "orbit-lost-chord-log-v1@/game/";
+                const save = Storage.prototype.setItem;
+                const test = window.saveCheck = {prior:localStorage.getItem(key), attempts:[]};
+                Storage.prototype.setItem = function(k, value) {
+                    if (this === localStorage && k === key) {
+                        test.attempts.push(value);
+                        if (test.attempts.length <= 2) throw new DOMException("Full", "QuotaExceededError");
+                        Storage.prototype.setItem = save;
+                    }
+                    return save.call(this, k, value);
+                };
+            })()
+            """)
+    }
+
+    private func recoverCheckpoint() throws {
+        try pause()
+        try wait("Couldn’t save progress.")
+        try tap("Retry save")
+        let unchanged = try page.evaluate("""
+            saveCheck.attempts.length === 2 && saveCheck.prior === localStorage.getItem("orbit-lost-chord-log-v1@/game/")
+            """)
+        guard unchanged as? Bool == true else { throw Failure("A failed save changed Continue or retried automatically") }
+        try tap("Retry save")
+        let profile = try savedFlight()
+        guard let attempts = try page.evaluate("saveCheck.attempts") as? [String],
+              attempts == [profile, profile, profile], profile.contains("\nFrost\n"),
+              try !text().contains("Retry save") else { throw Failure("Retry did not save the original Frost checkpoint") }
+        try tap("Resume")
+        try wait("Jump to Tide")
+        print("Orbit retained the previous profile after two refused saves and retried the exact Frost checkpoint.")
+    }
+
     /// The sender played a Swift remix. The recipient only needs the
     /// downloaded inputs. Their existing Continue slot must stay theirs.
     private func shareReplay(keeping profile: String) throws {
@@ -367,6 +405,31 @@ struct BrowserFlight {
         }
         print("Orbit kept all \(controls.count) analog samples in \(link.utf8.count) URL bytes from \(original.count) bytes of JSON.")
         try movie()
+        try joinFlight(at: String(link.dropLast()) + "120")
+    }
+
+    private func joinFlight(at url: String) throws {
+        // The saved jump is at tick 18. Enter one second in, during the
+        // jump, without first watching a movie or advancing the playhead.
+        try page.open(downloads: downloads)
+        try size(320, 568, initial: true)
+        try page.send("Page.navigate", ["url": url])
+        try wait("Shared flight", timeout: 45)
+        try tap("Play here")
+        try wait("IN FLIGHT")
+        // A recipient can steer the new take before returning to Theater.
+        try tap("Switch")
+        try wait("Repel")
+        try key("t", "KeyT", 84)
+        try wait("Swap takes")
+        let branch = try timeline()
+        guard branch[1] >= 1, branch[1] < 3 else { throw Failure("Joined the wrong frame at \(branch)") }
+        try tap("Swap takes")
+        _ = try timeline { $0[1] == 3 }
+        guard try page.evaluate("localStorage.getItem('orbit-lost-chord-log-v1@/game/') === null") as? Bool == true else {
+            throw Failure("Joining a replay wrote the visitor's checkpoint")
+        }
+        print("Orbit joined a shared jump, branched at \(branch[1])s and retained the original three-second flight.")
     }
 
     private func movie() throws {

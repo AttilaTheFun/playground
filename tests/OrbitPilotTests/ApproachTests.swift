@@ -10,6 +10,79 @@ private func firstFrostLanding() -> Flight {
     return flight
 }
 
+@MainActor @Test func walkingOrJumpingAfterLookingUpOrDownBringsThePilotBackIntoView() {
+    for swipe: Float in [-190, 190] {
+        for jump in [false, true] {
+            var flight = firstFrostLanding()
+            let controls = OrbitControls()
+            controls.look(by: [0, swipe])
+            for _ in 0..<120 { flight.step(controls.sample(for: flight)) }
+            let idle = controls.pitch
+            #expect(abs(idle) == 0.75)
+
+            let move: SIMD2<Float> = jump ? .zero : [0, 1]
+            controls.setMove(move)
+            if jump { controls.setJump(true); controls.setJump(false) }
+            var reference = flight
+            for tick in 0..<60 {
+                flight.step(controls.sample(for: flight))
+                reference.step(.init(move: move, jump: jump && tick == 0))
+                if tick == 0 { #expect(abs(controls.pitch - idle) < 0.05) }
+            }
+            #expect(flight == reference)
+            for aspect: Float in [390 / 772, 844 / 390] {
+                let shot = FollowCamera.shot(flight, aspect: aspect, intro: 0, pitch: controls.pitch, time: flight.time)
+                let chest = flight.position + flight.up * 0.87 - shot.eye
+                let span = 2 * dot(chest, shot.forward) * tan(shot.verticalFOV * 0.5)
+                let y = 0.5 - dot(chest, shot.vertical) / span
+                #expect(span > 0 && (0.2...0.8).contains(y))
+            }
+        }
+    }
+}
+
+@MainActor @Test func aNewLookDuringAWalkKeepsTheChosenPitch() {
+    let controls = OrbitControls()
+    var flight = firstFrostLanding()
+    func step(_ ticks: Int) {
+        for _ in 0..<ticks { flight.step(controls.sample(for: flight)) }
+    }
+    controls.look(by: [0, 190])
+    step(30)
+    controls.key("KeyW", down: true)
+    step(12)
+    #expect(controls.pitch < 0.75)
+    controls.look(by: [0, 80])
+    let chosen = controls.pitch
+    step(60)
+    #expect(controls.pitch == chosen)
+    controls.key("KeyW", down: false)
+    step(1)
+    controls.gamepad(left: [0, -1], right: [0, -1], buttons: 0)
+    step(120)
+    controls.gamepad(left: [0, -1], right: .zero, buttons: 0)
+    step(60)
+    #expect(controls.pitch == -0.75)
+}
+
+@MainActor @Test func holdingTheLookGestureWinsUntilTheNextJumpToTide() throws {
+    var flight = firstFrostLanding()
+    let controls = OrbitControls()
+    controls.look(by: [0, -190], dragging: true)
+    for _ in 0..<12 { flight.step(controls.sample(for: flight)) }
+    controls.setMove([0, 1])
+    for _ in 0..<95 { flight.step(controls.sample(for: flight)) }
+    try #require(flight.checkpoint == .frost)
+    #expect(controls.pitch == -0.75)
+    controls.endLook()
+    controls.setMove(.zero)
+    controls.setJump(true)
+    controls.setJump(false)
+    for _ in 0..<36 { flight.step(controls.sample(for: flight)) }
+    #expect(flight.guided && flight.goal == .tide)
+    #expect(abs(controls.pitch) < 0.1)
+}
+
 @MainActor @Test func firstWalkNamesTheControlThatThePlayerUsed() {
     let flight = firstFrostLanding()
     let controls = OrbitControls()

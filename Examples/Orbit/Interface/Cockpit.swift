@@ -35,9 +35,9 @@ struct Cockpit: View {
                     let d = event.translation
                     let change = SIMD2(Float(d.width - previous.width), Float(d.height - previous.height))
                     if focused { lens.editor.turnModel(change) }
-                    else { lens.controls.look(by: change) }
+                    else { lens.controls.look(by: change, dragging: true) }
                     previous = d
-                }.onEnded { _ in previous = .zero })
+                }.onEnded { _ in previous = .zero; lens.controls.endLook() })
             if !strip && (!lens.editor.visible || !short) {
                 HStack(spacing: w < 340 ? 4 : 8) {
                     if focused {

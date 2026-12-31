@@ -94,7 +94,9 @@ struct ProjectFileSheet: View {
     @State private var diskChoice: ProjectFile?
     @State private var rescanManifest = false
     #if canImport(Orbit) && (os(macOS) || os(iOS))
-    @State private var orbitSession = OrbitSession()
+    // Exploring an inline preview must not replace the running game's
+    // Continue checkpoint. Run creates a separate, persistent session.
+    @State private var orbitSession = OrbitSession(savesProgress: false)
     @State private var webRun: URL?
     @State private var orbitFolder: String?
     @State private var exampleNotice: (editor: UUID, product: String, message: String)?
@@ -319,7 +321,7 @@ struct ProjectFileSheet: View {
             ProjectRunWindow.shared.stop()
         }
         liveRunID = nil
-        if live != nil { orbitSession = OrbitSession(opening: orbitSession.opening) }
+        if live != nil { orbitSession = OrbitSession(opening: orbitSession.opening, savesProgress: false) }
         #endif
         live = nil
         manualRevision = nil
@@ -1565,7 +1567,7 @@ struct ProjectFileSheet: View {
 
     private func prepareOrbit(in folder: SwiftPackageFolder, opening: OrbitOpeningSettings?) {
         if orbitFolder != folder.directory.identity {
-            orbitSession = OrbitSession(opening: opening)
+            orbitSession = OrbitSession(opening: opening, savesProgress: false)
             orbitFolder = folder.directory.identity
         } else if orbitSession.opening != opening {
             orbitSession.opening = opening

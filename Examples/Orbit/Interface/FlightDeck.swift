@@ -24,10 +24,11 @@ struct FlightDeck: View {
     }
     var compact: Bool { w < 690 || h < 490 }
     private var narrow: Bool { w < 320 }
+    private var saveIssue: FlightLog.SaveIssue? { lens.replay.visiting ? nil : lens.saveIssue }
 
     // Alongside the editor a phone can leave less than one card of height.
     @ViewBuilder private func card<Content: View>(_ content: Content) -> some View {
-        if narrow || h < 340 {
+        if narrow || h < 340 || (saveIssue != nil && lens.stage != .title && h < 520) {
             ScrollView {
                 content.multilineTextAlignment(.center)
                     .frame(width: w).fixedSize(horizontal: false, vertical: true).frame(minHeight: h)
@@ -56,6 +57,13 @@ struct FlightDeck: View {
                 } else { front }
             case .exploring:
                 Cockpit(world: world, lens: lens, w: w, h: h)
+                if saveIssue != nil && !lens.editor.visible && !lens.keyboardControls &&
+                    (h >= 620 || (w >= 680 && h >= 350)) {
+                    Text("Save failed · Pause for details").font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Paint.gold).padding(8).background(Paint.night.opacity(0.92))
+                        .cornerRadius(16).offset(y: h / 2 - (w >= 680 ? 64 : 210))
+                        .allowsHitTesting(false)
+                }
             case .theater:
                 TheaterPanel(world: world, lens: lens, w: w, h: h)
             case .paused, .complete:
@@ -117,10 +125,14 @@ struct FlightDeck: View {
                 Text("Shared flight").font(.system(size: 24, weight: .heavy)).foregroundColor(Paint.cream)
                 Text("Theater  ·  \(stamp(offer.start)) / \(stamp(offer.recording.duration))")
                     .font(.system(size: 15, weight: .semibold)).foregroundColor(Paint.sea)
-                Text("Watch or take over. Your progress stays separate. Export a replay to keep your own take.")
+                Text("Your progress stays separate. Export a replay to keep your own take.")
                     .font(.system(size: 14)).foregroundColor(.white).multilineTextAlignment(.center)
+                actions(spacing: 8) {
+                    SmallButton("Watch replay", highlight: true) { lens.openReplay(world, .watch) }
+                    SmallButton("Play here") { lens.openReplay(world, .play) }
+                }
                 if offer.start > 0 {
-                    SmallButton("From the beginning") { lens.watchReplay(world, fromStart: true) }
+                    SmallButton("From the beginning") { lens.openReplay(world, .beginning) }
                 }
             } else {
                 Text("Can’t open replay").font(.system(size: 22, weight: .bold)).foregroundColor(Paint.cream)
@@ -129,9 +141,7 @@ struct FlightDeck: View {
             }
             actions(spacing: 10) {
                 SmallButton("Cancel") { lens.replay.dismiss() }
-                if lens.replay.offer != nil {
-                    SmallButton("Watch replay", highlight: true) { lens.watchReplay(world) }
-                } else {
+                if lens.replay.offer == nil {
                     SmallButton("Choose file", highlight: true) { lens.replay.choose() }
                 }
             }
@@ -182,9 +192,20 @@ struct FlightDeck: View {
                     world.advance(FlightInput(listen: listen))
                     lens.transition(.exploring)
                 }
-            } else {
+            } else if saveIssue == nil {
                 Text(lens.stage == .complete ? "Six voices brought the sun back." : "Wake the bells. Bring their chord home.")
                     .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
+            }
+            if let saveIssue {
+                VStack(spacing: 6) {
+                    Text(saveIssue == .storage ? "Couldn’t save progress." : "Flight too large to save.")
+                        .font(.system(size: 15, weight: .bold)).foregroundColor(Paint.gold)
+                    Text(lens.resumeName.isEmpty ? "No checkpoint saved." : "Continue still starts at \(lens.resumeName).")
+                        .font(.system(size: 14)).foregroundColor(Paint.cream)
+                    if saveIssue == .storage {
+                        SmallButton("Retry save", highlight: true) { lens.retrySave() }
+                    }
+                }.multilineTextAlignment(.center).frame(maxWidth: min(300, w - 32))
             }
             if lens.stage == .complete {
                 let progress = world.state.overtoneProgress(including: lens.savedOvertones)
