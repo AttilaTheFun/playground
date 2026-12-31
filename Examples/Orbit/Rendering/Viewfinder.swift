@@ -102,6 +102,7 @@ enum Stage { case title, exploring, paused, theater, complete }
             world.advance(FlightInput(listen: world.state.trail == nil))
             transition(.exploring)
         case .retrySave: retrySave()
+        case .openNewerSave: openNewerSave(world)
         case .resume, .explore: transition(.exploring)
         case .checkpoint:
             watching = false
@@ -118,13 +119,26 @@ enum Stage { case title, exploring, paused, theater, complete }
     private func updateProgress() {
         resumeName = log.location
         unlocked = log.unlocked
-        saveIssue = savesProgress ? log.saveIssue : nil
+        saveIssue = savesProgress ? (logbook.conflict ? .conflict : log.saveIssue) : nil
     }
 
     func retrySave() {
-        guard savesProgress, !replay.visiting else { return }
+        guard savesProgress, !replay.visiting, saveIssue == .storage else { return }
         log.retry { logbook.save($0) }
         updateProgress()
+    }
+
+    /// Only an explicit choice adopts the other tab's checkpoint. Resume
+    /// keeps the current take in memory and leaves the write conflict in place.
+    private func openNewerSave(_ world: Expedition) {
+        guard savesProgress, !replay.visiting, saveIssue == .conflict else { return }
+        let newer = logbook.load()
+        guard !logbook.conflict else { return }
+        log = newer
+        updateProgress()
+        // The other tab may have completed a tour without saving a flight.
+        if resumeName.isEmpty { returnToTitle(world) }
+        else { resume(world) }
     }
 
     /// Confirm always follows the visible primary action. The list has

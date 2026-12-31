@@ -11,7 +11,7 @@ enum OrbitCommand: Equatable {
 struct FlightMenu: Equatable {
     enum Item: String {
         case begin, resumeSave, watch, flights, trials, watchTrials, back
-        case listen, retrySave, resume, checkpoint, countermelody, encore, explore, theater, mute, title
+        case listen, retrySave, openNewerSave, resume, checkpoint, countermelody, encore, explore, theater, mute, title
     }
 
     let primary: Item
@@ -28,10 +28,11 @@ struct FlightMenu: Equatable {
         return Self(primary: primary, items: items + [.back])
     }
 
-    static func pause(complete: Bool, listen: Bool, retrySave: Bool, theater: Bool) -> Self {
+    static func pause(complete: Bool, listen: Bool, issue: FlightLog.SaveIssue?, theater: Bool) -> Self {
         var items: [Item] = []
         if !complete && listen { items.append(.listen) }
-        if retrySave { items.append(.retrySave) }
+        if issue == .storage { items.append(.retrySave) }
+        if issue == .conflict { items.append(.openNewerSave) }
         items += complete ? [.countermelody, .encore, .explore] : [.resume, .checkpoint]
         if theater { items.append(.theater) }
         return Self(primary: complete ? .countermelody : .resume, items: items + [.mute, .title])

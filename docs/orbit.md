@@ -29,6 +29,13 @@ checkpoint from before the update, select the original **Orbit** in the Mac
 sidebar or in **Projects** on iPhone or iPad and choose **Run**.
 Inline previews keep progress temporarily.
 
+In a browser, two tabs playing the same copy can reach different bells.
+If another tab saved first, pause and choose **Open newer save** to leave
+your current flight and fly from its checkpoint. **Resume** keeps this
+flight in memory without replacing the other save. You can still export
+it from Theater. If storage is full, free some space and choose **Retry
+save** to save the missed checkpoint.
+
 Choose **Begin flight**. If you see **Continue**, choose **Flights → Begin
 flight** to start on the Meadow. At **Jump to Frost**, click inside the
 game and press **Space**, or tap **Jump**. After landing, walk to the

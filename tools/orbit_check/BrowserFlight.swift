@@ -64,8 +64,9 @@ struct BrowserFlight {
         try page.send("Page.navigate", ["url": Site.address])
         try wait("Begin flight", timeout: 45)
         guard try page.evaluate("!!window.orbitCheck") as? Bool == true else { throw Failure("No browser instrumentation") }
+        var tide: String?
         if pilot {
-            try journey()
+            tide = try journey()
             try checkFrameAndSound()
             try tap("Title screen")
             try tap("Flights")
@@ -92,6 +93,7 @@ struct BrowserFlight {
         try branch()
         try checkFrameAndSound()
         let profile = try savedFlight()
+        if let tide { try staleCheckpoint(tide) }
         if tour {
             try pause()
             try tap("Title screen")
@@ -315,6 +317,61 @@ struct BrowserFlight {
         guard let profile = try page.evaluate("localStorage.getItem('orbit-lost-chord-log-v1@/game/')") as? String,
               !profile.isEmpty else { throw Failure("Missing checkpoint for replay comparison") }
         return profile
+    }
+
+    /// The branch is approaching Frost again. Give a second tab the real
+    /// Tide checkpoint from the pilot, then finish this tab's older route.
+    private func staleCheckpoint(_ tide: String) throws {
+        try wait("FROST")
+        try wait("Drag Move toward the bell")
+        try pause()
+        let data = try JSONEncoder().encode(tide)
+        let opened = try page.send("Runtime.evaluate", [
+            "userGesture": true, "returnByValue": true, "expression": """
+                (() => {
+                    const other = window.open("about:blank", "_blank");
+                    if (!other) return false;
+                    try {
+                        const key = "orbit-lost-chord-log-v1@/game/";
+                        const next = \(String(decoding: data, as: UTF8.self));
+                        if (!other.localStorage.getItem(key) || other.localStorage.getItem(key) === next) return false;
+                        other.localStorage.setItem(key, next);
+                        return true;
+                    } finally { other.close(); }
+                })()
+                """,
+        ])
+        try page.send("Page.bringToFront")
+        guard (opened["result"] as? Object)?["value"] as? Bool == true,
+              tide.contains("\nTide\n"), try savedFlight() == tide else {
+            throw Failure("The second tab did not save the Tide checkpoint")
+        }
+        try tap("Resume")
+        try hold("Move") { try wait("♪ 2/6") }
+        try pause()
+        guard try savedFlight() == tide else { throw Failure("A stale tab overwrote Tide at the Frost beacon") }
+        try wait("Another tab changed Continue.")
+        guard try !text().contains("Retry save") else { throw Failure("A conflict offered to overwrite Tide") }
+        try tap("Resume")
+        try wait("Jump to Tide")
+        try settle(1)
+        try tap("Jump")
+        try wait("TIDE")
+        try settle(0.85)
+        try hold("Move") { try wait("Hold Pull to catch the pearl") }
+        try hold("Pull") { try wait("♪ 3/6") }
+        try wait("Jump to Ember")
+        try settle(1)
+        try tap("Jump")
+        try wait("EMBER")
+        try pause()
+        try wait("Another tab changed Continue.")
+        guard try savedFlight() == tide else { throw Failure("Resuming authorized a later stale checkpoint") }
+        try tap("Open newer save")
+        try wait("TIDE")
+        try wait("♪ 3/6")
+        guard try savedFlight() == tide else { throw Failure("Opening the newer save rewrote Continue") }
+        print("Orbit protected Tide across two stale checkpoints and opened the other tab’s save from Ember.")
     }
 
     private func refuseCheckpoint() throws {
@@ -645,7 +702,7 @@ struct BrowserFlight {
 
     /// Follow the same hints as a player. Each landing and interaction
     /// must show the expected body, prompt and number of restored voices.
-    private func journey() throws {
+    private func journey() throws -> String {
         func see(_ place: String, _ voices: Int, _ prompts: String...) throws {
             let end = Date().addingTimeInterval(30)
             repeat {
@@ -677,6 +734,7 @@ struct BrowserFlight {
         try checkLocalAction("Pull")
         try hold("Pull") { try see("TIDE", 3, "Jump to Ember") }
         try wait("Switch")
+        let tide = try savedFlight()
 
         try settle(1)
         try tap("Jump")
@@ -722,6 +780,7 @@ struct BrowserFlight {
         try wait("Dawn returns", timeout: 30)
         try wait("Six voices brought the sun back.")
         print("Orbit touch pilot reached dawn with all six voices.")
+        return tide
     }
 
     /// Orbit emits a stereo block every few simulation ticks. Count the

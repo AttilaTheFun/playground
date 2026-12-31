@@ -9,7 +9,7 @@ struct FlightLog {
     private(set) var earned: Set<PlanetID> = []
     private(set) var last: Data?
     private(set) var location = ""
-    enum SaveIssue { case storage, tooLarge }
+    enum SaveIssue { case storage, conflict, tooLarge }
     private var pending: (take: Data?, location: String)?
     private var tooLarge = false
     var saveIssue: SaveIssue? {

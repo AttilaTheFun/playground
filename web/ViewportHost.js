@@ -26,6 +26,27 @@ export function viewportHost() {
     const events = [];
     const pending = [];
     let active = true, context, end = 0, lastPad = "", input = "";
+    // Saving is synchronous. Acquire the game's lock while it has focus,
+    // before the pilot reaches a checkpoint. Never queue a write for later.
+    let slot, checkpoint = null, conflict = false;
+    let locks, claim, release;
+    function claimSlot() {
+        if (!locks || claim || conflict || !active || document.hidden || !document.hasFocus()) return;
+        const request = claim = new AbortController();
+        locks.request(slot, {signal: request.signal}, () => {
+            if (claim !== request) return;
+            return new Promise(done => { release = done; });
+        }).catch(() => {
+            if (claim === request) claim = undefined;
+        });
+    }
+    function releaseSlot() {
+        claim?.abort();
+        release?.();
+        claim = release = undefined;
+    }
+    window.addEventListener("pagehide", releaseSlot);
+    window.addEventListener("pageshow", claimSlot);
     const movieRate = 30;
     let recorder, stream, output, mix, ticket = 0;
     let captureNotice = "", finalizing = false, hasAudio = false;
@@ -69,6 +90,7 @@ export function viewportHost() {
         if (context && context.state !== "running") context.resume().catch(() => {});
     }
     function suspend() {
+        releaseSlot();
         if (recorder?.state === "recording") interruptCapture();
         events.length = 0;
         write("blur");
@@ -100,10 +122,14 @@ export function viewportHost() {
     } else {
         window.addEventListener("blur", suspend);
     }
-    window.addEventListener("focus", () => { active = true; });
+    function resume() {
+        active = true;
+        claimSlot();
+    }
+    window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", () => {
         if (document.hidden) suspend();
-        else active = true;
+        else resume();
     });
     window.addEventListener("contextmenu", e => { if (!typing(e)) e.preventDefault(); });
     window.addEventListener("pointerdown", e => {
@@ -111,7 +137,7 @@ export function viewportHost() {
         // doesn't necessarily move keyboard focus off Shaker's toolbar.
         if (folder && !typing(e) && !document.hasFocus()) window.focus();
         unlock();
-        active = true;
+        resume();
         input = e.pointerType;
         if (e.button === 2 && !typing(e)) write("+MouseRight");
     }, true);
@@ -125,7 +151,7 @@ export function viewportHost() {
         if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
         if (e.repeat) return;
         input = "keys";
-        active = true;
+        resume();
         unlock();
         write("+" + e.code);
     }, true);
@@ -136,11 +162,39 @@ export function viewportHost() {
         isProjectRun() { return !!folder && !preview; },
         readLocal(key) {
             if (preview || !key.startsWith("orbit-lost-chord-")) return "";
-            try { return localStorage.getItem(key + "@" + gamePath) || ""; } catch { return ""; }
+            const name = key + "@" + gamePath;
+            if (name !== slot) {
+                releaseSlot();
+                slot = name;
+                checkpoint = null;
+                try { locks = navigator.locks; } catch {}
+            }
+            try {
+                checkpoint = localStorage.getItem(slot);
+                conflict = false;
+                claimSlot();
+                return checkpoint || "";
+            } catch { return ""; }
         },
+        localConflict() { return conflict; },
         writeLocal(key, text) {
-            if (preview || !key.startsWith("orbit-lost-chord-") || text.length > 1000000) return false;
-            try { localStorage.setItem(key + "@" + gamePath, text); return true; } catch { return false; }
+            if (preview || conflict || slot !== key + "@" + gamePath || text.length > 1000000) return false;
+            try {
+                // Another tab may have saved between turns. Only an explicit
+                // read can adopt that checkpoint, never Resume or Retry.
+                if (localStorage.getItem(slot) !== checkpoint) {
+                    conflict = true;
+                    releaseSlot();
+                    return false;
+                }
+                if (locks && !release) {
+                    claimSlot();
+                    return false;
+                }
+                localStorage.setItem(slot, text);
+                checkpoint = text;
+                return true;
+            } catch { return false; }
         },
         events() {
             if (active && navigator.getGamepads) {

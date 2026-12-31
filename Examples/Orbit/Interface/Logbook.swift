@@ -16,6 +16,14 @@ import Foundation
         return original + ":" + directory
     }
 
+    var conflict: Bool {
+        #if os(WASI)
+        platformView?.localConflict() == true
+        #else
+        false
+        #endif
+    }
+
     func load() -> FlightLog {
         #if os(WASI)
         let body = platformView?.readLocal(key: key)

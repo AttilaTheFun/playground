@@ -45,7 +45,7 @@ struct FlightDeck: View {
                           compact: w <= 348, list: lens.showingFlights)
         case .paused, .complete:
             return .pause(complete: lens.stage == .complete, listen: !lens.watching && world.state.canListen,
-                          retrySave: saveIssue == .storage, theater: world.recording.duration > 0)
+                          issue: saveIssue, theater: world.recording.duration > 0)
         default: return nil
         }
     }
@@ -92,11 +92,13 @@ struct FlightDeck: View {
                 } else { front }
             case .exploring:
                 Cockpit(world: world, lens: lens, w: w, h: h)
-                if saveIssue != nil && !lens.editor.visible && !lens.keyboardControls &&
-                    (h >= 620 || (w >= 680 && h >= 350)) {
-                    Text("Save failed · Pause for details").font(.system(size: 13, weight: .bold))
+                if let saveIssue, !lens.editor.visible,
+                    (!lens.keyboardControls || saveIssue == .conflict),
+                    (h >= 540 || (w >= 680 && h >= 350)) {
+                    Text(saveIssue == .conflict ? "Continue changed · Pause for options" : "Save failed · Pause for details")
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundColor(Paint.gold).padding(8).background(Paint.night.opacity(0.92))
-                        .cornerRadius(16).offset(y: h / 2 - (w >= 680 ? 64 : 210))
+                        .cornerRadius(16).offset(y: h / 2 - (lens.keyboardControls ? 104 : w >= 680 ? 64 : 210))
                         .allowsHitTesting(false)
                 }
             case .theater:
@@ -220,7 +222,15 @@ struct FlightDeck: View {
                 Text(lens.stage == .complete ? "Six voices brought the sun back." : "Wake the bells. Bring their chord home.")
                     .font(.system(size: 14, weight: .semibold)).foregroundColor(Paint.sea)
             }
-            if let saveIssue {
+            if saveIssue == .conflict {
+                VStack(spacing: 6) {
+                    Text("Another tab changed Continue.")
+                        .font(.system(size: 15, weight: .bold)).foregroundColor(Paint.gold)
+                    Text(lens.stage == .complete ? "Explore keeps this flight unsaved." : "Resume keeps this flight unsaved.")
+                        .font(.system(size: 14)).foregroundColor(Paint.cream)
+                    small(.openNewerSave, "Open newer save", highlight: true)
+                }.multilineTextAlignment(.center).frame(maxWidth: min(300, w - 32))
+            } else if let saveIssue {
                 VStack(spacing: 6) {
                     Text(saveIssue == .storage ? "Couldn’t save progress." : "Flight too large to save.")
                         .font(.system(size: 15, weight: .bold)).foregroundColor(Paint.gold)
