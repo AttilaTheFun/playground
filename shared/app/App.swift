@@ -346,6 +346,16 @@ public struct ShakerRoot: View {
         store.projects.last { $0.folder?.isOrbitStarter == true }
     }
 
+    private var canReviewOrbit: Bool {
+        hasProjects && !reviewingOrbit && !openingOrbit && creationError == nil
+    }
+
+    private func reviewOrbitLink() {
+        guard canReviewOrbit, let link = BrowserProjectHost.service?.takeOrbitLink(), !link.isEmpty else { return }
+        orbitLink = link
+        reviewingOrbit = true
+    }
+
     private func openOrbit(link: String? = nil) {
         guard !openingOrbit else { return }
         openingOrbit = true
@@ -440,6 +450,10 @@ public struct ShakerRoot: View {
         .overlay {
             if openingOrbit { ProgressView("Opening Orbit…") }
         }
+        .onOpenURL { _ in reviewOrbitLink() }
+        .onChange(of: canReviewOrbit) { ready in
+            if ready { reviewOrbitLink() }
+        }
         .alert("Open Orbit in Shaker?", isPresented: $reviewingOrbit) {
             Button("Create Copy") {
                 openOrbit(link: orbitLink)
@@ -479,10 +493,7 @@ public struct ShakerRoot: View {
             updateProjectCommands(selection)
             openFirstPageIfWide()
             #if os(WASI)
-            if hasProjects, let link = BrowserProjectHost.service?.takeOrbitLink(), !link.isEmpty {
-                orbitLink = link
-                reviewingOrbit = true
-            }
+            reviewOrbitLink()
             #endif
             startLaunchRun()
         }

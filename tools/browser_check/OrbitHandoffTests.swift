@@ -30,6 +30,7 @@ import Testing
         """, tuning: [.init(property: .orbitRadius, value: 2.5)])
     let fragment = try #require(remix.fragment())
     let prompt = "document.body?.innerText.includes('Open Orbit in Shaker?')"
+    let alert = #"[role="alertdialog"] :is(button, [role="button"], span)"#
     let frame = #"document.querySelector('.run-host iframe[title="Orbit"]')"#
     let code = #"document.querySelector('textarea[aria-label="Code"]')"#
     let run = #"[aria-label="Run Product"]:not([aria-disabled="true"]):not(:disabled)"#
@@ -45,9 +46,30 @@ import Testing
         try editor.wait(prompt, for: "Orbit copy prompt", timeout: 45)
         #expect(try page.evaluate("location.hash === '' && !\(frame)") as? Bool == true)
         #expect(!page.loaded.contains { $0.hasPrefix("orbit/") })
-        try editor.click(#"[role="alertdialog"] :is(button, [role="button"], span)"#, text: choice)
+        if choice == "Create Copy" {
+            // A second paste must not replace the link already being reviewed.
+            _ = try page.evaluate("location.hash = '#orbit2.' + 'a'.repeat(16384); true")
+            try editor.wait("!location.hash", for: "remove queued Orbit fragment")
+        }
+        try editor.click(alert, text: choice)
+        if choice == "Create Copy" {
+            try editor.wait("\(prompt) && \(code)?.value.includes('gravityV1')", for: "second consent after first copy")
+            try editor.click(alert, text: "Cancel")
+        }
         try editor.wait("!\(prompt)", for: "dismiss \(choice)")
         if choice == "Cancel" {
+            _ = try page.evaluate("""
+                new Promise(resolve => {
+                    addEventListener('hashchange', () => resolve(true), {once:true});
+                    location.hash = '#notes';
+                })
+                """)
+            #expect(try page.evaluate("location.hash === '#notes' && !\(prompt)") as? Bool == true)
+            _ = try page.evaluate("window.openEditor = document; location.hash = '\(fragment)'; true")
+            try editor.wait(prompt, for: "same-document Orbit consent")
+            #expect(try page.evaluate("!location.hash && window.openEditor === document && !\(frame)") as? Bool == true)
+            try editor.click(alert, text: "Cancel")
+            try editor.wait("!\(prompt)", for: "cancel pasted link")
             #expect(!page.loaded.contains { $0.hasPrefix("orbit/") })
         }
     }
@@ -236,6 +258,15 @@ private extension Editor {
         try replaceSource(boosted)
         try wait("document.body.innerText.includes('Save a Copy') && document.body.innerText.includes('Retry')",
                  for: "recovery after aborted Gravity.swift save")
+        // Canceling a link in this tab must leave both the unsaved text
+        // and the running game in place.
+        let link = try #require(FlightRemix(source: source, tuning: []).fragment())
+        _ = try page.evaluate("location.hash = '\(link)'; true")
+        try wait("!location.hash && document.body.innerText.includes('Open Orbit in Shaker?')",
+                 for: "review pasted link during live preview")
+        try click(#"[role="alertdialog"] :is(button, [role="button"], span)"#, text: "Cancel")
+        try wait("!document.body.innerText.includes('Open Orbit in Shaker?')", for: "return to unsaved edit")
+        #expect(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
         #expect(try page.evaluate("window.readGravity()") as? String == source)
         #expect(try page.evaluate("\(code).value") as? String == boosted)
         #expect(try page.evaluate("document.body.innerText.includes('Previous version · Save failed') && " +
