@@ -11,7 +11,7 @@ struct ProjectStartup {
     enum Issue: String, Error {
         case dirty = "Expected a fresh Shaker home"
         case stale = "A report already exists for this launch"
-        case timeout = "No project list report from the app"
+        case timeout = "No project list report. The sidebar may not have appeared or the report write may have failed."
         case install = "The app reported a project list error"
         case orbit = "Expected one Orbit row"
         case examples = "Expected one Examples row"

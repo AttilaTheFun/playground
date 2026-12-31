@@ -5,6 +5,7 @@ SOURCES = [
     "Child.swift",
     "EditorConversation.swift",
     "Ended.swift",
+    "GuestLogin.swift",
     "Projects.swift",
     "StandardIO.swift",
 ]

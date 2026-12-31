@@ -329,3 +329,56 @@ func assessBothCopies(_ artifact: Artifact) throws {
         #expect(throws: Failure.self) { try check(transcript.replacingOccurrences(of: before, with: after)) }
     }
 }
+
+@Test func loginBelongsOnlyToTheDisposableHome() throws {
+    enum Trial: CaseIterable { case existing, creation, setup, missing, exercise, cleanup, changed, pass }
+    for trial in Trial.allCases {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("Library/Keychains/login.keychain-db").path
+        var operations: [String] = []
+        let login = GuestLogin(home: root) { args in
+            let action = try #require(args.first)
+            operations.append(action)
+            let failed = Result(status: 1, output: "", errors: "private diagnostic")
+            let ok = Result(status: 0, output: "", errors: "")
+            if args == ["list-keychains", "-d", "user"] {
+                if trial == .existing { return Result(status: 0, output: "another login", errors: "") }
+                return ok
+            }
+            #expect(args.last == path)
+            if action == "create-keychain" {
+                if trial == .creation { return failed }
+                if trial != .missing { try Data().write(to: URL(fileURLWithPath: path)) }
+            } else if action == "set-keychain-settings", trial == .setup { return failed }
+            else if action == "delete-keychain", trial == .cleanup { return failed }
+            return ok
+        }
+
+        var queries: [[String]] = []
+        do {
+            try login.keepingUserSettings(read: { query in
+                queries.append(query)
+                let changed = trial == .changed && queries.count == 3
+                return Result(status: 0, output: changed ? "wrong" : "original", errors: "")
+            }) {
+                operations.append("exercise")
+                if trial == .exercise { throw Failure("app failed") }
+            }
+            #expect(trial == .pass)
+        } catch {
+            #expect(trial != .pass)
+            #expect(!String(describing: error).contains("private diagnostic"))
+        }
+        let pair = [["default-keychain", "-d", "user"], ["list-keychains", "-d", "user"]]
+        #expect(queries == pair + pair)
+        switch trial {
+        case .existing: #expect(operations == ["list-keychains"])
+        case .creation: #expect(operations == ["list-keychains", "create-keychain"])
+        case .setup, .missing, .exercise, .cleanup, .changed, .pass:
+            let opened = ["list-keychains", "create-keychain", "default-keychain", "list-keychains", "set-keychain-settings"]
+            let body = trial == .setup || trial == .missing ? [] : ["exercise"]
+            #expect(operations == opened + body + ["delete-keychain"])
+        }
+    }
+}
