@@ -91,11 +91,22 @@ struct BrowserFolderPage: View {
         var revision: UUID
     }
 
+    // A failed save never reaches the compiler, so it cannot send a
+    // status to replace “Saving”. Keep the same flight mounted for Retry.
+    private var previewTitle: Binding<String?> {
+        Binding(get: {
+            if live != nil, preview != nil, !folder.saved, folder.error != nil {
+                return "Previous version · Save failed"
+            }
+            return preview
+        }, set: { preview = $0 })
+    }
+
     var body: some View {
         let slot = folder.selected
         VStack(alignment: .leading, spacing: 10) {
             actions
-            BrowserPreviewLayout(title: $preview, content: editor(slot), liveFlight: live != nil)
+            BrowserPreviewLayout(title: previewTitle, content: editor(slot), liveFlight: live != nil)
             if let error = folder.error {
                 if sizeClass == .compact {
                     Text(error).font(.footnote)

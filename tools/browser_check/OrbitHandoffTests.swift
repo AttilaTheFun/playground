@@ -211,8 +211,44 @@ private extension Editor {
         }
         let boosted = source.replacingOccurrences(of: "return 4.0", with: "return 6.0")
         let live = "document.body.innerText.includes('Live · Air 6.0')"
+        // Abort after the real put succeeds, before the transaction commits.
+        // Read the same slot in a fresh transaction on both sides of Retry.
+        _ = try page.evaluate("""
+            (() => {
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(value, key) {
+                    const request = put.apply(this, arguments);
+                    const tx = this.transaction;
+                    if (tx.db.name === "shaker-folders" && this.name === "sources" &&
+                        typeof value === "string" && value.includes("return 6.0")) {
+                        IDBObjectStore.prototype.put = put;
+                        request.onsuccess = () => tx.abort();
+                        window.readGravity = () => new Promise((resolve, reject) => {
+                            const read = tx.db.transaction("sources").objectStore("sources").get(key);
+                            read.onsuccess = () => resolve(read.result);
+                            read.onerror = () => reject(read.error);
+                        });
+                    }
+                    return request;
+                };
+            })()
+            """)
         try replaceSource(boosted)
-        try wait(live, for: "updated boost")
+        try wait("document.body.innerText.includes('Save a Copy') && document.body.innerText.includes('Retry')",
+                 for: "recovery after aborted Gravity.swift save")
+        #expect(try page.evaluate("window.readGravity()") as? String == source)
+        #expect(try page.evaluate("\(code).value") as? String == boosted)
+        #expect(try page.evaluate("document.body.innerText.includes('Previous version · Save failed') && " +
+                                  "!document.body.innerText.includes('Saving Gravity.swift')") as? Bool == true)
+        try player.click("span", text: "Edit")
+        try player.click("span", text: "Swift")
+        try player.wait("\(hud)?.includes('Live · Air 4.0')", for: "previous live function during failed save")
+        try player.click("span", text: "Done")
+        try click("button, span", text: "Retry")
+        try wait(live, for: "updated boost after storage retry")
+        #expect(try page.evaluate("window.readGravity()") as? String == boosted)
+        #expect(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
+        #expect(try page.evaluate("!document.body.innerText.includes('Save a Copy')") as? Bool == true)
         try replaceSource(boosted.replacingOccurrences(of: "return 6.0", with: "return ("))
         try wait("document.body.innerText.includes('Previous version')", for: "rejected Gravity.swift edit")
         #expect(try page.evaluate("globalThis.previewDocument === \(player.document)") as? Bool == true)
