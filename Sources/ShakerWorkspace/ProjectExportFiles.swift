@@ -96,6 +96,7 @@ extension ProjectExport {
     public static func website(runtime: URL, wasm: Data) throws -> [String: Data] {
         guard let root = try PackageDirectory(opening: runtime), wasm.starts(with: [0, 97, 115, 109, 1, 0, 0, 0]),
               wasm.count > 8, wasm.count < limit else { throw ProjectExportError.incompleteWebsite }
+        try checkWebsiteModule(wasm)
         let scripts = ["dom_renderer", "dom_core", "render_style", "flat_tree", "symbols", "imported_files",
                        "file_system", "network", "haptics", "map_surface", "raster"]
         let paths = ["index.html", "page_dependencies.js", "hot_host.js", "swift_ffi_runtime.js", "app_bridge.js"]

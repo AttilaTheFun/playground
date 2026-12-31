@@ -1,11 +1,17 @@
 #!/bin/bash
-# bash tests/e2e/mac_project_exports.sh [new-directory-to-keep-the-dmg-and-ipa]
+# bash tests/e2e/mac_project_exports.sh [--bundles | new-directory-to-keep-the-dmg-and-ipa]
 # Requires Xcode selected with the macOS and device iOS SDKs. No app launch.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 fail() { echo "Apple export check failed. $*" >&2; exit 1; }
 [[ $# -le 1 && $(uname -s) == Darwin ]] || fail "Run on macOS with an optional new output directory."
 output=${1:-}
+bundles=0
+if [[ $output == --bundles ]]; then
+    bundles=1
+    output=
+    echo "Checking the Mac app and the iPhone IPA. DMG creation and mounting are not checked in this run."
+fi
 if [[ -n $output && $output != /* ]]; then output="$PWD/$output"; fi
 cd "$(dirname "$0")/../.."
 work=$(mktemp -d /tmp/shaker-export.XXXXXXXX)
@@ -39,11 +45,20 @@ check_usage() {
 check_usage
 check_usage ""
 check_usage "$work" extra
-clean "$work/export" "$work"
+if [[ $bundles == 1 ]]; then
+    clean "$work/export" --bundles "$work"
+else
+    clean "$work/export" "$work"
+fi
 
 check_bundle() {
     local plist="$1/Info.plist" executable="$1/$2" platform="$3" build="$4" arch="$5" minimum="$6" version="$7"
     [[ -f $plist && -x $executable && ! -L $plist && ! -L $executable ]] || fail "$platform bundle files or modes"
+    if [[ $platform == MacOSX ]]; then
+        clean "$work/export" --check-mac "$1"
+    else
+        clean "$work/export" --check-ios "$1"
+    fi
     plutil -lint "$plist"
     [[ $(plutil -extract CFBundleExecutable raw -o - "$plist") == ExportedApp &&
        $(plutil -extract CFBundlePackageType raw -o - "$plist") == APPL &&
@@ -63,19 +78,8 @@ check_bundle() {
         codesign --display --verbose=2 "$executable" 2> "$work/signature"
         grep -qx 'Signature=adhoc' "$work/signature" || fail "Unexpected signing identity"
     fi
-    echo "PASS $platform $arch $version. Verified bundle, executable, preview exclusion and signing policy."
+    echo "PASS $platform $arch $version. Verified bundle, executable, private data exclusion and signing policy."
 }
-
-hdiutil verify -quiet "$work/Postcard.dmg"
-mkdir "$mount"
-hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$work/Postcard.dmg"
-mounted=1
-app="$mount/Dawn Postcard.app"
-(cd "$app" && find . -print | sort) > "$work/layout"
-printf '%s\n' . ./Contents ./Contents/Info.plist ./Contents/MacOS ./Contents/MacOS/ExportedApp | diff -u - "$work/layout"
-check_bundle "$app/Contents" MacOS/ExportedApp MacOSX MACOS "$(uname -m)" LSMinimumSystemVersion 14.0
-hdiutil detach -quiet "$mount"
-mounted=0
 
 ipa="$work/Postcard.ipa"
 unzip -tq "$ipa"
@@ -83,6 +87,31 @@ unzip -Z1 "$ipa" | sort > "$work/layout"
 printf '%s\n' "Payload/Dawn Postcard.app/ExportedApp" "Payload/Dawn Postcard.app/Info.plist" | diff -u - "$work/layout"
 unzip -qq "$ipa" -d "$work/ios"
 check_bundle "$work/ios/Payload/Dawn Postcard.app" ExportedApp iPhoneOS IOS arm64 MinimumOSVersion 17.0
+
+if [[ $bundles == 0 ]]; then
+    hdiutil verify -quiet "$work/Postcard.dmg"
+    mkdir "$mount"
+    hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$work/Postcard.dmg"
+    mounted=1
+fi
+app="$mount/Dawn Postcard.app"
+[[ -d "$app" && ! -L "$app" ]] || fail "Mac app is missing"
+# A read-only HFS volume may carry an empty filesystem event marker.
+(cd "$mount" && find . -path './Dawn Postcard.app' -prune -o -print | sort) > "$work/top"
+if [[ -d "$mount/.fseventsd" ]]; then
+    [[ ! -L "$mount/.fseventsd" && ! -s "$mount/.fseventsd/no_log" ]] || fail "Unexpected volume metadata"
+    printf '%s\n' . ./.fseventsd ./.fseventsd/no_log | diff -u - "$work/top"
+else
+    printf '%s\n' . | diff -u - "$work/top"
+fi
+(cd "$app" && find . -print | sort) > "$work/layout"
+printf '%s\n' . ./Contents ./Contents/Info.plist ./Contents/MacOS ./Contents/MacOS/ExportedApp | diff -u - "$work/layout"
+check_bundle "$app/Contents" MacOS/ExportedApp MacOSX MACOS "$(uname -m)" LSMinimumSystemVersion 14.0
+if [[ $mounted == 1 ]]; then
+    hdiutil detach -quiet "$mount"
+    mounted=0
+fi
+
 if [[ -n $output ]]; then
     mkdir -m 700 "$output"
     cp "$work/Postcard.dmg" "$ipa" "$output/"

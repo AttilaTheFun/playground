@@ -107,6 +107,24 @@ private func entries(_ data: Data) throws -> [String: Data] {
         let bundle = try ProjectExport.website(runtime: root, wasm: wasm)
         #expect(bundle.count == 17 && bundle["index.html"] == html && bundle["app.wasm"] == wasm)
         #expect(bundle["native_head.js"] == nil && bundle["runtime/private.js"] == nil && bundle["MacScene.js"] == nil)
+        // A custom section may contain arbitrary binary, including bytes
+        // that aren't UTF-8. Check the module before any ZIP is produced.
+        func module(_ text: String) -> Data {
+            let payload = Data([0, 255]) + Data(text.utf8)
+            return wasm + Data([0, UInt8(payload.count)]) + payload
+        }
+        let normal = module("/private/var/automount/\0ABCDEF01")
+        #expect(try ProjectExport.website(runtime: root, wasm: normal)["app.wasm"] == normal)
+        for text in ["/Users/example/App.swift", "/private/var/automount/\0/private/var/log/example",
+                     "build/shaker-build-ABCDEF01/App.swift", "shaker-source-01234567",
+                     "shaker-app-\(UUID().uuidString)/ShakerInput1.swift"] {
+            do {
+                _ = try ProjectExport.website(runtime: root, wasm: module(text))
+                Issue.record("Website packaging accepted a private compiler output.")
+            } catch ProjectExportError.privateMaterial(let path) {
+                #expect(path == "app.wasm")
+            }
+        }
         #expect(try entries(ProjectExport.zip(bundle)) == bundle)
         let android = try entries(ProjectExport.zip(ProjectNative.android(site: bundle, name: "Postcard")))
         for (path, data) in bundle { #expect(android["app/src/main/assets/site/" + path] == data) }
@@ -288,6 +306,23 @@ private func entries(_ data: Data) throws -> [String: Data] {
         let sources = try ProjectExportInput.appleApplications(program)
         #expect(sources.filter { $0.contains("private let title") }.count == 2)
         try ProjectExportInput.validateDirectBuild(sources)
+        let blocked = "private let folder = \"/Users/example/Source\""
+        try Data(blocked.utf8).write(to: directory.appendingPathComponent(second))
+        do {
+            _ = try capture()
+            Issue.record("Saved product accepted a private companion.")
+        } catch ProjectExportError.privateMaterial(let path) {
+            #expect(path == second)
+        }
+        var inputs = try ProjectExportInput.appleInputs(program)
+        let slot = try #require(inputs.firstIndex { $0.path == second })
+        inputs[slot].source = blocked
+        do {
+            try ProjectExportInput.validateDirectBuild(inputs: inputs)
+            Issue.record("Direct build accepted a private companion.")
+        } catch ProjectExportError.privateMaterial(let path) {
+            #expect(path == second)
+        }
         for fragment in ["import /* dependency */ ShakerScene", "#if canImport(ShakerScene)\n#endif"] {
             try Data(fragment.utf8).write(to: directory.appendingPathComponent(second))
             do {

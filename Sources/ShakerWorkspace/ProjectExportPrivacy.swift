@@ -1,6 +1,28 @@
 import Foundation
 
 extension ProjectExport {
+    // The single-file host may reuse an earlier build after its temporary
+    // directories are gone. Check the final bytes for either source stage
+    // and for the snapshot directory passed to swift-frontend. Match the
+    // generated name, never an eight-character ID on its own.
+    static func checkWebsiteModule(_ wasm: Data) throws {
+        try checkForPrivateMaterial(wasm, name: "app.wasm")
+        for prefix in ["shaker-source-", "shaker-app-", "shaker-build-"] {
+            let marker = Data(prefix.utf8)
+            let length = prefix == "shaker-app-" ? 36 : 8
+            var cursor = wasm.startIndex
+            while let match = wasm.range(of: marker, in: cursor..<wasm.endIndex) {
+                cursor = match.upperBound
+                let bytes = wasm[cursor...].prefix(length)
+                guard bytes.count == length else { break }
+                let id = String(decoding: bytes, as: UTF8.self)
+                if length == 36 ? UUID(uuidString: id) != nil : id.allSatisfy(\.isHexDigit) {
+                    throw ProjectExportError.privateMaterial("app.wasm")
+                }
+            }
+        }
+    }
+
     // The primary boundary is the file list. Never serialize the library,
     // editor preferences, a security-scoped bookmark or a developer profile.
     // Additionally reject recognizable credentials in selected source files.
