@@ -1565,27 +1565,24 @@ struct ProjectFileSheet: View {
         }
     }
 
-    #if os(macOS) && canImport(ShakerMCP)
-    // A companion source also participates in a preview build. A switch
-    // to a different source must not bypass edit-only consent.
-    private var pendingCompanionReview: Bool {
-        guard let package else { return false }
-        let sources = package.summary?.sourcePaths(for: product, in: package.paths) ?? []
-        return sources.contains { agent.needsReview(package.root.appendingPathComponent($0)) }
-    }
-    #endif
-
     @ViewBuilder private var swiftPreview: some View {
         if let file = project, file.isPlayerSource {
             let name = package == nil ? file.file.lastPathComponent : selectedPath
             let ready = !dirty && !conflict && !indexing && !compiling
             #if os(macOS) && canImport(ShakerMCP)
-            let automatic = automaticLive && !pendingCompanionReview
+            // A companion source also participates in the preview build.
+            // A manual approval never upgrades an edit-only MCP grant.
+            let pending = agent.pendingReview.scoped(to: package, product: product, file: file.file)
+            let automatic = automaticLive && pending.isEmpty
+            let approve: ProjectCanvas.Approval = agent.approve(_:compiled:)
             #else
+            let pending = PreviewReview()
             let automatic = true
+            let approve: ProjectCanvas.Approval = { _, _ in true }
             #endif
             ProjectCanvas(folder: package, file: file, product: product, path: name, draft: draft,
-                          saved: ready, automatic: automatic, save: { flushEdits() })
+                          saved: ready, automatic: automatic, save: { flushEdits() },
+                          pending: pending, approve: approve)
                 .id(product + "/" + name)
         } else {
             ContentUnavailableView("Select a SwiftUI View", systemImage: "rectangle.on.rectangle")

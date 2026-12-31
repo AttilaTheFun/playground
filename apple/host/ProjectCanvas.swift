@@ -6,6 +6,8 @@ import SwiftUI
 /// Only a user action authorizes starting a compiler-generated preview.
 /// Editing an approved source can refresh it without stopping the app.
 struct ProjectCanvas: View {
+    typealias Approval = @MainActor (PreviewReview, [URL]) -> Bool
+
     let folder: SwiftPackageFolder?
     let file: ProjectFile
     let product: String
@@ -14,6 +16,8 @@ struct ProjectCanvas: View {
     let saved: Bool
     let automatic: Bool
     let save: () -> Bool
+    let pending: PreviewReview
+    let approve: Approval
 
     @State private var guest = AppleRun(editorGuest: true)
     @State private var previews = [String]()
@@ -30,9 +34,10 @@ struct ProjectCanvas: View {
     private struct Selection: Equatable {
         let revision: String
         let index: Int
+        let pending: PreviewReview
     }
 
-    private var selection: Selection { Selection(revision: draft.revision, index: selected) }
+    private var selection: Selection { Selection(revision: draft.revision, index: selected, pending: pending) }
 
     private struct Request: Equatable {
         let revision: String
@@ -84,14 +89,21 @@ struct ProjectCanvas: View {
             manual = nil
             building = true
             defer { if ticket == change { building = false } }
-            let result = try await Task.detached(priority: .userInitiated) { [folder, product, file, path, selected] in
+            let (result, inputs) = try await Task.detached(priority: .userInitiated) { [folder, product, file, path, selected] in
                 let program = try ProjectProgram(package: folder, product: product, file: file)
                 guard program.sources[path]?.elementsEqual(snapshot.text.utf8) == true else {
                     throw ProjectProgram.Issue.changed
                 }
-                return try ProjectCompiler.preview(program, path: path, index: selected)
+                let wasm = try ProjectCompiler.preview(program, path: path, index: selected)
+                let inputs = program.sources.keys.map { folder?.root.appendingPathComponent($0) ?? file.file }
+                return (wasm, inputs)
             }.value
             guard !Task.isCancelled, ticket == change, active else { return }
+            // The compiler revalidates the saved sources. Check the edit
+            // tokens again on the main actor before accepting those inputs.
+            guard (manuallyRequested || pending.isEmpty), approve(pending, inputs) else {
+                throw ProjectProgram.Issue.changed
+            }
             guest.start(.init(wasm: result, label: title, projectID: UUID().uuidString, environment: [:]))
             message = nil
             prior = snapshot.revision
@@ -107,7 +119,7 @@ struct ProjectCanvas: View {
                 if previews.count > 1 {
                     Picker("Preview", selection: Binding(get: { selected }, set: { value in
                         selected = value
-                        start()
+                        if pending.isEmpty { start() }
                     })) {
                         ForEach(previews.indices, id: \.self) { i in Text(previews[i]).tag(i) }
                     }
