@@ -141,3 +141,52 @@ private extension String.UTF8View {
     #expect(try ProjectPreview.application(editing) == editing)
     #expect(try ProjectPreview.previews(editing).isEmpty)
 }
+
+@Test func declarationsKeepSharedTypesAndRemoveAllCompanionEntryPoints() throws {
+    let input = source + "\r\n@main struct Second: App { }\r\n"
+    let declarations = try ProjectPreview.declarations(input)
+    #expect(declarations.contains("import SwiftUI"))
+    #expect(declarations.contains("struct Card: View"))
+    #expect(declarations.contains("Shared"))
+    #expect(!declarations.contains("@main"))
+    #expect(!declarations.contains("@MainActor"))
+    #expect(!declarations.contains("#Preview"))
+    #expect(!declarations.contains("Moonlight"))
+    #expect(declarations.utf8.count == input.utf8.count)
+    #expect(declarations.utf8.indicesOfNewlines == input.utf8.indicesOfNewlines)
+    #expect(declarations.hasSuffix("\r\n"))
+    #expect(throws: (any Error).self) { try ProjectPreview.previews(input) }
+}
+
+@Test func companionFilesKeepCommentsStringsAndRejectUnrecognizedEntries() throws {
+    let ordinary = #"""
+    // @main struct Wrong: App {}
+    let text = "#Preview { } @main"
+    struct ViewOnly {}
+    """#
+    #expect(try ProjectPreview.declarations(ordinary) == ordinary)
+    #expect(try ProjectPreview.declarations("struct Editing {") == "struct Editing {")
+    for invalid in ["@main enum Driver {}", "struct Outer { @main struct App: SwiftUI.App {} }",
+                    "#if DEBUG\n@main struct Demo: App {}\n#endif", "#Preview { }"] {
+        #expect(throws: (any Error).self) { try ProjectPreview.declarations(invalid) }
+    }
+}
+
+@Test func namedPreviewInAViewOnlyFileSuppliesTheSoleEntryPoint() throws {
+    let app = ProjectPreviewFixture.entry, card = ProjectPreviewFixture.companion
+    let normal = try [app, card].map(ProjectPreview.application).joined(separator: "\n")
+    #expect(normal.contains("Morning in the app"))
+    #expect(!normal.contains("Evening in the preview"))
+    let named = try #require(try ProjectPreview.previews(card).first)
+    #expect(named.name == "Evening")
+    let prepared = try ProjectPreview.declarations(app) + "\n" + named.source
+    #expect(prepared.contains("Evening in the preview"))
+    #expect(!prepared.contains("Morning in the app"))
+    for text in [normal, prepared] {
+        #expect(text.contains("enum Greeting {"))
+        #expect(text.contains("struct GreetingCard: View"))
+        #expect(text.contains("Text(Greeting.note)"))
+        #expect(text.components(separatedBy: "@main").count == 2)
+        #expect(!text.contains("#Preview"))
+    }
+}

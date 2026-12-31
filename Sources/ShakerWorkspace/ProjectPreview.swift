@@ -16,6 +16,17 @@ public struct ProjectPreview: Sendable, Equatable {
         return String(decoding: scan.masked(blocks.map(\.range)), as: UTF8.self)
     }
 
+    /// Keep shared declarations in a companion file when another source
+    /// supplies the preview entry point. Preserve diagnostic byte offsets.
+    public static func declarations(_ source: String) throws -> String {
+        guard source.contains("@main") || source.contains("#Preview") else { return source }
+        var scan = PreviewScanner(source)
+        let tokens = try scan.topLevel()
+        var removed = try scan.previews(in: tokens).map(\.range)
+        removed += try scan.apps(in: tokens, allowMultiple: true)
+        return String(decoding: scan.masked(removed), as: UTF8.self)
+    }
+
     /// Compile each selected body as the sole entry point in App.swift. Keep
     /// original line numbers, including those inside multiline preview blocks.
     public static func previews(_ source: String) throws -> [Self] {
@@ -25,7 +36,7 @@ public struct ProjectPreview: Sendable, Equatable {
         let blocks = try scan.previews(in: tokens)
         guard !blocks.isEmpty else { return [] }
         var removed = blocks.map(\.range)
-        if let app = try scan.app(in: tokens) { removed.append(app) }
+        removed += try scan.apps(in: tokens, allowMultiple: false)
         let host = "import SwiftUI; @main private struct _ShakerPreview: SwiftUI.App { " +
             "var body: some SwiftUI.Scene { SwiftUI.WindowGroup "
         // A page full of macros could otherwise multiply one source into
@@ -151,9 +162,9 @@ private struct PreviewScanner {
         return blocks
     }
 
-    func app(in tokens: [Token]) throws -> Range<Int>? {
+    func apps(in tokens: [Token], allowMultiple: Bool) throws -> [Range<Int>] {
         if let nestedMain { throw error(nestedMain, "Put the @main app at file scope.") }
-        var main: Range<Int>?
+        var entries: [Range<Int>] = []
         var conditional = 0
         for (i, token) in tokens.enumerated() {
             if token.text == "#if" { conditional += 1 }
@@ -161,7 +172,7 @@ private struct PreviewScanner {
             guard token.text == "@main" else { continue }
             let first = i > 0 && tokens[i - 1].text == "@MainActor" ? i - 1 : i
             let unsupported = "Preview requires at most one file-scope @main struct conforming to SwiftUI.App."
-            guard main == nil, conditional == 0, startsDeclaration(first, tokens) else {
+            guard (allowMultiple || entries.isEmpty), conditional == 0, startsDeclaration(first, tokens) else {
                 throw error(token.start, unsupported)
             }
             var j = i + 1
@@ -179,9 +190,9 @@ private struct PreviewScanner {
             guard take(":"), !take("SwiftUI") || take("."), take("App"), take("{") else {
                 throw error(token.start, unsupported)
             }
-            main = tokens[first].start..<(try end(after: j - 1, in: tokens))
+            entries.append(tokens[first].start..<(try end(after: j - 1, in: tokens)))
         }
-        return main
+        return entries
     }
 
     mutating func topLevel() throws -> [Token] {
