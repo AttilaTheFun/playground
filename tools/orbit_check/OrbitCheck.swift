@@ -16,10 +16,14 @@ struct OrbitCheck: ParsableCommand {
         let work = URL(fileURLWithPath: "/tmp/orbit-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: work) }
-        try RecordingCheck(executable: URL(fileURLWithPath: orbit)).verify(in: work)
+        let recordings = RecordingCheck(executable: URL(fileURLWithPath: orbit))
+        try recordings.verify(in: work)
+        let downloads = work.appendingPathComponent("downloads")
+        try FileManager.default.createDirectory(at: downloads, withIntermediateDirectories: false)
         let browser = try Chrome(path: chrome ?? Chrome.executable(), site: Site(root: URL(fileURLWithPath: site)), work: work)
         defer { browser.close() }
-        try BrowserFlight(page: browser).run(pilot: pilot, tour: tour)
+        try BrowserFlight(page: browser, downloads: downloads).run(pilot: pilot, tour: tour)
+        try recordings.verifyRemix(in: downloads)
     }
 }
 
@@ -56,6 +60,41 @@ struct RecordingCheck {
         return fields.count == 7 && fields.prefix(5) == [
             "Orbit", "\(ticks) ticks", "\(controls) input changes", "\(voices) voices", "0 falls",
         ] && fields.last == "rewind verified"
+    }
+
+    func verifyRemix(in downloads: URL) throws {
+        // The game writes a stored ZIP. Check the public download without
+        // extracting or executing sources. OrbitTests covers the full reader.
+        let zip = try Data(contentsOf: downloads.appendingPathComponent("Orbit-Swift.zip"))
+        let required = [
+            "Examples/Package.swift", "Examples/LICENSE", "Examples/OrbitCredits.txt",
+            "Examples/Orbit/Abilities/Gravity.swift", "Examples/Orbit/Abilities/OpeningSettings.swift",
+            ".init(property: .gravity, value: 40.0, planet: .meadow),",
+            ".init(property: .walkSpeed, value: 1.0, planet: .meadow),",
+        ]
+        guard zip.starts(with: [80, 75, 3, 4]), zip.suffix(22).starts(with: [80, 75, 5, 6]),
+              required.allSatisfy({ zip.range(of: Data($0.utf8)) != nil }) else {
+            throw Failure("The downloaded Swift ZIP is missing Orbit sources or inspector settings")
+        }
+
+        let file = downloads.appendingPathComponent("Flight.orbit")
+        guard let take = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object,
+              take["tickRate"] as? Int == 120, let ticks = take["ticks"] as? Int, ticks > 2,
+              let controls = take["controls"] as? [Object] else { throw Failure("Invalid remix take") }
+        let adjustments = controls.filter { ($0["value"] as? Object)?["tune"] != nil }
+        guard adjustments.count == 2 else { throw Failure("Expected exactly two recorded adjustments") }
+        for (tick, expected) in [("gravity", 40), ("walkSpeed", 1)].enumerated() {
+            let sample = adjustments[tick]
+            guard sample["time"] as? Int == tick, let input = sample["value"] as? Object,
+                  let tuning = input["tune"] as? Object, tuning["planet"] as? Int == 0,
+                  tuning["property"] as? String == expected.0, tuning["value"] as? Int == expected.1 else {
+                throw Failure("Wrong remix setting at tick \(tick)")
+            }
+        }
+        guard try matches(run("--replay", file), ticks: ticks, controls: controls.count, voices: 1) else {
+            throw Failure("Orbit did not replay and rewind the downloaded remix")
+        }
+        print("Orbit's Swift ZIP, shared flight and replay kept the two inspector settings.")
     }
 
     private func run(_ operation: String, _ file: URL) throws -> String {

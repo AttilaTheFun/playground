@@ -2,6 +2,23 @@
 /// Use monotonic seconds so a seek, a time bubble or a frame catching up
 /// several simulation ticks cannot cause a burst of device starts.
 struct AudioStartup {
+    static let framesPerBuffer = 4 * OrbitScore.framesPerTick
+
+    // Bound the end of the queue to two 100 ms simulation batches, including
+    // the incoming block. The fade can include up to three leftover ticks.
+    static func webStartLimit(frames: Int) -> Double {
+        0.200 - Double(frames) / Double(OrbitScore.sampleRate)
+    }
+
+    // Start with room for a slow render. After an underrun, restart sooner
+    // so even four closely spaced 33 ms blocks fit. Contiguous audio uses
+    // the previous block's end and never incurs another startup delay.
+    private(set) var webLead = 0.088
+
+    mutating func submittedWebBuffer() {
+        if live { webLead = 0.060 } // The final fade is sent after stop().
+    }
+
     private static let delays = [0.25, 0.5, 1.0]
     private var failures = 0
     private var retryAt = 0.0

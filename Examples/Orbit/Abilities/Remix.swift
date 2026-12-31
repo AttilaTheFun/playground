@@ -12,6 +12,10 @@ struct FlightRemix: Codable, Equatable {
 
     init(source: String, state: Flight) {
         self.source = source
+        tuning = Self.changes(from: state)
+    }
+
+    fileprivate static func changes(from state: Flight) -> [FlightTuning] {
         let defaults = Flight()
         var changes: [FlightTuning] = []
         for planet in PlanetID.allCases {
@@ -23,7 +27,7 @@ struct FlightRemix: Codable, Equatable {
                 }
             }
         }
-        tuning = changes
+        return changes
     }
 
     func fragment() -> String? {
@@ -59,7 +63,39 @@ struct FlightRemix: Codable, Equatable {
     }
 
     /// Export regular Swift, including the settings in play when the package was saved.
-    var setup: String {
+    var setup: String { OrbitOpeningSettings.source(for: tuning) }
+}
+
+/// Shaker runs a linked copy of Orbit. Accept only the exact file that the
+/// browser would generate, without compiling or evaluating project text.
+public struct OrbitOpeningSettings: Equatable, Sendable {
+    public static let path = "Orbit/Abilities/OpeningSettings.swift"
+    let changes: [FlightTuning]
+
+    /// The comparison copy describes exactly what the linked game will use.
+    /// Anything else, including an edited comment, remains a visible edit.
+    public static func read(from sources: [String: Data], comparingTo catalog: inout [String: String]) -> Self? {
+        guard let original = catalog[path], let bytes = sources[path], bytes.count <= 4096,
+              !bytes.elementsEqual(original.utf8), let text = String(data: bytes, encoding: .utf8) else { return nil }
+        var state = Flight()
+        for line in text.split(separator: "\n") where line.contains(".init(") {
+            let fields = line.split(separator: " ")
+            guard fields.count == 6,
+                  let key = FlightTuning.Property.allCases.first(where: { fields[1] == ".\($0.rawValue)," }),
+                  let planet = PlanetID.allCases.first(where: { fields[5] == ".\($0))," }),
+                  key.perPlanet || planet == .meadow, let value = Float(fields[3].dropLast()),
+                  value.isFinite, key.range.contains(value) else { return nil }
+            state.apply(.init(property: key, value: value, planet: planet))
+        }
+        // Regeneration also checks order, duplicates, omitted defaults and
+        // all surrounding bytes. This accepts the old empty generated list.
+        let changes = FlightRemix.changes(from: state)
+        guard source(for: changes).utf8.elementsEqual(bytes) else { return nil }
+        catalog[path] = text
+        return Self(changes: changes)
+    }
+
+    fileprivate static func source(for tuning: [FlightTuning]) -> String {
         let entries = tuning.map {
             "        .init(property: .\($0.property.rawValue), value: \($0.value), planet: .\($0.planet)),"
         }.joined(separator: "\n")

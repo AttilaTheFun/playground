@@ -2,12 +2,39 @@ import Foundation
 import ShakerGeometry
 
 extension OrbitMesh {
+    private static let fadeDistance: Float = 15
+
+    /// The surface mesh is not a bound for moving details. Use the furthest
+    /// excursion of each effect, including its wings, sails or spark tips.
+    static func accentRadius(_ body: FlightPlanet, distance: Float) -> Float {
+        let r = body.radius
+        switch body.id {
+        case .meadow where distance < fadeDistance:
+            let source = Vector3(0.14, r + 1.78, 0).length
+            let drift = Vector3(6.3 + 0.47, 1.8 + 1 + 0.17, 2.3).length
+            return source + drift + Vector3(0.088, 0.063 * 2.7, 0).length
+        case .meadow:
+            return Vector3(0, r + 2.4, 0.92).length + Vector3(0.46, 1.9, 0.055).length
+        case .frost:
+            let rise = r + 1.52 + 0.24 + 2 * 0.21
+            return Vector3(3.64, rise, 0).length + Vector3(0.65, 0.14, 0).length
+        case .tide:
+            // The tail spray travels further than the waves or fish.
+            return Vector3(1.89, r + 4.74 / 4, 0).length + 1.43 * 0.08
+        case .ember:
+            return Vector3(0.24 + 0.91, r + 2.18 + 2.52, 0).length + 1.43 * 0.087
+        case .chime:
+            return Vector3(1.04 * 0.12 + 0.02, r + 0.074, 0).length
+        case .eclipse: return 0
+        }
+    }
+
     /// The supplied pose and playhead determine every vertex. A paused or
     /// rewound frame can be rendered without an animator or a random stream.
     mutating func islandAccents(_ id: Int, radius: Float, center: Vector3, rotation: Quaternion,
                                 distance: Float, time: Float) {
         let basis = IslandSite(center, up: rotation.rotate([0, 1, 0]), front: rotation.rotate([0, 0, 1]))
-        let amount = min(1, max(0, (15 - distance) / 6))
+        let amount = min(1, max(0, (Self.fadeDistance - distance) / 6))
         switch id {
         case 0:
             sails(basis.placing(.mill(radius: radius)), time: time, near: amount > 0)

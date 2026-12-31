@@ -10,7 +10,7 @@ enum SourcePackage {
     }
 
     static func archive(_ files: [String: String], remix: FlightRemix) -> Data? {
-        let settings = "Orbit/Abilities/OpeningSettings.swift"
+        let settings = OrbitOpeningSettings.path
         guard files["Package.swift"] != nil, files[FlightRemix.path] != nil,
               files[settings] != nil, files.count <= 1024, remix.fragment() != nil else { return nil }
         var output = Data(), index = Data()
@@ -27,7 +27,10 @@ enum SourcePackage {
                 .allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }),
                 !path.contains("\\"), !path.contains(":"), !path.utf8.contains(0), let original = files[path]
             else { return nil }
-            let text = path == FlightRemix.path ? remix.source : path == settings ? remix.setup : original
+            let text: String
+            if path == FlightRemix.path { text = remix.source }
+            else if path == settings && !remix.tuning.isEmpty { text = remix.setup }
+            else { text = original }
             guard text.utf8.count <= 1_000_000, output.count < 3_000_000 else { return nil }
             let name = Data(("Examples/" + path).utf8)
             let bytes = Data(text.utf8)

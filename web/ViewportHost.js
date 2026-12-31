@@ -3,8 +3,12 @@
 import {swiftPreview} from "./SwiftPreview.js";
 
 export function viewportHost() {
+    // Separate exports on one origin keep independent checkpoints. A remix
+    // fragment, cache query or explicit index.html still opens the same game.
+    const gamePath = new URL(".", import.meta.url).pathname;
     const typing = e => e.target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.nodeName);
     const events = [];
+    const pending = [];
     let active = true, context, end = 0, lastPad = "", input = "";
     let recorder, output, mix, ticket = 0;
     function download(data, name) {
@@ -39,6 +43,11 @@ export function viewportHost() {
         write("blur");
         active = false;
         lastPad = "";
+        // A suspended context freezes its clock. Discard the short queue
+        // before it can play the previous scene on the next gesture.
+        for (const block of pending) block.source.stop();
+        pending.length = 0;
+        end = 0;
         if (context) context.suspend().catch(() => {});
     }
     window.addEventListener("blur", suspend);
@@ -73,11 +82,11 @@ export function viewportHost() {
         ...swiftPreview(download),
         readLocal(key) {
             if (!key.startsWith("orbit-lost-chord-")) return "";
-            try { return localStorage.getItem(key) || ""; } catch { return ""; }
+            try { return localStorage.getItem(key + "@" + gamePath) || ""; } catch { return ""; }
         },
         writeLocal(key, text) {
             if (!key.startsWith("orbit-lost-chord-") || text.length > 1000000) return false;
-            try { localStorage.setItem(key, text); return true; } catch { return false; }
+            try { localStorage.setItem(key + "@" + gamePath, text); return true; } catch { return false; }
         },
         events() {
             if (active && navigator.getGamepads) {
@@ -143,8 +152,9 @@ export function viewportHost() {
         saveVideo(name) {
             return download(output, name + (output?.type.includes("mp4") ? ".mp4" : ".webm"));
         },
-        submit(samples, rate) {
-            if (context?.state !== "running" || !active || end > context.currentTime + 0.125) return false;
+        submit(samples, rate, lead = 0.048, limit = 0.125) {
+            if (context?.state !== "running" || !active || !(lead > 0 && lead <= limit && limit <= 0.200) ||
+                end > context.currentTime + limit) return false;
             const bytes = atob(samples);
             if (bytes.length % 4 || !bytes.length) return false;
             const count = bytes.length / 4;
@@ -160,9 +170,12 @@ export function viewportHost() {
             source.buffer = buffer;
             source.connect(context.destination);
             if (mix) source.connect(mix);
-            if (end < context.currentTime + 0.002) end = context.currentTime + 0.048;
+            const now = context.currentTime;
+            while (pending.length && pending[0].end <= now) pending.shift();
+            if (end < now + 0.002) end = now + lead;
             source.start(end);
             end += count / rate;
+            pending.push({source, end});
             return true;
         }
     };

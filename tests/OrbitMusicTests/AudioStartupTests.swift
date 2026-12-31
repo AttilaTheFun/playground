@@ -2,6 +2,50 @@ import Testing
 
 private enum DeviceFailure: Error { case unavailable }
 
+@Test func webAudioStaysQueuedAcrossSlowFlightFrames() {
+    // Recorded (zero-based accepted buffer, elapsed 128-frame device quanta)
+    // at 44.1 kHz. A 76 ms render left three buffers at quantum 1320. Counting
+    // only starts is conservative here since the old queue rejected a block.
+    let trace = [(0, 0), (94, 1075), (112, 1292), (113, 1320),
+                 (114, 1320), (115, 1320), (692, 7976)]
+    let frames = AudioStartup.framesPerBuffer
+    let duration = Double(frames) / Double(OrbitScore.sampleRate)
+    let lead = AudioStartup().webLead
+    for (block, quantum) in trace {
+        let currentTime = Double(quantum * 128) / 44_100
+        let scheduled = lead + Double(block) * duration
+        #expect(scheduled >= currentTime + 0.002)
+        #expect(scheduled <= currentTime + 0.125)
+    }
+}
+
+@Test func webAudioFitsCatchUpWithoutBuildingAnUnboundedQueue() {
+    var startup = AudioStartup()
+    _ = startup.begin(at: 0) {}
+    let initial = startup.webLead
+    let frames = AudioStartup.framesPerBuffer
+    let duration = Double(frames) / Double(OrbitScore.sampleRate)
+    let limit = AudioStartup.webStartLimit(frames: frames)
+    // All three blocks of a long frame fit even on first start.
+    #expect(initial + 2 * duration <= limit)
+    #expect(initial + 3 * duration > limit)
+
+    startup.submittedWebBuffer()
+    // The shorter recovery delay leaves room for a fourth block if the
+    // next render comes early, then the queue has to drain before a fifth.
+    #expect(startup.webLead + 3 * duration <= limit)
+    #expect(startup.webLead + 4 * duration > limit)
+    let fade = frames + 3 * OrbitScore.framesPerTick
+    let fadeLimit = AudioStartup.webStartLimit(frames: fade)
+    #expect(fadeLimit < limit)
+    #expect(abs(fadeLimit + Double(fade) / Double(OrbitScore.sampleRate) - 0.200) < 1e-9)
+
+    _ = startup.stop()
+    startup.submittedWebBuffer() // The previous session's fade.
+    _ = startup.begin(at: 5) {}
+    #expect(startup.webLead == initial)
+}
+
 @Test func audioOnlyGoesLiveAfterTheDeviceStarts() {
     var startup = AudioStartup()
     var attempts: [Double] = []

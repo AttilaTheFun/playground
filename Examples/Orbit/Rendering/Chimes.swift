@@ -14,7 +14,7 @@ extension OrbitMesh {
         }
     }
 
-    mutating func markers(_ flight: Flight, time: Float, intro: Float) {
+    mutating func markers(_ flight: Flight, time: Float, intro: Float, frustum: OrbitFrustum? = nil) {
         let gold = tint(0xffdd80)
         for body in flight.planets where body.id != .eclipse {
             let lit = flight.lit.contains(body.id)
@@ -25,11 +25,16 @@ extension OrbitMesh {
             // Spend the dynamic mesh budget on the bell in front of us.
             // Distant pads need far fewer facets for a smooth silhouette.
             let distance = (flight.position - foot).length
-            let farPad = distance > 17
-            let steps = farPad ? 24 : 48
-            tube(center, center + [0,0.095,0], 1.04, 1.0, tint(0x254556), sides: farPad ? 16 : 32)
-            halo(at: foot + [0,0.062,0], x: [1,0,0], y: [0,0,1], width: 0.06, color: color, steps: steps)
-            halo(at: foot + [0,0.062,0], x: [0.74,0,0], y: [0,0,0.74], width: 0.02, color: color, steps: steps)
+            // The base sphere also encloses the unit rings 0.102 m above it.
+            // The bell and guidance above the pad can enter the shot alone.
+            let base: Float = 1.04
+            if frustum?.intersects(center, radius: base) ?? true {
+                let farPad = distance > 17
+                let steps = farPad ? 24 : 48
+                tube(center, center + [0,0.095,0], base, 1.0, tint(0x254556), sides: farPad ? 16 : 32)
+                halo(at: foot + [0,0.062,0], x: [1,0,0], y: [0,0,1], width: 0.06, color: color, steps: steps)
+                halo(at: foot + [0,0.062,0], x: [0.74,0,0], y: [0,0,0.74], width: 0.02, color: color, steps: steps)
+            }
             guard intro < 0.7 else { continue }
             if lit {
                 if body.id != .meadow && body.id == flight.checkpoint && flight.revealTime > 0 &&

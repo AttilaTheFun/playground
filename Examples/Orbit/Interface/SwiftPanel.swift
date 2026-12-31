@@ -174,6 +174,17 @@ private struct OrbitListing: View {
     let width: CGFloat
     @State private var page = 0
 
+    // The listing stays dark even when the browser resolves .primary to black.
+    private func highlighted(_ code: String) -> Text {
+        var listing = AttributedString()
+        for (part, token) in SwiftHighlighter.tokens(code) {
+            var run = AttributedString(part)
+            run.foregroundColor = token == .plain ? Paint.cream : SwiftHighlighter.color(token, dark: true)
+            listing.append(run)
+        }
+        return Text(listing)
+    }
+
     var body: some View {
         let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
         let pages = max(1, (lines.count + 79) / 80)
@@ -188,7 +199,7 @@ private struct OrbitListing: View {
                 }
             }
             ScrollView {
-                SwiftHighlighter.text(code, dark: true)
+                highlighted(code)
                     .font(.system(size: 13, design: .monospaced))
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     .frame(width: width - 18, alignment: .leading)

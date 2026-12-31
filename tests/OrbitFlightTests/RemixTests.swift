@@ -1,4 +1,5 @@
 import Foundation
+import ShakerWorld
 import Testing
 
 @Test func shareTheAbilityAndInspectorNotThePilotOrProgress() throws {
@@ -31,12 +32,107 @@ import Testing
 @Test func exportedOrbitUsesOnlyTheSelectedSwiftTextAndReviewedPaths() throws {
     let remix = FlightRemix(source: "// Sundial", state: Flight())
     var files = ["Package.swift": "// tools", FlightRemix.path: "// old",
-                 "Orbit/Abilities/OpeningSettings.swift": "// old"]
+                 OrbitOpeningSettings.path: "// original settings\n"]
     let bytes = try #require(SourcePackage.archive(files, remix: remix))
     let text = String(decoding: bytes, as: UTF8.self)
     #expect(text.contains("// Sundial") && !text.contains("// old"))
+    #expect(text.contains("// original settings\n"))
     #expect(bytes.prefix(4) == Data([80, 75, 3, 4]))
     #expect(bytes.suffix(22).prefix(4) == Data([80, 75, 5, 6]))
     files["../outside.swift"] = "no"
     #expect(SourcePackage.archive(files, remix: remix) == nil)
+}
+
+// Read the stored ZIP entries, rather than passing the pre-export catalog
+// directly to the importer. The Mac opener sees files relative to Examples/.
+private func download(_ catalog: [String: String], remix: FlightRemix) throws -> [String: Data] {
+    let zip = try #require(SourcePackage.archive(catalog, remix: remix))
+    func word(_ at: Int) -> Int { Int(zip[at]) + 256 * Int(zip[at + 1]) }
+    var files = [String: Data]()
+    var offset = 0
+    for _ in catalog {
+        try #require(offset + 30 <= zip.count)
+        try #require(word(offset) == 0x4b50 && word(offset + 2) == 0x0403 && word(offset + 8) == 0)
+        let length = word(offset + 18) + 65536 * word(offset + 20)
+        let name = offset + 30
+        let start = name + word(offset + 26)
+        let end = start + length
+        try #require(word(offset + 28) == 0 && end <= zip.count)
+        let path = String(decoding: zip[name..<start], as: UTF8.self)
+        try #require(path.hasPrefix("Examples/"))
+        files[String(path.dropFirst("Examples/".count))] = zip.subdata(in: start..<end)
+        offset = end
+    }
+    #expect(Set(files.keys) == Set(catalog.keys))
+    return files
+}
+
+@MainActor @Test func downloadedSettingsBecomeReplayableInputsOnlyOnANewFlight() throws {
+    let settings = OrbitOpeningSettings.path
+    let catalog = ["Package.swift": "// tools", FlightRemix.path: "// original",
+                   settings: "// original settings\n", "Orbit/Other.swift": "// original"]
+    let plain = FlightRemix(source: "// original", state: Flight())
+    let unchanged = try download(catalog, remix: plain)
+    #expect(unchanged == catalog.mapValues { Data($0.utf8) })
+
+    var flight = Flight()
+    flight.apply(.init(property: .gravity, value: 4.25, planet: .frost))
+    flight.apply(.init(property: .spin, value: -0.75, planet: .tide))
+    flight.apply(.init(property: .walkSpeed, value: 7))
+    let remix = FlightRemix(source: "// new jump", state: flight)
+    var files = try download(catalog, remix: remix)
+    files["Orbit/Other.swift"] = Data("// unrelated edit".utf8)
+    var comparison = catalog
+    let opening = try #require(OrbitOpeningSettings.read(from: files, comparingTo: &comparison))
+    #expect(opening.changes == remix.tuning)
+    #expect(comparison == catalog.merging([settings: remix.setup]) { _, new in new })
+    let edits = files.keys.filter { files[$0] != comparison[$0].map { Data($0.utf8) } }.sorted()
+    #expect(edits == [FlightRemix.path, "Orbit/Other.swift"])
+
+    let world = World(clock: .init(.manual)) { SolarSystem() }
+    var log = FlightLog()
+    log.start(world, guided: false, trials: false, settings: opening.changes)
+    #expect(world.tick == 3)
+    #expect(world.recording.controls.compactMap(\.value.tune) == remix.tuning)
+    #expect(world.state.planet(.tide).spin == -0.75)
+    let editor = FlightEditor()
+    editor.synchronize(world.state)
+    editor.planet = .frost
+    #expect(editor.read(.gravity) == 4.25 && editor.read(.walkSpeed) == 7)
+    #expect(!editor.canUndo && editor.action() == nil)
+    let state = world.state
+    let take = try FlightArchive(world.recording).data()
+    log.start(world, guided: true, trials: false, settings: opening.changes)
+    #expect(world.tick == 0 && world.state == Flight())
+    var restored = FlightLog(take: take, unlocked: false, location: "Meadow")
+    try restored.resume(world)
+    #expect(world.tick == 3 && world.state == state)
+}
+
+@Test func aHandEditedOpeningRemainsVisibleEvenWithAValidSettingsLine() throws {
+    let key = OrbitOpeningSettings.path
+    let catalog = [key: "// stock"]
+    var flight = Flight()
+    flight.apply(.init(property: .gravity, value: 4.25, planet: .frost))
+    let setup = FlightRemix(source: "// stock", state: flight).setup
+    let line = try #require(setup.split(separator: "\n").first { $0.contains(".init(") })
+    for text in [
+        setup + "// edit", setup + "func extra() {}", setup + "\u{0}",
+        setup.replacingOccurrences(of: "4.25", with: "4.250"),
+        setup.replacingOccurrences(of: "4.25", with: "41.0"),
+        setup.replacingOccurrences(of: "4.25", with: "nan"),
+        setup.replacingOccurrences(of: ".gravity", with: ".walkSpeed"),
+        setup.replacingOccurrences(of: ".frost", with: ".unknown"),
+        setup.replacingOccurrences(of: line, with: "\(line)\n\(line)"),
+        String(repeating: " ", count: 4097) + setup,
+    ] {
+        var comparison = catalog
+        let files = [key: Data(text.utf8), "Orbit/Other.swift": Data(setup.utf8)]
+        #expect(OrbitOpeningSettings.read(from: files, comparingTo: &comparison) == nil)
+        #expect(comparison == catalog)
+    }
+    var comparison = catalog
+    let legacy = FlightRemix(source: "// stock", state: Flight()).setup
+    let opening = try #require(OrbitOpeningSettings.read(from: [key: Data(legacy.utf8)], comparingTo: &comparison))
+    #expect(opening.changes.isEmpty)
 }

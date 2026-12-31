@@ -41,6 +41,8 @@ extension Flight {
     private var tool: GravityTool?
     private var commands: [OrbitCommand] = []
     private var dragTurn: Float = 0
+    private enum Approach { case waiting, walking(Float), manual }
+    private var approach = Approach.waiting
     private(set) var pitch: Float = 0
     let devices = OrbitDevices()
 
@@ -55,12 +57,14 @@ extension Flight {
     /// The virtual stick is normalized and points forward at +Y.
     func setMove(_ v: SIMD2<Float>) {
         touchMove = Self.stick(v, deadZone: 0.05)
+        if touchMove == .zero, case .walking = approach { approach = .manual }
     }
 
     /// Pointer deltas are measured in screen points. Bound the accumulated
     /// rotation so the camera stops promptly after a fast flick.
     func look(by delta: SIMD2<Float>) {
         guard delta.x.isFinite, delta.y.isFinite else { return }
+        if delta != .zero { approach = .manual }
         dragTurn = min(0.38, max(-0.38, dragTurn + delta.x * 0.005))
         adjustPitch(delta.y * 0.004)
     }
@@ -80,6 +84,7 @@ extension Flight {
 
     /// Clear held and pending events when a window loses focus.
     func releaseAll() {
+        approach = .manual
         touchMove = .zero
         touchJump = false
         touchAction = false
@@ -144,7 +149,7 @@ extension Flight {
         commands.isEmpty ? nil : commands.removeFirst()
     }
 
-    func sample() -> FlightInput {
+    func sample(for flight: Flight? = nil) -> FlightInput {
         let right: Float = keys.contains("KeyD") ? 1 : 0
         let left: Float = keys.contains("KeyA") ? 1 : 0
         let forward: Float = keys.contains("KeyW") || keys.contains("ArrowUp") ? 1 : 0
@@ -161,12 +166,56 @@ extension Flight {
         let jump = jumpTap || touchJump || keys.contains("Space") || buttons & 1 != 0
         let action = actionTap || touchAction || keys.contains("KeyF") || keys.contains("MouseRight")
             || buttons & Self.actionMask != 0
-        let input = FlightInput(move: move, turn: turn, jump: jump, action: action, reset: checkpoint, tool: tool)
+        var input = FlightInput(move: move, turn: turn, jump: jump, action: action, reset: checkpoint, tool: tool)
+        if let flight { input.move = walk(input, in: flight) }
         jumpTap = false
         actionTap = false
         checkpoint = false
         tool = nil
         return input
+    }
+
+    // The ground turns under a stationary pilot. On the first straight
+    // touch after a wait, sample the paper arrow once. Record the resulting
+    // stick vector so playback never needs to infer the player's intent.
+    private func walk(_ input: FlightInput, in flight: Flight) -> SIMD2<Float> {
+        let move = input.move
+        if flight.guided || (flight.onStrip && flight.emberBell) {
+            approach = .waiting
+            return move
+        }
+        if flight.ground == nil {
+            // Preserve the waiting state through the drop from Ember’s bell.
+            if flight.goal != .ember || !flight.emberBell { approach = .manual }
+            return move
+        }
+        if case .manual = approach { return move }
+        let target = flight.objective
+        guard flight.encores == 0, flight.countermelody == nil, flight.trail == nil,
+              flight.goal != .frost, target == .beacon || target == .cave,
+              keys.isEmpty, padMove == .zero, padLook == .zero, buttons == 0, input.turn == 0,
+              !input.jump, !input.action, !input.reset, input.tool == nil else {
+            approach = .manual
+            return move
+        }
+        guard move != .zero else { return move }
+        guard move.y > 0, abs(move.x) < 0.10 * move.y else {
+            approach = .manual
+            return move
+        }
+        if case .waiting = approach {
+            guard flight.landingAge >= 2, let arrow = WalkingGuide.bearing(flight), arrow.y > 0.84 else {
+                approach = .manual
+                return move
+            }
+            // At most 14 degrees. Fade at the edge of either cone.
+            let side = min(0.24, max(-0.24, arrow.x * 0.72))
+            approach = .walking(side * Flight.smooth((arrow.y - 0.84) / 0.08))
+        }
+        guard case let .walking(side) = approach else { return move }
+        let sine = side * Flight.smooth((0.10 - abs(move.x / move.y)) / 0.07)
+        let cosine = (1 - sine * sine).squareRoot()
+        return move * cosine + SIMD2(move.y, -move.x) * sine
     }
 
     private static let actionMask: UInt32 = (1 << 2) | (1 << 7)

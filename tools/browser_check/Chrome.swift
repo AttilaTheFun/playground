@@ -13,6 +13,7 @@ final class Chrome {
     private var sequence = 0
     private var buffered = Data()
     private var session: String?
+    private var target: String?
     private let site: Site
     private let log: URL
     private(set) var loaded = Set<String>()
@@ -74,14 +75,29 @@ final class Chrome {
         waitpid(pid, nil, 0)
     }
 
-    func open() throws {
-        let target = try send("Target.createTarget", ["url": "about:blank"])
-        guard let id = target["targetId"] as? String else { throw Failure("No Chrome page") }
+    func open(downloads: URL) throws {
+        var options: Object = ["url": "about:blank"]
+        var files: Object = ["behavior": "allow", "downloadPath": downloads.path]
+        if let target {
+            // The link recipient must start without the creator's local save.
+            session = nil
+            try send("Target.closeTarget", ["targetId": target])
+            let fresh = try send("Target.createBrowserContext")
+            guard let context = fresh["browserContextId"] as? String else { throw Failure("No fresh Chrome context") }
+            options["browserContextId"] = context
+            files["browserContextId"] = context
+        }
+        try send("Browser.setDownloadBehavior", files)
+        let created = try send("Target.createTarget", options)
+        guard let id = created["targetId"] as? String else { throw Failure("No Chrome page") }
+        target = id
         let attached = try send("Target.attachToTarget", ["targetId": id, "flatten": true])
         session = attached["sessionId"] as? String
         guard session != nil else { throw Failure("No Chrome session") }
         try send("Page.enable")
         try send("Runtime.enable")
+        // The page also serves the compiler worker’s requests. A dedicated
+        // worker target has no separate Fetch domain in Chrome for Testing.
         try send("Fetch.enable", ["patterns": [["urlPattern": "*"]]])
         try send("Emulation.setTouchEmulationEnabled", ["enabled": true, "maxTouchPoints": 5])
     }

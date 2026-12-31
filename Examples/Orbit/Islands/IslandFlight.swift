@@ -2,7 +2,7 @@ import Foundation
 import ShakerGeometry
 
 extension OrbitMesh {
-    mutating func animatingIslands(_ flight: Flight, time: Float) {
+    mutating func animatingIslands(_ flight: Flight, time: Float, frustum: OrbitFrustum? = nil) {
         var nearest: FlightPlanet?
         var gap: Float = 3.6
         for p in flight.planets where p.id != .eclipse {
@@ -24,6 +24,9 @@ extension OrbitMesh {
             }
             // Distant sails, birds and clock hands stay visible through a jump.
             guard distance < 26 || p.id == .meadow else { continue }
+            if let frustum, !frustum.intersects(p.center, radius: Self.accentRadius(p, distance: distance)) {
+                continue
+            }
             islandAccents(p.id.rawValue, radius: p.radius, center: p.center, rotation: p.rotation,
                           distance: distance, time: time)
         }

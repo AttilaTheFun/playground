@@ -68,13 +68,25 @@ import SwiftUI
         .onAppear {
             lens.hasInspector = true
             editor.visible = false
-            editor.synchronize(world.state)
+            synchronize()
         }
-        .onChange(of: lens.stage) { _, _ in editor.synchronize(world.state) }
+        .onChange(of: lens.stage) { _, _ in synchronize() }
+        .onChange(of: lens.opening) { _, _ in
+            if lens.stage == .title { synchronize() }
+        }
         .onDisappear {
             editor.end()
             lens.hasInspector = false
         }
+    }
+
+    private func synchronize() {
+        var state = world.state
+        if lens.stage == .title && world.tick == 0 {
+            // Show the starting values without advancing the recording.
+            for change in lens.openingSettings { state.apply(change) }
+        }
+        editor.synchronize(state)
     }
 
     @ViewBuilder private var flightActions: some View {
@@ -104,6 +116,11 @@ import SwiftUI
     }
 
     private var tuningHelp: String {
+        if lens.stage == .title && !lens.openingSettings.isEmpty {
+            return lens.resumeName.isEmpty
+                ? "Begin flight uses the imported inspector settings."
+                : "Choose Flights → Begin flight to use the imported settings. Continue restores the saved flight."
+        }
         if lens.stage == .theater { return "Playback uses the flight’s recorded settings." }
         if lens.watching { return "Take over the flight to change its settings." }
         if !editable { return "Start a flight to adjust the planets and traveler." }

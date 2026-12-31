@@ -47,7 +47,12 @@ private struct SceneFrame {
     private var multisample: (any MTLTexture)?
     private let samples: Int
     private let triangle: Surface
-    private var planets: [Int: (Float, Surface)] = [:]
+    private enum IslandGeometry {
+        case pending(OrbitMesh)
+        case uploaded(Surface)
+    }
+    private typealias Island = (radius: Float, extent: Float, geometry: IslandGeometry)
+    private var planets: [Int: Island] = [:]
     private var dynamic = OrbitMesh()
 
     convenience init(_ frame: ViewportFrame) throws {
@@ -95,15 +100,26 @@ private struct SceneFrame {
         triangle = try Surface(gpu, [Column(-1,-1,0,1), Column(3,-1,0,1), Column(-1,3,0,1)], count: 3)
     }
 
-    private func island(_ body: FlightPlanet, camera: Camera) throws -> Surface {
-        let distance = (body.center - camera.eye).length - body.radius
+    private func island(_ body: FlightPlanet, in frustum: OrbitFrustum) throws -> Surface? {
+        let distance = (body.center - frustum.eye).length - body.radius
         let detail = distance < 8 ? 2 : distance < 24 ? 1 : 0
         let key = body.id.rawValue * 3 + detail
-        if let cached = planets[key], body.radius == cached.0 { return cached.1 }
-        let mesh = Islands.mesh(body.id.rawValue, radius: body.radius, detail: detail)
-        let surface = try Surface(device, mesh: mesh)
-        planets[key] = (body.radius, surface)
-        return surface
+        let model: Island
+        if let cached = planets[key], body.radius == cached.radius {
+            model = cached
+        } else {
+            let mesh = Islands.mesh(body.id.rawValue, radius: body.radius, detail: detail)
+            model = (body.radius, mesh.enclosingRadius, .pending(mesh))
+            planets[key] = model
+        }
+        guard frustum.intersects(body.center, radius: model.extent) else { return nil }
+        switch model.geometry {
+        case .uploaded(let surface): return surface
+        case .pending(let mesh):
+            let surface = try Surface(device, mesh: mesh)
+            planets[key] = (body.radius, model.extent, .uploaded(surface))
+            return surface
+        }
     }
 
     func draw(_ frame: ViewportFrame, flight: Flight, camera: Camera, titleTime: Float, input: FlightInput,
@@ -158,31 +174,31 @@ private struct SceneFrame {
         let right = flight.right
         let forward = flight.forward
         let sun = (up * 0.78 - right * 0.55 - forward * 0.3).normalized()
-        let f = 1 / tan(camera.verticalFOV * 0.5)
+        let frustum = OrbitFrustum(camera, width: w, height: h)
         let eclipse = flight.planet(.eclipse)
         let feet = FollowCamera.pilotOrigin(flight) + up * (flight.canLaunch ? 0.056 : 0)
         let sight = feet + up * 0.82 - camera.eye
-        var view = SceneFrame(eye: Column(camera.eye, time), right: Column(camera.right, f * Float(h) / Float(w)),
-                              vertical: Column(camera.vertical, f), forward: Column(camera.forward, 0.04),
+        var view = SceneFrame(eye: Column(camera.eye, time), right: frustum.right,
+                              vertical: frustum.vertical, forward: frustum.forward,
                               light: Column(sun, flight.dawn), pilot: Column(flight.position, flight.airTime),
                               eclipse: Column(eclipse.center, eclipse.radius),
                               sight: Column(sight, 1 / max(0.01, sight.lengthSquared)))
         dynamic.data.removeAll(keepingCapacity: true)
-        dynamic.animatingIslands(flight, time: time)
+        dynamic.animatingIslands(flight, time: time, frustum: frustum)
         dynamic.homecoming(flight, time: flight.localTime)
-        dynamic.markers(flight, time: time, intro: intro)
+        dynamic.markers(flight, time: time, intro: intro, frustum: frustum)
         if intro < 0.25 {
             let guide = walkingGuide ? WalkingGuide(flight, camera: camera, aspect: Float(w) / Float(h)) : nil
             dynamic.signals(flight, time: time, guide: guide)
         }
-        let objects = try Surface(device, mesh: dynamic)
+        let objects: Surface? = if dynamic.data.isEmpty { nil } else { try Surface(device, mesh: dynamic) }
         let pilot = try Surface(device, mesh: Pilot.mesh(PilotPose(
             time: flight.localTime + intro*time, speed: flight.speed, airTime: flight.airTime, landingAge: flight.landingAge,
             stride: flight.walkDistance * (2 * .pi / 1.75), lean: input.turn, aim: input.action ? 1 : 0,
             intro: intro, titleTime: titleTime)))
         let visible = try flight.planets.compactMap { body -> (FlightPlanet, Surface)? in
-            guard body.id != .eclipse, dot(camera.forward, body.center - camera.eye) > -body.radius - 3 else { return nil }
-            return (body, try island(body, camera: camera))
+            guard body.id != .eclipse, let surface = try island(body, in: frustum) else { return nil }
+            return (body, surface)
         }
         guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else {
             throw OrbitIssue("Couldn’t encode the frame.")
@@ -200,7 +216,7 @@ private struct SceneFrame {
         draw(triangle, sky: true)
         encoder.setDepthStencilState(depth)
         encoder.setRenderPipelineState(land)
-        draw(objects)
+        if let objects { draw(objects) }
         for (body, batch) in visible {
             let r = body.rotation
             let ceiling = body.id == .ember && flight.inverted ? body.radius + EmberStrip.height : 0
