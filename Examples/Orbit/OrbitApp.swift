@@ -55,6 +55,14 @@ struct OrbitApp: App {
         lens.opening = opening
         lens.savesProgress = savesProgress
     }
+
+    #if os(macOS)
+    /// Call before presenting a dedicated player window. Inline previews
+    /// leave the source editor in control until the player clicks the game.
+    public func requestInitialFocus() {
+        lens.controls.devices.initialFocusRequested = true
+    }
+    #endif
 }
 
 public struct OrbitScreen: View {

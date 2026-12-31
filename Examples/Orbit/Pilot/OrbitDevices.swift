@@ -20,8 +20,20 @@ import AppKit
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { controls?.loseFocus() }
-        if !embedded { window?.makeFirstResponder(self) }
+        guard let window else {
+            controls?.loseFocus()
+            return
+        }
+        if embedded {
+            guard let devices = controls?.devices, devices.initialFocusRequested else { return }
+            // Consume even if another control already has focus. Reattaching
+            // the viewport or opening the inspector must never reclaim it.
+            devices.initialFocusRequested = false
+            let responder = window.firstResponder
+            guard window.attachedSheet == nil,
+                  responder == nil || responder === window || responder === window.contentView else { return }
+        }
+        window.makeFirstResponder(self)
     }
 
     override func resignFirstResponder() -> Bool {
@@ -152,6 +164,7 @@ import GameController
 
     #if os(macOS)
     weak var region: OrbitInputView?
+    var initialFocusRequested = false
     var focused: Bool { region?.focused == true }
     private var wasFocused = false
     private var monitor: Any?
