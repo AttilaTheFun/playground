@@ -50,7 +50,11 @@ genrule(
 # Orbit is installed separately and pins the public Shaker package.
 genrule(
     name = "starter_package",
-    srcs = ["//:starter_sources", "//Examples/Slalom:starter_sources"],
+    srcs = [
+        "//:starter_sources",
+        "//Examples/ReadingRoom:starter_sources",
+        "//Examples/Slalom:starter_sources",
+    ],
     outs = ["StarterPackage.swift"],
     cmd = "$(location //tools/starter_package:starter-package) $@ $(SRCS)",
     tools = ["//tools/starter_package:starter-package"],

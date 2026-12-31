@@ -5,6 +5,7 @@ exports_files([
     "cdp_eval.js",
     "cdp_shot.js",
     "dev_compile_server.py",
+    "dev_compile_worker.js",
     "package_site.sh",
     "publish_hot_reload.sh",
 ])

@@ -120,6 +120,19 @@ site_imports_test(
     site = ":shaker_web_application_site",
 )
 
+sh_test(
+    name = "compiler_worker_test",
+    srcs = ["compiler_worker_test.sh"],
+    args = [
+        "$(rootpath :shaker_web_application_site)",
+        "$(rootpath //tools/shaker:dev_compile_worker.js)",
+    ],
+    data = [
+        ":shaker_web_application_site",
+        "//tools/shaker:dev_compile_worker.js",
+    ],
+)
+
 # Local smoke (needs Chrome + the host toolchain; `bazel test --test_output=streamed`):
 # serves the site with the dev compile server, then drives the page's host
 # hook headlessly — compile the Counter sample, run it, tap, read the tree.
@@ -139,6 +152,7 @@ sh_test(
         "//tools/shaker:cdp_eval.js",
         "typography_smoke.js",
         "//tools/shaker:dev_compile_server.py",
+        "//tools/shaker:dev_compile_worker.js",
     ],
     tags = ["local", "manual", "requires-network"],
 )

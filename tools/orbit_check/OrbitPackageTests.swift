@@ -10,11 +10,16 @@ import Testing
     let folder = try #require(try SwiftPackageFolder(opening: catalog))
     let manifest = try #require(folder.summary)
     #expect(manifest.executables == ["ReadingRoom", "Slalom"])
-    #expect(manifest.targets.keys.sorted() == ["ReadingRoom", "Slalom", "SlalomGameTests"])
-    for name in manifest.executables {
-        let paths = try #require(folder.paths(forProduct: name))
-        #expect(paths.contains { $0.hasPrefix(name + "/") })
-    }
+    #expect(OrbitExample.usesBundledShaker(manifest))
+    #expect(manifest.targets.keys.sorted() == ["ReadingRoom", "ReadingRoomTests", "Slalom", "SlalomGameTests"])
+    let slalom = ["Course.swift", "SlalomApp.swift", "SlalomScene.swift"].map { "Sources/Slalom/" + $0 }
+    let room = ["ReadingRoomApp.swift", "ReadingRoomCommandLine.swift", "ReadingRoomView.swift", "Scene.swift"]
+        .map { "Sources/ReadingRoom/" + $0 }
+    let tests = ["Tests/SlalomGameTests/SlalomTests.swift", "Tests/ReadingRoomTests/RoomPreviewTests.swift"]
+    #expect(folder.paths(forProduct: "Slalom") == ["Package.swift"] + slalom)
+    #expect(folder.paths(forProduct: "ReadingRoom") == ["Package.swift"] + room)
+    #expect(Set(folder.paths) == Set(["Package.swift"] + slalom + room + tests))
+    #expect(Set(StarterPackage.files.keys) == Set(folder.paths))
 }
 
 /// Exercise the resource that goes in Shaker.app with the editor's real

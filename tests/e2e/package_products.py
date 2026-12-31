@@ -44,7 +44,12 @@ def compare(shaker, package):
                 view["manifest"]["name"] != model["name"]):
             raise AssertionError((name, expected, view))
         print(name, sorted(expected))
-    for path in [package, package / "Slalom/Main.swift"]:
+    course = package / "Sources/Slalom/Course.swift"
+    if not course.is_file():
+        course = package / "Slalom/Main.swift"
+    if not course.is_file():
+        raise AssertionError("Missing Slalom course")
+    for path in [package, course]:
         result = subprocess.run([shaker, "project", path, "--product", "Missing"], capture_output=True)
         if result.returncode == 0 or result.stdout or not result.stderr:
             raise AssertionError("Unknown product unexpectedly returned a project")

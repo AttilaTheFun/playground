@@ -2,6 +2,8 @@
 
 Drag the skier through the flags. To change the course, edit `gateWidth()` or `downhillSpeed()` in [Main.swift](Main.swift). The Swift package and the [source player](https://attilathefun.github.io/shaker/play/) use this same file.
 
+In the Examples package installed by Shaker, the course lives in `Sources/Slalom/Course.swift` beside the app and scene. Its steering and restart test lives in `Tests/SlalomGameTests`.
+
 ## macOS
 
 In this directory, use Apple's Swift 6 toolchain and macOS 14 or later.
@@ -16,6 +18,8 @@ swift test
 The package has no dependencies. Open Package.swift in Xcode to inspect the executable and its tests. To embed the scene in an iOS application, include Main.swift and SlalomScene.swift in a signed app target and present `SlalomScene()`.
 
 ## Linux and web
+
+With the standalone Swift package on Linux, `swift run Slalom` plays a deterministic twelve-second course and reports the gates cleared. Run `swift test` to check the first gate, miss and restart.
 
 From the Shaker repository root, use the configured Bazel toolchain. Isomer supplies the SwiftUI implementation. Bazel builds the scene and game as a library and links it to the same SwiftUI app used by the Apple executable.
 

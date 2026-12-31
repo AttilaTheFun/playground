@@ -35,9 +35,14 @@ let package = Package(
                 .product(name: "ShakerScene", package: "Shaker"),
                 .product(name: "ShakerDocument", package: "Shaker"),
                 .product(name: "ShakerMaterials", package: "Shaker"),
+                .product(name: "ShakerRendering", package: "Shaker"),
+                .product(name: "ShakerOffline", package: "Shaker"),
                 .product(name: "Physics", package: "Shaker"),
                 .product(name: "Destruction", package: "Shaker"),
             ],
             path: "ReadingRoom/Sources/ReadingRoom"),
+        .testTarget(
+            name: "ReadingRoomTests", dependencies: ["ReadingRoom"],
+            path: "ReadingRoom/Tests/ReadingRoomTests"),
     ]
 )

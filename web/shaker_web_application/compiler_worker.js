@@ -1,14 +1,8 @@
 // The compile worker: turns App.swift into a runnable iso_hot reactor.
 //
-// Backends, tried in order:
-//   1. In-browser toolchain — `toolchain/manifest.json` beside the site lists
-//      swift-frontend.wasm, wasm-ld.wasm, the resource dir and the SDK
-//      archives (built by tools/browser_toolchain). The frontend runs under a
-//      WASI shim over an in-memory filesystem hydrated from the bundle, then
-//      the linker links the object against the SDK.
-//   2. Dev compile server — POST /compile (tools/shaker/dev_compile_server.py
-//      runs the host toolchain); for developing the page before the wasm
-//      toolchain is available, never for the published site.
+// The published app compiles in this browser only. The toolchain manifest
+// lists swift-frontend.wasm, wasm-ld.wasm, the resource dir and SDK archives.
+// A missing or broken bundle is a recoverable error. Source stays local.
 //
 // Messages: { id, source } in; { id, ok, wasm?, diagnostics? } out.
 let toolchain = null;   // { manifest, files: Map<path, Uint8Array> } once loaded
@@ -128,13 +122,6 @@ async function compileInBrowser(source) {
   // modules, work/main.swift), run `-frontend -c …`, then wasm-ld.wasm.
   const { compileWithToolchain } = await import("./toolchain_driver.js");
   return compileWithToolchain(toolchain, source);
-}
-
-async function compileWithDevServer(source) {
-  const response = await fetch("/compile", { method: "POST", headers: { "Content-Type": "text/plain" }, body: source });
-  if (response.status === 200) return { ok: true, wasm: new Uint8Array(await response.arrayBuffer()) };
-  if (response.status === 422) return { ok: false, diagnostics: await response.text() };
-  throw new Error("compile server: HTTP " + response.status);
 }
 
 // --- Builds kept ---------------------------------------------------------------
@@ -292,13 +279,7 @@ self.onmessage = async (event) => {
   if (probe) {
     // The manifest says whether there is a toolchain; the toolchain itself
     // loads only for a build.
-    let status = (await currentToolchainVersion()) ? "wasm" : "none: no toolchain bundle";
-    if (status !== "wasm") {
-      try {
-        const ping = await fetch("/compile", { method: "OPTIONS" });
-        if (ping.ok) status = "dev";
-      } catch (_) {}
-    }
+    const status = (await currentToolchainVersion()) ? "wasm" : "none: no toolchain bundle";
     self.postMessage({ id, status });
     return;
   }
@@ -310,16 +291,22 @@ self.onmessage = async (event) => {
       return;
     }
     await loadToolchain();
-    const result = toolchainState === "wasm" ? await compileInBrowser(source) : await compileWithDevServer(source);
+    if (toolchainState !== "wasm") {
+      self.postMessage({ id, ok: false, unavailable: true });
+      return;
+    }
+    const result = await compileInBrowser(source);
     if (result.ok) {
       // Kept under the version of the toolchain that built it (a deploy
       // between the manifest read above and the load can't mix them).
-      if (toolchainState === "wasm") await keepBuild(String(toolchain?.manifest?.version ?? version), source, result.wasm);
+      await keepBuild(String(toolchain.manifest.version ?? version), source, result.wasm);
       self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
     } else {
       self.postMessage({ id, ok: false, diagnostics: result.diagnostics });
     }
   } catch (error) {
-    self.postMessage({ id, ok: false, diagnostics: "compile failed: " + (error && error.message || error) });
+    // Source diagnostics come back as an ordinary unsuccessful result.
+    // The driver or one of its compiler modules failed to load or start.
+    self.postMessage({ id, ok: false, unavailable: true });
   }
 };

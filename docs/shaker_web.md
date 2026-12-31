@@ -266,16 +266,11 @@ above it) and alert actions sit side by side.
 - **The host service** compiles in a Web Worker and starts, stops and
   inspects a running app. It reports the local compiler status to Settings.
   It does not manage model accounts or read stored provider credentials.
-- **Compile worker** (`compiler_worker.js`): backend 1 is the in-browser
-  toolchain — `toolchain/manifest.json` + `swift-frontend.wasm` +
-  `wasm-ld.wasm` + resource dir + SDK archives (tools/browser_toolchain; the
-  driver `toolchain/driver.js` runs the frontend under a WASI shim over an
-  in-memory FS, then the linker). Backend 2, for developing the page before
-  that bundle exists: `POST /compile` on
-  `tools/shaker/dev_compile_server.py`, which runs the HOST toolchain
-  with the exact two invocations the iOS Shaker's `ToolchainCompiler`
-  uses (mined from it) against the `shaker_sdk` bundle. Never for the
-  published site.
+- **Compile worker** (`compiler_worker.js`) runs Swift and the WebAssembly
+  linker in the browser. The site bundles the local compiler, its resource
+  directory and the SDK archives. If the compiler cannot load, the editor
+  keeps the source and offers Retry. A static site never sends source to a
+  compilation server.
 - **Run surface** (`hot_runner.js`): `hot_host.js` — the generic `iso_hot`
   browser host, shipped at the site root beside the ffi runtime it imports —
   mounts the reactor into the app's run cover (or its own overlay with a
@@ -285,6 +280,12 @@ above it) and alert actions sit side by side.
 
 ## Developing
 
+Start the loopback development server below to opt in to compiling standalone
+App.swift projects with your computer’s Swift toolchain. Only this server
+adds the development worker to its response, without modifying the site on
+disk. Changing a URL parameter or preference cannot turn it on. Folder files
+and scene builds always use the browser compiler, even on this server.
+
     bazel build -c opt //web/shaker_web_application:shaker_web_application_site \
                 //apple/shaker_ios_application:shaker_sdk
     tools/shaker/dev_compile_server.py \
@@ -292,7 +293,7 @@ above it) and alert actions sit side by side.
         --sdk bazel-bin/apple/shaker_ios_application/shaker_sdk \
         --output-base "$(bazel info output_base)"        # http://127.0.0.1:8090/
 
-Headless verification: `node tools/shaker/cdp_shot.js <url> <out.png>
+For headless verification, `node tools/shaker/cdp_shot.js <url> <out.png>
 [wait] [w] [h] ["x,y;x,y"] [type] [postWait]` (env `CDP_PRE_EVAL="<js>"`
 is awaited first — drive the page into a state: open a sheet, start a run)
 drives headless Chrome over
@@ -355,7 +356,7 @@ the page's 760-point column and the 400-point cards were full-width.
 `combine_sites` (tools/wasm/defs.bzl) assembles the splash at the root and
 Shaker under `app/` into `//web/splash_web_application:site`;
 `bazel run //web/splash_web_application:serve` serves it (static only — the
-dev compile server serves the same directory with `/compile`).
+development server opts standalone apps into host compilation).
 
 **Build the published site with `-c opt`.** iOS Safari reported
 "RangeError: Maximum call stack size exceeded" loading the (fastbuild)

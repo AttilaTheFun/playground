@@ -1,3 +1,14 @@
+func drawFrame(_ run: Run) -> [Mark] {
+    var marks: [Mark] = []
+    for index in 0..<512 {
+        let mark = draw(run, Float(index))
+        if mark.kind == 0 { break }
+        marks.append(mark)
+    }
+    return marks
+}
+
+#if canImport(SwiftUI)
 import Foundation
 import SwiftUI
 
@@ -74,16 +85,6 @@ public struct SlalomScene: View {
     }
 }
 
-func drawFrame(_ run: Run) -> [Mark] {
-    var marks: [Mark] = []
-    for index in 0..<512 {
-        let mark = draw(run, Float(index))
-        if mark.kind == 0 { break }
-        marks.append(mark)
-    }
-    return marks
-}
-
 private struct SlopeShape: Shape {
     let mark: Mark
 
@@ -112,3 +113,4 @@ private struct SlopeShape: Shape {
         return path
     }
 }
+#endif
