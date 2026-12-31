@@ -5,12 +5,17 @@ struct Editor {
     let work: URL
     private var home: URL { work.appendingPathComponent("home") }
 
-    private func launch(_ args: [String], input: Data = Data(), hook: [String: String] = [:]) throws -> Child {
+    private var guestEnvironment: [String: String] {
         var environment = ProcessInfo.processInfo.environment.filter {
             ["PATH", "TMPDIR", "USER", "LOGNAME", "LANG", "__CF_USER_TEXT_ENCODING", "SECURITYSESSIONID"].contains($0.key)
         }
         environment["HOME"] = home.path
         environment["CFFIXED_USER_HOME"] = home.path
+        return environment
+    }
+
+    private func launch(_ args: [String], input: Data = Data(), hook: [String: String] = [:]) throws -> Child {
+        var environment = guestEnvironment
         environment["ISO_SHAKER_RENDERER"] = "component"
         environment.merge(hook) { _, new in new }
         return try Child(binary, args, in: work, environment: environment, input: input)
@@ -21,8 +26,25 @@ struct Editor {
     }
 
     func run(template: String, releaseVersion: String?, trusted: Bool) throws {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        if releaseVersion != nil {
+            let login = GuestLogin(home: home) { args in
+                try Child(URL(fileURLWithPath: "/usr/bin/security"), args, in: work,
+                          environment: guestEnvironment).wait(seconds: 20)
+            }
+            try login.keepingUserSettings(read: { query in
+                try Child(URL(fileURLWithPath: "/usr/bin/security"), query, in: work).wait(seconds: 20)
+            }) {
+                try check(template: template, releaseVersion: releaseVersion, trusted: trusted)
+            }
+        } else {
+            try check(template: template, releaseVersion: nil, trusted: trusted)
+        }
+    }
+
+    private func check(template: String, releaseVersion: String?, trusted: Bool) throws {
         let signed = releaseVersion != nil
-        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: false)
         try StandardIO.disabled(helper())
         try StandardIO.preview(launch(["game-worker"], input: StandardIO.counterInput()).wait(seconds: 30))
         say("Disabled stdio refused requests. Counter ran twice in the same preview worker.")
@@ -30,13 +52,10 @@ struct Editor {
         let projects = Projects(support: home.appendingPathComponent("Library/Application Support"), signed: signed)
         try projects.seed(template)
         let reports = try exercise(projects, trusted: trusted)
-        try projects.verifyBundledVersions(releaseVersion)
-        if let code = try projects.verify(reports) {
-            print("::warning::Signed Keychain write unavailable in juicebox (OSStatus \(code)). Check it on the draft.")
-        } else if signed {
-            say("Signed guest Keychain values were isolated and retained.")
-        }
+        try projects.verify(reports)
+        if signed { say("Signed guest Keychain values were isolated and retained.") }
         say("First → Second → First files and preferences were isolated and retained.")
+        try projects.verifyBundledVersions(releaseVersion)
     }
 
     private func exercise(_ projects: Projects, trusted: Bool) throws -> [String] {

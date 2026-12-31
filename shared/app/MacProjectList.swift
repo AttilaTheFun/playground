@@ -229,6 +229,7 @@ struct MacProjectList: View {
         if let url = store.orbit {
             package(MacShelf.orbit, "Orbit", "globe.americas")
                 .accessibilityIdentifier("open-orbit")
+                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .orbit) }
                 .contextMenu {
                     Button("Show in Finder") { shelf.reveal(url) }
                     Button("Save Fresh Copy of Orbit…") { shelf.saveOrbitCopy() }
@@ -251,6 +252,7 @@ struct MacProjectList: View {
         if showExamples, let url = store.examples {
             package(MacShelf.examples, "Examples", "shippingbox")
                 .accessibilityIdentifier("open-examples")
+                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .examples) }
                 .contextMenu {
                     Button("Show in Finder") { shelf.reveal(url) }
                     if selection == MacShelf.examples, let outline {
@@ -272,6 +274,7 @@ struct MacProjectList: View {
         }
         if showExamples, let previous = store.previousExamples {
             package(MacShelf.previousExamples, "Examples (Previous)", "clock.arrow.circlepath")
+                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .previousExamples) }
                 .contextMenu { Button("Show in Finder") { shelf.reveal(previous) } }
         }
         if studio && matches("3D Studio") {
@@ -323,6 +326,7 @@ struct MacProjectList: View {
                 if let error = store.examplesError { Text("Examples · " + error).font(.caption) }
             }
             .listStyle(.sidebar)
+            .onAppear { ProjectLaunchProbe.current?.appeared(store) }
             .focused($focused)
             .onChange(of: shelf.revealID) { _, request in
                 search = ""

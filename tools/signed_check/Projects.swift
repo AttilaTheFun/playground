@@ -98,11 +98,10 @@ struct Projects {
         throw Failure("Timeout checking \(project.name) (\(stage))")
     }
 
-    /// No access is a capability gap. Once the first write works, a lost,
-    /// missing or cross-project login is always a failure.
-    func verify(_ reports: [String]) throws -> Int32? {
+    /// The signed job must read back both projects' test items, including
+    /// First's after its relaunch. Only the unsigned preflight omits them.
+    func verify(_ reports: [String]) throws {
         guard reports.count == route.count else { throw Failure("Expected three guest reports") }
-        var unavailable: Int32?
         for (i, project) in route.enumerated() {
             let fields = reports[i].split(separator: " ").map(String.init)
             let expected = i == 2 ? "First/First" : "empty/" + project.name
@@ -110,16 +109,10 @@ struct Projects {
                 throw Failure("Wrong project, file or preference on run \(i + 1)")
             }
             let key = fields[3]
-            if signed && i == 0 && key.hasPrefix("write:"), let code = Int32(key.dropFirst(6)),
-               [-25291, -25294, -25308].contains(code) {
-                // errSecNotAvailable, errSecNoSuchKeychain, errSecInteractionNotAllowed.
-                unavailable = code
+            if signed && key.hasPrefix("write:"), let code = Int32(key.dropFirst(6)) {
+                throw Failure("Guest Keychain write failed on run \(i + 1) (OSStatus \(code))")
             }
-            let login: String
-            if let code = unavailable { login = i == 2 ? "empty/empty" : "write:\(code)" }
-            else { login = signed ? expected : "off" }
-            guard key == login else { throw Failure("Unexpected Keychain result on run \(i + 1)") }
+            guard key == (signed ? expected : "off") else { throw Failure("Unexpected Keychain result on run \(i + 1)") }
         }
-        return unavailable
     }
 }

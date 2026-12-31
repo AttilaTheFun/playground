@@ -41,16 +41,21 @@ private func scratch() throws -> URL {
 func assessBothCopies(_ artifact: Artifact) throws {
     let ok = Result(status: 0, output: "", errors: "")
     let notarized = Result(status: 0, output: "", errors: "accepted\nsource=Notarized Developer ID\n")
-    let bad = Result(status: 1, output: "", errors: "invalid signature (code or signature have been modified)")
-    let denied = Result(status: 3, output: "", errors: "rejected")
+    let changed = "/private/tmp/shaker build/changed.\(artifact == .app ? "app" : "dmg")"
+    let plist = "invalid Info.plist (plist or signature have been modified)"
+    let image = "invalid signature (code or signature have been modified)"
+    let line = "\(changed): " + (artifact == .app ? plist : image)
+    let arch = "\nIn architecture: arm64"
+    let bad = Result(status: 1, output: "", errors: line + (artifact == .app ? arch : "") + "\n")
+    let denied = Result(status: 1, output: "", errors: line + "\n")
     let toolError = Result(status: 1, output: "", errors: "service unavailable")
     func assess(_ results: [Result]) throws {
         var calls = 0
-        try artifact.assess(original: "fresh", changed: "changed") { executable, args in
+        try artifact.assess(original: "fresh", changed: changed) { executable, args in
             let i = calls
             calls += 1
             #expect(executable == ["/usr/bin/codesign", "/usr/bin/xcrun", "/usr/sbin/spctl", "/usr/bin/codesign", "/usr/sbin/spctl"][i])
-            #expect(args.last == (i > 2 ? "changed" : "fresh"))
+            #expect(args.last == (i > 2 ? changed : "fresh"))
             if i == 1 { #expect(args == ["stapler", "validate", "fresh"]) }
             else if i == 0 || i == 3 { #expect(args.contains("--deep") == (artifact == .app)) }
             else { #expect(args.contains("context:primary-signature") == (artifact == .image)) }
@@ -59,13 +64,40 @@ func assessBothCopies(_ artifact: Artifact) throws {
         #expect(calls == 5)
     }
     try assess([ok, ok, notarized, bad, denied])
+    try assess([ok, ok, notarized, denied, denied])
+    let wrongCode = Result(status: 2, output: "", errors: line)
     for invalid in [
         [bad, ok, notarized, bad, denied], [ok, bad, notarized, bad, denied],
         [ok, ok, denied, bad, denied], [ok, ok, ok, bad, denied],
         [ok, ok, notarized, ok, denied], [ok, ok, notarized, bad, notarized],
         [ok, ok, notarized, toolError, denied], [ok, ok, notarized, bad, toolError],
+        [ok, ok, notarized, wrongCode, denied], [ok, ok, notarized, bad, wrongCode],
     ] {
         #expect(throws: Failure.self) { try assess(invalid) }
+    }
+    for diagnostic in [
+        "rejected", "invalid", "modified", "\(changed): invalid signature",
+        "other.app: \(artifact == .app ? plist : image)",
+        "\(changed): \(artifact == .app ? image : plist)",
+        "not \(line)", "\(line) (unexpected)", "\(line)\nservice unavailable",
+        "helper failed\n\(line)", line + "\nIn architecture: x86_64",
+    ] {
+        let error = Result(status: 1, output: "", errors: diagnostic)
+        #expect(throws: Failure.self) { try assess([ok, ok, notarized, error, denied]) }
+        #expect(throws: Failure.self) { try assess([ok, ok, notarized, bad, error]) }
+    }
+    let extra = Result(status: 1, output: "", errors: line + arch)
+    #expect(throws: Failure.self) { try assess([ok, ok, notarized, bad, extra]) }
+    if artifact == .image {
+        #expect(throws: Failure.self) { try assess([ok, ok, notarized, extra, denied]) }
+    }
+    do {
+        try assess([ok, ok, notarized, bad, toolError])
+        Issue.record("spctl tool error accepted")
+    } catch let failure as Failure {
+        #expect(failure.description.contains("codesign (exit 1, changed."))
+        #expect(failure.description.contains("spctl (exit 1, service unavailable)"))
+        #expect(!failure.description.contains("/private/tmp"))
     }
 }
 
@@ -153,7 +185,7 @@ func assessBothCopies(_ artifact: Artifact) throws {
     let a = "First empty/First empty/First empty/First end"
     let b = "Second empty/Second empty/Second empty/Second end"
     let back = "First First/First First/First First/First end"
-    #expect(try projects.verify([a, b, back]) == nil)
+    try projects.verify([a, b, back])
     for mix in [
         [a, a, back], [a, b, a], [a, "Second First/First empty/Second empty/Second end", back],
         [a, "Second empty/Second First/First empty/Second end", back],
@@ -164,8 +196,15 @@ func assessBothCopies(_ artifact: Artifact) throws {
     }
     let denied = ["First empty/First empty/First write:-25308 end", "Second empty/Second empty/Second write:-25308 end",
                   "First First/First First/First empty/empty end"]
-    #expect(try projects.verify(denied) == -25308)
-    #expect(throws: Failure.self) { try projects.verify(denied.map { $0.replacingOccurrences(of: "-25308", with: "-34018") }) }
+    for status in ["-25291", "-25294", "-25308", "-34018"] {
+        let unavailable = denied.map { $0.replacingOccurrences(of: "-25308", with: status) }
+        #expect(throws: Failure.self) { try projects.verify(unavailable) }
+    }
+    let unsigned = Projects(support: work, signed: false)
+    let off = ["First empty/First empty/First off end", "Second empty/Second empty/Second off end",
+               "First First/First First/First off end"]
+    try unsigned.verify(off)
+    #expect(throws: Failure.self) { try projects.verify(off) }
 }
 
 @Test func workerAndStdio() throws {
@@ -288,5 +327,58 @@ func assessBothCopies(_ artifact: Artifact) throws {
         (#"\"source\":"#, #"\"active\":{},\"source\":"#),
     ] {
         #expect(throws: Failure.self) { try check(transcript.replacingOccurrences(of: before, with: after)) }
+    }
+}
+
+@Test func loginBelongsOnlyToTheDisposableHome() throws {
+    enum Trial: CaseIterable { case existing, creation, setup, missing, exercise, cleanup, changed, pass }
+    for trial in Trial.allCases {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = root.appendingPathComponent("Library/Keychains/login.keychain-db").path
+        var operations: [String] = []
+        let login = GuestLogin(home: root) { args in
+            let action = try #require(args.first)
+            operations.append(action)
+            let failed = Result(status: 1, output: "", errors: "private diagnostic")
+            let ok = Result(status: 0, output: "", errors: "")
+            if args == ["list-keychains", "-d", "user"] {
+                if trial == .existing { return Result(status: 0, output: "another login", errors: "") }
+                return ok
+            }
+            #expect(args.last == path)
+            if action == "create-keychain" {
+                if trial == .creation { return failed }
+                if trial != .missing { try Data().write(to: URL(fileURLWithPath: path)) }
+            } else if action == "set-keychain-settings", trial == .setup { return failed }
+            else if action == "delete-keychain", trial == .cleanup { return failed }
+            return ok
+        }
+
+        var queries: [[String]] = []
+        do {
+            try login.keepingUserSettings(read: { query in
+                queries.append(query)
+                let changed = trial == .changed && queries.count == 3
+                return Result(status: 0, output: changed ? "wrong" : "original", errors: "")
+            }) {
+                operations.append("exercise")
+                if trial == .exercise { throw Failure("app failed") }
+            }
+            #expect(trial == .pass)
+        } catch {
+            #expect(trial != .pass)
+            #expect(!String(describing: error).contains("private diagnostic"))
+        }
+        let pair = [["default-keychain", "-d", "user"], ["list-keychains", "-d", "user"]]
+        #expect(queries == pair + pair)
+        switch trial {
+        case .existing: #expect(operations == ["list-keychains"])
+        case .creation: #expect(operations == ["list-keychains", "create-keychain"])
+        case .setup, .missing, .exercise, .cleanup, .changed, .pass:
+            let opened = ["list-keychains", "create-keychain", "default-keychain", "list-keychains", "set-keychain-settings"]
+            let body = trial == .setup || trial == .missing ? [] : ["exercise"]
+            #expect(operations == opened + body + ["delete-keychain"])
+        }
     }
 }
