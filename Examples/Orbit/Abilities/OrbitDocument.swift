@@ -221,6 +221,19 @@ enum OrbitDocument {
         return files
     }
 
+    // Apple and web exports differ only in the enclosing package name.
+    // Derive the other exact manifest from the trusted catalog.
+    private static func alternateManifest(_ original: String) -> String? {
+        let native = "\nlet package = Package(\n    name: \"Orbit\",\n"
+        let web = "\nlet package = Package(\n    name: \"Examples\",\n"
+        for (from, to) in [(native, web), (web, native)] {
+            if let range = original.range(of: from) {
+                return original.replacingCharacters(in: range, with: to)
+            }
+        }
+        return nil
+    }
+
     static func remix(catalog: [String: String], sources: [String: String]) throws -> FlightRemix {
         let files = try originals(catalog)
         var result = FlightRemix(source: "", tuning: [])
@@ -237,6 +250,9 @@ enum OrbitDocument {
             if path == FlightRemix.path {
                 result.source = file.value
             } else if let original = files[path], !original.utf8.elementsEqual(file.value.utf8) {
+                if path == "Package.swift", alternateManifest(original)?.utf8.elementsEqual(file.value.utf8) == true {
+                    continue
+                }
                 guard path == OrbitOpeningSettings.path else {
                     throw Issue("Orbit links cannot include edits to \(path).")
                 }

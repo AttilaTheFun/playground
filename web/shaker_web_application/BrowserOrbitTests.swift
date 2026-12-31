@@ -68,6 +68,42 @@ private let catalog = [
     }
 }
 
+@MainActor @Test func browserOrbitRunAcceptsTheExactNativeManifest() async throws {
+    try await withFolder { root, storage in
+        let native = orbitManifest.replacingOccurrences(of: #""Examples""#, with: #""Orbit""#)
+        var files = catalog
+        files["Package.swift"] = native
+        let entries = Array(files)
+        let selection = try BrowserSelection(entries.map {
+            .init(path: "Orbit Copy/" + $0.key, size: $0.value.utf8.count)
+        })
+        let folder = try await BrowserFolder.copy(selection, in: root, sources: storage) { index in
+            Data(entries[index].value.utf8)
+        }
+        let gravity = try #require(folder.paths.firstIndex(of: FlightRemix.path))
+        #expect(await folder.select(gravity))
+        #expect(BrowserOrbit.matches(.product("Orbit"), in: folder))
+        let stock = try await BrowserOrbit(in: folder, catalog: catalog)
+        #expect(stock.fragment.isEmpty)
+        try await stock.validate(in: folder)
+        let edit = "func gravityV1() -> Float { 4 }\n"
+        folder.edit(edit, slot: gravity)
+        #expect(await folder.retry())
+        let run = try await BrowserOrbit(in: folder, catalog: catalog)
+        #expect(FlightRemix.read(run.fragment)?.source == edit)
+        #expect(folder.manifest == native)
+
+        for changed in [native + " ", native.replacingOccurrences(of: "0.73.1", with: "0.72.1"),
+                        orbitManifest.replacingOccurrences(of: "Examples", with: "Custom")] {
+            files["Package.swift"] = changed
+            let other = try await BrowserOrbit.copy(files, in: root, sources: storage)
+            #expect(await other.select(other.selected))
+            #expect(BrowserOrbit.matches(.product("Orbit"), in: other))
+            await #expect(throws: BrowserProgram.Issue.self) { try await BrowserOrbit(in: other, catalog: catalog) }
+        }
+    }
+}
+
 @MainActor @Test func browserOrbitLeavesOtherExecutablesAndInvalidLayoutsAlone() async throws {
     try await withFolder { root, storage in
         var files = catalog
