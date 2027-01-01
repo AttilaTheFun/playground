@@ -76,7 +76,8 @@ struct LinuxMediaTests {
         print("Verified fitted pixels, crop draft, Apply, Undo, Redo, Undo and the immutable original.")
 
         try ui.backToProject()
-        try ui.click(382, 488, on: "New Media")
+        try ui.click(382, 488, on: "New Media", shows: "Cancel on the New Media sheet",
+                     798...864, 350...389, action: true)
         ui.click(426, 490)
         try ui.type("dawn")
         let created = project.image.deletingLastPathComponent().appendingPathComponent("dawn.swift")
@@ -115,12 +116,20 @@ struct LinuxMediaTests {
             ui.click(Int32(x), 151)
             try ui.wait("undo or redo of Freeze") { try created.text() == text }
         }
-        try ui.click(171, 585, on: "Flatten")
-        try ui.click(80, 615, on: "Cancel")
+        // Redo writes the file before the preview has rendered. Flatten
+        // first appears at the top, then moves below that preview.
+        func prompt(at row: Int32) throws -> Int32 {
+            try ui.click(171, row, on: "Flatten", shows: "Cancel beside the destructive action",
+                         55...114, 604...635, action: true)
+        }
+        let row = try ui.label("Flatten below the restored preview", 143...211, 571...605, action: true)
+        let cancel = try prompt(at: row)
+        let restored = try ui.click(80, cancel, on: "Cancel", shows: "Flatten below the preview",
+                                    143...211, 571...605, action: true)
         try #require(try created.text() == frozen)
         try #require(try renders() == images)
-        try ui.click(171, 585, on: "Flatten")
-        try ui.click(150, 615, on: "Confirm", expecting: "the flattened source") {
+        let confirm = try prompt(at: restored)
+        try ui.click(150, confirm, on: "Confirm", expecting: "the flattened source") {
             try created.text().contains("source: .resource(")
         }
         let flat = try created.text(), outputs = try renders()

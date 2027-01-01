@@ -252,7 +252,8 @@ struct LinuxDesktop {
     }
 
     func open(_ project: URL) throws {
-        try click(318, 111, on: "Open Swift Project")
+        try click(318, 111, on: "Open Swift Project", shows: "Close on the folder sheet",
+                  316...370, 127...162, action: true)
         click(420, 249)
         try type(project.path)
         try click(339, 283, on: "Open \(project.lastPathComponent)",
