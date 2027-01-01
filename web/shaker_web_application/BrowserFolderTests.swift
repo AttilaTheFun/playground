@@ -812,6 +812,34 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
     }
 }
 
+@MainActor @Test func staleDeckOffersRefreshBeforeLeavingTheReview() async throws {
+    try await withFolder { root, sources in
+        let initial = Deck(slides: [Slide(notes: "Original")])
+        let saved = Deck(slides: [Slide(notes: "Another tab")])
+        let draft = Deck(slides: [Slide(notes: "Incoming")])
+        let package = try BrowserPackage(files: [
+            "Package.swift": Data("import PackageDescription\nlet package = Package(name: \"Demo\", targets: [.target(name: \"Demo\")])".utf8),
+            "Sources/Demo/Slides.swift": Data(try initial.swiftSource().utf8),
+        ])
+        let folder = try await package.copy(in: root, sources: sources)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        await folder.inspect(try #require(folder.content?.entries.first))
+        let revision = folder.revision
+        let editor = try #require(folder.inspecting)
+        #expect(try await sources.replace(folder.id, folder.selected, initial.swiftSource(), saved.swiftSource()))
+        do {
+            try await folder.publishMedia(draft.swiftSource(), revision: revision)
+            Issue.record("Published over another tab's changes")
+        } catch EditableSource.Failure.stale { }
+        #expect(folder.inspecting == editor && folder.media == .deck(initial))
+        #expect(folder.contentError?.contains("Refresh") == true)
+        #expect(folder.saved && !folder.writingContent)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        #expect(folder.inspecting == nil && folder.contentError == nil)
+        #expect(try folder.text == saved.swiftSource())
+    }
+}
+
 @MainActor @Test func mediaEffectsFreezeAndUndoPreserveOriginalsAndUnrelatedSources() async throws {
     try await withFolder { root, sources in
         let recipe = ImageRecipe(source: .gradient(width: 6, height: 8, first: 42, last: 191))

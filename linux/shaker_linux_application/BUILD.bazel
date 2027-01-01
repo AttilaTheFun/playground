@@ -83,6 +83,7 @@ swift_test(
         "SlidePictureCacheTests.swift",
         "SlidePreviewTests.swift",
         "WAVSelectionTests.swift",
+        "//shared/app:DeckCommit.swift",
         "//shared/app:DocumentEditing.swift",
         "//shared/app:OfficeFiles.swift",
         "//shared/app:LinuxWAVSelection.swift",
