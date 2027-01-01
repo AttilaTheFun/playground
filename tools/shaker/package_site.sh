@@ -33,13 +33,13 @@
 #      against this tree's SDK and the Swift SDK's wasip1 slice, and puts
 #      what the page loads (manifest.json, bundle.bin.gz and the gzipped
 #      binaries) in app/toolchain/.
-#   4. Builds each template ahead with that toolchain and the page's own
-#      driver, under Node (web/shaker_web_application/prebuild_templates.mjs),
-#      into app/prebuilt/<toolchain version>/: opening an unedited
-#      template then builds nothing in the browser (shaker#117).
+#   4. Bundles the editable Examples.zip built with the app. The browser
+#      compiles the selected product's saved sources when the user runs it.
+#      Retains the published orbit/ directory from the pinned v0.74.1 site.
+#      Set SHAKER_SITE_0741_ARCHIVE to the original archive for offline use.
 #   5. Writes the archive: the site at its root, with a .nojekyll, every file
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
-#   6. Checks that exact archive and writes the Orbit and site inventories
+#   6. Checks that exact archive and writes the site inventory
 #      and the changes since the published release beside it.
 #
 # Then, by hand: `gh release upload <tag> shaker-site.tar.gz` (before
@@ -153,13 +153,9 @@ mkdir -p "$WORK/site/app/toolchain"
 cp "$WORK/toolchain/manifest.json" "$WORK/toolchain/bundle.bin.gz" \
     "$WORK/toolchain"/swift-frontend.wasm*.gz "$WORK/toolchain"/wasm-ld.wasm*.gz \
     "$WORK/site/app/toolchain/"
-# 4b. The templates built ahead with that toolchain and the page's driver
-# (web/shaker_web_application/prebuild_templates.mjs, under Node), so
-# opening an unedited template builds nothing in the browser
-# (shaker#117).
-node "$ROOT/web/shaker_web_application/prebuild_templates.mjs" \
-    --toolchain "$WORK/site/app/toolchain" --driver "$WORK/site/app/toolchain_driver.js" \
-    --assets "$WORK/site/app/assets" --out "$WORK/site/app/prebuilt"
+test -s "$WORK/site/app/assets/Examples.zip"
+BASELINE=0.74.1
+"$INVENTORY" stage --site "$WORK/site" --baseline "$ROOT/tools/shaker_game/site-$BASELINE.tsv"
 touch "$WORK/site/.nojekyll"
 if find "$WORK/site" -type f -size +95M | grep -q .; then
     find "$WORK/site" -type f -size +95M -print | sed 's/^/over 95 MB: /' >&2; exit 1
@@ -174,10 +170,8 @@ else
 fi
 # Inspect the bytes the release will attach, including the original player
 # and its compilers. Keep the review inventory outside the public site.
-# Keep /shaker/orbit/ stable. Orbit keys Continue and discoveries by folder.
-BASELINE=0.74.1
 SUMMARY="$("$INVENTORY" --archive "$OUT" --manifest "$ROOT/tools/shaker_game/pages.sha256" \
-    --output "$OUT.orbit.tsv" --baseline "$ROOT/tools/shaker_game/site-$BASELINE.tsv" --report-prefix "$OUT")"
+    --examples "$SITE/app/assets/Examples.zip" --baseline "$ROOT/tools/shaker_game/site-$BASELINE.tsv" --report-prefix "$OUT")"
 echo "$SUMMARY"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
@@ -188,13 +182,12 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         cat "$OUT.changes.tsv"
         echo '```'
         echo
-        echo '### Orbit game and guide'
-        echo 'The 16 player and runtime files match pages.sha256.'
+        echo '### Shared Swift source player and Examples'
+        echo 'The 16 player and runtime files match pages.sha256. The Examples archive matches the app build.'
+        echo 'All 42 files under orbit/ match the published v0.74.1 site.'
         echo
         echo '```'
         sha256sum "$OUT" | cut -d' ' -f1 | sed 's/^/shaker-site.tar.gz SHA-256  /'
-        printf 'Path\tBytes\tSHA-256\n'
-        cat "$OUT.orbit.tsv"
         echo '```'
     } >> "$GITHUB_STEP_SUMMARY"
 fi

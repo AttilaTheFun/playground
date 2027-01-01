@@ -25,7 +25,7 @@ async function handoff(base, open, source, {asPackage, daemon}) {
     const agent = path.join(root,"agent");
     const editor = path.join(root,"editor");
     const folder = "Apps/Counter";
-    const screen = asPackage ? "Sources/Counter/CounterScreen.swift" : "Main.swift";
+    const screen = asPackage ? "Sources/Counter/TapState.swift" : "Main.swift";
     const file = folder+"/"+screen;
     const companions = new Map([
         ["Notes.txt","Keep this outside the project.\n"],
@@ -41,7 +41,7 @@ let package = Package(
 `);
         companions.set(folder+"/Sources/Counter/CounterApp.swift",`import SwiftUI
 @main struct CounterApp: App {
-    var body: some Scene { WindowGroup { CounterScreen() } }
+    var body: some Scene { WindowGroup { TapState() } }
 }
 `);
     }

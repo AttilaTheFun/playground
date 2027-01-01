@@ -33,7 +33,8 @@ async function check() {
     page.setDefaultTimeout(15000);
     await page.goto(base + "?compiler=ftls");
     await page.waitForFunction(() => !!window.__shakerHost);
-    const source = await page.evaluate(async () => (await fetch("./assets/Counter.swift")).text());
+    // This one-file compiler probe stays local to the test. The app serves Examples.zip.
+    const source = fs.readFileSync(path.join(__dirname, "../../../tests/fixtures/swiftui/TapState.swift"), "utf8");
     const compile = text => page.evaluate(text => window.__shakerHost.compile(text), text);
     const run = (id = "counter") => page.evaluate(id => window.__shakerHost.run(id), id);
     const expectLabel = label => page.waitForFunction(
@@ -68,7 +69,7 @@ async function check() {
 
     // Change exactly one part of the state identity at a time.
     const renamed = source.replaceAll(/\bcount\b/g, "score");
-    const other = renamed.replaceAll("CounterScreen", "OtherScreen");
+    const other = renamed.replaceAll("TapState", "OtherScreen");
     for (const [text, project] of [[renamed, "counter"], [other, "counter"], [other, "another"]]) {
       assert.equal(await compile(text), "");
       await run(project);
@@ -149,7 +150,7 @@ async function check() {
       console.log("Unique compiler assets, gzip bytes", {stock:compressed(stockFiles), ftls:compressed(ftlsFiles)});
     }
     assert.equal(requests.some(name => name.startsWith("ftls/")), false);
-    console.log("Counter, rapid taps, live edits, recovery, identity and compiler selection passed.");
+    console.log("TapState, rapid taps, live edits, recovery, identity and compiler selection passed.");
   } finally {
     server.close();
     await browser.close();

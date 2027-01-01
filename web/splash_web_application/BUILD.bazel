@@ -17,32 +17,33 @@ _MODULES = {
     "Destruction": "Breakable components and fragments.",
 }
 
-# The original single-file landing page remains an editable project in the app.
 site_pages(
     name = "catalog",
     pages = {
-        "": ("Shaker · Swift apps and 3D scenes", "Write SwiftUI apps, model a room and animate a watch in Swift. Try Shaker on the web or download the native apps."),
-        "quick-start": ("Quick Start", "Build and run a SwiftUI project, then explore a 3D scene in Shaker."),
-        "documentation": ("Documentation", "Learn how to edit Swift, work with 3D scenes and automate Shaker. Browse the Swift API reference."),
-        "examples": ("Examples", "Explore original scenes, animations and working SwiftUI templates with their Swift source."),
+        "": ("Shaker · A sketchbook in Swift", "Open Examples, edit a model in 3D Studio and run a SwiftUI app. Save your work as a Swift package."),
+        "quick-start": ("Quick Start", "Change a line of Swift in Examples, run a product and save your package."),
+        "documentation": ("Documentation", "Learn how to edit packages, work with 3D scenes and automate Shaker. Browse the Swift API reference."),
+        "examples": ("Examples", "Explore the source of SwiftUI apps, animations and 3D scenes in the Examples package."),
     },
     guides = {
-        "projects": ("Swift projects", "Create, edit, run and keep local SwiftUI projects."),
-        "studio": ("3D Studio", "Select objects, adjust materials and save versions of a scene."),
-        "animation": ("Animation and export", "Animate a camera and export a portable scene."),
+        "projects": ("Swift packages", "Find the manifest, change a source file and run a product."),
+        "studio": ("3D Studio", "Open an editor in Examples, move the vase and see the change in Swift."),
+        "animation": ("Animation and export", "Play the watch animation on a Mac and take your Swift package with you."),
         "automation": ("Headless workflows", "Build, inspect, simulate and render with the Shaker command-line tool."),
         "downloads": ("Native apps", "Install Shaker on Mac, iPhone, iPad and Android. Bring projects over from Playground."),
     },
     examples = {
-        "slalom": ("Slalom", "Ski through the gates, change the Swift while you play and share your version as a link."),
-        "orbit": ("Orbit", "Fly between tiny planets, change gravity in Swift and share your remix of The Lost Chord."),
-        "meridian": ("Meridian", "A mechanical watch built from procedural gears and animated with a 12-second clip."),
-        "living-room": ("Sunday afternoon", "Assemble a furnished living room from reusable Swift components."),
+        "meridian": ("Meridian", "Look inside a mechanical watch and change the camera move."),
+        "living-room": ("Sunday afternoon", "Move a coffee table and everything on it as a single Swift component."),
         "countertop": ("Countertop", "Change the mass and breaking energy of a ceramic vase."),
-        "counter": ("Counter", "Try a working SwiftUI counter and open its source in Shaker."),
-        "typography": ("Living Typography", "Animate letters in a SwiftUI project."),
-        "2048": ("2048", "Study state and gestures in a SwiftUI puzzle."),
-        "website": ("This website", "Open the original single-file Shaker landing page as an editable SwiftUI project."),
+        "typography": ("Living Typography", "Wrap an article around a moving shape."),
+        "meme-creator": ("Meme Creator", "Set a caption, then drag and rotate it over a photo."),
+        "map-explorer": ("Map Explorer", "Fly to a landmark and follow a ferry route."),
+        "date-planner": ("Date Planner", "Group appointments by day and save changes to disk."),
+        "hacker-news": ("Hacker News", "Fetch stories in parallel and display them in rank order."),
+        "pokedex": ("Pokédex", "Search a collection and track which games each entry belongs to."),
+        "2048": ("2048", "Trace a swipe from gesture to score in a sliding tile puzzle."),
+        "slalom": ("Slalom", "Adjust the spacing of the flags on a ski course."),
     },
     modules = {name: (name, about) for name, about in _MODULES.items()},
 )
@@ -59,7 +60,6 @@ swift_library(
         "Website.swift",
         "Articles.swift",
         ":catalog_swift",
-        "//shared/sample_sources:Counter.swift",
         "@isomer//shared/site_ui:srcs",
     ],
     alwayslink = True,
@@ -108,7 +108,6 @@ page_site(
     page = "moved.html",
 )
 
-# Orbit's browser compiler builds on Linux, where the release site is packaged.
 _SITES = {
     "//studio:viewer": "view",
     ":moved": "playground",  # Redirect pre-0.60 bookmarks.
@@ -118,22 +117,18 @@ _SITES = {
 
 combine_sites(
     name = "base_site",
-    sites = select({
-        "@platforms//os:linux": _SITES | {"//Examples/Orbit:web_site": "orbit"},
-        "//conditions:default": _SITES,
-    }),
+    sites = _SITES,
 )
 
-# combine_sites allows overlapping paths. Add the two reserved player
-# directories in a checked action so collisions fail the packaging build.
+# Shared source links and earlier online exports use the general player on Linux.
 site_with_player(
     name = "site",
     site = ":base_site",
-    visibility = ["//tools/browser_check:__pkg__"],
     player = select({
         "@platforms//os:linux": "//tools/shaker_game:pages",
         "//conditions:default": None,
     }),
+    visibility = ["//tools/browser_check:__pkg__"],
 )
 
 site_imports_test(
@@ -142,20 +137,24 @@ site_imports_test(
         "app/index.html",
         "view/index.html",
         "index.html",
-    ] + select({
-        "@platforms//os:linux": ["orbit/index.html"],
-        "//conditions:default": [],
-    }),
-    optional = ["view/compiler/compiler.js", "app/ftls/shaker.js", "app/compiler/compiler.js"],
+    ],
+    optional = [
+        "view/compiler/compiler.js",
+        "app/ftls/shaker.js",
+        "app/compiler/compiler.js",
+        # The full SwiftUI SDK is staged explicitly for the Metal experiment.
+        # The public editor uses the standard standalone compiler by default.
+        "app/metal/renderer.js",
+        "app/metal/compiler.js",
+    ],
     site = ":site",
 )
 
 swift_test(
-    name = "orbit_site_test",
-    srcs = ["OrbitSiteTests.swift"],
-    data = [":site"],
+    name = "site_test",
+    srcs = ["WebsiteTests.swift"],
+    data = [":splash_web_application_site"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    target_compatible_with = ["@platforms//os:linux"],
 )
 
 web_server(

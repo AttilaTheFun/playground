@@ -22,7 +22,7 @@ let originalSource = "";
 const code = el("code");
 const utf8 = new TextDecoder("utf-8",{fatal:true});
 const bytes = text => new TextEncoder().encode(text);
-let originLabel = "Shaker Slalom";
+let originLabel = "Shaker";
 const projectName = el("projectName");
 const offline = document.documentElement.dataset.runtime==="offline";
 // A cached copy of the previous page has no hosted export control.
@@ -169,8 +169,8 @@ function paint({state,frame}) {
     if (!playing) {
         el("start").disabled = false;
         el("start").textContent = phase===0 ? "Start run" : "Try again";
-        el("hint").textContent = phase===0 ? "Drag to ski between the flags" :
-            score+" "+(score===1 ? "gate" : "gates")+" cleared";
+        el("hint").textContent = phase===0 ? "Use touch or the arrow keys" :
+            "Score: "+score;
     }
 }
 

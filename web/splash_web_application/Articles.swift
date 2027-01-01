@@ -30,12 +30,6 @@ struct Article: View {
         Destination("View source on GitHub ↗", site.url(Site.repository + "/blob/main/" + path))
     }
 
-    func template(_ name: String) -> some View {
-        Destination(
-            "Open " + name + " in Shaker",
-            site.url("app/?ISO_SHAKER_TEMPLATE=" + name.replacingOccurrences(of: " ", with: "%20")), filled: true)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if id == "quick-start" { start } else if site.page == .documentation { guide } else { example }
@@ -45,86 +39,138 @@ struct Article: View {
     @ViewBuilder var start: some View {
         heading("Quick Start", true)
         paragraph(
-            "Use Shaker in your browser without installing a toolchain. The Swift compiler runs on your device. The first build downloads the compiler and can take longer."
+            "Change the instructions under a puzzle board and see your words in the running app. Use the Examples package in Shaker’s web app. The first build downloads the Swift compiler and runs it on your device."
         )
-        heading("Remix a game")
+        Destination("Open Shaker", site.url("app/"), filled: true)
+        heading("1. Pick a product")
         paragraph(
-            "Open Slalom in your browser. Start a run and drag to steer. Tap Remix, change the gate width from 92 to 240 and tap Run. Your score carries over."
+            "Open Examples in the sidebar. If you removed it, choose Project Options → Open Examples. Use Choose Product to select 2048, then choose Run Product. Look for the caption below the board and press Stop to return to the editor."
         )
-        Destination("Play and remix Slalom →", site.url("play/"), filled: true)
-        paragraph("A share link includes your entire Swift file. Review the source for private information before sending it.")
-        Destination("How sharing works →", site.url("examples/slalom/"))
-        heading("1. Run a SwiftUI project")
+        heading("2. Change the caption")
         paragraph(
-            "Open Counter and choose Run. Tap the button to change the number. If you already have a project named Counter, Shaker opens your copy."
+            "Choose Files in the sidebar and open Sources/Game2048/Game2048.swift. Find “Swipe the board to merge tiles.” and replace that line with the following SwiftUI view."
         )
-        template("Counter")
-        heading("2. Change the button")
+        code(#"Text("Match two tiles to double their value.")"#)
         paragraph(
-            "Use the pencil to open the editor and find the button in CounterScreen. Replace its action with this one and run the project again. Each tap now adds five."
+            "The browser saves your changes automatically. Choose Run Product again and look for your new caption. To see a preview beside the code, open App.swift in the same folder and choose Preview next to #Preview."
         )
-        code(
-            """
-            Button("Tap me") {
-                count += 5
-            }
-            .buttonStyle(.borderedProminent)
-            """)
-        heading("3. Open a 3D scene")
+        heading("3. Keep a copy")
         paragraph(
-            "Choose 3D Studio in the project sidebar on iPhone, iPad, Mac or desktop web. Open Watch from the scene menu. Press Play and scrub the timeline to see how the gears turn."
+            "Choose Download Swift ZIP before you clear browser data or switch computers. Unzip it and look for Package.swift. That file describes what to build and where to find the code you just changed."
         )
-        Destination("Explore Meridian →", site.url("examples/meridian/"))
-        Destination("Download the native apps →", site.url("documentation/downloads/"))
+        Destination("How a Swift package fits together →", site.url("documentation/projects/"))
+        Destination("Explore the examples →", site.url("examples/"))
     }
 
     @ViewBuilder var guide: some View {
         switch id {
         case "projects":
-            heading("Swift projects", true)
+            heading("Swift packages", true)
             paragraph(
-                "Choose a template from the project sidebar. A project holds Swift source, and folders keep related projects together. Run builds the current project to WebAssembly and displays it with Isomer."
+                "Open Examples in Shaker. In the sidebar, Content lists visual editors and products. Switch to Files to browse Package.swift, the source folders, resources and tests. Expand Package.swift to inspect the declared dependencies."
             )
-            heading("Edit and run")
+            Destination("Open Shaker", site.url("app/"), filled: true)
+            heading("Follow a product to its sources")
             paragraph(
-                "Open Counter and choose the pencil. Change the greeting in CounterScreen, press Run and try the button. Return to the editor to make another change. Compiler errors point to the source to fix."
+                "Start in Package.swift, the package manifest. A product names something you can build. A target groups the files that make it. The 2048 product uses a target named Game2048."
             )
-            template("Counter")
-            heading("Work with an agent")
+            code(#".executable(name: "2048", targets: ["Game2048"])"#)
             paragraph(
-                "On Mac, choose Shaker → Settings → MCP Setup. Allow editing and preview, then open a Swift file. In the ChatGPT Mac app, open Settings → MCP servers → Add server. Choose STDIO, copy the command and argument from Shaker, then save and restart the connection. Try asking for a reset button beside the counter."
+                "Open Sources/Game2048/App.swift to find the app’s entry point. Follow Game2048Screen to Game2048.swift to edit the board. Choose 2048 when you run it. The Preview button beside a #Preview declaration uses that file’s target, even if you selected another product to run."
             )
-            heading("Keep your work")
+            source("Examples/Package.swift")
+            heading("Choose how to edit")
             paragraph(
-                "Web projects live in your current browser profile. Export a copy before clearing site data or changing browsers. Native apps keep their own projects."
+                "Editor.swift tells Shaker which editors and navigator to offer for a document. Examples uses a content navigator. For a file tree and source editor, a package can use this configuration."
             )
-            Destination("Moving from Playground →", site.url("documentation/downloads/"))
-            Destination("Explore 3D Studio →", site.url("documentation/studio/"))
+            code(
+                """
+                import ShakerEditorDescription
+
+                let editors = EditorConfiguration(
+                    editors: [.source],
+                    navigator: .files
+                )
+                """)
+            paragraph(
+                "Keep Editor.swift beside Package.swift, outside the source targets. If you leave .source out of the editor list, the browser opens a gallery of visual documents. Choose Configure Editors to reopen Editor.swift."
+            )
+            source("Examples/Editor.swift")
+            heading("Make a Creative Album")
+            paragraph(
+                "Choose New Project and select Creative Album. You can edit it offline. To build it independently, open the package in Xcode or run swift test. SwiftPM fetches Shaker 0.75.1 on the first build."
+            )
+            paragraph(
+                "Open Daybreak to crop an image, Chime to edit a sound or Sun Ring to change a 3D model. Choose Creative Album with Swift Source when you want to edit the code too."
+            )
+            paragraph(
+                "Choose New Media to start with a gradient, a tone or a resource in your target. In another package, declare ShakerEditor and ShakerMedia on the same target and enable .image or .audio in Editor.swift."
+            )
+            paragraph(
+                "Apply Crop commits a single image edit. Freeze keeps the effects and saves their result. Unfreeze lets you adjust them again. Flatten replaces the recipe with the result and leaves the original file in the package."
+            )
+            Destination("Creative Album setup ↗", site.url(Site.repository + "/blob/main/docs/creative-projects.md"))
+            heading("Design a board and a mounting plate")
+            paragraph(
+                "Choose New Project, then Design Workshop. In Signal Indicator, drag the resistor and switch between PCB and Schematic. Export the drawing, parts list and netlist. In Mounting Plate, change the dimensions or hole spacing, then export STL and DXF in millimetres."
+            )
+            Destination("Design Workshop guide ↗", site.url(Site.repository + "/blob/main/docs/design-workshop.md"))
+            heading("Bring a package into the browser")
+            paragraph(
+                "Project Options → Open… copies Swift files from a folder. Use Open Swift ZIP… for an archive from Shaker that includes resources. The browser keeps its own editable copy, up to 2,048 files and 16 MiB."
+            )
+            heading("Build in the browser")
+            paragraph(
+                "Choose Run Product to open a SwiftUI app or a terminal for a command. For a library, choose Build and then Download Library. The browser can compile local targets together and read bundled resources. It uses an embedded SDK and does not fetch arbitrary package dependencies."
+            )
+            heading("Build outside Shaker")
+            paragraph(
+                "You can edit scenes in the browser. To run LivingRoom, PocketWatch and FallingVase with their Metal views, download the Swift ZIP and open Package.swift in Xcode on a Mac."
+            )
+            paragraph(
+                "On a Mac with Swift 6.2 or later, open a terminal in the Examples folder and run these commands. The first build fetches the package dependencies."
+            )
+            code("swift run LivingRoom\nswift test", shell: true)
+            Destination("Explore Sunday afternoon →", site.url("examples/living-room/"))
         case "studio":
             heading("3D Studio", true)
             paragraph(
-                "Choose 3D Studio from the project sidebar. On iPhone, open the inspector to switch between the object list, details and materials."
+                "Open Examples in Shaker. In the sidebar, choose Content → Falling Vase. The editor reads the model from Swift, so you can change its shape without running the physics simulation."
             )
             Picture(site: site, file: "eclipse", label: "Glazed vessels in the Studio viewport", width: width)
-            heading("Choose a subject")
+            heading("Move the vase")
             paragraph(
-                "Choose Open and select a scene. Drag in Orbit to turn around it, or use Pan to reframe it. Select an object in the viewport or hierarchy and choose Focus."
+                "Select the vase in the view or the object menu. Choose Focus, then drag to orbit. Choose Move G, select X and drag across the view to move the vase along that axis. Undo reverses the drag."
             )
-            heading("Edit a version")
+            heading("Find the edit in Swift")
             paragraph(
-                "Use Move, Rotate or Scale and drag a colored axis. Adjust the selected material in the inspector. Undo reverses a drag. Save a version before experimenting, and export a project file to keep a copy outside the browser."
+                "Adjust height in the inspector. Choose Open With → Swift Source to see the new value in Countertop.swift. Reopen Falling Vase and choose Open With → Show Declaration to find the #Editor line in Scenes.swift. The numbered control beside it reopens 3D Studio."
+            )
+            code(#"#Editor("Falling Vase") { Countertop.scene() }"#)
+            source("Examples/Sources/SceneEditors/Scenes.swift")
+            heading("See the whole scene")
+            paragraph(
+                "Open Living Room or Pocket Watch in Content. Hide context shows just the editable pieces. Show context brings back read-only parts from a saved pose. If you change the surrounding scene code, Shaker may hide an outdated pose."
+            )
+            paragraph(
+                "The browser saves edits to your copy of the Swift source. Choose Done, then Download Swift ZIP to take the package with you."
             )
             Destination("Open Shaker", site.url("app/"), filled: true)
             Destination("Animate and export →", site.url("documentation/animation/"))
         case "animation":
             heading("Animation and export", true)
             paragraph(
-                "Open Watch in 3D Studio and press Play. Follow camera moves through the scene with the shot. Orbit to inspect the gear train from a fixed viewpoint, then choose Follow camera to return."
+                "Use Content → Pocket Watch to edit the case in 3D Studio. To play the animation, choose Download Swift ZIP, expand the archive on a Mac and open Package.swift in Xcode. Run PocketWatch on a Mac with Metal."
             )
-            heading("Choose a format")
+            heading("Follow the movement")
             paragraph(
-                "Export a Shaker project to keep editable scene data. Use GLB for portable geometry, materials and animation. Use PNG for a still. For offline work, the command-line tool can render several angles from the same project."
+                "Pause the shot and drag the timeline. Turn off Follow camera to hold the camera still while the movement continues. Turn it back on to see the camera pass over the dial."
             )
+            heading("Keep the source")
+            paragraph(
+                "A Swift ZIP includes the editable package. To export a scene as GLB or render a PNG from a scene file, use the separate command-line tools."
+            )
+            Destination("Headless workflows →", site.url("documentation/automation/"))
             Destination("Inspect the animated watch →", site.url("examples/meridian/"))
             Destination("glTF export details ↗", site.url(Site.repository + "/blob/main/docs/gltf.md"))
         case "automation":
@@ -132,7 +178,7 @@ struct Article: View {
             paragraph(
                 "Scripts and coding agents can create and validate documents, inspect meshes, simulate impacts and export assets without opening a window. Commands write JSON to standard output and return a nonzero exit status on failure."
             )
-            heading("Build from a checkout")
+            heading("Build from a Shaker checkout")
             code("swift build -c release --product shaker\nexport PATH=\"$PWD/.build/release:$PATH\"", shell: true)
             heading("Break a vase")
             code(
@@ -152,7 +198,7 @@ struct Article: View {
             Destination("Download from GitHub ↗", site.url(Site.downloads), filled: true)
             heading("Mac")
             paragraph(
-                "Open the macOS disk image and drag Shaker into Applications. The iPhone, iPad and Mac apps include 3D Studio.")
+                "Open the macOS disk image and drag Shaker into Applications.")
             heading("iPhone and iPad")
             paragraph(
                 "Choose the iOS IPA. Re-sign it with your Apple ID to install on your device. The simulator archive is for Xcode."
@@ -169,177 +215,158 @@ struct Article: View {
 
     @ViewBuilder var example: some View {
         switch id {
-        case "slalom":
-            heading("Slalom", true)
-            paragraph(
-                "Ski between the flags using a finger or the arrow keys. The browser compiles the Swift on your device. You can play, inspect the code and make a copy without signing in."
-            )
-            Destination("Play and remix Slalom →", site.url("play/"), filled: true)
-            heading("Make the gates wider")
-            paragraph(
-                "Start a run, clear the first gate and tap Remix. Near the top of Main.swift, change the gate width from 92 to 240."
-            )
-            code(
-                """
-                func gateWidth() -> Float {
-                    return 240
-                }
-                """)
-            paragraph(
-                "Tap Run to continue with your score. If an edit fails to compile, tap Play to return to the last working version."
-            )
-            heading("Share your version")
-            paragraph(
-                "Choose Share and review the source before copying the link. It contains the entire Swift file. Anyone with the link can read it, play from the start and remix their own copy. Later edits leave earlier links unchanged."
-            )
-            paragraph(
-                "Keep private information out of shared code. Some messaging apps shorten long links. Use Save to keep a copy of Main.swift."
-            )
-            source("Examples/Slalom/Main.swift")
-        case "orbit":
-            heading("Orbit", true)
-            paragraph(
-                "Leap between tiny planets and bring six voices home to restore the lost chord. Play in a browser with WebGPU."
-            )
-            Destination("Play Orbit →", site.url("orbit/"), filled: true)
-            heading("Fly to Frost")
-            paragraph(
-                "Choose Begin flight, then tap Jump or press Space to leave Meadow. Coast to Frost without steering. After landing, drag Move toward the bell or use WASD until you hear a new voice and see Jump to Tide."
-            )
-            heading("Give your jump a brake")
-            paragraph(
-                "Choose Edit → Swift. In Gravity.swift, replace return 0 inside gravityV1 with this code."
-            )
-            code(
-                """
-                return airborne * energy
-                    * 5.0 * (12.0 - speed)
-                    / (12.0 + speed)
-                """)
-            paragraph(
-                "Choose Apply, then Done. Jump from a beacon, release Jump and tap it again in the air. Below 12 m/s you get a push. Above 12 m/s the same tap brakes your approach. Try holding forward as you fly."
-            )
-            paragraph(
-                "A compiler error leaves your last working code running. Choose Undo in the Swift editor to go back."
-            )
-            heading("Share your remix")
-            paragraph(
-                "After applying your edit, choose Copy link in the Swift editor. If you’re flying, open it with Edit → Swift. Anyone with the link can read all of Gravity.swift and your inspector changes. They can review the code and choose Play remix or Original."
-            )
-            heading("Edit a copy in Shaker")
-            paragraph(
-                "While flying on this site, choose Edit → Swift → Open in Shaker, then Create Copy in the new tab. Or download Swift ZIP from Orbit and choose + → Open Orbit ZIP… in Shaker. Each route opens a separate browser copy at Gravity.swift."
-            )
-            paragraph(
-                "Choose Run Product beside Orbit. Shaker rechecks the saved Swift files before opening the bundled game with your Gravity.swift and inspector settings. Review the edits and choose Play remix when prompted. For changes to other game files, unzip the Swift ZIP and build Examples/Package.swift with SwiftPM."
-            )
-            heading("Share a flight")
-            paragraph(
-                "On the web, pause and open Theater. Move the playhead to a jump, then choose Export → Copy replay link. The link includes the whole flight and opens at the playhead. Copy at the end to start at the beginning."
-            )
-            paragraph(
-                "For a file, choose Export → Replay file. Choose Open replay on the title screen and select the .orbit file. Replays contain only flight inputs. Watching a shared flight or choosing Play here leaves Continue untouched. Export your new take to keep it."
-            )
-            paragraph(
-                "Orbit can reopen flights up to five minutes long. Files can be up to 1,000,000 bytes. If the URL fragment exceeds 16,384 characters, use Replay file."
-            )
-            source("Examples/Orbit/Abilities/Gravity.swift")
         case "meridian":
             heading("Meridian", true)
             Picture(site: site, file: "meridian", label: "Open gold watch with a visible gear train", width: width)
             paragraph(
-                "From 3D Studio choose Open, then Watch. Scrub the 12-second clip. The balance oscillates at 2.5 Hz and the escape wheel advances half a tooth on each beat."
+                "Run the PocketWatch product from Examples on a Mac with Metal. The minute hand barely moves during this twelve-second shot. Watch the balance wheel instead. The escapement advances five times a second."
             )
-            heading("Use the Swift packages")
+            heading("Hold the camera still")
             paragraph(
-                "In a Swift package with ShakerExamples, ShakerDocument and ShakerGLTF, sample the pose or export the animation."
+                "In the running app, turn off Follow camera and scrub the timeline to inspect the movement. Turn it back on to see the camera pass over the dial."
             )
             code(
                 """
-                import ShakerExamples
-                import ShakerDocument
-                import ShakerGLTF
-
-                let clip = PocketWatch.clip()
-                let watch = Document(PocketWatch.scene(), animation: clip)
-                let pose = try watch.pose(at: 1.8)
-                let glb = try GLTF.binary(watch.scene, animation: clip)
+                var scene = try Self.film.pose(Self.watch, at: time)
+                if !follow { scene.camera = Self.watch.camera }
                 """)
-            source("Sources/ShakerExamples/PocketWatch.swift")
+            heading("Change the shot")
+            paragraph(
+                "In PocketWatch.swift, find film(). The four camera keys are at 0, 4, 8 and 12 seconds. Change the time of the second key from 4 to 2 and run again. The camera reaches its first close-up in half the time."
+            )
+            source("Examples/Sources/PocketWatch/PocketWatch.swift")
+            Destination("See how the gears move ↗", site.url(Site.repository + "/blob/main/Examples/Sources/PocketWatch/WatchTrain.swift"))
         case "living-room":
             heading("Sunday afternoon", true)
             Picture(site: site, file: "studio", label: "The furnished living room in Shaker", width: width)
             paragraph(
-                "Choose Open, then Living room in 3D Studio. Select a chair and change its finish. The armrests, cushions and frame are individual parts."
+                "Choose Content → Living Room to inspect the tabletop. In Files, open Sources/LivingRoom/LivingRoom.swift. The table, books, vase and espresso cup share one parent named Coffee and books. The table itself belongs to a larger group called Conversation area."
             )
-            heading("Import Furniture")
+            heading("Move the table")
             paragraph(
-                "With the Furniture, ShakerScene and ShakerMaterials products in a Swift package, arrange components in metres on the XZ plane."
+                "Find table.rotated in LivingRoom.swift. Change the first coordinate from −0.058 to 0.18. Coordinates are in metres, so this moves the group almost 24 centimetres along the X axis."
             )
             code(
                 """
-                import Furniture
-                import ShakerScene
-                import ShakerMaterials
-
-                let corner = Scene("Reading corner") {
-                    Chair(timber: .walnut, upholstery: .cognac)
-                    FloorLamp().positioned([-0.7, 0, -0.2])
-                    CoffeeTable().positioned([0.2, 0, 0.94])
-                }
+                table.rotated(-0.11)
+                    .positioned([0.18, 0.013, -0.192])
                 """)
-            source("Sources/ShakerExamples/LivingRoom.swift")
+            paragraph(
+                "Run LivingRoom on a Mac with Metal. Drag to turn the camera and zoom in on the table. The books and cup have kept their places. To move just the cup, find the espresso node inside table."
+            )
+            source("Examples/Sources/LivingRoom/LivingRoom.swift")
         case "countertop":
             heading("Countertop", true)
             paragraph(
-                "Open Vase in 3D Studio. Press Play to knock the vase off the counter. Return to Start, change the breaking energy in the inspector and play it again."
+                "Choose Content → Falling Vase to edit the model in 3D Studio. Run the FallingVase product on a Mac with Metal, change Push and press Play. Drag the timeline through the moment the vase hits the floor."
             )
-            heading("Give an object mass")
+            heading("Change the breaking point")
             paragraph(
-                "In a Swift package, import Physics and Destruction to attach these behaviors independently. Omit the last modifier to keep the vase intact."
+                "In Countertop.swift, the physical modifier sets the mass, bounce and friction. The next line controls the energy needed to fracture the vase. Double that value from 0.61 to 1.22 and repeat the same push."
             )
             code(
                 """
-                import ShakerScene
-                import Physics
-                import Destruction
-
-                func fragile(_ vase: Node) -> Node {
-                    vase.physical(mass: 0.65)
-                        .destructible(energy: 0.61, pieces: 9)
-                }
+                .physical(mass: 0.65, bounce: 0.14, friction: 0.38)
+                .destructible(energy: 1.22, pieces: 9)
                 """)
-            source("Sources/ShakerExamples/Countertop.swift")
-        case "counter":
-            heading("Counter", true)
-            paragraph("Try the SwiftUI view below. Its state belongs to the view, so each tap updates the label.")
-            CounterScreen().frame(height: 180).background(Color.gray.opacity(0.1)).cornerRadius(16)
-            template("Counter")
-            source("shared/sample_sources/Counter.swift")
+            source("Examples/Sources/FallingVase/Countertop.swift")
+            Destination("Try the command-line simulation →", site.url("documentation/automation/"))
         case "typography":
             heading("Living Typography", true)
             paragraph(
-                "Drag the orb across the text to watch the lines reflow. Open the project to see how it measures and lays out text around a moving shape."
+                "Open LivingTypography in Examples. Drag the orb across the article and watch the text split around it. Choose Edit text to replace the article with your own."
             )
-            template("Living Typography")
-            source("shared/sample_sources/LivingTypography.swift")
+            heading("Try a different headline")
+            paragraph(
+                "Find the title in LivingTypography.swift and add the tracking modifier after its font. The value controls the space between letters. Try −1 for a tighter setting, or 3 for a more open title."
+            )
+            code(".tracking(3)")
+            heading("Leave more space")
+            paragraph(
+                "In LivingTypography.swift, find the call to Reflow inside spread. Change radius + 10 to radius + 20. The extra clearance pushes words farther away from the orb."
+            )
+            source("Examples/Sources/LivingTypography/LivingTypography.swift")
+        case "meme-creator":
+            heading("Meme Creator", true)
+            paragraph(
+                "Choose a background and type a caption. Drag the words over the photo, rotate them, then choose Center caption. Notice which settings stay the same."
+            )
+            heading("Set a starting angle")
+            paragraph(
+                "In MemeCreatorScreen.swift, change the initial rotation from 0.0 to −12.0. Run MemeCreator again. Follow rotation from the slider to rotationEffect to see how one value drives both views."
+            )
+            source("Examples/Sources/MemeCreator/MemeCreatorScreen.swift")
+        case "map-explorer":
+            heading("Map Explorer", true)
+            paragraph(
+                "Choose MapExplorer and Run Product. Choose Places → Ferry Building and zoom out to see the route to Alcatraz Island. The browser uses the DOM renderer for maps and needs a connection to load OpenStreetMap tiles."
+            )
+            heading("Frame the bay")
+            paragraph(
+                "Find Viewpoint in MapExplorerScreen.swift. Change the initial zoom from 11.5 to 10.5 for a wider view. The landmarks, ferry coordinates and park outline live together in Place."
+            )
+            source("Examples/Sources/MapExplorer/MapExplorerScreen.swift")
+        case "date-planner":
+            heading("Date Planner", true)
+            paragraph(
+                "In DatePlanner, add an event for today, then move it to tomorrow. Look in PlannerStore.swift to see how the event keeps its identity while changing groups."
+            )
+            heading("Follow the edit")
+            paragraph(
+                "The put method updates an existing event by ID or creates a new one. The planner sorts the events by date and groups them by the start of each day. Follow save to find the JSON file."
+            )
+            source("Examples/Sources/DatePlanner/PlannerStore.swift")
+        case "hacker-news":
+            heading("Hacker News", true)
+            paragraph(
+                "HackerNews requests the top story IDs, then fetches the stories in parallel. A story can arrive first even if it ranks last. How does the feed keep them in order?"
+            )
+            heading("Make a shorter front page")
+            paragraph(
+                "In Feed.swift, change ids.prefix(30) to ids.prefix(10). Run the app with a network connection. In News.items, each task returns the story’s original index so the feed can restore its place."
+            )
+            source("Examples/Sources/HackerNews/Feed.swift")
+        case "pokedex":
+            heading("Pokédex", true)
+            paragraph(
+                "Pokedex combines a list from PokéAPI with a collection saved on the device. Search for a name and mark the games where you’ve caught it."
+            )
+            heading("Search by prefix")
+            paragraph(
+                "In Models.swift, find filter in PokemonListModel. Try matching only names that start with the query. Compare a few searches using the middle letters of a name."
+            )
+            code("all.filter { $0.name.lowercased().hasPrefix(query.lowercased()) }")
+            source("Examples/Sources/Pokedex/Models.swift")
         case "2048":
             heading("2048", true)
             paragraph(
-                "Swipe to slide the tiles and merge matching numbers. Open the project and trace how a gesture changes the board and updates the score."
+                "In Examples, choose 2048. Look in Sources/Game2048 for the code that slides the tiles. Drag a little way, then release. Try again with a longer swipe."
             )
-            template("2048")
-            source("shared/sample_sources/Game2048.swift")
-        default:
-            heading("This website", true)
+            heading("Follow a move")
             paragraph(
-                "Experiment with the original Shaker landing page as a single SwiftUI file. Change the headline or the counter and run your own version. The full site uses Isomer’s shared navigation and documentation browser."
+                "In Game2048.swift, plan calculates which tiles would move and how many points they would earn. The drag uses movingIDs for the preview. Follow move to see when the score changes."
             )
-            template("This website")
-            source("web/splash_web_application/Splash.swift")
+            source("Examples/Sources/Game2048/Game2048.swift")
+            Destination("Edit the caption in Quick Start →", site.url("quick-start/"))
+        case "slalom":
+            heading("Slalom", true)
+            paragraph(
+                "Open the Slalom product in Examples. Drag to steer between the flags. Every gate you pass adds to your score and makes the descent a little faster."
+            )
+            heading("Make the gates wider")
+            paragraph(
+                "In Sources/Slalom/Course.swift, change gateWidth from 92 to 148. Run Slalom again and see how far you can ski. To change the starting pace, try lowering downhillSpeed from 178 to 150."
+            )
+            code(
+                """
+                func gateWidth() -> Float { return 148 }
+                func downhillSpeed() -> Float { return 150 }
+                """)
+            source("Examples/Sources/Slalom/Course.swift")
+        default:
+            EmptyView()
         }
-        if id == "meridian" || id == "living-room" || id == "countertop" {
-            Destination("Open Shaker", site.url("app/"), filled: true)
-        }
+        Destination("Open Shaker", site.url("app/"), filled: true)
+        Destination("How to build the examples →", site.url("documentation/projects/"))
     }
 }
