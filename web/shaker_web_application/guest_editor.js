@@ -1,6 +1,7 @@
 // Page-owned picker and worker lifetime. Neither file bytes nor a picker
 // handle are part of the guest's imports or the project's saved sources.
 function encoded(bytes) {
+    if (typeof bytes.toBase64 === "function") return bytes.toBase64();
     let result = "";
     for (let offset = 0; offset < bytes.length; offset += 8192) {
         result += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
