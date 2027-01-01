@@ -19,7 +19,7 @@ All 50 Compact patches together take 1,342,117 bytes, about 4.45% of their 30,15
 
 ## How we tested
 
-The measurement used the `Sources/ShakerMedia` Git tree at `44a994ebc0dd729dd2356f0b9ecdfa22c09549f0` for the previous analyzer and `c8f110c2d04d8e5067dc1ad6a0bd101df5affa88` for the frozen analyzer. Compare a checkout with `git rev-parse HEAD:Sources/ShakerMedia` before adding unrelated editor files.
+The measurements used the `Sources/ShakerMedia` Git trees `44a994ebc0dd729dd2356f0b9ecdfa22c09549f0` for the previous analyzer with the comparison harness and `c8f110c2d04d8e5067dc1ad6a0bd101df5affa88` for the frozen analyzer. The latter tree plus five unrelated Office files is `a365833ab79f86e9c5ceaa66c72170193a5993eb`, the version checked in CI. Compare a checkout with `git rev-parse HEAD:Sources/ShakerMedia`.
 
 1. Set the WAV comparison and exact flag before fitting the signals. Keep duration, gain, timing and channel order fixed. Check silence, identity, inversion, missing samples and channel or rate mismatches.
 2. Track peaks between windows, solve close tones together, preserve phase as pitch changes, and require zero differences before accepting an exact waveform. The first validation pass missed the violin A4 at 81.37%. Fitting its short onset before estimating residual noise brought it above 90%.
