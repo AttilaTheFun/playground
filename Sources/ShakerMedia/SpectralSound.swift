@@ -1,6 +1,6 @@
 import Foundation
 
-/// A sound made from independently editable sine waves and filtered noise.
+/// A sound made from independently editable oscillators and filtered noise.
 /// All times are in seconds from the beginning of the sound. Channels are
 /// zero-based. No part of this model needs the analyzed file at playback.
 public struct SpectralSound: Equatable, Sendable {
@@ -34,15 +34,19 @@ public struct SpectralSound: Equatable, Sendable {
         /// Ratio applied to the base frequency. End values extend in time.
         /// For example, 1 to 2 over one second glides up an octave.
         public var pitch: [Point]
+        /// Phase zero is a rising sine crossing, the triangle's trough
+        /// or the start of the positive half of a square wave.
+        public var wave: Waveform
 
         public init(frequency: Double, gain: Double, phase: Double = 0, channel: Int = 0,
-                    envelope: [Point] = [], pitch: [Point] = []) {
+                    envelope: [Point] = [], pitch: [Point] = [], wave: Waveform = .sine) {
             self.frequency = frequency
             self.gain = gain
             self.phase = phase
             self.channel = channel
             self.envelope = envelope
             self.pitch = pitch
+            self.wave = wave
         }
     }
 
@@ -190,12 +194,26 @@ public struct SpectralSound: Equatable, Sendable {
         let rate = Double(sampleRate), range = interval(partial.envelope)
         var level = Curve(partial.envelope, rate: rate)
         var ratio = Curve(partial.pitch, rate: rate)
-        let base = partial.frequency * pow(2, semitones / 12) / rate
+        let hertz = partial.frequency * pow(2, semitones / 12)
+        let base = hertz / rate
+        if partial.wave != .sine && partial.pitch.isEmpty {
+            // A running phase can slip to the wrong side of a square edge
+            // even when the period is an exact integer number of frames.
+            let gain = min(1, max(0, (0.5 - base) * 200))
+            let offset = partial.phase / (2 * .pi)
+            for frame in range {
+                let cycles = Double(frame - range.lowerBound) * hertz / rate + offset
+                let value = partial.wave.sample(cycles: cycles)
+                receive(frame, value * partial.gain * level.at(frame) * gain)
+            }
+            return
+        }
         var phase = partial.phase
         var frequency = base * ratio.at(range.lowerBound)
         for frame in range {
             let gain = min(1, max(0, (0.5 - frequency) * 200))
-            receive(frame, sin(phase) * partial.gain * level.at(frame) * gain)
+            let value = partial.wave == .sine ? sin(phase) : partial.wave.sample(cycles: phase / (2 * .pi))
+            receive(frame, value * partial.gain * level.at(frame) * gain)
             let next = base * ratio.at(frame + 1)
             phase += .pi * (frequency + next)
             if phase >= 2 * .pi { phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
@@ -232,6 +250,17 @@ public struct SpectralSound: Equatable, Sendable {
                 }
             }
             return value + Double(frame - left) * slope
+        }
+    }
+}
+
+extension Waveform {
+    func sample(cycles: Double) -> Double {
+        let phase = cycles - floor(cycles)
+        switch self {
+        case .sine: return sin(2 * .pi * phase)
+        case .triangle: return 1 - 4 * abs(phase - 0.5)
+        case .square: return phase < 0.5 ? 1 : -1
         }
     }
 }
