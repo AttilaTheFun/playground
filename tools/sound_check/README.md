@@ -23,7 +23,7 @@ On Linux arm64, both targets participate in `bazel test //...`. To run just thes
 bazel test -c opt --test_output=all //tests/sound_check:signals_test //tests/sound_check:instruments_test
 ```
 
-The first test exercises the comparison CLI and runs all twelve synthetic inputs at compact, balanced and detailed quality. It needs no recordings. The second tests the same ten instruments in each of `train`, `test` and `confirm` at both Compact and Detailed quality. Compact must also fit in 10% of the original decoded PCM bytes on each of these reference sounds. Each test invokes the existing `sound_check` executable. Outputs are temporary. The test actions run offline.
+The first test exercises the comparison CLI and runs all twelve synthetic inputs at compact, balanced and detailed quality. It needs no recordings. The second tests the same ten instruments in each of `train`, `test` and `confirm` at all three quality settings. Compact must also fit in 10% of the original decoded PCM bytes on each of these reference sounds. Each test invokes the existing `sound_check` executable. Outputs are temporary. The test actions run offline.
 
 On a cold run Bazel fetches 21,638,968 bytes of CC0 recordings from raw.githubusercontent.com and verifies their pinned hashes. A missing or corrupt recording fails the check.
 
