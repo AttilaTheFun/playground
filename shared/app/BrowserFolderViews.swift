@@ -206,10 +206,10 @@ struct BrowserFolderPage: View {
         #endif
         .fullScreenCoverOrSheet(isPresented: Binding(
             get: { folder.inspecting != nil },
-            set: { if !$0, !folder.writingContent, mediaInput.canLeave() { folder.inspecting = nil } }
+            set: { if !$0, !folder.mediaBusy, mediaInput.canLeave() { folder.inspecting = nil } }
         )) {
             inspector
-                .interactiveDismissDisabled(mediaInput.pending || folder.writingContent)
+                .interactiveDismissDisabled(mediaInput.pending || folder.mediaBusy)
         }
         .fullScreenCoverOrSheet(isPresented: Binding(
             get: { terminal != nil }, set: { if !$0 { closeTerminal() } }
@@ -302,17 +302,24 @@ struct BrowserFolderPage: View {
                     }
                 }
                 Spacer()
-                editorOptions.disabled(mediaInput.pending)
+                editorOptions.disabled(mediaInput.pending || folder.mediaBusy)
                 Button("Done") { if mediaInput.canLeave() { folder.inspecting = nil } }
                     .accessibilityIdentifier("close-editor")
-                    .disabled(folder.writingContent)
+                    .disabled(folder.mediaBusy)
             }
             Divider()
-            visualEditor
+            if let progress = folder.mediaProgress {
+                HStack {
+                    ProgressView()
+                    Text(progress)
+                }
+                .accessibilityIdentifier("media-progress")
+            }
+            visualEditor.disabled(folder.mediaBusy)
             if let original = folder.unusedImport {
                 Divider()
                 Button("Download ZIP Without Original") { download(omitting: original) }
-                    .disabled(exporting || !folder.saved || folder.writingContent)
+                    .disabled(exporting || !folder.saved || folder.mediaBusy)
                 Text("Only this download omits \(original.name). Your project keeps the original.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let omissionError { Text(omissionError).font(.callout).foregroundStyle(.red) }
