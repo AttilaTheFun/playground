@@ -58,12 +58,12 @@ import XCTest
 
     /// Exercise the actual focused TextEditor or TextField, including its
     /// SwiftUI binding. Never type into another window or use the clipboard.
-    private func replace(_ text: String, with replacement: String) async throws {
-        let input = try await focusedInput(text)
+    private func replace(_ text: String, with replacement: String, step: String) async throws {
+        let input = try await focusedInput(text, step: step)
         input.insertText(replacement, replacementRange: NSRange(location: 0, length: text.utf16.count))
     }
 
-    private func focusedInput(_ text: String, selection: NSRange? = nil, step: String = "input") async throws -> NSTextView {
+    private func focusedInput(_ text: String, selection: NSRange? = nil, step: String) async throws -> NSTextView {
         let start = ContinuousClock.now
         let deadline = start + .seconds(12)
         var reported = false
@@ -150,7 +150,7 @@ import XCTest
         let text = "GARDEN NOTES"
         try await app.click("document-write-on-page")
         try await app.visible("document-apply")
-        try await check.replace(heading.text, with: text)
+        try await check.replace(heading.text, with: text, step: "document heading")
         try await app.visible(text)
         XCTAssertEqual(try Data(contentsOf: check.file), check.original)
         heading.runs[0].text = text
@@ -175,10 +175,10 @@ import XCTest
         // First click selects B2, second focuses its value in the formula bar.
         try await check.doubleClick("spreadsheet-cell-B2")
         try await check.selected("B2", value: quantity.input)
-        _ = try await check.focusedInput(quantity.input)
+        _ = try await check.focusedInput(quantity.input, step: "B2 double click")
         let start = try await app.readControls()
         XCTAssertNil(start.element("spreadsheet-cancel"), "Focusing the current value must not create a draft")
-        try await check.replace(quantity.input, with: "60")
+        try await check.replace(quantity.input, with: "60", step: "B2 before replacement")
         let draft = try await app.visible("spreadsheet-cancel")
         XCTAssertEqual(draft.element("spreadsheet-formula")?.value, "60")
         XCTAssertEqual(try Data(contentsOf: check.file), check.original)
@@ -214,14 +214,14 @@ import XCTest
         try await check.selected("B3", value: "3")
         _ = try await check.focusedInput("3", selection: NSRange(location: 0, length: 1), step: "B3 after Return")
         try KeyboardCheck.press(.seven, in: check.window)
-        _ = try await check.focusedInput("7")
+        _ = try await check.focusedInput("7", step: "B3 typed replacement")
         try KeyboardCheck.press(.tab, in: check.window)
         try await check.selected("C3", value: "=B3*Prices!B3")
         let expression = "=B3*Prices!B3"
         _ = try await check.focusedInput(expression, selection: NSRange(location: 0, length: expression.utf16.count),
                                          step: "C3 after Tab")
         try KeyboardCheck.press(.five, in: check.window)
-        _ = try await check.focusedInput("5")
+        _ = try await check.focusedInput("5", step: "C3 typed replacement")
 
         var expected = saved
         for (address, number) in [("B2", 45.0), ("B3", 7.0), ("C3", 5.0)] {

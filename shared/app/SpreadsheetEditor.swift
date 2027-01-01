@@ -273,24 +273,19 @@ import AppKit
                     }
                     #if canImport(AppKit)
                     .background {
-                        if let token = formulaRequest, formulaFocused {
-                            FormulaSelection { field in
-                                let value = draft?.input ?? text
-                                guard formulaRequest == token, current == address, index == sheet, formulaFocused,
-                                      field.string.utf8.elementsEqual(value.utf8) else { return }
-                                formulaRequest = nil
-                                guard !field.hasMarkedText() else { return }
-                                let start = draft == nil ? value.startIndex : value.endIndex
-                                let range = start..<value.endIndex
-                                entrySelection = draft == nil
-                                    ? TextSelection(range: range)
-                                    : TextSelection(insertionPoint: start)
-                                let target = NSRange(range, in: value)
-                                if field.selectedRange() != target { field.setSelectedRange(target) }
-                            }
-                            .allowsHitTesting(false)
-                            .onDisappear { if formulaRequest == token { formulaRequest = nil } }
+                        FormulaSelection(request: formulaFocused ? formulaRequest : nil) { token, field in
+                            let value = draft?.input ?? text
+                            guard formulaRequest == token, current == address, index == sheet, formulaFocused,
+                                  field.string.utf8.elementsEqual(value.utf8) else { return }
+                            formulaRequest = nil
+                            guard !field.hasMarkedText() else { return }
+                            // AppKit reports this change to the selection binding.
+                            // A second write through SwiftUI can race the next key.
+                            let start = draft == nil ? value.startIndex : value.endIndex
+                            let target = NSRange(start..<value.endIndex, in: value)
+                            if field.selectedRange() != target { field.setSelectedRange(target) }
                         }
+                        .allowsHitTesting(false)
                     }
                     #endif
                     #else
@@ -584,9 +579,11 @@ import AppKit
 #if canImport(AppKit)
 /// SwiftUI can report focus before AppKit has attached the field editor
 /// and installed its default selection. Only the formula field in this
-/// window may consume a request. The marker leaves after one placement.
+/// window may consume a request. Keep the same native view mounted when
+/// the callback expires so the next key stays with this field editor.
 @MainActor private struct FormulaSelection: NSViewRepresentable {
-    let place: @MainActor (NSTextView) -> Void
+    let request: UUID?
+    let place: @MainActor (UUID, NSTextView) -> Void
 
     final class Marker: NSView {
         var place: (@MainActor (NSTextView) -> Void)?
@@ -604,7 +601,7 @@ import AppKit
         @objc private func updated(_ notification: Notification) { schedule() }
 
         func schedule() {
-            guard !scheduled else { return }
+            guard place != nil, !scheduled else { return }
             scheduled = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -623,7 +620,11 @@ import AppKit
     }
 
     func updateNSView(_ marker: Marker, context: Context) {
-        marker.place = place
+        guard let request else {
+            marker.place = nil
+            return
+        }
+        marker.place = { field in place(request, field) }
         marker.schedule()
     }
 }
