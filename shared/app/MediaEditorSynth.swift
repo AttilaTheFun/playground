@@ -65,6 +65,15 @@ struct SynthControls: View {
             let tone = sound.partials[index]
             let low = max(1, tone.frequency * 0.5)
             let high = min(Double(sound.sampleRate) / 2, tone.frequency * 2)
+            Picker("Waveform", selection: Binding(get: { tone.wave }, set: { wave in
+                update { $0.partials[index].wave = wave }
+            })) {
+                ForEach(Waveform.allCases, id: \.self) { wave in
+                    Text(wave.rawValue.capitalized).tag(wave)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("audio-partial-wave")
             MediaSlider("Tone frequency (Hz)", tone.frequency, low...high) { value in
                 update { $0.partials[index].frequency = value }
             }

@@ -3,7 +3,7 @@ import Foundation
 /// A phase-sensitive reconstruction measurement on the decoded PCM grid.
 /// Every channel and sample is compared. There is no alignment, gain
 /// adjustment, fitted delay, resampling or removal of quiet sections.
-public struct ReconstructionScore: Equatable, Sendable, Encodable {
+public struct ReconstructionScore: Equatable, Sendable, Codable {
     public let sampleRate: Int
     public let frames: Int
     public let channels: Int
