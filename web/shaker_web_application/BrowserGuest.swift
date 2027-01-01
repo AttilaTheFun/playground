@@ -1,5 +1,6 @@
 import Foundation
 import IsomerFFI
+import ShakerEditorDescription
 
 extension BrowserFolder {
     /// Recheck the reviewed Swift files just before sharing a fresh grant.
@@ -32,8 +33,33 @@ public protocol BrowserGuestService {
     func receipt(id: String) async throws -> String
     func open(id: String, token: String, snapshot: String, milliseconds: Int32) async throws -> String
     func activate(token: String, id: String, value: String) async throws -> String
+    func tool(token: String, module: String, input: String, milliseconds: Int32) async throws -> String
+    func cancelTool(token: String)
     func cancel(id: String)
     func release(id: String)
+}
+
+/// Every operation runs on a separate worker. Canceling a task interrupts
+/// even an unresponsive provider without closing the active editor.
+@MainActor enum BrowserToolRuntime {
+    static func invoke(module: Data, input: Data) async throws -> Data {
+        guard let service = GuestEditorRuntime.service else { throw ToolModule.Failure.unavailable }
+        let token = UUID().uuidString
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            let result = try await service.tool(token: token, module: module.base64EncodedString(),
+                                                input: input.base64EncodedString(), milliseconds: 10_000)
+            try Task.checkCancellation()
+            if result == "!timeout" { throw ToolModule.Failure.timedOut }
+            guard !result.isEmpty, result.utf8.count <= 4 * ((ToolMessage.limit + 2) / 3),
+                  let data = Data(base64Encoded: result), data.count <= ToolMessage.limit else {
+                throw ToolModule.Failure.refused
+            }
+            return data
+        } onCancel: {
+            Task { @MainActor in GuestEditorRuntime.service?.cancelTool(token: token) }
+        }
+    }
 }
 
 /// The reviewed bytes stay in the picker service. A one-file receipt is

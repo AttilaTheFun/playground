@@ -16,6 +16,9 @@ public actor AgentSession {
   public static let versions = ["2025-11-25", "2025-06-18", "2024-11-05"]
   private typealias Object = [String: Any]
   private var project: ProjectFile?
+  private var asset: AssetTools?
+  private var assetResult: ToolResultPages?
+  private var processingAsset = false
   private let editor: EditorConnection?
   private let editorScreen: EditorScreen?
   private let desktop: DesktopEditorEndpoint?
@@ -28,6 +31,18 @@ public actor AgentSession {
   private let executable: URL?
   private var activeRevision: String?
   private var screenPreview: String?
+
+  /// Only the selected in-memory asset and the approved tool are available.
+  public init(asset: AssetTools) {
+    self.asset = asset
+    editor = nil
+    editorScreen = nil
+    desktop = nil
+    executable = nil
+    worker = nil
+    player = nil
+    linkPlayer = nil
+  }
 
   public init(
     url: URL, executable: URL, timeout: TimeInterval = 15, games: Bool = false,
@@ -82,6 +97,17 @@ public actor AgentSession {
       ]
     }
     let string = ["type": "string"]
+    if asset != nil {
+      return [
+        tool("inspect", "List tools, fields and output formats for the selected immutable asset."),
+        tool("process_tool", "Transform the selection. Return base64 bytes and any match score. Use read_result for subsequent chunks.",
+             ["id": string, "format": string, "settings": [
+                "type": "object", "additionalProperties": ["type": "string"]
+             ] as Object], ["id", "format"]),
+        tool("read_result", "Read the next base64 chunk of the most recent output.",
+             ["cursor": string], ["cursor"]),
+      ]
+    }
     let live = editor != nil || desktop != nil
     let swift = live || project?.isSwift == true
     let read = tool(
@@ -157,16 +183,20 @@ public actor AgentSession {
         + #"Use {"view":"editors"} alone for same-file #Editor sites, typed fields, effective values and override flags."#,
       [
         "cursor": string,
-        "view": ["type": "string", "description": "Use editors without a cursor."],
+        "view": ["type": "string", "description": "Use editors or tools without a cursor. Tools lists operations on the current media recipe."],
       ], [])
     let replace = tool(
       "replace_source",
       "Replace one unique literal match with source, or omit match for a small file. "
         + "For an instance edit, omit source and match. Use the editor view's revision, site ID and field. "
         + #"Example {"revision":"...","site":"site-1","field":"radius","value":"0.75"}. "#
-        + "Choose exactly one of value, pin or clear. Each change autosaves as one Undo step.",
+        + "Choose exactly one of value, pin or clear. For media use revision and action instead, "
+        + "optionally tool with settings and a zero-based index. Each edit is one Undo step.",
       [
         "revision": string, "source": string, "match": string, "site": string, "field": string,
+        "tool": string, "index": string,
+        "action": ["type": "string", "enum": ["live", "freeze", "unfreeze", "flatten"]] as Object,
+        "settings": ["type": "object", "additionalProperties": string] as Object,
         "value": ["type": "string", "description": "Literal text such as 3.5, true or a caption. No Swift quotes."],
         "pin": ["type": "boolean", "description": "Send true to keep the inherited value when the default changes."],
         "clear": ["type": "boolean", "description": "Send true to remove the override and inherit the default."],
@@ -178,8 +208,14 @@ public actor AgentSession {
     guard desktop != nil else { return true }
     switch name {
     case "inspect":
-      return args["view"] == nil || (args["view"] as? String == "editors" && args["cursor"] == nil)
+      return args["view"] == nil || (["editors", "tools"].contains(args["view"] as? String ?? "") && args["cursor"] == nil)
     case "replace_source":
+      if args["action"] != nil {
+        return Set(args.keys).isSubset(of: ["revision", "action", "tool", "index", "settings"])
+          && (args["settings"] == nil || args["settings"] is [String: String])
+          && (args["tool"] != nil || (args["settings"] == nil && args["index"] == nil))
+      }
+      guard args["tool"] == nil, args["index"] == nil, args["settings"] == nil else { return false }
       if args["source"] != nil {
         return Set(args.keys).isSubset(of: ["revision", "source", "match"])
       }
@@ -239,6 +275,7 @@ public actor AgentSession {
         validDesktopForm(name, args),
         args.allSatisfy({
           name == "step" || (name == "replace_source" && ["clear", "pin"].contains($0.key)) || (name == "run" && $0.key == "reset")
+            || (["process_tool", "replace_source"].contains(name) && $0.key == "settings" && $0.value is [String: String])
             || ($0.key == "edits" ? $0.value is [Object] : $0.value is String)
         })
       else { return try fault(-32602, "Unknown tool or invalid arguments", id: id) }
@@ -316,6 +353,11 @@ public actor AgentSession {
       return value
     }
     if name == "inspect" {
+      if let attachment, args["view"] as? String == "tools" {
+        let draft = try await editor.inspect()
+        let actions = try ActiveMedia(draft, registered: await attachment.tools?() ?? [])
+        return ["file": draft.file, "revision": prefix + draft.revision, "tools": try actions.fields()]
+      }
       if attachment != nil, args["view"] as? String == "editors" {
         let draft = try await editor.inspect()
         return ["file": draft.file, "revision": prefix + draft.revision, "editors": try ActiveEditors(draft).editors]
@@ -361,6 +403,14 @@ public actor AgentSession {
     guard name == "replace_source", let base = try local("revision") else { throw ToolError("Unknown editor operation.") }
     let draft = try await editor.inspect()
     guard draft.revision == base else { throw EditorConnection.Failure.stale }
+    if let attachment, let action = args["action"] as? String {
+      let actions = try ActiveMedia(draft, registered: await attachment.tools?() ?? [])
+      let source = try actions.edit(action, tool: args["tool"] as? String, at: args["index"] as? String,
+                                    settings: args["settings"] as? [String: String] ?? [:])
+      try Task.checkCancellation()
+      let view = try await actions.commit(source, revision: base, to: attachment)
+      return ["file": view.file, "revision": prefix + view.revision]
+    }
     if attachment != nil, let site = args["site"] as? String, let field = args["field"] as? String {
       let operation: ActiveEditors.Operation
       if let value = args["value"] as? String { operation = .set(value) }
@@ -410,6 +460,28 @@ public actor AgentSession {
           Options.self, from: JSONSerialization.data(withJSONObject: args))
       else { throw ToolError("Expected a boolean reset option.") }
       return options.reset ?? false
+    }
+    if let asset {
+      if name == "inspect" {
+        let entries = try await asset.inspect()
+        let fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries))
+        return try text(["file": asset.file, "tools": fields])
+      }
+      if name == "read_result", let cursor = args["cursor"] as? String, let result = assetResult {
+        return try text(result.page(cursor))
+      }
+      guard name == "process_tool", let id = args["id"] as? String, let format = args["format"] as? String,
+            args["settings"] == nil || args["settings"] is [String: String] else {
+        throw ToolError("Select a tool and supply named settings as strings.")
+      }
+      guard !processingAsset else { throw ToolError("A tool is already processing this asset.") }
+      processingAsset = true
+      defer { processingAsset = false }
+      let product = try await asset.process(id: id, settings: args["settings"] as? [String: String] ?? [:], format: format)
+      try Task.checkCancellation()
+      let result = ToolResultPages(format: format, product: product)
+      assetResult = result
+      return try text(result.page(nil))
     }
     if let desktop {
       let attachment = try await desktop.capture()

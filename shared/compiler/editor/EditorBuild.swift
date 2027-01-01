@@ -16,26 +16,42 @@ public struct EditorBuild {
     }
 
     private let modules: [Module]
-    private let editor: String
+    private let provider: String
     private let module: String
+    private enum Kind: String { case editor, tool }
+    private let kind: Kind
 
     /// Snapshot only the requested files. Dependencies are compiled in order
     /// of first mention and may import modules built earlier in that order.
     public init(package: URL, module: String, editor: String, sources: [String], dependencies: [String] = []) throws {
+        try self.init(package: package, module: module, kind: .editor, provider: editor,
+                      sources: sources, dependencies: dependencies)
+    }
+
+    public init(package: URL, module: String, tool: String, sources: [String], dependencies: [String] = []) throws {
+        try self.init(package: package, module: module, kind: .tool, provider: tool,
+                      sources: sources, dependencies: dependencies)
+    }
+
+    private init(package: URL, module: String, kind: Kind, provider: String,
+                 sources: [String], dependencies: [String]) throws {
         func identifier(_ name: String) -> Bool {
             name != "_" && name.utf8.count <= 128 &&
                 name.range(of: #"\A[A-Za-z_][A-Za-z0-9_]*\z"#, options: .regularExpression) != nil
         }
-        guard identifier(module), identifier(editor) else {
-            throw Failure("Use simple Swift identifiers for --module and --editor.")
+        let names = provider.split(separator: ".", omittingEmptySubsequences: false)
+        guard identifier(module), (kind == .tool || names.count == 1), provider.utf8.count <= 180,
+              names.allSatisfy({ identifier(String($0)) }) else {
+            throw Failure("Use simple Swift identifiers for --module and --\(kind.rawValue).")
         }
         guard !sources.isEmpty, sources.count + dependencies.count <= 64 else {
-            throw Failure("Select one or more editor sources and at most 64 Swift files in total.")
+            throw Failure("Select one or more \(kind.rawValue) sources and at most 64 Swift files in total.")
         }
         guard let directory = try PackageDirectory(opening: package) else {
             throw Failure("Cannot open package folder \(package.path).")
         }
         let reserved = ["shakereditor", "userapp", "swift", "builtin", "swiftononesupport", "_concurrency"]
+            + (kind == .tool ? ["shaker", "shakereditordescription", "shakermedia"] : [])
         var included = Set<String>()
         var remaining = 4 * 1024 * 1024
         var plan = [Module]()
@@ -60,8 +76,9 @@ public struct EditorBuild {
             if let index = plan.firstIndex(where: { $0.name == name }) {
                 plan[index].sources.append((path, text))
             } else {
-                guard plan.count < 15, !plan.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
-                    throw Failure("Use at most 14 helper modules with distinct names. Check \(name).")
+                let helpers = kind == .tool ? 12 : 14
+                guard plan.count <= helpers, !plan.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
+                    throw Failure("Use at most \(helpers) helper modules with distinct names. Check \(name).")
                 }
                 plan.append(Module(name: name, sources: [(path, text)]))
             }
@@ -77,7 +94,8 @@ public struct EditorBuild {
         for path in sources { try add(module, path: path) }
         self.modules = plan
         self.module = module
-        self.editor = editor
+        self.kind = kind
+        self.provider = provider
     }
 
     /// Build a new artifact without evaluating the package or executing Wasm.
@@ -119,7 +137,10 @@ public struct EditorBuild {
                 throw Failure("Set --shaker-sdk to the complete Shaker SwiftUI SDK, including modules and archives.")
             }
             sdk.maximumMemoryBytes = 128 * 1024 * 1024
-            sdk.exports = [
+            if kind == .tool {
+                sdk.valueModuleDirectory = try Self.valueModules(in: sdk.moduleDirectory, scratch: scratch)
+            }
+            sdk.exports = kind == .tool ? ["shaker_tool_alloc", "shaker_tool_call"] : [
                 "iso_hot_start", "iso_hot_render", "iso_hot_resize", "iso_hot_event",
                 "iso_hot_alloc", "iso_hot_free", "iso_hot_set_color_scheme", "iso_hot_shutdown",
                 "shaker_editor_load", "shaker_editor_change",
@@ -142,6 +163,9 @@ public struct EditorBuild {
                 }
                 return result
             }
+            if kind == .tool, compiled.count > ToolModule.limit {
+                throw Failure("The compiled tool is \(compiled.count) bytes. Use an optimized SDK and keep it under 32 MiB.")
+            }
             try compiled.write(to: binary, options: .withoutOverwriting)
         } catch let error as CompileError {
             throw Failure(error.diagnostics)
@@ -154,25 +178,56 @@ public struct EditorBuild {
         #endif
         let digest = String(hash.output.prefix(64))
         guard hash.status == 0, digest.count == 64, digest.allSatisfy(\.isHexDigit) else {
-            throw Failure("Could not compute the editor's SHA-256. \(hash.output)")
+            throw Failure("Could not compute the \(kind.rawValue)'s SHA-256. \(hash.output)")
         }
         try artifact.data.write(to: output, options: .withoutOverwriting)
         return digest
         #else
-        throw Failure("Use a macOS or Linux development host to build a Wasm editor.")
+        throw Failure("Use a macOS or Linux development host to build a Wasm \(kind.rawValue).")
         #endif
+    }
+
+    /// Use the same headless SDK as a SwiftPM command. A package's own
+    /// SwiftUI views can still live beside its portable source files.
+    private static func valueModules(in directory: URL, scratch: URL) throws -> URL {
+        let manager = FileManager.default
+        let destination = scratch.appendingPathComponent("ValueModules")
+        try manager.createDirectory(at: destination, withIntermediateDirectories: false)
+        let modules = [
+            "Foundation", "FoundationEssentials", "Dispatch", "IsomerDispatchTime",
+            "IsomerFoundation", "IsomerFFI", "IsomerPortable", "InternalCollectionsUtilities",
+            "OrderedCollections", "_RopeModule", "DequeModule",
+        ]
+        for name in modules {
+            let file = directory.appendingPathComponent(name + ".swiftmodule")
+            if manager.fileExists(atPath: file.path) {
+                try manager.copyItem(at: file, to: destination.appendingPathComponent(file.lastPathComponent))
+            }
+        }
+        return destination
     }
 
     private func compile(shaker: URL, scratch: URL, paths: CompilerArguments.Paths, sdk: CompilerSDK,
                          invoke: (CompilerArguments.Tool, [String], String) -> (status: Int32, output: String)) throws -> Data {
-        let runtime = ["EditableModel", "Editor", "EditorEndpoint", "Macros"].map {
-            shaker.appendingPathComponent("Sources/ShakerEditor/\($0).swift")
+        var libraries = [CompilerArguments.Library]()
+        func library(_ name: String, _ files: [String]) {
+            libraries.append(.init(name: name, files: files.map {
+                shaker.appendingPathComponent("Sources/\(name)/\($0).swift")
+            }))
         }
-        let reactor = shaker.appendingPathComponent("shared/compiler/editor/Reactor.swift")
-        guard (runtime + [reactor]).allSatisfy({ FileManager.default.isReadableFile(atPath: $0.path) }) else {
+        var runtime = ["EditableModel", "Editor", "EditorEndpoint", "Macros"]
+        if kind == .tool {
+            library("ShakerEditorDescription", ["Configuration", "ToolRegistration", "ToolSetting", "ToolMessage"])
+            library("ShakerMedia", ["MediaBuffers", "MediaBytes"])
+            runtime += ["Tool", "ToolContext", "ToolEndpoint", "ToolFields", "ToolPanel",
+                        "ToolParameters", "ToolPreview", "ToolRegistry"]
+        }
+        library("ShakerEditor", runtime)
+        let file = kind == .tool ? "ToolReactor.swift" : "Reactor.swift"
+        let reactor = shaker.appendingPathComponent("shared/compiler/editor/" + file)
+        guard (libraries.flatMap(\.files) + [reactor]).allSatisfy({ FileManager.default.isReadableFile(atPath: $0.path) }) else {
             throw Failure("Set --shaker-path to a trusted Shaker checkout containing ShakerEditor and its reactor.")
         }
-        var libraries = [CompilerArguments.Library(name: "ShakerEditor", files: runtime)]
         var names = [String: String]()
         for module in modules {
             let inputs = try module.sources.map { path, text in
@@ -185,7 +240,16 @@ public struct EditorBuild {
             libraries.append(.init(name: module.name, files: inputs))
         }
         let bridge = scratch.appendingPathComponent("SelectedEditor.swift")
-        let selection = "import \(module)\ntypealias GuestEditor = \(module).\(editor)\n"
+        let selection: String
+        if kind == .tool {
+            selection = """
+            import \(module)
+            typealias GuestTool = \(module).\(provider)
+            let guestToolID = "\(module).\(provider)"
+            """
+        } else {
+            selection = "import \(module)\ntypealias GuestEditor = \(module).\(provider)\n"
+        }
         try Data(selection.utf8).write(to: bridge, options: .withoutOverwriting)
         do {
             return try CompilerArguments.build(files: [bridge, reactor], libraries: libraries, paths: paths,
