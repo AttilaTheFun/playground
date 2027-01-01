@@ -157,3 +157,33 @@ func excelUsesSavedArrayResultsWithoutRecalculatingAScalar(function: String) thr
         }
     }
 }
+
+@Test func excelReportsSharedStringLossesAtCellsUsingTheString() throws {
+    var parts = try OfficeArchive.read(Spreadsheet().xlsx())
+    let path = "xl/_rels/workbook.xml.rels"
+    let links = String(decoding: try #require(parts[path]), as: UTF8.self)
+    let additional = #"<Relationship Id="text" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>"#
+    parts[path] = Data(links.replacingOccurrences(of: "</Relationships>", with: additional + "</Relationships>").utf8)
+    parts["xl/sharedStrings.xml"] = Data("""
+    <sst><si><r><rPr><rFont val="Aptos"/><u/><strike/></rPr><t>_x+041__x0007_</t></r></si></sst>
+    """.utf8)
+    parts["xl/worksheets/sheet1.xml"] = Data("""
+    <worksheet><sheetData><row><c t="s"><v>0</v></c><c t="s"><v>0</v></c></row></sheetData></worksheet>
+    """.utf8)
+    let book = try Spreadsheet.importingExcel(OfficeArchive.write(parts))
+    #expect(book.sheets[0].cells.map(\.content) == [.text("_x+041_"), .text("_x+041_")])
+    for term in ["underline", "strike", "font", "control"] {
+        for cell in ["A1", "B1"] { #expect(book.reported(term, at: "Sheet1!\(cell)")) }
+    }
+    #expect(try Spreadsheet.importingExcel(book.xlsx()) == book)
+}
+
+@Test func excelIdentifiesTheFirstExcessCellEvenWithImplicitAddresses() throws {
+    let row = "<row>" + String(repeating: "<c/>", count: 10) + "</row>"
+    do {
+        _ = try readSheet(String(repeating: row, count: 2001))
+        Issue.record("Imported excess cells")
+    } catch {
+        #expect(error.localizedDescription.contains("Sales!A2001"))
+    }
+}

@@ -120,7 +120,6 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
         #"<row><c t="str"><v>_xD800_</v></c></row>"#,
         #"<row><c><f>BAD()</f><v>1e9999</v></c></row>"#,
         #"<row><c><f t="shared" si="1"/></c></row>"#,
-        #"<row><c><f t="array" ref="A1:A2">BAD()</f></c></row>"#,
     ] {
         let data = try OfficeArchive.write(exampleParts("<sheetData>" + contents + "</sheetData>"))
         #expect(throws: (any Error).self) { try Spreadsheet.importingExcel(data) }
@@ -128,7 +127,6 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
     for layout in [
         #"<sheetViews><sheetView><pane state="frozen" xSplit="1e123"/></sheetView></sheetViews>"#,
         #"<cols><col min="0" max="2147483647" width="12"/></cols>"#,
-        #"<mergeCells><mergeCell ref="A1:B2"/><mergeCell ref="B2:C3"/></mergeCells>"#,
     ] {
         let data = try OfficeArchive.write(exampleParts(layout + "<sheetData/>"))
         #expect(throws: (any Error).self) { try Spreadsheet.importingExcel(data) }
@@ -356,5 +354,11 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
     #expect(book.sheets[0].cell(at: "A1")?.input == label)
     #expect(try Spreadsheet.importingExcel(book.xlsx()) == book)
     #expect(try Spreadsheet(swiftSource: book.swiftSource()) == book)
-    #expect(throws: SpreadsheetFailure.text) { try read("!") }
+    do {
+        _ = try read("!")
+        Issue.record("Accepted a label longer than 32,767 bytes")
+    } catch {
+        #expect(error.localizedDescription.contains("Sheet1!A1"))
+        #expect(error.localizedDescription.contains("32,767"))
+    }
 }

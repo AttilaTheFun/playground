@@ -13,6 +13,27 @@ extension OfficeXML {
 }
 
 struct ExcelStyles {
+    struct Entry {
+        var style = SheetStyle()
+        var omissions = [String]()
+    }
+
+    static func fontOmissions(_ font: OfficeXML) -> [String] {
+        var losses = [String]()
+        if let underline = font.sheetChild("u"), underline.attributes["val"] != "none" {
+            losses.append("Underline was omitted.")
+        }
+        if let strike = font.sheetChild("strike"), strike.attributes["val"] == nil || strike.sheetFlag("val") {
+            losses.append("Strikethrough was omitted.")
+        }
+        // Calibri is the default face declared in Shaker's own XLSX output.
+        let face = font.sheetChild("name") ?? font.sheetChild("rFont")
+        if let name = face?.attributes["val"], name != "Calibri" {
+            losses.append("The custom font was replaced with the default font.")
+        }
+        return losses
+    }
+
     static let limit = 2048
     private static let formats: [SheetStyle.Format: Int] = [
         .general: 0, .integer: 1, .decimal: 2, .percent: 10, .currency: 164, .date: 165, .time: 166, .dateTime: 167,
@@ -49,7 +70,7 @@ struct ExcelStyles {
         return .general
     }
 
-    static func read(_ root: OfficeXML, warn: (String) -> Void) throws -> [SheetStyle] {
+    static func read(_ root: OfficeXML) throws -> [Entry] {
         guard root.name == "styleSheet" else { throw SpreadsheetFileFailure.workbook }
         let fonts = root.sheetChild("fonts")?.children ?? []
         let fills = root.sheetChild("fills")?.children ?? []
@@ -59,28 +80,37 @@ struct ExcelStyles {
               fills.allSatisfy({ $0.children.count <= 64 && $0.children.allSatisfy { $0.children.count <= 64 } })
         else { throw SpreadsheetFileFailure.size }
         var codes = [Int: SheetStyle.Format]()
+        var approximated = Set<Int>()
         for entry in root.sheetChild("numFmts")?.children ?? [] {
             let id = try entry.sheetIndex("numFmtId")
             guard let code = entry.attributes["formatCode"], code.utf8.count < 4096 else { throw SpreadsheetFileFailure.workbook }
             let lower = code.lowercased()
             codes[id] = customFormat(lower)
             if !["\"$\"#,##0.00", "yyyy-mm-dd", "hh:mm:ss", "yyyy-mm-dd hh:mm:ss"].contains(lower) {
-                warn("Custom number formats are approximated. The original numbers are kept.")
+                approximated.insert(id)
             }
         }
+        // Defer notices until a cell actually uses the style.
+        var omissions = [String]()
         func format(_ id: Int) -> SheetStyle.Format {
-            if let value = codes[id] { return value }
+            if let value = codes[id] {
+                if approximated.contains(id) { omissions.append("Custom number formats are approximated. The original numbers are kept.") }
+                return value
+            }
             switch id {
             case 0, 49: return .general
             case 1, 3, 37, 38: return .integer
             case 2, 4, 39, 40: return .decimal
+            case 41, 43:
+                omissions.append("Accounting number format \(id) is approximated.")
+                return id == 41 ? .integer : .decimal
             case 5...8, 42, 44: return .currency
             case 9, 10: return .percent
             case 14...17: return .date
             case 18...21, 45...47: return .time
             case 22: return .dateTime
             default:
-                warn("Some number formats use the general display.")
+                omissions.append("Number format \(id) uses the general display.")
                 return .general
             }
         }
@@ -88,11 +118,12 @@ struct ExcelStyles {
             guard let node else { return nil }
             if let value = node.attributes["rgb"], [6, 8].contains(value.utf8.count),
                let parsed = UInt32(value, radix: 16) { return parsed & 0xffffff }
-            if node.attributes["theme"] != "1" { warn("Theme or indexed colors use defaults.") }
+            if node.attributes["theme"] != "1" { omissions.append("Theme or indexed colors use defaults.") }
             return nil
         }
-        if records.isEmpty { return [SheetStyle()] }
+        if records.isEmpty { return [Entry()] }
         return try records.map { record in
+            omissions = []
             guard record.name == "xf" else { throw SpreadsheetFileFailure.workbook }
             var style = SheetStyle()
             let font = try record.sheetIndex("fontId", default: 0)
@@ -109,12 +140,13 @@ struct ExcelStyles {
                 }
                 style.bold = enabled("b")
                 style.italic = enabled("i")
+                omissions += fontOmissions(item)
                 style.color = color(item.sheetChild("color")) ?? 0
             } else if font != 0 { throw SpreadsheetFileFailure.workbook }
             if fills.indices.contains(fill) {
                 let item = fills[fill].sheetChild("patternFill")
                 if item?.attributes["patternType"] == "solid" { style.fill = color(item?.sheetChild("fgColor")) }
-                else if fill > 1 { warn("Pattern and gradient fills are omitted.") }
+                else if fill > 1 { omissions.append("Pattern and gradient fills are omitted.") }
             } else if fill != 0 { throw SpreadsheetFileFailure.workbook }
             let alignment = record.sheetChild("alignment")
             if let horizontal = alignment?.attributes["horizontal"], horizontal != "general" {
@@ -122,9 +154,9 @@ struct ExcelStyles {
             }
             style.format = format(try record.sheetIndex("numFmtId", default: 0))
             if record.attributes["borderId"].map({ $0 != "0" }) == true || alignment?.sheetFlag("wrapText") == true {
-                warn("Cell borders and text wrapping are omitted.")
+                omissions.append("Cell borders and text wrapping are omitted.")
             }
-            return style
+            return Entry(style: style, omissions: omissions)
         }
     }
 

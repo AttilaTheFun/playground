@@ -31,7 +31,10 @@ enum ExcelText {
 
     private static func escape(_ bytes: [UInt8], _ i: Int) -> UInt16? {
         guard bytes[i] == 95, i + 6 < bytes.count, bytes[i + 1] == 120, bytes[i + 6] == 95 else { return nil }
-        return UInt16(String(decoding: bytes[(i + 2)..<(i + 6)], as: UTF8.self), radix: 16)
+        let digits = bytes[(i + 2)..<(i + 6)]
+        // UInt16 also accepts signs. Excel requires four hexadecimal digits.
+        guard digits.allSatisfy({ (48...57).contains($0) || (65...70).contains($0 & 0xdf) }) else { return nil }
+        return UInt16(String(decoding: digits, as: UTF8.self), radix: 16)
     }
 }
 
