@@ -3,6 +3,32 @@ import ShakerMedia
 import Testing
 
 struct DocumentLayoutTests {
+    @Test func liveLayoutMatchesFreshPagesAndWarningsDuringEditsAndUndo() throws {
+        let cache = Document.LayoutCache()
+        func compare(_ document: Document) throws {
+            #expect(try cache.pages(for: document) == document.layout())
+            #expect(try cache.pdfWarnings(for: document) == document.pdfWarnings)
+            #expect(try cache.pages(for: document) == document.layout())
+        }
+        var doc = Document.starter
+        try compare(doc)
+        doc.blocks[1] = .paragraph(.init(String(repeating: "Heading ", count: 120), kind: .heading))
+        try compare(doc)
+        doc.width = 355
+        doc.pageNumbers = true
+        try compare(doc)
+        doc.blocks[1] = .paragraph(.init([TextRun("Notes", link: "https://example.org")]))
+        doc.blocks.insert(.pageBreak, at: 3)
+        try compare(doc)
+        #expect(try !cache.pdfWarnings(for: doc).isEmpty)
+        var broken = doc
+        broken.blocks[0] = .paragraph(.init([TextRun("x", size: 900)]))
+        #expect(throws: DocumentFailure.layout) { try cache.pages(for: broken) }
+        #expect(throws: DocumentFailure.layout) { try cache.pdfWarnings(for: broken) }
+        try compare(doc)
+        try compare(.starter)
+    }
+
     @Test func sampleFitsOnePageAndEveryElementHasAnOwner() throws {
         let sample = Document.starter
         let pages = try sample.layout()

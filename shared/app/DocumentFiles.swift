@@ -25,7 +25,7 @@ extension DocumentEditor {
                 .accessibilityIdentifier("document-export-pdf")
             Text("Keeps the page breaks shown in the preview.")
                 .font(.caption).foregroundColor(.secondary)
-            notices(original.warnings + original.pdfWarnings)
+            notices(original.warnings + ((try? pageCache.pdfWarnings(for: original)) ?? []))
         }
     }
 

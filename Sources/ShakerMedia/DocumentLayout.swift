@@ -32,14 +32,50 @@ public extension Document {
     /// Each element maps to the originating block so a preview can select
     /// a paragraph even if it flows across a page boundary.
     func layout() throws -> [Page] {
+        try paginate(reusing: nil).pages
+    }
+
+    /// Keep one successful preview per editor. Reflow still starts at the
+    /// first block, so a wrapped line can move every following page. Only
+    /// measurements of identical text boxes at the same position are reused.
+    final class LayoutCache {
+        private var previous: Document?
+        private var pages: [Page] = []
+        private var measures: [DocumentMeasure] = []
+        private var warnings: [String]?
+
+        public init() {}
+
+        public func pages(for document: Document) throws -> [Page] {
+            guard previous != document else { return pages }
+            let result = try document.paginate(reusing: measures)
+            previous = document
+            pages = result.pages
+            measures = result.measured
+            warnings = nil
+            return pages
+        }
+
+        public func pdfWarnings(for document: Document) throws -> [String] {
+            let current = try pages(for: document)
+            if let warnings { return warnings }
+            let result = OfficePDF(width: document.width, height: document.height,
+                                   slides: current.map(\.slide)).warnings
+            warnings = result
+            return result
+        }
+    }
+
+    private func paginate(reusing measures: [DocumentMeasure]?) throws -> DocumentPager {
         try validate()
         var pager = DocumentPager(width: width - 2 * margin, height: height - 2 * margin,
-                                  margin: margin, header: header, footer: footer, pageNumbers: pageNumbers)
+                                  margin: margin, header: header, footer: footer, pageNumbers: pageNumbers,
+                                  previous: measures)
         for (index, block) in blocks.enumerated() {
             try pager.place(block, at: index)
         }
         try pager.finishPage()
-        return pager.pages
+        return pager
     }
 
     func pdf() throws -> Data {
@@ -109,6 +145,11 @@ extension Document.Picture {
     }
 }
 
+private struct DocumentMeasure {
+    let box: SlideElement
+    let layout: OfficeTextLayout
+}
+
 private struct DocumentPager {
     let width: Double
     let height: Double
@@ -116,11 +157,27 @@ private struct DocumentPager {
     let header: String
     let footer: String
     let pageNumbers: Bool
+    let previous: [DocumentMeasure]?
+    var measured = [DocumentMeasure]()
     var pages: [Document.Page] = []
     var slide = Slide()
     var owners: [Int] = []
     var y = 0.0
     var number = 0
+
+    mutating func measure(_ box: SlideElement, limit: Double) throws -> OfficeTextLayout {
+        if let previous, previous.indices.contains(measured.count) {
+            let entry = previous[measured.count]
+            if entry.box == box && entry.layout.height <= limit {
+                measured.append(entry)
+                return entry.layout
+            }
+        }
+        let layout = OfficeTextLayout(box, limit: limit)
+        guard !layout.clipped else { throw DocumentFailure.layout }
+        if previous != nil { measured.append(DocumentMeasure(box: box, layout: layout)) }
+        return layout
+    }
 
     mutating func finishPage() throws {
         guard pages.count < Document.pageLimit else { throw DocumentFailure.layout }
@@ -186,8 +243,7 @@ private struct DocumentPager {
         let kind = paragraph.kind
         let indent = kind.list ? (number > 99 ? 36.0 : 24.0) : 0.0
         var box = paragraph.box(width: width - indent, height: height)
-        let layout = OfficeTextLayout(box, limit: height * Double(Document.pageLimit - pages.count))
-        guard !layout.clipped else { throw DocumentFailure.layout }
+        let layout = try measure(box, limit: height * Double(Document.pageLimit - pages.count))
         box.x = margin + indent
         if kind.strong && y > 0 { y += 6 }
         for (i, line) in layout.lines.enumerated() {
@@ -216,8 +272,7 @@ private struct DocumentPager {
             var tallest = 0.0
             for paragraph in row {
                 let box = paragraph.box(width: cell - 2 * padding, height: height, header: header)
-                let layout = OfficeTextLayout(box)
-                guard !layout.clipped else { throw DocumentFailure.layout }
+                let layout = try measure(box, limit: box.textHeight)
                 tallest = max(tallest, layout.height)
                 boxes.append(box)
             }

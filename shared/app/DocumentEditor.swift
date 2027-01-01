@@ -37,6 +37,7 @@ import SwiftUI
     @State var expanded = false
     @State var fitWidth = false
     @State var onPaper = false
+    @State var pageCache = Article.LayoutCache()
     @State var frozenPages = [Article.Page]()
     @State var flow = false
 
@@ -49,7 +50,7 @@ import SwiftUI
 
     var body: some View {
         let visible = review?.incoming ?? (onPaper ? draft?.original : nil) ?? model
-        let pages = onPaper ? frozenPages : (try? visible.layout()) ?? []
+        let pages = onPaper ? frozenPages : (try? pageCache.pages(for: visible)) ?? []
         return GeometryReader { proxy in
             let wide = proxy.size.width >= 660
             let tall = proxy.size.height >= 500

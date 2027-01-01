@@ -9,7 +9,7 @@ extension DocumentEditor {
               case .paragraph(let paragraph) = source.blocks[at.block] else { return }
         let target = DocumentPosition(block: at.block)
         do {
-            frozenPages = try source.layout()
+            frozenPages = try pageCache.pages(for: source)
         } catch {
             issue = error.localizedDescription
             return
