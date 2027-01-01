@@ -200,6 +200,17 @@ private struct Failure: Error, CustomStringConvertible {
                   sounding() else { throw Failure("Piano did not start") }
         }
         let engine = AVAudioEngine()
+        let hardware = engine.outputNode.outputFormat(forBus: 0)
+        guard hardware.sampleRate == 0 || hardware.channelCount == 0 else {
+            throw Failure("Audio output is available. Run the full check without --session-only.")
+        }
+        do {
+            try await output.piano.prepare([voice], level: 0.05) { _, _, _ in false }
+            output.piano.close()
+            throw Failure("Piano accepted an unavailable output")
+        } catch let error as PianoOutputUnavailable {
+            output.log("Refused an unavailable output. \(error.localizedDescription)")
+        }
         let observer = AuditionLifecycle.watch(engine) { output.stop() }
         defer { observer.cancel() }
         try strike()
