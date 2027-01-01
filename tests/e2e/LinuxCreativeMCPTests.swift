@@ -36,16 +36,17 @@ import Testing
         let original = try Dictionary(uniqueKeysWithValues: files.map { ($0, try Data(contentsOf: $0)) })
 
         try DesktopMCPClient.expectDisabled(ui)
-        ui.click(70, 112) // Settings
-        ui.click(121, 210)
-        ui.click(327, 366) // Allow Editing
+        let done = try ui.click(70, 112, on: "Settings", shows: "Done", 144...196, 97...128)
+        let grant = try ui.click(121, 210, on: "MCP Setup", shows: "Allow Editing", 270...388, 349...382, action: true)
         let bridge = ui.home.path + "/.local/share/ShakerAgent/session"
-        try ui.wait("the explicit editing grant") { FileManager.default.fileExists(atPath: bridge) }
+        try ui.click(327, grant, on: "Allow Editing", expecting: "the explicit editing grant") {
+            FileManager.default.fileExists(atPath: bridge)
+        }
         let client = try DesktopMCPClient(ui)
         defer { client.close() }
         try client.initialize()
         try client.expectIdle()
-        ui.click(165, 112)
+        _ = try ui.click(165, done, on: "Done", shows: "MCP On · Disconnect", 80...230, 140...174, action: true)
         try ui.open(fixture.root)
         try client.expectIdle()
 
@@ -67,31 +68,40 @@ import Testing
             return state.revision
         }
 
-        func undo() { ui.click(1022, 152) }
-        func invert() {
-            ui.click(1067, 746) // Add Effect
-            ui.click(520, 490) // Invert
+        func undo(_ file: URL, to source: String) throws {
+            try ui.click(1022, 152, on: "Undo", expecting: "\(file.lastPathComponent) restored") {
+                try file.text() == source
+            }
+        }
+        func invert(to source: String) throws {
+            let y = try ui.click(1067, 746, on: "Add Effect", shows: "Invert", 475...555, 475...505)
+            try ui.click(520, y, on: "Invert", expecting: "the saved image effect") {
+                try image.text() == source
+            }
         }
 
-        ui.click(360, try ui.label("Cover", 332...390, 412...445))
+        let cover = try ui.label("Cover", 332...390, 412...445)
+        try ui.click(360, cover, on: "Cover", expecting: "the four-color preview") {
+            try ui.quadrants() == [4, 2, 1, 6]
+        }
         let saved = try image.text()
         let beginning = try check(image, saved, ui.quadrants, [4, 2, 1, 6])
         let inverted = saved.replacingOccurrences(of: ".contrast(1.03),", with: ".contrast(1.03),\n            .invert,")
-        invert()
+        try invert(to: inverted)
         let colorEdit = try check(image, inverted, ui.quadrants, [3, 5, 6, 1])
         try client.replace(beginning, with: saved, accepted: false)
         let mirrored = inverted.replacingOccurrences(of: ".invert", with: ".mirror")
         try client.replace(colorEdit, with: mirrored)
         let remoteEdit = try check(image, mirrored, ui.quadrants, [2, 4, 6, 1])
-        invert()
         let both = mirrored.replacingOccurrences(of: ".mirror,", with: ".mirror,\n            .invert,")
+        try invert(to: both)
         try check(image, both, ui.quadrants, [5, 3, 1, 6])
-        undo()
+        try undo(image, to: mirrored)
         try check(image, mirrored, ui.quadrants, [2, 4, 6, 1])
         try client.replace(remoteEdit, with: both, accepted: false)
-        undo()
+        try undo(image, to: inverted)
         try check(image, inverted, ui.quadrants, [3, 5, 6, 1])
-        undo()
+        try undo(image, to: saved)
         let lastImage = try check(image, saved, ui.quadrants, [4, 2, 1, 6])
         try #require(try Data(contentsOf: fixture.bitmap) == original[fixture.bitmap])
 
@@ -101,9 +111,10 @@ import Testing
             try [140, 265, 365].map { try ui.pixel($0, 540).red > 145 }
         }
         let medium = [false, true, true], large = [true, false, false], small = [false, false, true]
-        ui.click(90, 109) // Back to Project
+        try ui.backToProject()
         try client.expectIdle()
-        ui.click(350, try ui.label("Ring", 332...390, 472...509))
+        let entry = try ui.label("Ring", 332...390, 472...509)
+        try ui.click(350, entry, on: "Ring", expecting: "the 3D ring") { try silhouette() == medium }
         let shape = try ring.text()
         let ringStart = try check(ring, shape, silhouette, medium)
         // The UI can see Torus.swift. Only the second site and its model
@@ -128,74 +139,74 @@ import Testing
         try check(ring, lit, silhouette, medium)
         try #require(try pendingReview())
         try client.set(ringStart, site: site.id, field: "caption", value: "Stale", accepted: false)
-        undo()
+        try undo(ring, to: shape)
         try check(ring, shape, silhouette, medium)
         try #require(try pendingReview())
         print("A same-file MCP field edit autosaved, required preview review and undid in one step.")
         try client.replace(lastImage, with: mirrored, accepted: false)
-        ui.click(1064, 320) // Increase radius
-        try ui.wait("the larger ring") { try silhouette() == large }
+        try ui.click(1064, 320, on: "Radius", expecting: "the larger ring") { try silhouette() == large }
         let expanded = try client.inspect().source
         try #require(expanded.replacing(/1\.0\d+/, with: "0.72") == shape && expanded != shape)
         let radiusEdit = try check(ring, expanded, silhouette, large)
         let contracted = shape.replacingOccurrences(of: "0.72", with: "0.4")
         try client.replace(radiusEdit, with: contracted)
         try check(ring, contracted, silhouette, small)
-        ui.click(1092, 320) // The range narrows around the smaller radius
-        try ui.wait("the medium ring") { try silhouette() == medium }
+        // The range narrows around the smaller radius.
+        try ui.click(1092, 320, on: "Radius", expecting: "the medium ring") { try silhouette() == medium }
         let resized = try client.inspect().source
         try #require(resized.replacing(/0\.7\d+/, with: "0.72") == shape)
         try check(ring, resized, silhouette, medium)
         for (text, size) in [(contracted, small), (expanded, large), (shape, medium)] {
-            undo()
+            try undo(ring, to: text)
             try check(ring, text, silhouette, size)
         }
 
         print("Studio, MCP and disk agree on the active declaration and rendered geometry.")
 
-        ui.click(90, 109)
+        try ui.backToProject()
         try client.expectIdle()
-        ui.click(839, 498) // Open With
-        ui.click(520, 470) // Inspector
+        let inspector = try ui.click(839, 498, on: "Open With", shows: "Inspector", 475...580, 455...485)
         func enabled() throws -> Bool {
             let pixel = try ui.pixel(1068, 581)
             return pixel.green - pixel.red > 70
         }
+        try ui.click(520, inspector, on: "Inspector", expecting: "Visible switched on") { try enabled() }
         try check(ring, shape, enabled, true)
-        ui.click(1090, 581)
+        try ui.click(1090, 581, on: "Visible", expecting: "the switch off") { try !enabled() }
         let hidden = shape.replacingOccurrences(of: "visible: true", with: "visible: false")
         let visibilityEdit = try check(ring, hidden, enabled, false)
         try client.replace(visibilityEdit, with: contracted)
         try check(ring, contracted, enabled, true)
-        ui.click(1090, 581)
+        try ui.click(1090, 581, on: "Visible", expecting: "the switch off") { try !enabled() }
         try check(ring, contracted.replacingOccurrences(of: "visible: true", with: "visible: false"), enabled, false)
-        undo()
+        try undo(ring, to: contracted)
         try check(ring, contracted, enabled, true)
-        undo()
+        try undo(ring, to: hidden)
         try check(ring, hidden, enabled, false)
-        undo()
+        try undo(ring, to: shape)
         let lastRing = try check(ring, shape, enabled, true)
 
         // Editing a default moves the active file to the shared model
         // while keeping the Inspector open.
-        ui.click(860, 241)
-        try ui.wait("the inherited default") { try !enabled() }
-        ui.click(1090, 581)
+        try ui.click(860, 241, on: "Defaults", expecting: "the inherited default") { try !enabled() }
+        try ui.click(1090, 581, on: "Visible", expecting: "the switch on") { try enabled() }
         let defaults = String(decoding: try #require(original[model]), as: UTF8.self)
         let inherited = defaults.replacingOccurrences(of: "value: false", with: "value: true")
         let defaultEdit = try check(model, inherited, enabled, true)
         try client.replace(lastRing, with: hidden, accepted: false)
         try client.replace(defaultEdit, with: defaults)
         try check(model, defaults, enabled, false)
-        undo()
+        try undo(model, to: inherited)
         try check(model, inherited, enabled, true)
-        undo()
+        try undo(model, to: defaults)
         let pending = try check(model, defaults, enabled, false)
         try client.verifyDisconnect(ui, revision: pending, source: inherited) {
-            ui.click(90, 109)
-            ui.click(343, 144)
-            ui.click(175, 155) // Disconnect MCP
-            try ui.wait("editing grant revocation") { !FileManager.default.fileExists(atPath: bridge) }
+            try ui.backToProject()
+            let disconnect = try ui.click(343, 144, on: "Close", shows: "MCP On · Disconnect",
+                                          80...230, 140...174, action: true)
+            try ui.click(175, disconnect, on: "Disconnect MCP", expecting: "editing grant revocation") {
+                !FileManager.default.fileExists(atPath: bridge)
+            }
         }
         print("Inspector edits, shared defaults and revocation with a pending edit passed.")
         for (file, bytes) in original {
