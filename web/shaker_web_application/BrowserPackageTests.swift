@@ -39,7 +39,7 @@ private let browserFiles = [
             #expect(folder.product == first.name)
             #expect(package.sourceTarget(containing: folder.path) == first.targets.first)
             let album = template == .album || template == .albumWithSource
-            let creative = album || [.workshop, .deck, .document].contains(template)
+            let creative = album || [.workshop, .deck, .document, .spreadsheet].contains(template)
             #expect(folder.content?.configuration.navigator == (creative ? .content : .files))
             if album {
                 #expect(folder.content?.configuration.allowsSource == (template == .albumWithSource))
@@ -56,6 +56,7 @@ private let browserFiles = [
                     // SwiftPM resolves the authoring libraries for a native build.
                     let library = switch template {
                     case .document: "Writing"
+                    case .spreadsheet: "Sheets"
                     case .deck: "Slides"
                     case .workshop: "Designs"
                     default: "CreativeAlbum"

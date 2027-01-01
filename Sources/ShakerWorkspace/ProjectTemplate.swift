@@ -13,6 +13,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
     case albumWithSource = "Creative Album with Swift Source"
     case deck = "Slide Deck"
     case document = "Document"
+    case spreadsheet = "Spreadsheet"
 
     /// The app stamp and desktop host have one version. A release must
     /// request that exact tag, even if an earlier draft was superseded.
@@ -28,7 +29,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
     import ShakerEditorDescription
 
     let editors = EditorConfiguration(
-        editors: [.source, .studio, .image, .audio, .deck, .document, .circuit, .fabrication],
+        editors: [.source, .studio, .image, .audio, .deck, .document, .spreadsheet, .circuit, .fabrication],
         navigator: .files
     )
 
@@ -41,6 +42,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
         case .console: "An interactive program that reads a line of text."
         case .workshop: "Lay out an indicator board and model a mounting plate in millimetres."
         case .document: "Write and format pages, open Word documents and export to Word or PDF."
+        case .spreadsheet: "Work with formulas, tables and Excel, CSV or TSV files."
         case .deck: "Design and present slides, open PowerPoint files and export to PowerPoint or PDF."
         case .album: "Edit images, sounds and a 3D model in a visual workspace."
         case .albumWithSource: "Switch between visual tools and the Swift behind each document."
@@ -159,6 +161,10 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
         if self == .document {
             return try Self.officeFiles(named: name, module: "Writing", editor: "document",
                                         file: "Letter", model: .document(.starter))
+        }
+        if self == .spreadsheet {
+            return try Self.officeFiles(named: name, module: "Sheets", editor: "spreadsheet",
+                                        file: "Workbook", model: .spreadsheet(.starter))
         }
         if self == .album || self == .albumWithSource {
             return try (self == .album ? CreativeTemplate.contentOnly : .full).files(named: name)

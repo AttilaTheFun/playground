@@ -70,6 +70,7 @@ private struct NavigationCommands: Commands {
             Button("Open Test Album") { openFixture("Audio.shaker") }
             Button("Open Test Deck") { openFixture("Talk.shaker") }
             Button("Open Test Document") { openFixture("Notes.shaker") }
+            Button("Open Test Spreadsheet") { openFixture("Budget.shaker") }
             ProjectNavigationButtons.quickOpen(panes)
         }
         SidebarCommands()

@@ -11,6 +11,7 @@ swift_test(
         "EditorBrowserTests.swift",
         "OfficeBrowserTests.swift",
         "Site.swift",
+        "SpreadsheetBrowserTests.swift",
         "StageSite.swift",
     ],
     data = ["//web/shaker_web_application:shaker_web_application_site"],

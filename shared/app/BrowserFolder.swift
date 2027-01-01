@@ -1020,6 +1020,7 @@ struct BrowserContent {
         if text.hasPrefix("#Editor(\"Audio\")") { return (.audio, line) }
         if text.hasPrefix("#Editor(\"Deck\")") { return (.deck, line) }
         if text.hasPrefix("#Editor(\"Document\")") { return (.document, line) }
+        if text.hasPrefix("#Editor(\"Spreadsheet\")") { return (.spreadsheet, line) }
         return nil
     }
 

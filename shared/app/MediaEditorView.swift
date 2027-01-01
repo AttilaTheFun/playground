@@ -28,6 +28,12 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             }, set: { next in
                 if case .document = editing.wrappedValue { editing.wrappedValue = .document(next) }
             }))
+        case .spreadsheet(let sheet):
+            SpreadsheetEditor(editing: .init(get: {
+                if case .spreadsheet(let current) = editing.wrappedValue { current } else { sheet }
+            }, set: { next in
+                if case .spreadsheet = editing.wrappedValue { editing.wrappedValue = .spreadsheet(next) }
+            }))
         case .deck(let deck):
             DeckEditor(editing: .init(get: {
                 if case .deck(let current) = editing.wrappedValue { current } else { deck }

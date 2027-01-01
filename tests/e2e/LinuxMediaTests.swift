@@ -23,6 +23,10 @@ struct LinuxMediaTests {
         try LinuxDesktop.run(checkDocument)
     }
 
+    @Test func recalculateAndReloadExcel() throws {
+        try LinuxDesktop.run(checkSpreadsheet)
+    }
+
     private func checkCropAndHistory(_ ui: LinuxDesktop) throws {
         let project = try ArtFixture(home: ui.home)
         let source = try project.image.text()

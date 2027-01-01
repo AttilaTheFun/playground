@@ -11,10 +11,10 @@ public struct EditorConfiguration: Equatable, Sendable {
         self.navigator = navigator
     }
 
-    public static let standard = Self(editors: [.source, .studio, .image, .audio, .deck, .document, .circuit, .fabrication])
+    public static let standard = Self(editors: [.source, .studio, .image, .audio, .deck, .document, .spreadsheet, .circuit, .fabrication])
     public var allowsSource: Bool { editors.contains(.source) }
     public var allowsNewMedia: Bool {
-        editors.contains { [.image, .audio, .deck, .document].contains($0) }
+        editors.contains { [.image, .audio, .deck, .document, .spreadsheet].contains($0) }
     }
 
     /// Retain the author's preferred order. A single model can have more
@@ -61,6 +61,8 @@ public struct EditorRegistration: Hashable, Identifiable, Sendable {
                                            accepts: .conforming(to: "FabricationPart"), symbol: "hexagon")
     public static let document = editor("Document", product: "Shaker", type: "DocumentEditor",
                                         accepts: .type("Document"), symbol: "doc.richtext")
+    public static let spreadsheet = editor("Spreadsheet", product: "Shaker", type: "SpreadsheetEditor",
+                                           accepts: .type("Spreadsheet"), symbol: "tablecells")
     public static let deck = editor("Deck", product: "Shaker", type: "DeckEditor",
                                     accepts: .type("Deck"), symbol: "rectangle.on.rectangle.angled")
     public static let audio = editor("Audio", product: "Shaker", type: "AudioEditor",
@@ -137,6 +139,7 @@ extension EditorConfiguration {
             if take("audio") { return .audio }
             if take("deck") { return .deck }
             if take("document") { return .document }
+            if take("spreadsheet") { return .spreadsheet }
             if take("image") { return .image }
             try require("editor")
             try require("(")

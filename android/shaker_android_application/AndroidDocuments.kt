@@ -28,6 +28,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     private var officeResult: Continuation<Boolean>? = null
     private val pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     private val docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    private val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     private var playing: AudioTrack? = null
 
     override fun examplesZIP(): String = runCatching {
@@ -74,6 +75,9 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
         "image" -> choose(arrayOf("image/png", "image/jpeg"), 4 * 1024 * 1024)
         "pptx" -> choose(arrayOf(pptx), 32 * 1024 * 1024)
         "docx" -> choose(arrayOf(docx), 32 * 1024 * 1024)
+        "xlsx" -> choose(arrayOf(xlsx), 32 * 1024 * 1024)
+        "csv" -> choose(arrayOf("text/csv", "text/plain"), 8 * 1024 * 1024)
+        "tsv" -> choose(arrayOf("text/tab-separated-values", "text/plain"), 8 * 1024 * 1024)
         else -> ""
     }
 
@@ -100,6 +104,9 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     private val sound = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { save(it) }
     private val slides = activity.registerForActivityResult(ActivityResultContracts.CreateDocument(pptx)) { save(it) }
     private val word = activity.registerForActivityResult(ActivityResultContracts.CreateDocument(docx)) { save(it) }
+    private val excel = activity.registerForActivityResult(ActivityResultContracts.CreateDocument(xlsx)) { save(it) }
+    private val csv = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { save(it) }
+    private val tsv = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("text/tab-separated-values")) { save(it) }
     private val pdf = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { save(it) }
 
     private fun save(uri: android.net.Uri?) {
@@ -154,6 +161,9 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
             "pdf" -> pdf
             "pptx" -> slides
             "docx" -> word
+            "xlsx" -> excel
+            "csv" -> csv
+            "tsv" -> tsv
             else -> return@suspendCoroutine result.resume(false)
         }
         export(name, Base64.decode(base64, Base64.DEFAULT), picker, result)

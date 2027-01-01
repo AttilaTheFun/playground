@@ -263,6 +263,7 @@ public struct ProjectContent: Sendable {
                 case .audio(let audio): pair = (.audio, audio.frozen != nil)
                 case .deck: pair = (.deck, false)
                 case .document: pair = (.document, false)
+                case .spreadsheet: pair = (.spreadsheet, false)
                 }
                 guard config.editors.contains(pair.0) else { continue }
                 add(path, file.line, Self.displayName(path), .media, pair.0, reference: "media", frozen: pair.1)

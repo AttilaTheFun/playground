@@ -98,4 +98,35 @@ import XCTest
                                      buttons: ["Import Word…", "Export Word", "Export PDF"])
         print("Document on-page edit, saved Swift, Word and PDF controls, Undo and Redo passed.")
     }
+
+    static func spreadsheet(_ app: HeadlessApp, open: () throws -> Void) async throws {
+        let check = try await OfficeCheck(app, template: .spreadsheet, package: "Budget.shaker",
+            path: "Sources/Sheets/Workbook.swift", editor: "SpreadsheetEditor", control: "spreadsheet-cell-B2", open: open)
+        defer { check.window.close() }
+        let model = try Spreadsheet(swiftSource: String(decoding: check.original, as: UTF8.self))
+        XCTAssertEqual(model, .starter)
+        var quantity = try XCTUnwrap(model.sheets.first?.cell(at: "B2"))
+        XCTAssertEqual(try model.calculated().value(sheet: 0, address: "C5"), .number(58))
+
+        // First click selects B2, second focuses its value in the formula bar.
+        try await app.click("spreadsheet-cell-B2")
+        try await app.click("spreadsheet-cell-B2")
+        try await check.replace(quantity.input, with: "60")
+        let draft = try await app.visible("spreadsheet-cancel")
+        XCTAssertEqual(draft.element("spreadsheet-formula")?.value, "60")
+        XCTAssertEqual(try Data(contentsOf: check.file), check.original)
+        quantity.content = .number(60)
+        let updated = Data(try model.setting(quantity, in: 0).swiftSource().utf8)
+        try await check.save("spreadsheet-apply", expecting: updated)
+        try await app.visible("spreadsheet-cell-C5")
+        try await app.click("spreadsheet-cell-C5")
+        let formula = try await app.visible("=SUM(C2:C4)")
+        XCTAssertEqual(formula.element("spreadsheet-formula")?.value, "=SUM(C2:C4)")
+        let saved = try Spreadsheet(swiftSource: String(contentsOf: check.file, encoding: .utf8))
+        XCTAssertEqual(try saved.calculated().value(sheet: 0, address: "C5"), .number(65))
+        try await check.checkHistory(updated, files: "spreadsheet-files", buttons: [
+            "Import Excel…", "Import CSV…", "Import TSV…", "Export Excel", "Export CSV", "Export TSV",
+        ])
+        print("Spreadsheet formula bar, B2 edit, saved C5 total, Excel, CSV and TSV controls, Undo and Redo passed.")
+    }
 }

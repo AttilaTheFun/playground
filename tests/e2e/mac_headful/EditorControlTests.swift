@@ -218,5 +218,10 @@ final class EditorControlTests: XCTestCase {
             guard let menu = NSApp.mainMenu, perform("Open Test Document", in: menu)
             else { throw MissingControl(description: "No test document command") }
         }
+        steps.begin("spreadsheet editing")
+        try await OfficeCheck.spreadsheet(app) {
+            guard let menu = NSApp.mainMenu, perform("Open Test Spreadsheet", in: menu)
+            else { throw MissingControl(description: "No test spreadsheet command") }
+        }
     }
 }
