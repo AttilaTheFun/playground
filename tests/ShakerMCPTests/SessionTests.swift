@@ -423,7 +423,7 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
     let frame = try #require(response["screen"] as? Object)
     let state = try #require(frame["state"] as? Object)
     #expect(state["count"] as? Int == count)
-    #expect(frame["title"] as? String == "Counter")
+    #expect(frame["title"] as? String == "Test taps")
     #expect(frame["labels"] as? [String] == ["Hello from Isomer!", "Tapped \(count) times"])
     let buttons = try #require(frame["buttons"] as? [Object])
     #expect(buttons.count == 1)
@@ -437,7 +437,7 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
   @Test func counterScreenRunsTapsAndPreservesTheLastGoodRevision() async throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(
       UUID().uuidString + ".swift")
-    let source = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+    let source = try String(contentsOfFile: "tests/fixtures/swiftui/TapState.swift", encoding: .utf8)
     try source.write(to: url, atomically: true, encoding: .utf8)
     defer { try? FileManager.default.removeItem(at: url) }
     let session = try AgentSession(url: url, executable: shakerBinary, games: true)
@@ -519,9 +519,10 @@ func previewDeadlinesKeepSessionUsable(timeout: TimeInterval) async throws {
 
 @MainActor private final class DraftHost {
   var draft = SourceDraft("saved")
+  var writes = 0
   func use(_ value: SourceDraft) { draft = value }
   func connect(_ url: URL) -> EditorConnection {
-    EditorConnection(file: url, read: { self.draft }, write: { self.draft = $0 })
+    EditorConnection(file: url, read: { self.draft }, write: { self.writes += 1; self.draft = $0 })
   }
   func type(_ value: String) { draft.type(value) }
   func undo() { draft.undo() }
@@ -668,7 +669,7 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
   }
 
   @Test func desktopEndpointRevokesInFlightWorkAndPreviewTokens() async throws {
-    let source = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+    let source = try String(contentsOfFile: "tests/fixtures/swiftui/TapState.swift", encoding: .utf8)
     let draft = SourceDraft(source)
     let host = DraftHost(), other = DraftHost()
     await host.use(draft)
@@ -769,7 +770,7 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
 
 #if !SWIFT_PACKAGE
   @Test func editorAndMCPOperateOneRunningScreen() async throws {
-    let source = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+    let source = try String(contentsOfFile: "tests/fixtures/swiftui/TapState.swift", encoding: .utf8)
     let host = DraftHost()
     await host.type(source)
     let connection = await host.connect(URL(fileURLWithPath: "/never-read/Counter.swift"))
@@ -849,4 +850,201 @@ func desktopEndpointFollowsOnlyTheAttachedEditor(preview: Bool) async throws {
   #expect(await host.draft.text.utf8.elementsEqual(original.utf8))
   let inspectAfterUndo = try await tool(session, "inspect", ["cursor": cursor])
   #expect(inspectAfterUndo["isError"] as? Bool == true)
+}
+
+private let inspectorDraft = """
+@Editable struct Lamp {
+  @Editable(value: 3, range: 0...9) var power: Int
+  @Editable(value: "café") var label: String
+  @Editable(value: false) var enabled: Bool
+}
+#Editor("Desk") { Lamp(power: 5) }
+#Editor("Desk") { Lamp() }
+#Editor("Elsewhere") { External() }
+"""
+
+@Test(arguments: [false, true])
+func desktopInspectsAndEditsOnlyLocalInstances(preview: Bool) async throws {
+  let endpoint = await DesktopEditorEndpoint(preview: preview)
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let listing = try await request(session, "tools/list")
+  let tools = try #require((listing["result"] as? Object)?["tools"] as? [Object])
+  let schemas = tools.prefix(2).compactMap { $0["inputSchema"] as? Object }
+  #expect(schemas.count == 2)
+  for schema in schemas {
+    #expect(Set(schema.keys) == ["type", "properties", "required", "additionalProperties"])
+  }
+  #expect((tools.first?["description"] as? String)?.contains(#"{"view":"editors"}"#) == true)
+  #expect((tools[1]["description"] as? String)?.contains(#""field":"radius""#) == true)
+  let host = DraftHost()
+  let file = URL(fileURLWithPath: "/private/session/Light.swift")
+  await host.use(SourceDraft(inspectorDraft))
+  let connection = await host.connect(file)
+  let id = try #require(await endpoint.attach(connection))
+  let inspect = ["view": "editors"]
+  let projection = try fields(await tool(session, "inspect", inspect))
+  #expect(projection["source"] == nil && projection["active"] == nil && projection["liveFunction"] == nil)
+  #expect(projection["file"] as? String == "Light.swift")
+  let revision = try #require(projection["revision"] as? String)
+  let sites = try #require(projection["editors"] as? [Object])
+  try #require(sites.count == 2)
+  #expect(sites.compactMap { $0["line"] as? Int } == [6, 7])
+  #expect(sites.compactMap { $0["model"] as? String } == ["Lamp", "Lamp"])
+  let editable = try #require(sites.first?["fields"] as? [Object])
+  #expect(editable.compactMap { $0["type"] as? String } == ["Int", "String", "Bool"])
+  #expect(editable.compactMap { $0["value"] as? String } == ["5", "café", "false"])
+  #expect(editable.compactMap { $0["overridden"] as? Bool } == [true, false, false])
+  #expect(editable.first?["minimum"] as? Int == 0)
+  #expect(editable.first?["maximum"] as? Int == 9)
+  let first = try #require(sites[0]["id"] as? String)
+  let second = try #require(sites[1]["id"] as? String)
+  #expect(first != second)
+  func edit(_ site: String, _ field: String, _ value: String?, at version: String) async throws -> Object {
+    var args: Object = ["revision": version, "site": site, "field": field]
+    if let value { args["value"] = value } else { args["clear"] = true }
+    return try await tool(session, "replace_source", args)
+  }
+  for (site, field, value) in [(first, "power", "10"), (first, "power", "3+1"),
+                              (first, "enabled", "yes"), (first, "label", "\0"),
+                              (second, "missing", "1"), ("missing", "power", "3")] {
+    let result = try await edit(site, field, value, at: revision)
+    #expect(result["isError"] as? Bool == true)
+  }
+  for value: String? in [nil, "3"] {
+    let unchanged = try fields(await edit(second, "power", value, at: revision))
+    #expect(unchanged["revision"] as? String == revision)
+    #expect(unchanged["changed"] as? Bool == false)
+  }
+  #expect(await host.writes == 0)
+  let changed = try fields(await edit(second, "power", "6", at: revision))
+  let next = try #require(changed["revision"] as? String)
+  #expect(next != revision)
+  #expect(changed["changed"] as? Bool == true)
+  let expected = inspectorDraft.replacingOccurrences(of: "Lamp()", with: "Lamp(power: 6)")
+  #expect(await host.draft.text == expected)
+  #expect(try await edit(first, "power", "4", at: revision)["isError"] as? Bool == true)
+  let restored = try fields(await edit(second, "power", nil, at: next))
+  let current = try #require(restored["revision"] as? String)
+  #expect(await host.draft.text == inspectorDraft)
+  let label = "cafe\u{301}\"\\(foo)\r\n🔆"
+  let renamed = try fields(await edit(first, "label", label, at: current))
+  let latest = try #require(renamed["revision"] as? String)
+  let updated = try fields(await tool(session, "inspect", inspect))
+  let newSites = try #require(updated["editors"] as? [Object])
+  let controls = try #require(newSites.first?["fields"] as? [Object])
+  let value = try #require(controls.first { $0["name"] as? String == "label" }?["value"] as? String)
+  #expect(value.utf8.elementsEqual(label.utf8))
+  #expect(await host.writes == 3)
+  await host.undo()
+  #expect(await host.draft.text == inspectorDraft)
+  #expect(try await edit(first, "label", "", at: latest)["isError"] as? Bool == true)
+  await host.redo()
+  let beforeSwitch = try fields(await tool(session, "inspect", inspect))
+  let prior = try #require(beforeSwitch["revision"] as? String)
+  await endpoint.detach(id)
+  #expect(try await tool(session, "inspect", inspect)["isError"] as? Bool == true)
+  _ = await endpoint.attach(host.connect(file))
+  #expect(try await edit(first, "label", "", at: prior)["isError"] as? Bool == true)
+  await endpoint.disconnect()
+  #expect(try await edit(first, "label", "more", at: prior)["isError"] as? Bool == true)
+}
+
+@Test func desktopEditorFormsAreDisjointAndDesktopOnly() async throws {
+  let endpoint = await DesktopEditorEndpoint(preview: false)
+  let host = DraftHost()
+  await host.use(SourceDraft(inspectorDraft))
+  let connection = await host.connect(URL(fileURLWithPath: "/secret/Light.swift"))
+  _ = await endpoint.attach(connection)
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let before = try fields(await tool(session, "inspect"))
+  let rev = try #require(before["revision"] as? String)
+  let selectors = ["revision": rev, "site": "site-1", "field": "power"]
+  let invalid: [Object] = [
+    [:], ["value": true], ["value": 4], ["clear": false], ["clear": 1], ["clear": "true"],
+    ["source": "unsafe"], ["match": "Lamp", "value": "4"], ["value": "4", "clear": true],
+    ["pin": 1], ["pin": false], ["pin": "true"], ["pin": true, "clear": true], ["pin": true, "value": "3"],
+    ["value": "4", "source": "unsafe"], ["value": "4", "path": "Sibling.swift"],
+  ]
+  for extra in invalid {
+    let args = extra.merging(selectors) { $1 }
+    let reply = try await request(session, "tools/call", ["name": "replace_source", "arguments": args])
+    #expect((reply["error"] as? Object)?["code"] as? Int == -32602)
+  }
+  for extra in [["view": "all"], ["view": "editors", "cursor": "page"], ["view": "editors", "path": "Other.swift"]] {
+    let reply = try await request(session, "tools/call", ["name": "inspect", "arguments": extra])
+    #expect((reply["error"] as? Object)?["code"] as? Int == -32602)
+  }
+  let direct = AgentSession(editor: connection)
+  _ = try await request(direct, "initialize", ["protocolVersion": "2025-11-25"])
+  let reply = try await request(direct, "tools/call", ["name": "inspect", "arguments": ["view": "editors"]])
+  #expect((reply["error"] as? Object)?["code"] as? Int == -32602)
+  #expect(await host.writes == 0)
+}
+
+@Test func desktopEditorViewIsBounded() async throws {
+  let endpoint = await DesktopEditorEndpoint(preview: false)
+  let host = DraftHost()
+  let connection = await host.connect(URL(fileURLWithPath: "/private/Light.swift"))
+  _ = await endpoint.attach(connection)
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let instances = String(repeating: "\n#Editor { Lamp() }", count: 45)
+  for source in [inspectorDraft + instances, inspectorDraft + String(repeating: " ", count: 1_048_576)] {
+    await host.use(SourceDraft(source))
+    let page = try fields(await tool(session, "inspect"))
+    let revision = try #require(page["revision"] as? String)
+    let editors = try await tool(session, "inspect", ["view": "editors"])
+    #expect(editors["isError"] as? Bool == true)
+    let change = try await tool(session, "replace_source", [
+      "revision": revision, "site": "site-1", "field": "power", "value": "4",
+    ])
+    #expect(change["isError"] as? Bool == true)
+  }
+  #expect(await host.writes == 0)
+}
+
+@Test func desktopPinsAnInheritedValueUntilCleared() async throws {
+  let endpoint = await DesktopEditorEndpoint(preview: false)
+  let host = DraftHost()
+  await host.use(SourceDraft(inspectorDraft))
+  _ = await endpoint.attach(host.connect(URL(fileURLWithPath: "/private/Light.swift")))
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  func read(_ value: String, overridden: Bool) async throws -> Object {
+    let view = try fields(await tool(session, "inspect", ["view": "editors"]))
+    let sites = try #require(view["editors"] as? [Object])
+    let site = try #require(sites.last)
+    let controls = try #require(site["fields"] as? [Object])
+    #expect(controls.first?["value"] as? String == value)
+    #expect(controls.first?["overridden"] as? Bool == overridden)
+    return ["revision": try #require(view["revision"] as? String),
+            "site": try #require(site["id"] as? String), "field": "power"]
+  }
+  func apply(_ target: Object, _ key: String, _ value: Any, changed: Bool) async throws {
+    let args = target.merging([key: value]) { $1 }
+    let response = try fields(await tool(session, "replace_source", args))
+    #expect(response["changed"] as? Bool == changed)
+  }
+  let inherited = try await read("3", overridden: false)
+  try await apply(inherited, "value", "3", changed: false)
+  try await apply(inherited, "pin", true, changed: true)
+  let pinned = try await read("3", overridden: true)
+  try await apply(pinned, "pin", true, changed: false)
+  try await apply(pinned, "value", "3", changed: false)
+  #expect(await host.writes == 1)
+  let actual = await host.draft.text
+  let revised = actual.replacingOccurrences(of: "value: 3", with: "value: 8")
+  await host.type(revised)
+  let adjusted = try await read("3", overridden: true)
+  try await apply(adjusted, "clear", true, changed: true)
+  _ = try await read("8", overridden: false)
+  await host.undo()
+  _ = try await read("3", overridden: true)
+  #expect(await host.draft.text == revised)
+  await host.undo()
+  await host.undo()
+  _ = try await read("3", overridden: false)
+  #expect(await host.draft.text == inspectorDraft)
 }

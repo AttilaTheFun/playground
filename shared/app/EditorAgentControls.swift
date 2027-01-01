@@ -146,6 +146,8 @@ final class LiveEditorAgent {
 struct EditorAgentControls: View {
     let agent: LiveEditorAgent
     @Binding var draft: SourceDraft
+    let history: (Bool) -> Void
+    let canUndo, canRedo: Bool
     let file: URL
     let available: Bool
     let isSource: Bool
@@ -170,8 +172,8 @@ struct EditorAgentControls: View {
         Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
         #else
         HStack {
-            Button("Undo") { draft.undo() }.disabled(!draft.canUndo)
-            Button("Redo") { draft.redo() }.disabled(!draft.canRedo)
+            Button("Undo") { history(false) }.disabled(!canUndo)
+            Button("Redo") { history(true) }.disabled(!canRedo)
             if supportsPreview {
                 Button("FTLS Preview") { agent.run(file: file, draft: $draft) }.disabled(!available)
             }
