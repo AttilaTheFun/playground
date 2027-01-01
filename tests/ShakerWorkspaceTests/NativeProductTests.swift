@@ -170,6 +170,31 @@ private actor TerminalLog {
     #expect(review.files["Resources/ProjectLibrary/Message.txt"] == Data("Hello".utf8))
 }
 
+@Test func nativeApplicationLaunchRequiresASwiftUIEntryInTheSelectedProduct() throws {
+    let root = try ProjectTemplate.toolkit.create(at: FileManager.default.temporaryDirectory
+        .appendingPathComponent(UUID().uuidString + ".shaker", isDirectory: true))
+    defer { try? FileManager.default.removeItem(at: root) }
+    let folder = try #require(try SwiftPackageFolder(opening: root))
+    let app = try NativeProductPlan(package: folder, product: "MyApp")
+    #expect(app.launchesSwiftUIApp)
+    #expect(app.files["Resources/ProjectLibrary/Message.txt"] == Data("Hello".utf8))
+    #expect(try !NativeProductPlan(package: folder, product: "MyApp", buildOnly: true).launchesSwiftUIApp)
+    #expect(try !NativeProductPlan(package: folder, product: "MyCLI").launchesSwiftUIApp)
+    #expect(try !NativeProductPlan(package: folder, product: "ProjectLibrary").launchesSwiftUIApp)
+
+    let command = try nativeProject("""
+    import SwiftUI
+    // @main struct Example: App {}
+    @main struct Tool { static func main() { print("text") } }
+    """)
+    defer { try? FileManager.default.removeItem(at: command) }
+    let ui = Data("import SwiftUI\n@main struct Example: App {}".utf8)
+    try ui.write(to: command.appendingPathComponent("Tool/Other.swift"))
+    try ui.write(to: command.appendingPathComponent("Sources/Words/Words.swift"))
+    let package = try #require(try SwiftPackageFolder(opening: command))
+    #expect(try !NativeProductPlan(package: package, product: "Talk").launchesSwiftUIApp)
+}
+
 @Test func nativeStopBeforeLaunchCannotStartAnyProcess() async throws {
     let root = try nativeProject()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -186,6 +211,41 @@ private actor TerminalLog {
 @Suite(.serialized, .enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/swift"),
                             "Native runs use the installed system Swift toolchain."), .timeLimit(.minutes(1)))
 struct NativeProductTerminalTests {
+    #if os(macOS)
+    @Test func nativeAppReceivesAnIsolatedBundleAndLibraryResources() async throws {
+        let root = try ProjectTemplate.toolkit.create(at: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".shaker", isDirectory: true))
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Override the default App entry so this test doesn't need a display.
+        let probe = """
+        import Foundation
+        import SwiftUI
+        import ProjectLibrary
+        @main struct Probe: App {
+            var body: some Scene { WindowGroup { EmptyView() } }
+            static func main() {
+                print("bundle", Bundle.main.bundleIdentifier ?? "missing")
+                print("resource", Greeting.message)
+            }
+        }
+        """
+        try Data(probe.utf8).write(to: root.appendingPathComponent("Sources/MyApp/App.swift"))
+        let package = try #require(try SwiftPackageFolder(opening: root))
+        let plan = try NativeProductPlan(package: package, product: "MyApp")
+        let run = NativeProductExecution(approved: plan)
+        let log = TerminalLog()
+        let result = try await run.run { event in
+            if case .running = event { await log.begin() }
+            if case .output(let bytes) = event, await log.started { await log.append(bytes) }
+        }
+        let text = await log.text
+        #expect(result == 0)
+        #expect(text.contains("bundle app.shaker.run."))
+        #expect(text.contains("resource Hello"))
+        #expect(run.applicationProcessIdentifier == nil)
+    }
+    #endif
+
     @Test func nativeTerminalBuildsSavedBytesAndReadsBothStreams() async throws {
         let root = try nativeProject("""
         import Foundation
@@ -236,7 +296,7 @@ struct NativeProductTerminalTests {
                 if case .running = event { await log.begin() }
                 if case .output(let bytes) = event, await log.started {
                     await log.append(bytes)
-                    if await log.text.contains("\n") { run.stop() }
+                    if await log.text.contains(where: \.isNewline) { run.stop() }
                 }
             }
         }
