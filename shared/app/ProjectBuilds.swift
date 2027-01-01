@@ -30,27 +30,6 @@ final class ProjectBuilds {
         else { waiting.removeFirst().resume() }
     }
 
-    #if os(WASI)
-    /// Open the shipped Orbit viewport under the same ownership rules as a
-    /// compiler launch. Only the validated remix goes to the game.
-    func runOrbit(in folder: BrowserFolder, session: String = "", current: () -> Bool) async throws -> BrowserOrbit {
-        let revision = folder.revision
-        let catalog = try await BrowserProjectHost.orbitCatalog()
-        try validate { current() && folder.revision == revision }
-        let build = try await BrowserOrbit(in: folder, catalog: catalog)
-        await acquire()
-        defer { release() }
-        try validate { current() && build.isCurrent(in: folder) }
-        try await build.validate(in: folder)
-        try validate { current() && build.isCurrent(in: folder) }
-        guard BrowserProjectHost.service?.runOrbit(folder: folder.id, fragment: build.fragment,
-                                                   session: session) == true else {
-            throw Problem(description: "Orbit couldn’t start. Return to the project and try Run again.")
-        }
-        return build
-    }
-    #endif
-
     func run(project: String, source: String, onWeb: Bool = false, standalone: Bool = false,
              browserTarget: Bool = false,
              beforeLaunch: (() async throws -> Void)? = nil,
@@ -58,6 +37,65 @@ final class ProjectBuilds {
         try await build(project: project, source: source, for: onWeb ? .preview : .run,
                         standalone: standalone, browserTarget: browserTarget, beforeLaunch: beforeLaunch, current: current).url
     }
+
+    #if os(WASI) || os(Android)
+    /// Keep command binaries separate from the last SwiftUI reactor.
+    func prepareCommand(_ program: BrowserProgram, id: String, in folder: BrowserFolder,
+                        current: () -> Bool) async throws {
+        await acquire()
+        defer { release() }
+        try validate(current)
+        guard let main = program.commandMain, let service = BrowserProjectHost.service else {
+            throw Problem(description: "The browser command compiler is unavailable.")
+        }
+        do {
+            let diagnostics = try await service.compileCommand(id: id, main: main, sources: program.source)
+            guard diagnostics.isEmpty else { throw Problem(description: diagnostics) }
+            try await program.validate(in: folder)
+            try validate(current)
+        } catch {
+            service.stopCommand(id: id)
+            throw error
+        }
+    }
+
+    /// The frontend emits the module and relocatable Wasm object. Neither
+    /// artifact replaces the last runnable program or goes to a guest.
+    func library(_ program: BrowserProgram, in folder: BrowserFolder, current: () -> Bool) async throws -> Data {
+        struct Dependency: Decodable {
+            var name: String
+            var object: Data
+            var module: Data
+        }
+        struct Result: Decodable {
+            var dependencies: [Dependency]?
+            var diagnostics: String?
+            var object: Data?
+            var module: Data?
+        }
+        await acquire()
+        defer { release() }
+        try validate(current)
+        guard let name = program.libraryModule, let service = BrowserProjectHost.service else {
+            throw Problem(description: "The browser library compiler is unavailable.")
+        }
+        let json = try await service.compileLibrary(module: name, sources: program.source)
+        try validate(current)
+        let result = try JSONDecoder().decode(Result.self, from: Data(json.utf8))
+        if let diagnostics = result.diagnostics { throw Problem(description: diagnostics) }
+        guard let object = result.object, let module = result.module else {
+            throw Problem(description: "The Swift compiler did not produce a library.")
+        }
+        try await program.validate(in: folder)
+        try validate(current)
+        var files = [name + ".o": object, name + ".swiftmodule": module]
+        for dependency in result.dependencies ?? [] {
+            files[dependency.name + ".o"] = dependency.object
+            files[dependency.name + ".swiftmodule"] = dependency.module
+        }
+        return try ProjectExport.zip(files)
+    }
+    #endif
 
     #if os(macOS)
     /// Snapshot this build before another project takes the compiler slot.
@@ -103,6 +141,16 @@ final class ProjectBuilds {
             } else {
                 diagnostics = try await host.compile(source: source)
             }
+            #elseif os(Android)
+            let diagnostics: String
+            if browserTarget {
+                guard project.hasPrefix("folder-"), let service = BrowserProjectHost.service else {
+                    throw Problem(description: "The local package compiler is unavailable.")
+                }
+                diagnostics = try await service.compileTarget(sources: source)
+            } else {
+                diagnostics = try await host.compile(source: source)
+            }
             #else
             let diagnostics = try await host.compile(source: source)
             #endif
@@ -110,12 +158,14 @@ final class ProjectBuilds {
             installed = (project, source, browserTarget)
             try validate(current)
         }
+        // Recheck every saved file before launching either a guest or a
+        // web preview. Publishing a cached build also needs this check.
+        if let beforeLaunch {
+            try await beforeLaunch()
+            try validate(current)
+        }
         switch destination {
         case .run:
-            if let beforeLaunch {
-                try await beforeLaunch()
-                try validate(current)
-            }
             _ = try await host.run(project: project)
             #if os(WASI)
             if !current() {

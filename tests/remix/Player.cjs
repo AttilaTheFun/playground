@@ -17,6 +17,10 @@ async function exercise() {
     };
     for (const name in types)
         files.set(name, gzipSync(fs.readFileSync(path.join(process.argv[2], name))));
+    // Exercise a game supplied to the general player separately from its starter view.
+    const course = path.join(__dirname, "fixtures/Slalom/Main.swift");
+    files.set("Main.swift", gzipSync(fs.readFileSync(course)));
+    files.set("project.json", gzipSync(JSON.stringify({name:"Slalom", origin:"Test fixture"})));
     if (process.env.SHAKER_TIMING) {
         types["Counter.html"]="text/html";
         files.set("Counter.html",gzipSync(fs.readFileSync(path.join(__dirname,"Counter.html"))));
@@ -126,7 +130,7 @@ async function exercise() {
         if (process.env.SHAKER_CLI) {
             const {execFileSync} = require("node:child_process");
             const native = JSON.parse(execFileSync(process.env.SHAKER_CLI,
-                ["run",path.resolve(process.argv[2],"Main.swift"),"--start","--frames","90","--x","180"]));
+                ["run",course,"--start","--frames","90","--x","180"]));
             const probe = await mobile.newPage();
             await probe.goto(base + "Main.swift");
             const replay = await probe.evaluate(async source => {
@@ -246,7 +250,7 @@ async function exercise() {
         await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
         await require("./Screens.cjs")(hash => open(base+hash));
         const counter = fs.readFileSync(
-            process.env.COUNTER || path.resolve(__dirname,"../../shared/sample_sources/Counter.swift"),"utf8");
+            process.env.COUNTER || path.resolve(__dirname,"../fixtures/swiftui/TapState.swift"),"utf8");
         await require("./Offline.cjs")(browser,base,original,counter);
         await require("./Files.cjs")(hash => open(base+hash),original,counter);
         await require("./Untrusted.cjs")(browser,base,original,counter);

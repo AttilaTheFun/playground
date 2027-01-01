@@ -1,5 +1,5 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@rules_swift//swift:swift.bzl", "swift_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 
 # Exercise the actual front-window selector before capturing the apps.
 # Changes to either the proof script or its fixtures invalidate the test.
@@ -14,10 +14,65 @@ sh_test(
     ],
 )
 
+filegroup(
+    name = "mobile_review_sources",
+    testonly = True,
+    srcs = [
+        "AndroidReview.swift",
+        "AppleReview.swift",
+        "CompactReview.swift",
+        "ProjectStartup.swift",
+    ],
+    visibility = ["//tests/e2e:__pkg__"],
+)
+
+swift_binary(
+    name = "android_review",
+    srcs = ["AndroidReview.swift", "AndroidReviewMain.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+)
+
+APPLE_REVIEW_SOURCES = [
+    "AppleReview.swift",
+    "CompactPictures.swift",
+    "CompactReview.swift",
+    "MacGallery.swift",
+    "MacPackages.swift",
+    "MacUpgrade.swift",
+    "ProjectStartup.swift",
+]
+
+swift_binary(
+    name = "apple_review",
+    testonly = True,
+    srcs = APPLE_REVIEW_SOURCES + ["AppleReviewMain.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [
+        "//:ShakerWorkspace",
+        "@swiftpkg_swift_argument_parser//:ArgumentParser",
+    ],
+)
+
+swift_test(
+    name = "apple_review_test",
+    size = "small",
+    srcs = APPLE_REVIEW_SOURCES + ["AppleReviewTests.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["//:ShakerWorkspace"],
+)
+
 swift_test(
     name = "project_startup_test",
-    srcs = ["ProjectStartup.swift", "ProjectStartupTests.swift"],
-    data = ["proof.py"],
+    srcs = [
+        "AndroidReview.swift",
+        "AndroidReviewTests.swift",
+        "ProjectStartup.swift",
+        "ProjectStartupTests.swift",
+    ],
+    data = [
+        "proof.py",
+        "windows_profile_test.py",
+    ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = ["//:ShakerWorkspace"],
 )

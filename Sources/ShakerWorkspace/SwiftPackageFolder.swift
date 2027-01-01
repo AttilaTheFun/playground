@@ -9,7 +9,7 @@ public struct PackageInventory: Equatable, Sendable {
     }
 
     /// Bound the additional outline independently of the Swift index.
-    public static let entryLimit = 10_000
+    public static let entryLimit = ProjectExport.entryLimit
     public private(set) var resourcePaths: Set<String> = []
     public private(set) var directories: Set<String> = []
     /// On failure expose the Swift index alone. A partial listing would

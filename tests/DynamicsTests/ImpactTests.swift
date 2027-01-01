@@ -135,7 +135,7 @@ private func counterScene(_ body: Node) -> Scene {
 
 @Test func editableVaseMassControlsMotion() throws {
     struct CeramicVase: Model {
-        @Editable("weight", "Weight", 0.01...10, unit: "kg") var weight: Float = 0.65
+        @SceneInput("weight", "Weight", 0.01...10, unit: "kg") var weight: Float = 0.65
 
         var node: Node {
             Vase()

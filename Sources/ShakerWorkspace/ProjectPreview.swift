@@ -6,6 +6,26 @@ public struct ProjectPreview: Sendable, Equatable {
     public let name: String
     public let source: String
 
+    public enum Entry: Equatable, Sendable { case none, command, app }
+
+    /// Only an App conformance on the main declaration launches a GUI.
+    /// Comments, string literals and imports alone don't supply one.
+    public static func entry(in source: String) -> Entry {
+        guard source.contains("@main") else { return .none }
+        var scanner = PreviewScanner(source, mode: .mask)
+        guard let tokens = try? scanner.topLevel() else {
+            // Preserve the standalone app check when the preview scanner
+            // can't tokenize a construct supported by the Swift compiler.
+            let lines = source.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            let main = lines.contains { $0 == "@main" || $0.hasPrefix("@main ") }
+            return main && lines.contains("import SwiftUI") ? .app : .none
+        }
+        guard let start = tokens.firstIndex(where: { $0.text == "@main" }) else { return .none }
+        let header = tokens[start...].prefix { $0.text != "{" }
+        let conformances = header.drop { $0.text != ":" }
+        return conformances.contains { $0.text == "App" } ? .app : .command
+    }
+
     /// Check identifiers even in nested canImport conditions. A name in a
     /// comment or string literal doesn't introduce a package dependency.
     static func usesIdentifier(_ name: String, in source: String) throws -> Bool {
@@ -34,16 +54,54 @@ public struct ProjectPreview: Sendable, Equatable {
         return String(decoding: scan.masked(removed), as: UTF8.self)
     }
 
+    /// Source order distinguishes repeated names, including two declarations
+    /// on the same physical line. Lines are one-based, indices are zero-based.
+    public struct Choice: Equatable, Sendable {
+        public let index: Int
+        public let line: Int
+        public let name: String
+        public let label: String
+    }
+
+    /// Scan for gutter positions without generating any preview source.
+    public static func choices(in source: String) throws -> [Choice] {
+        guard source.contains("#Preview") else { return [] }
+        var scan = PreviewScanner(source)
+        let (blocks, _) = try scan.previewRanges()
+        let counts = Dictionary(grouping: blocks, by: \.name)
+        var line = 1
+        var cursor = 0
+        return blocks.enumerated().map { index, block in
+            while cursor < block.range.lowerBound {
+                let byte = scan.bytes[cursor]
+                if byte == 13 || (byte == 10 && (cursor == 0 || scan.bytes[cursor - 1] != 13)) { line += 1 }
+                cursor += 1
+            }
+            let label = counts[block.name]?.count == 1 ? block.name : "\(block.name) · \(index + 1)"
+            return Choice(index: index, line: line, name: block.name, label: label)
+        }
+    }
+
     /// Compile each selected body as the sole entry point in App.swift. Keep
     /// original line numbers, including those inside multiline preview blocks.
     public static func previews(_ source: String) throws -> [Self] {
+        try previews(source, index: nil)
+    }
+
+    /// Generate only the requested alternative, even in a large source file.
+    public static func preview(_ source: String, index: Int) throws -> Self {
+        guard let result = try previews(source, index: index).first else {
+            throw PreviewFailure(description: "Choose a SwiftUI preview in this file.")
+        }
+        return result
+    }
+
+    private static func previews(_ source: String, index: Int?) throws -> [Self] {
         guard source.contains("#Preview") else { return [] }
         var scan = PreviewScanner(source)
-        let tokens = try scan.topLevel()
-        let blocks = try scan.previews(in: tokens)
+        let (all, removed) = try scan.previewRanges()
+        let blocks = index.map { all.indices.contains($0) ? [all[$0]] : [] } ?? all
         guard !blocks.isEmpty else { return [] }
-        var removed = blocks.map(\.range)
-        removed += try scan.apps(in: tokens, allowMultiple: false)
         let host = "import SwiftUI; @main private struct _ShakerPreview: SwiftUI.App { " +
             "var body: some SwiftUI.Scene { SwiftUI.WindowGroup "
         // A page full of macros could otherwise multiply one source into
@@ -70,7 +128,7 @@ private struct PreviewFailure: LocalizedError, CustomStringConvertible {
 
 /// A bounded delimiter scanner for the two supported declarations. Tokens
 /// inside groups never enter the top-level declaration list.
-private struct PreviewScanner {
+struct PreviewScanner {
     enum Mode { case choose, mask, insideMask }
     struct Token {
         let text: String
@@ -83,6 +141,14 @@ private struct PreviewScanner {
         let name: String
         let range: Range<Int>
         let body: Range<Int>
+    }
+
+    mutating func previewRanges() throws -> ([Block], [Range<Int>]) {
+        let tokens = try topLevel()
+        let blocks = try previews(in: tokens)
+        guard !blocks.isEmpty else { return ([], []) }
+        let removed = try blocks.map(\.range) + apps(in: tokens, allowMultiple: false)
+        return (blocks, removed)
     }
 
     let bytes: [UInt8]
@@ -113,7 +179,7 @@ private struct PreviewScanner {
         return result
     }
 
-    private func startsDeclaration(_ i: Int, _ tokens: [Token]) -> Bool {
+    func startsDeclaration(_ i: Int, _ tokens: [Token]) -> Bool {
         guard i > 0 else { return true }
         let previous = tokens[i - 1]
         if previous.text == ";" { return true }
@@ -228,12 +294,34 @@ private struct PreviewScanner {
         return tokens
     }
 
+    /// Reuse the same delimiter and trivia rules for a selected source group.
+    /// Offsets remain relative to the original file's UTF-8 bytes.
+    func contents(of group: Token) throws -> [Token] {
+        var scan = self
+        scan.index = group.start + 1
+        var result: [Token] = []
+        while let token = try scan.next(depth: 1, after: result.last?.text), token.start < group.end - 1 {
+            result.append(token)
+        }
+        return result
+    }
+
     private func identifier(_ byte: UInt8) -> Bool {
         byte == 95 || byte >= 128 || (65...90).contains(byte) || (97...122).contains(byte)
     }
 
-    private mutating func trivia() throws {
+    /// The end of a trailing comment, or the next token on this line.
+    /// Only stop at line breaks outside nested block comments.
+    func triviaLineEnd(at start: Int) throws -> Int {
+        var scan = self
+        scan.index = start
+        try scan.trivia(stoppingAtNewline: true)
+        return scan.index
+    }
+
+    private mutating func trivia(stoppingAtNewline: Bool = false) throws {
         while index < bytes.count {
+            if stoppingAtNewline && (bytes[index] == 10 || bytes[index] == 13) { return }
             if [9, 10, 11, 12, 13, 32].contains(bytes[index]) { index += 1; continue }
             guard bytes[index] == 47, index + 1 < bytes.count else { return }
             if bytes[index + 1] == 47 {

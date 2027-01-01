@@ -116,12 +116,12 @@ async function loadToolchain() {
   }
 }
 
-async function compileInBrowser(source) {
+async function compileInBrowser(source, library, commandMain) {
   // Wired when tools/browser_toolchain produces the bundle: instantiate
   // swift-frontend.wasm with a WASI shim + virtual FS (resource dir, SDK
   // modules, work/main.swift), run `-frontend -c …`, then wasm-ld.wasm.
   const { compileWithToolchain } = await import("./toolchain_driver.js");
-  return invokeCompiler(compileWithToolchain, source);
+  return invokeCompiler((tool, files) => compileWithToolchain({ ...tool, commandMain }, files, library), source);
 }
 
 // The driver requests each module just before using it. Distinguish a
@@ -183,8 +183,7 @@ function buildsFolder(version) {
   return "/builds/" + encodeURIComponent(version + "~" + siteStamp) + "/";
 }
 
-/** SHA-256 of the source's UTF-8, in hex: the kept builds' and the
- *  prebuilt templates' key (prebuild_templates.mjs computes the same). */
+/** Content key for a locally compiled file cached in this browser. */
 async function sourceDigest(source) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source)));
   return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -192,66 +191,6 @@ async function sourceDigest(source) {
 
 async function buildKey(version, source) {
   return "." + buildsFolder(version) + await sourceDigest(source);
-}
-
-/** The site's prebuilt templates for this toolchain (prebuilt/<version>/
- *  index.json, written by prebuild_templates.mjs): asset, SHA-256 and file
- *  of each. Empty when the site has none. */
-let prebuiltIndex = null;
-async function prebuiltTemplates(version) {
-  if (!prebuiltIndex) {
-    prebuiltIndex = fetch("./prebuilt/" + encodeURIComponent(version) + "/index.json")
-      .then((response) => (response.ok ? response.json() : { templates: [] }))
-      // An index for another toolchain (a misplaced file) is no index.
-      .then((index) => (String(index.version) === String(version) ? index.templates || [] : []))
-      .catch(() => []);
-  }
-  return prebuiltIndex;
-}
-
-/** A template's build the site ships, for a project whose source is an
- *  unedited template: no compiler needed. The source is matched against the
- *  index here, so only a template's own build is ever asked for (an edited
- *  project's digest never leaves the browser): by SHA-256 where the page has
- *  Web Crypto, else, on an insecure origin, by comparing it with the
- *  templates' own .swift files. Null when there is none, or on any failure
- *  (a build then compiles). */
-async function prebuiltBuild(version, source) {
-  if (!version) return null;
-  try {
-    const templates = await prebuiltTemplates(version);
-    if (templates.length === 0) return null;
-    let match = null;
-    if (self.crypto && crypto.subtle) {
-      const digest = await sourceDigest(source);
-      match = templates.find((entry) => entry.sha256 === digest) || null;
-    } else {
-      for (const entry of templates) {
-        const response = await fetch("./assets/" + encodeURIComponent(entry.asset));
-        if (response.ok && (await response.text()) === source) { match = entry; break; }
-      }
-    }
-    if (!match) return null;
-    const response = await fetch("./prebuilt/" + encodeURIComponent(version) + "/" + encodeURIComponent(match.file));
-    if (!response.ok) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    // A host may serve it with Content-Encoding (inflated already) or as is.
-    const wasm = bytes[0] === 0x1f && bytes[1] === 0x8b
-      ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
-      : bytes;
-    // Exactly the build that was packaged: its length always, its SHA-256
-    // where the page has Web Crypto (a secure origin). Anything else
-    // compiles. On an insecure origin (a phone on the LAN) a same-length
-    // change goes unseen; Pages is HTTPS.
-    if (wasm.length !== match.bytes) return null;
-    if (self.crypto && crypto.subtle && match.wasmSha256) {
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", wasm));
-      if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== match.wasmSha256) return null;
-    }
-    return wasm[0] === 0 && wasm[1] === 0x61 && wasm[2] === 0x73 && wasm[3] === 0x6d ? wasm : null;
-  } catch (_) {
-    return null;
-  }
 }
 
 async function keptBuild(version, source) {
@@ -283,8 +222,45 @@ async function keepBuild(version, source, wasm) {
   } catch (_) {}
 }
 
+// Validate the local module layout independently of the Swift caller.
+// Only identifier tokens and compiler-generated paths become arguments.
+function validTarget(target, library, commandMain) {
+  const name = value => typeof value === "string" && /^[A-Za-z_][A-Za-z_0-9]{0,127}$/.test(value);
+  const files = Array.isArray(target) ? target : target?.files;
+  const modules = Array.isArray(target) ? undefined : target?.modules;
+  if (!Array.isArray(files) || files.length < 1 || files.length > 256 || files.some(file => typeof file !== "string") ||
+      files.reduce((size, file) => size + file.length, 0) > 5 * 1024 * 1024 ||
+      (library !== undefined && !name(library)) ||
+      (commandMain !== undefined && (library !== undefined || !Number.isInteger(commandMain)
+        || commandMain < -1 || commandMain >= files.length))) return false;
+  if (Array.isArray(target)) return library !== undefined || commandMain !== undefined || files.length >= 2;
+  if (!Array.isArray(modules) || !modules.length || modules.length > 8) return false;
+  let count = 0, resources = 0, budget = 2 * 1024 * 1024;
+  const names = new Set();
+  for (const module of modules) {
+    if (!name(module?.name) || names.has(module.name.toLowerCase()) || !Number.isInteger(module.count)
+      || !Array.isArray(module.sdk) || module.sdk.length > 16 || !module.sdk.every(name)
+      || module.count <= 0 || module.count > files.length || !Array.isArray(module.resources)) return false;
+    names.add(module.name.toLowerCase());
+    count += module.count;
+    const paths = new Set();
+    for (const item of module.resources) {
+      if (++resources > 128 || typeof item?.path !== "string" || item.path.length > 2048 ||
+          /[\\\x00-\x1f]/.test(item.path) || item.path.split("/").some(part => !part || part.startsWith(".")) ||
+          paths.has(item.path) || typeof item.data !== "string" || item.data.length > Math.ceil(budget / 3) * 4 ||
+          item.data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(item.data)) return false;
+      paths.add(item.path);
+      budget -= item.data.length / 4 * 3 - (item.data.endsWith("==") ? 2 : item.data.endsWith("=") ? 1 : 0);
+      if (budget < 0) return false;
+    }
+  }
+  const entry = modules.at(-1);
+  return count === files.length && (library === undefined || library === entry.name) &&
+    !(commandMain >= 0 && commandMain < count - entry.count);
+}
+
 self.onmessage = async (event) => {
-  const { id, source, probe, target } = event.data;
+  const { id, source, probe, target, library, commandMain } = event.data;
   if (event.data.scene === true) {
     try {
       const { buildScene, evaluateScene } = await import("./scene_builder.js");
@@ -309,15 +285,14 @@ self.onmessage = async (event) => {
     return;
   }
   try {
-    // A target is never an App.swift template or a standalone build.
     // Keep it out of both the single-source cache and the dev server.
+    // Keep experimental reactors out of the hot renderer's source cache.
+    const metal = event.data.metal === true && library === undefined && commandMain === undefined;
     let version;
-    if (target !== undefined) {
+    if (target !== undefined || library !== undefined || commandMain !== undefined) {
       // Swift limits the original UTF-8 sources to 4 MiB. Leave room
       // here for generated imports and the selected preview's wrapper.
-      if (event.data.scope !== "local" || source !== undefined || !Array.isArray(target) ||
-          target.length < 2 || target.length > 256 || target.some(file => typeof file !== "string") ||
-          target.reduce((size, file) => size + file.length, 0) > 5 * 1024 * 1024) {
+      if (event.data.scope !== "local" || source !== undefined || !validTarget(target, library, commandMain)) {
         self.postMessage({ id, ok: false, diagnostics: "Invalid local Swift target." });
         return;
       }
@@ -326,8 +301,8 @@ self.onmessage = async (event) => {
         self.postMessage({ id, ok: false, diagnostics: "Expected a single Swift source." });
         return;
       }
-      version = await currentToolchainVersion();
-      const kept = (await keptBuild(version, source)) || (await prebuiltBuild(version, source));
+      version = metal ? null : await currentToolchainVersion();
+      const kept = await keptBuild(version, source);
       if (kept) {
         self.postMessage({ id, ok: true, wasm: kept }, [kept.buffer]);
         return;
@@ -338,11 +313,21 @@ self.onmessage = async (event) => {
       self.postMessage({ id, ok: false, unavailable: true });
       return;
     }
-    const result = await compileInBrowser(target ?? source);
-    if (result.ok) {
+    const result = metal
+      ? await invokeCompiler((await import("./metal/compiler.js")).compileMetal, target ?? source)
+      : await compileInBrowser(target ?? source, library, commandMain);
+    if (result.ok && library !== undefined) {
+      const { module, object, dependencies = [] } = result;
+      const artifacts = [module, object, ...dependencies.flatMap(dep => [dep.module, dep.object])];
+      if (artifacts.reduce((size, item) => size + item.byteLength, 0) > 8 * 1024 * 1024) {
+        self.postMessage({ id, ok: false, diagnostics: "Use SwiftPM for libraries with more than 8 MiB of build outputs." });
+        return;
+      }
+      self.postMessage({ id, ok: true, module, object, dependencies }, artifacts.map(item => item.buffer));
+    } else if (result.ok) {
       // Kept under the version of the toolchain that built it (a deploy
       // between the manifest read above and the load can't mix them).
-      if (target === undefined) await keepBuild(String(toolchain.manifest.version ?? version), source, result.wasm);
+      if (!metal && target === undefined) await keepBuild(String(toolchain.manifest.version ?? version), source, result.wasm);
       self.postMessage({ id, ok: true, wasm: result.wasm }, [result.wasm.buffer]);
     } else {
       self.postMessage({ id, ok: false, diagnostics: result.diagnostics });

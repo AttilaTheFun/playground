@@ -7,7 +7,7 @@ let sdk = try CompilerSDK.load(root: URL(fileURLWithPath: CommandLine.arguments[
 let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
 guard let compiler = BundledToolchain.at(root) else { fatalError("Missing desktop toolchain") }
 
-func compile(_ name: String, files: [(String, String)]) throws {
+func compile(_ name: String, files: [(String, String)], libraries: [(String, String)] = []) throws {
     let folder = output.appendingPathComponent(name, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
     let inputs = try files.map { filename, source in
@@ -15,9 +15,14 @@ func compile(_ name: String, files: [(String, String)]) throws {
         try Data(source.utf8).write(to: file, options: .withoutOverwriting)
         return file
     }
+    let modules = try libraries.map { name, source in
+        let file = folder.appendingPathComponent(name + ".swift")
+        try Data(source.utf8).write(to: file, options: .withoutOverwriting)
+        return CompilerArguments.Library(name: name, files: [file])
+    }
     let process = SceneProcess()
     var stage: String?
-    let module = try compiler.compile(files: inputs, sdk: sdk, temporaryRoot: output) { tool, args, env in
+    let module = try compiler.compile(files: inputs, libraries: modules, sdk: sdk, temporaryRoot: output) { tool, args, env in
         if tool == compiler.frontend, let home = env["HOME"] {
             stage = URL(fileURLWithPath: home).lastPathComponent
         }
@@ -59,6 +64,35 @@ do {
     let single = try ProjectPreview.previews(standalone)
     precondition(single.map(\.name) == ["Morning", "Evening"])
     try compile("standalone", files: [("App.swift", single[1].source)])
+
+    // Two real Swift modules with transitive imports. The chosen body
+    // needs a view from one and its state-dependent text from the other.
+    let imported = """
+    import SwiftUI
+    import Cards
+    #Preview("Card") { EveningCard() }
+    #Preview("Card") { Text("Wrong alternative") }
+    """
+    let library = """
+    import SwiftUI
+    import Messages
+    public struct EveningCard: View {
+        @State private var opened = false
+        public init() {}
+        public var body: some View {
+            VStack {
+                Text("Evening in the preview")
+                if opened { Text(note) }
+                Button("Open note") { opened = true }
+            }
+        }
+    }
+    """
+    let selected = try ProjectPreview.preview(imported, index: 0)
+    try compile("graph", files: [("Preview.swift", selected.source)], libraries: [
+        ("Messages", "public let note = \"A note from the companion view\""),
+        ("Cards", library),
+    ])
 } catch let error as CompileError {
     print(error.diagnostics)
     exit(1)

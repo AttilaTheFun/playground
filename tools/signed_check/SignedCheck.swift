@@ -41,9 +41,13 @@ struct SignedCheck: ParsableCommand {
         let editor = Editor(binary: try Artifact.executable(in: app, version: version), work: work)
         let trusted = try Juicebox.accessible(trusted: Controls.trusted, required: requireAX)
         try editor.run(template: String(contentsOfFile: fixture, encoding: .utf8), releaseVersion: version, trusted: trusted)
-        let warnings = try EditorChecks.verify(app: app, work: work, trusted: trusted, run: MacLiveProduct.run)
-        for warning in warnings { print("::warning::\(warning)") }
-        if trusted { say("Packaged Shaker passed --quit and --consent.") }
+        if trusted {
+            let binary = try Artifact.executable(in: app, version: version)
+            try EditorChecks.verifyRecovery(work: work) { try PackagedEditor.checkRecovery(binary, $0) }
+            say("Packaged Shaker passed the Postcard autosave recovery check.")
+        } else {
+            print("::warning::Accessibility unavailable. Postcard autosave recovery was not exercised.")
+        }
         #elseif os(Linux)
         guard ended, !preflight, !requireAX, zip == nil, image == nil, version == nil, fixture == nil else {
             throw ValidationError("Run the app check in juicebox. Linux accepts only --ended.")

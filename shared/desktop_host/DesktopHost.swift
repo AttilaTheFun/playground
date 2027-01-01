@@ -11,16 +11,21 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-import Observation
 import SwiftUI
 
 final class DesktopHost: ShakerHostService, @unchecked Sendable {
     /// The last successful build, for `run`.
     private var lastBuild: Data?
 
-    func capabilities() -> String { DesktopCompiler.toolchain == nil ? "" : "projects" }
+    func capabilities() -> String {
+        // Package editing is available even without a bundled compiler.
+        "projects"
+    }
 
     func compile(source: String) async throws -> String {
+        #if os(Windows)
+        if let issue = DesktopCompiler.problem(for: .reactor) { return issue }
+        #endif
         guard let toolchain = DesktopCompiler.toolchain else { return DesktopCompiler.status }
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("shaker-source-\(UUID().uuidString.prefix(8))")
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -45,12 +50,18 @@ final class DesktopHost: ShakerHostService, @unchecked Sendable {
     /// A build in the loader's window: its bytes in a file of their own. The
     /// project id names the run's keychain namespace, so each project's run
     /// logins stay apart.
-    private func start(_ bytes: Data, project: String) async throws {
+    func start(_ bytes: Data, project: String) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("shaker-runs", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(project.filter { $0.isLetter || $0.isNumber || $0 == "-" } + ".wasm")
         try bytes.write(to: file)
-        try await MainActor.run { try DesktopRun.shared.start(reactor: file, project: project, environment: [:]) }
+        #if os(Windows)
+        let loaderName = "shaker_wasm_loader.exe"
+        #else
+        let loaderName = "shaker_wasm_loader"
+        #endif
+        guard let loader = DesktopFiles.resource(loaderName) else { throw HostError("\(loaderName) is not beside the app") }
+        try await MainActor.run { try DesktopRun.shared.start(loader: loader, reactor: file.fileSystemPath, project: project) }
     }
 
     func run(project: String) async throws -> String {
@@ -72,7 +83,8 @@ final class DesktopHost: ShakerHostService, @unchecked Sendable {
     func swipe(target: String, dx: Double, dy: Double) async throws -> String { "the run is in its own window" }
 }
 
-struct HostError: Error, CustomStringConvertible {
+struct HostError: LocalizedError, CustomStringConvertible {
+    var errorDescription: String? { description }
     let description: String
     init(_ description: String) { self.description = description }
 }
@@ -89,6 +101,19 @@ enum DesktopFiles {
     static func resource(_ name: String) -> URL? {
         let beside = executableDirectory.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: beside.path) { return beside }
+        #if os(Windows)
+        // Bazel normally uses a manifest on Windows. Resolve only the
+        // starter package declared in the executable's data.
+        if name == "Examples.zip" {
+            let file = ProcessInfo.processInfo.environment["RUNFILES_MANIFEST_FILE"]
+                ?? (CommandLine.arguments[0] + ".runfiles_manifest")
+            let prefix = "_main/shared/app/Examples.zip "
+            if let manifest = try? String(contentsOfFile: file, encoding: .utf8),
+               let line = manifest.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(prefix) }) {
+                return URL(fileURLWithPath: String(line.dropFirst(prefix.count)))
+            }
+        }
+        #endif
         guard let runfiles = ProcessInfo.processInfo.environment["RUNFILES_DIR"] else { return nil }
         let root = URL(fileURLWithPath: runfiles).appendingPathComponent("_main")
         // Bazel exposes the compiler directory through a symlink. The
@@ -106,7 +131,23 @@ enum DesktopFiles {
     /// is packaged), else the version this source was committed at.
     static var version: String {
         resource("version.txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.74.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.75.0"
+    }
+}
+
+/// Reuse the package compiler's multi-file staging and diagnostics with
+/// the desktop app's bundled compiler and WebAssembly SDK.
+enum ToolchainCompiler {
+    static func compile(files: [URL], libraries: [CompilerArguments.Library] = [],
+                        mode: CompilerArguments.Output = .reactor) throws -> Data {
+        #if os(Windows)
+        if let issue = DesktopCompiler.problem(for: mode) { throw CompileError(diagnostics: issue) }
+        #endif
+        guard let compiler = DesktopCompiler.toolchain else {
+            throw CompileError(diagnostics: DesktopCompiler.status)
+        }
+        return try compiler.compile(files: files, libraries: libraries, sdk: DesktopCompiler.sdk(),
+                                    mode: mode, run: DesktopCompiler.run)
     }
 }
 
@@ -114,8 +155,24 @@ enum DesktopFiles {
 enum DesktopCompiler {
     static let toolchain = DesktopFiles.resource("shaker_toolchain").flatMap(BundledToolchain.at)
 
+    #if os(Windows)
+    static let packageCapabilities = WindowsToolchain.capabilities(in: DesktopFiles.executableDirectory)
+
+    static func problem(for mode: CompilerArguments.Output) -> String? {
+        let product: WindowsToolchain.Product = switch mode {
+        case .library: .library
+        case .command: .command
+        case .reactor: .application
+        }
+        return WindowsToolchain.problem(in: DesktopFiles.executableDirectory, for: product)
+    }
+    #endif
+
     static var status: String {
-        toolchain == nil
+        #if os(Windows)
+        if let issue = problem(for: .reactor) { return issue }
+        #endif
+        return toolchain == nil
             ? "none: shaker_toolchain is not beside the app"
             : "Swift toolchain beside the app (swift-frontend and wasm-ld)"
     }
@@ -146,49 +203,6 @@ enum DesktopCompiler {
     }
 }
 
-/// The reactor's window: the loader as a child process, one at a time.
-@MainActor @Observable
-final class DesktopRun {
-    static let shared = DesktopRun()
-
-    private(set) var running = false
-    @ObservationIgnored private var process: Process?
-    @ObservationIgnored private(set) var log = ""
-
-    func start(reactor: URL, project: String, environment: [String: String]) throws {
-        stop()
-        #if os(Windows)
-        let loaderName = "shaker_wasm_loader.exe"
-        #else
-        let loaderName = "shaker_wasm_loader"
-        #endif
-        guard let loader = DesktopFiles.resource(loaderName) else { throw HostError("\(loaderName) is not beside the app") }
-        let process = Process()
-        process.executableURL = loader
-        process.arguments = [reactor.path, project]
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-        process.terminationHandler = { [weak self] finished in
-            let status = finished.terminationStatus
-            Task { @MainActor in
-                guard let self, self.process === finished else { return }
-                self.log += "[status] the run's window closed (\(status))\n"
-                self.process = nil
-                self.running = false
-            }
-        }
-        try process.run()
-        log = "[status] running \(reactor.lastPathComponent) in its own window\n"
-        self.process = process
-        running = true
-    }
-
-    func stop() {
-        process?.terminate()
-        process = nil
-        running = false
-    }
-}
-
 /// The run cover on the desktop: the reactor draws in its own window; this
 /// says so, offers Stop, and comes down when that window closes.
 struct DesktopRunSurface: View {
@@ -199,17 +213,27 @@ struct DesktopRunSurface: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "macwindow.on.rectangle").font(.system(size: 40)).foregroundColor(.secondary)
-            Text("Running in its own window").font(.title2)
-            Text("Close that window, or stop it here.").foregroundColor(.secondary)
-            Button("Stop") { run.stop() }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("stop-run")
+            switch run.state {
+            case .running:
+                Image(systemName: "macwindow.on.rectangle").font(.system(size: 40)).foregroundColor(.secondary)
+                Text("Running in its own window").font(.title2)
+                Text("Close that window, or stop it here.").foregroundColor(.secondary)
+                Button("Stop") { run.stop() }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("stop-run")
+            case .failed(let status):
+                Text("The app stopped unexpectedly").font(.title2)
+                Text("The WebAssembly loader exited with status \(status).")
+                Button("Close") { run.stop() }.buttonStyle(.borderedProminent)
+            case .closed:
+                Color.clear
+            }
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: run.running) { running in
-            if !running { onStopped() }
+        .onAppear { if run.state == .closed { onStopped() } }
+        .onChange(of: run.state) { state in
+            if state == .closed { onStopped() }
         }
     }
 }

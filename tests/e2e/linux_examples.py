@@ -13,7 +13,7 @@ import package_products
 
 
 def exercise(home, ui, child):
-    package = home / ".local/share/shaker/BundledProjects/Examples"
+    package = home / ".local/share/shaker/Projects/Examples"
     for _ in range(150):
         if child.poll() is not None:
             raise RuntimeError(f"Shaker exited with {child.returncode}")
@@ -24,13 +24,11 @@ def exercise(home, ui, child):
     if 'path: ".."' in manifest or 'url: "https://github.com/AttilaTheFun/shaker.git"' not in manifest:
         raise AssertionError("Installed Examples still needs a parent checkout")
     checkout = Path(__file__).resolve().parents[2] / "Examples"
-    sources = {checkout / "Slalom/Main.swift": package / "Sources/Slalom/Course.swift"}
-    for target in ["Slalom", "ReadingRoom"]:
-        for source in (checkout / target / "Sources").rglob("*.swift"):
-            sources[source] = package / "Sources" / target / source.name
-        for source in (checkout / target / "Tests").rglob("*.swift"):
-            sources[source] = package / source.relative_to(checkout / target)
-    for source, installed in sources.items():
+    sources = [checkout / name for name in ["Package.swift", "Editor.swift", "README.md", "Package.resolved"]]
+    for tree in ["Sources", "Tests", "Resources"]:
+        sources.extend(path for path in (checkout / tree).rglob("*") if path.is_file())
+    for source in sources:
+        installed = package / source.relative_to(checkout)
         if source.read_bytes() != installed.read_bytes():
             raise AssertionError(f"Installed example differs from {source}")
     package_products.compare(cli, package)
@@ -38,4 +36,4 @@ def exercise(home, ui, child):
 
 if __name__ == "__main__":
     cli = Path(sys.argv.pop()).resolve(strict=True)
-    linux_editor.main(exercise)
+    linux_editor.main(exercise, legacy=False)

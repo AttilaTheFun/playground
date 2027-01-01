@@ -31,7 +31,7 @@ final class MigrationTests: XCTestCase {
         try fm.createDirectory(at: root.appendingPathComponent("shaker"), withIntermediateDirectories: true)
         try Data("new".utf8).write(to: root.appendingPathComponent("shaker/projects.json"))
         XCTAssertNil(try ProjectBackup.prepare(in: root))
-        let file = root.appendingPathComponent("Shaker Backups/Before 0.73.0/.complete")
+        let file = root.appendingPathComponent("Shaker Backups/Before 0.75.0/.complete")
         try Data("incomplete".utf8).write(to: file)
         XCTAssertThrowsError(try ProjectBackup.prepare(in: root))
         XCTAssertEqual(try Data(contentsOf: file), Data("incomplete".utf8))

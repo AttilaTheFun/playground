@@ -10,26 +10,20 @@ const site = path.resolve(process.argv[2]);
 const devWorker = fs.readFileSync(path.resolve(__dirname, "../../tools/shaker/dev_compile_worker.js"), "utf8");
 const sample = "import SwiftUI\n@main struct Sample: App { var body: some Scene { WindowGroup { Text(\"Leaf\") } } }\n";
 
-// Two independent app snapshots can both reach the first Open Orbit.
-async function checkOrbitStarter(page, peer) {
-  const claim = (tab, id) => tab.evaluate(async id => {
+// Two app snapshots share one durable installation. Neither opening
+// another project nor a late starter claim may replace these sources.
+async function checkExamples(page, peer) {
+  const claim = tab => tab.evaluate(async () => {
     const { createFolderPicker } = await import("./folder_picker.js");
-    const picker = window.testPicker = createFolderPicker();
-    const index = JSON.stringify({ id, paths: ["Package.swift"] });
-    return JSON.parse(await picker.orbitStarter(index, JSON.stringify([id]))).id;
-  }, id);
-  const [a, b] = await Promise.all([claim(page, "folder-a"), claim(peer, "folder-b")]);
-  assert.equal(a, b);
-  const winner = a === "folder-a" ? page : peer;
-  await winner.evaluate(async id => {
-    const picker = window.testPicker;
-    await picker.createSources("folder-other", '["Other"]');
-    await picker.removeSources("folder-other");
-    if (JSON.parse(await picker.orbitStarter("", "")).id !== id) throw Error("Lost Orbit starter");
-    if (JSON.parse(await picker.readSources(id, "[0]"))[0] !== id) throw Error("Wrong Orbit sources");
-    await picker.removeSources(id);
-  }, a);
-  assert.equal(await peer.evaluate(() => window.testPicker.orbitStarter("", "")), "");
+    const picker = createFolderPicker();
+    const candidate = JSON.stringify({ id: "folder-late", paths: ["Package.swift"] });
+    const { id, paths } = JSON.parse(await picker.examples(candidate, '["late"]', false));
+    const slot = paths.indexOf("Package.swift");
+    return { id, source: JSON.parse(await picker.readSources(id, JSON.stringify([slot])))[0] };
+  });
+  const [a, b] = await Promise.all([claim(page), claim(peer)]);
+  assert.equal(a.id, b.id);
+  assert.match(a.source, /name: "Examples"/);
 }
 
 async function exercise(browser, root, dev) {
@@ -86,7 +80,9 @@ async function exercise(browser, root, dev) {
   };
   try {
     await page.goto(origin + "/?compiler=dev");
-    await item("Edit source").waitFor();
+    await item("Examples").waitFor();
+    await page.getByLabel("Choose Product", { exact: true }).waitFor();
+    await item("Examples").click();
     const local = await page.evaluate(() => window.__shakerHost.compile("// default local scope"));
     assert.match(local, /couldn’t load/);
     const peer = dev ? null : await context.newPage();
@@ -94,13 +90,12 @@ async function exercise(browser, root, dev) {
       peer.setDefaultTimeout(8_000);
       peer.on("pageerror", error => errors.push(error.message));
       await peer.goto(page.url());
-      await peer.getByText("Edit source", { exact: true }).first().waitFor();
-      await checkOrbitStarter(page, peer);
+      await peer.getByText("Examples", { exact: true }).first().waitFor();
+      await checkExamples(page, peer);
       await page.bringToFront();
     }
     await choose();
-    await code.waitFor();
-    assert((await code.inputValue()).includes("FakeManifest"));
+    await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("FakeManifest"));
     assert.equal(await item("Run File").count(), 0);
     await item("Empty.swift").click();
     await checkCode("");
@@ -153,8 +148,10 @@ async function exercise(browser, root, dev) {
       // Leaving the project keeps the draft in memory. Return through
       // both its original row and a different row in the same folder.
       for (const file of ["Sources/Leaf/App.swift", "Package.swift"]) {
-        await item("Counter").click();
-        await item("Edit source").waitFor();
+        await menu();
+        await item("Open Examples").click();
+        await page.getByLabel("Choose Product", { exact: true }).waitFor();
+        await item("Examples").click();
         await page.getByTestId("swift-file-" + file).click();
         await checkCode(draft);
         await item("Save a Copy").waitFor();
@@ -210,8 +207,8 @@ async function exercise(browser, root, dev) {
     await run.waitFor();
     const starter = await code.inputValue();
     assert.match(starter, /struct MyApp/);
-    assert.match(starter, /#Preview \{ RootView\(\) \}/);
-    const edited = starter.replace("Hello, Isomer", "New package");
+    assert.match(starter, /#Preview\s*\{\s*ContentView\(\)\s*\}/);
+    const edited = starter.replace("Hello, world!", "New package");
     await code.fill(edited);
     await run.click();
     await page.getByText(/The Swift compiler stopped/).waitFor();
@@ -226,8 +223,7 @@ async function exercise(browser, root, dev) {
       const other = name => peer.getByText(name, { exact: true }).first();
       const title = path.basename(root);
       await peer.bringToFront();
-      await other("Living Typography").click();
-      await peer.getByText(/struct LivingTypographyApp/).first().waitFor();
+      await other("Examples").waitFor();
       await peer.getByLabel("Project Options", { exact: true }).click();
       await other("New Project…").click();
       await peer.getByPlaceholder("Untitled").fill("Peer project");
@@ -246,8 +242,9 @@ async function exercise(browser, root, dev) {
       // A stale tab still knows this project. Choosing another one and
       // closing the tab must never make the deleted folder reappear.
       await peer.bringToFront();
-      await other("Counter").click();
-      await other("Edit source").waitFor();
+      await peer.getByLabel("Project Options", { exact: true }).click();
+      await other("Open Examples").click();
+      await peer.getByLabel("Choose Product", { exact: true }).waitFor();
       await peer.close();
       await page.reload();
       await item("Peer project").waitFor();
@@ -290,29 +287,75 @@ async function exercise(browser, root, dev) {
       } finally { fs.rmSync(tree, { recursive: true, force: true }); }
     }
     if (dev) {
-      await item("Counter").click();
-      await item("Edit source").click();
-      const saved = await code.inputValue() + '\n#Preview("Demo") { Text("Local sample") }\n';
-      await code.fill(saved);
-      await item("Save").click();
-      await code.waitFor({ state: "hidden" });
-      // A failed preview and its retry both stay local. Only a separate
-      // explicit Run of this standalone project can use the dev service.
+      // Folder and package builds, including previews, stay local even
+      // when the standalone development compile server is enabled.
       fault = "missing";
       await item("Preview").click();
       await item("Retry").click();
       await item("Cancel").click();
       assert.deepEqual(requests, []);
-      await item("Run project").click();
-      await item("Synthetic standalone diagnostic").waitFor();
-      assert.equal(requests.length, 1);
-      assert.deepEqual(requests[0].slice(0, 2), ["POST", "compile"]);
-      assert.match(requests[0][2], /struct CounterApp/);
-      assert.doesNotMatch(requests[0][2], /#Preview|Local sample/);
-      await item("Done").click();
+    }
+    if (!dev) {
+      await page.setViewportSize(desktop);
+      await menu();
+      await item("Open Examples").click();
+      await page.getByLabel("Choose Product", { exact: true }).waitFor();
+      await page.getByLabel("Open Quickly", { exact: true }).click();
+      await page.getByPlaceholder("Find a file").fill("Game2048.swift");
+      await item("Sources/Game2048/Game2048.swift").click();
+      await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("struct Game2048Screen"));
+      const edit = "// An independent copy\n" + await code.inputValue();
+      await code.fill(edit);
+      const download = page.waitForEvent("download");
+      await page.getByLabel("Download Swift ZIP", { exact: true }).click();
+      const archive = await download;
+      assert.match(archive.suggestedFilename(), /\.zip$/);
+      assert(fs.readFileSync(await archive.path()).includes(Buffer.from(edit)));
+      await menu();
+      await item("Open Swift ZIP…").click({ trial: true });
+      const selecting = page.waitForEvent("filechooser");
+      await item("Open Swift ZIP…").click();
+      // Give one stored file a non-source extension. Renaming only the ZIP
+      // headers keeps the payload, checksum and all offsets intact.
+      const withResource = fs.readFileSync(await archive.path());
+      const oldName = "README.md", newName = "README.xx";
+      let headers = 0;
+      for (let offset = withResource.indexOf(oldName); offset >= 0;
+           offset = withResource.indexOf(oldName, offset + oldName.length)) {
+        if ((offset >= 30 && withResource.readUInt32LE(offset - 30) === 0x04034b50) ||
+            (offset >= 46 && withResource.readUInt32LE(offset - 46) === 0x02014b50)) {
+          withResource.write(newName, offset);
+          headers++;
+        }
+      }
+      assert.equal(headers, 2);
+      await (await selecting).setFiles({ name: "Archive.zip", mimeType: "application/zip", buffer: withResource });
+      await item("Examples (2)").waitFor();
+      await page.getByLabel("Open Quickly", { exact: true }).click();
+      await page.getByPlaceholder("Find a file").fill(newName);
+      await page.getByPlaceholder("Find a file").press("Enter");
+      await item("Read-only resource").waitFor();
+      assert.equal(await code.count(), 0);
+      const secondDownload = page.waitForEvent("download");
+      await page.getByLabel("Download Swift ZIP", { exact: true }).click();
+      assert(fs.readFileSync(await (await secondDownload).path()).equals(withResource));
+      await page.getByLabel("Open Quickly", { exact: true }).click();
+      await page.getByPlaceholder("Find a file").fill("Game2048.swift");
+      await item("Sources/Game2048/Game2048.swift").click();
+      await checkCode(edit);
+      await item("Examples").click({ button: "right" });
+      await item("Delete Browser Copy").click();
+      await item("Delete").click();
+      await item("Examples").waitFor({ state: "hidden" });
       await page.reload();
-      await item("Edit source").click();
-      await checkCode(saved);
+      await checkCode(edit);
+      assert.equal(await item("Examples").count(), 0);
+      await menu();
+      await item("Open Examples").click();
+      await item("Examples").waitFor();
+      await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("import PackageDescription"));
+      await item("Examples (2)").waitFor();
+      assert.deepEqual(requests, []);
     }
     assert.deepEqual(errors, []);
   } finally {
@@ -332,7 +375,7 @@ async function check() {
     }
     await exercise(browser, root, false);
     await exercise(browser, root, true);
-    console.log("Folder selection, new packages, multi-tab autosave, registration, removal, retries and standalone-only dev builds passed.");
+    console.log("Folder selection, new packages, multi-tab autosave, registration, ZIP round-trip, removal, restore and retries passed.");
   } finally {
     await browser.close();
     fs.rmSync(root, { recursive: true, force: true });

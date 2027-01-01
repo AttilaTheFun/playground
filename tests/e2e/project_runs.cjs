@@ -1,7 +1,7 @@
 // Run with standard_editor.cjs <site> --project-runs. The browser context is
 // disposable. Both apps intentionally use the same file, preference and
 // synthetic keychain key. The program and the storage owner must agree.
-module.exports = async function checkRuns(page, item, label) {
+module.exports = async function checkRuns(page, label) {
   const source = id => `import SwiftUI
 import Foundation
 import PlatformServices
@@ -38,18 +38,30 @@ struct Scores: View {
         }
     }
 }`;
+  const code = label("Code");
+  const open = async name => {
+    await label("Search projects").fill(name);
+    const project = page.locator('[data-testid^="branch-"]').filter({ hasText: name });
+    await project.waitFor();
+    if ((await project.getAttribute("data-testid")).startsWith("branch-closed-")) await project.click();
+    for (const folder of ["Sources/", "Sources/MyApp/"]) {
+      const closed = page.getByTestId("branch-closed-" + folder);
+      const opened = page.getByTestId("branch-open-" + folder);
+      await closed.or(opened).waitFor();
+      if (await closed.count()) await closed.click();
+      await opened.waitFor();
+    }
+    await page.getByTestId("swift-file-Sources/MyApp/App.swift").click();
+  };
   const edit = async (name, id) => {
-    await item(name).click();
-    await label("Edit").click();
-    const code = label("Code");
-    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Code"]')?.value.length > 50);
+    await open(name);
+    await page.waitForFunction(() => document.querySelector('textarea[aria-label="Code"]')?.value.includes("Hello, world!"));
     await code.fill(source(id));
-    await item("Save").click();
-    await code.waitFor({ state: "hidden" });
   };
   const inspect = async (name, id, fresh = false) => {
-    await item(name).click();
-    await label("Run").click();
+    await open(name);
+    await page.waitForFunction(text => document.querySelector('textarea[aria-label="Code"]')?.value === text, source(id));
+    await label("Run Product").click();
     await page.waitForFunction(() => window.__shakerHost.uiTree().includes("Runner ") ||
       document.body.innerText.toLowerCase().includes("build failed"), null, { timeout: 120000 });
     const tree = () => page.evaluate(() => window.__shakerHost.uiTree());
@@ -68,16 +80,16 @@ struct Scores: View {
       await page.waitForFunction(() => !window.__shakerHost.uiTree().includes("Stored Empty"));
       await check("Inspect", id);
     }
-    await page.evaluate(() => window.__shakerHost.stop());
-    await label("Edit").waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await label("Run Product").waitFor();
   };
   const assert = require("node:assert/strict");
-  await edit("Counter", "First");
-  await edit("Living Typography", "Second");
-  await inspect("Counter", "First", true);
-  await inspect("Living Typography", "Second", true);
-  await inspect("Counter", "First");
+  await edit("Date Planner", "First");
+  await edit("Pokédex", "Second");
+  await inspect("Date Planner", "First", true);
+  await inspect("Pokédex", "Second", true);
+  await inspect("Date Planner", "First");
   await page.reload();
-  await inspect("Living Typography", "Second");
-  await inspect("Counter", "First");
+  await inspect("Pokédex", "Second");
+  await inspect("Date Planner", "First");
 };

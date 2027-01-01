@@ -1,0 +1,84 @@
+load("@isomer//swift_ffi/rules:utils.bzl", "ffi_generate")
+load("@isomer//tools/wasm:defs.bzl", "assemble_directory", "site_imports_test", "wasm_sdk_bundle")
+load(":sdk.bzl", "compiler_sdk")
+
+# The DOM and Metal renderer owns its SwiftUI host and Isomer facade.
+# A reactor compiled against this SDK boots through the web app bridge.
+wasm_sdk_bundle(
+    name = "web_sdk",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1",
+    tags = ["manual"],
+    deps = [
+        "//:Destruction",
+        "//:Furniture",
+        "//:Physics",
+        "//:ShakerAnimation",
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        "//:ShakerWorld",
+        "@isomer//shared/platform_services",
+        "@isomer//wasm/libraries/swift_ui",
+        "@isomer//wasm/libraries/swift_ui:isomer",
+        "@isomer//wasm/libraries/swift_ui:isomer_map_kit",
+    ],
+)
+
+compiler_sdk(
+    name = "sdk",
+    src = ":web_sdk",
+    tags = ["manual"],
+)
+
+# Generate the framework bindings alone. A bridge generated for Shaker's
+# editor would also register its private project and profile interfaces.
+ffi_generate(
+    name = "bridge",
+    dep = "@isomer//wasm/libraries/swift_ui:isomer",
+    kind = "js",
+    module_name = "SwiftUI",
+    output_name = "app_bridge.js",
+    platform = "@isomer//swift_ffi/rules:wasm32-wasip1",
+    tags = ["manual"],
+)
+
+# The app reactor remains an input at launch, outside this static runtime.
+_MODULES = [
+    "boot",
+    "dom_core",
+    "dom_renderer",
+    "file_system",
+    "flat_tree",
+    "fonts",
+    "haptics",
+    "imported_files",
+    "location",
+    "map_surface",
+    "network",
+    "raster",
+    "render_style",
+    "shake",
+    "split_module",
+    "symbols",
+]
+
+assemble_directory(
+    name = "runtime",
+    spec = {
+        "index.html": "index.html",
+        ":bridge": "app_bridge.js",
+        "@isomer//swift_ffi/runtime/js:swift_ffi_runtime.js": "swift_ffi_runtime.js",
+        "@isomer//metal/runtime:runtime_js": "runtime/isomer_metal_webgpu.js",
+    } | {
+        "@isomer//wasm/libraries/swift_ui:runtime/%s.js" % name: "runtime/%s.js" % name
+        for name in _MODULES
+    },
+    tags = ["manual"],
+)
+
+site_imports_test(
+    name = "runtime_test",
+    site = ":runtime",
+    tags = ["manual"],
+)

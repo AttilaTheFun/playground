@@ -23,7 +23,11 @@ enum ShakerEntry {
         #if os(macOS)
         ShakerApp.main()
         #else
-        ShakerDesktopApp.main()
+        if CommandLine.arguments.dropFirst().first == LinuxProductApplication.option {
+            LinuxProductApplication.main()
+        } else {
+            ShakerDesktopApp.main()
+        }
         #endif
     }
 }

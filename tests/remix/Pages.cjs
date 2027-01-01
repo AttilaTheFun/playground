@@ -39,26 +39,28 @@ async function pages(root) {
         const page = await context.newPage();
         await page.goto(base);
         const score = (p,value)=>p.waitForFunction(n=>document.getElementById("score").textContent===n,value);
-        await page.tap("#start");
-        await score(page,"01");
+        const claps = (p,n)=>p.waitForFunction(value=>document.querySelector("#screen").innerText.includes("Claps: "+value),n);
+        await page.tap("#screen button");
+        await claps(page,1);
         await page.tap("#remix");
         const original = await page.inputValue("#code");
-        const edited = original.replace("return 92","return 240");
+        const edited = original.replace("claps += 1","claps += 5");
         await page.fill("#code",edited);
         await page.tap("#run");
         await page.waitForSelector("#editor[hidden]",{state:"attached"});
-        assert.equal(await page.textContent("#score"),"01");
-        await score(page,"02");
+        await claps(page,1);
+        await page.tap("#screen button");
+        await claps(page,6);
         await page.tap("#share");
         await page.tap("#site summary");
         const link = await page.inputValue("#link");
         assert(link.startsWith(base+"#swift="));
         const [download] = await Promise.all([page.waitForEvent("download"),page.tap("#offline")]);
-        assert.equal(download.suggestedFilename(),"Slalom.html");
+        assert.equal(download.suggestedFilename(),"Applause.html");
         const recipient = await context.newPage();
         await recipient.goto(link);
-        await recipient.tap("#start");
-        await score(recipient,"02");
+        await recipient.tap("#screen button");
+        await claps(recipient,5);
         assert.equal(await recipient.inputValue("#code"),edited);
         await page.reload();
         await page.waitForSelector("#share:enabled");
@@ -67,7 +69,7 @@ async function pages(root) {
         assert(seen.has(runtime(current)));
         for (const {hash} of retained) assert(!seen.has(runtime(hash)));
         assert.deepEqual(unexpected,[]);
-        console.log("Current Pages runtime loaded, Slalom retained score, recipient reached gate 2, original intact");
+        console.log("Current runtime loaded, the edit kept its state, and the recipient started a new copy");
 
         // An existing hosted ZIP keeps its own ftls.json. Use a fresh
         // browser context and a separate origin, as a recipient would.
@@ -85,7 +87,8 @@ async function pages(root) {
                 }
                 if (url.startsWith(exported)) {
                     const name=url.slice(exported.length)||"index.html";
-                    const file=name==="ftls.json" ? retainedPin : files.get(base+name);
+                    const file=name==="ftls.json" ? retainedPin : name==="Main.swift" ?
+                        path.join(__dirname,"fixtures/Slalom/Main.swift") : files.get(base+name);
                     if (file) return route.fulfill({path:file,contentType:types[path.extname(file)]||"text/plain"});
                 }
                 unexpected.push(url);

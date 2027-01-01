@@ -62,15 +62,11 @@ isomer's docs/open_items.md is the framework's list).
 (Moved from isomer's TODO.md and docs/open_items.md when the Shaker left
 it, at 0.47.)
 
-- **The templates in CI.** `//tests/templates:templates_compile_test`
-  compiles and links every template against the Shaker SDK with the
-  host's wasm toolchain. It is `local` and finds a Mac's toolchain
-  (`tools/shaker/dev_compile_server.py`'s `find_toolchain` reads
-  rules_swift's `_xcode` repositories), so no CI job runs it, and isomer
-  0.44's first proof showed Shaker's projects failing to link
-  (swift_ffi in the SDK twice) before any test did. It should run in CI's
-  container (the toolchain's Linux repository names) beside the sites'
-  import checks (`tools/ci/container_build.sh`'s tests).
+- **Compiler regression coverage.** Isomer 0.44's first proof caught
+  duplicate swift_ffi linkage in the SDK. Keep
+  `//tests/fixtures/swiftui:compile_test` in the Linux suite. It compiles
+  and links the eight self-contained Examples apps and the tap fixture
+  against the Shaker SDK.
 - **The Pokédex reads PokéAPI live.** Its pictures have held still so far.
 - **Android's 2048, 1 px higher at 0.41 (Swift 6.4.2).** In both of isomer's
   proofs of a6ceeb16 (quick and full), its content sits 1 px above
@@ -82,13 +78,9 @@ it, at 0.47.)
 
 ## Open items
 
-- **Shaker projects**: an unedited project made from a template by any
-  earlier build is brought to the current template at launch
-  (`TemplateHistory`, rebuilt from git history by
-  `tools/shaker/template_history.py`); an edited one keeps its source
-  and needs a manual update where Isomer 0.31 removed API it used
-  (`ObservableObject`, since back in 0.42; `DispatchQueue`, the injected
-  services).
+- **Saved projects.** Preserve legacy source and transcripts through
+  upgrades. `TemplateHistory` identifies unchanged copies of old templates.
+  Older user projects may still need manual updates for Isomer API changes.
 - **The macro toolchain is built outside Bazel**: `tools/browser_toolchain`'s
   scripts build the WASI compiler and `MacroPlugins.wasm`
   (ObservationMacros, SwiftMacros), and Android's prebuilt plugins are
@@ -97,4 +89,3 @@ it, at 0.47.)
   archives uploaded to this repository's `compilers` release,
   `tools/ci/publish_compilers.sh`, and their SHA-256s in
   `tools/ci/stage_shaker_compilers.sh`).
-

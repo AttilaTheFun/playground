@@ -44,7 +44,9 @@ final class LiveEditorAgent {
     // written by an edit-only client.
     // An edit-only change can now outlive its window. Keep the review
     // requirement across a disconnect, project switch, or app relaunch.
-    var pendingReview: PreviewReview { PreviewReviewStore.shared.pending }
+    // Linux opens the review in a fresh process without a live editor.
+    static var savedReview: PreviewReview { PreviewReviewStore.shared.pending }
+    var pendingReview: PreviewReview { Self.savedReview }
     func needsReview(_ file: URL) -> Bool { pendingReview.contains(file) }
     func approve(_ file: URL) { PreviewReviewStore.shared.set(file, required: false) }
     func approve(_ request: PreviewReview, compiled: [URL]) -> Bool {
@@ -146,6 +148,8 @@ final class LiveEditorAgent {
 struct EditorAgentControls: View {
     let agent: LiveEditorAgent
     @Binding var draft: SourceDraft
+    let history: (Bool) -> Void
+    let canUndo, canRedo: Bool
     let file: URL
     let available: Bool
     let isSource: Bool
@@ -170,8 +174,8 @@ struct EditorAgentControls: View {
         Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
         #else
         HStack {
-            Button("Undo") { draft.undo() }.disabled(!draft.canUndo)
-            Button("Redo") { draft.redo() }.disabled(!draft.canRedo)
+            Button("Undo") { history(false) }.disabled(!canUndo)
+            Button("Redo") { history(true) }.disabled(!canRedo)
             if supportsPreview {
                 Button("FTLS Preview") { agent.run(file: file, draft: $draft) }.disabled(!available)
             }

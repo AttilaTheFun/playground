@@ -1,0 +1,47 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+
+filegroup(
+    name = "pixel_badge_sources",
+    srcs = glob(["PixelBadge/**/*.swift"]),
+    visibility = ["//web/shaker_web_application:__pkg__"],
+)
+
+swift_binary(
+    name = "build_guest",
+    srcs = ["Build.swift"],
+    deps = ["//shared/compiler:ShakerEditorBuilder"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["manual"],
+)
+
+swift_binary(
+    name = "prove",
+    srcs = [
+        "Host.swift",
+        "//shared/app:GuestEditorControl.swift",
+        "//shared/app:GuestEditorRuntime.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["manual"],
+    deps = [
+        "//:ShakerEditorDescription",
+        "//:ShakerWorkspace",
+        "@isomer//shared/isomer_swift_ui:isomer_swift_ui",
+        "@isomer//shared/wasm_host:wasmkit",
+    ],
+)
+
+swift_test(
+    name = "GuestEditorControlTests",
+    srcs = [
+        "GuestEditorControlTests.swift",
+        "//shared/app:GuestEditorControl.swift",
+        "//shared/app:GuestEditorRuntime.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [
+        "//:ShakerWorkspace",
+        "@isomer//shared/isomer_swift_ui:isomer_swift_ui",
+        "@isomer//shared/wasm_host:wasmkit",
+    ],
+)

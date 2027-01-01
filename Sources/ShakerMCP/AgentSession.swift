@@ -89,7 +89,7 @@ public actor AgentSession {
         : "Read the current draft and preview. Pass nextCursor as cursor for more source.",
       live ? ["cursor": string] : (swift ? [:] : ["path": string]))
     if swift {
-      var list = [
+      var list = desktop == nil ? [
         read,
         tool(
           "replace_source",
@@ -97,7 +97,7 @@ public actor AgentSession {
             : "Replace one unique literal match, or omit match for a small file. The desktop editor autosaves the change to disk. Returns an undoable revision for run.",
           !live ? ["revision": string, "source": string]
             : ["revision": string, "source": string, "match": string], ["revision", "source"]),
-      ]
+      ] : Self.desktopTools(tool)
       if player != nil || editorScreen != nil || desktop?.preview == true {
         list.append(
           tool(
@@ -147,6 +147,53 @@ public actor AgentSession {
     ]
   }
 
+  // Keep the same two tools and grant. Only an active desktop attachment
+  // can address visual controls, using the same scoped revision as raw edits.
+  private static func desktopTools(_ tool: (String, String, Object, [String]) -> Object) -> [Object] {
+    let string = ["type": "string"]
+    let inspect = tool(
+      "inspect",
+      "Read the active draft and preview. Pass nextCursor as cursor for more source. "
+        + #"Use {"view":"editors"} alone for same-file #Editor sites, typed fields, effective values and override flags."#,
+      [
+        "cursor": string,
+        "view": ["type": "string", "description": "Use editors without a cursor."],
+      ], [])
+    let replace = tool(
+      "replace_source",
+      "Replace one unique literal match with source, or omit match for a small file. "
+        + "For an instance edit, omit source and match. Use the editor view's revision, site ID and field. "
+        + #"Example {"revision":"...","site":"site-1","field":"radius","value":"0.75"}. "#
+        + "Choose exactly one of value, pin or clear. Each change autosaves as one Undo step.",
+      [
+        "revision": string, "source": string, "match": string, "site": string, "field": string,
+        "value": ["type": "string", "description": "Literal text such as 3.5, true or a caption. No Swift quotes."],
+        "pin": ["type": "boolean", "description": "Send true to keep the inherited value when the default changes."],
+        "clear": ["type": "boolean", "description": "Send true to remove the override and inherit the default."],
+      ], ["revision"])
+    return [inspect, replace]
+  }
+
+  private func validDesktopForm(_ name: String, _ args: Object) -> Bool {
+    guard desktop != nil else { return true }
+    switch name {
+    case "inspect":
+      return args["view"] == nil || (args["view"] as? String == "editors" && args["cursor"] == nil)
+    case "replace_source":
+      if args["source"] != nil {
+        return Set(args.keys).isSubset(of: ["revision", "source", "match"])
+      }
+      guard args["site"] != nil, args["field"] != nil, args["match"] == nil else { return false }
+      if args["value"] != nil { return args["clear"] == nil && args["pin"] == nil }
+      guard (args["pin"] == nil) != (args["clear"] == nil),
+            let flag = args["pin"] ?? args["clear"],
+            let json = try? JSONSerialization.data(withJSONObject: flag, options: .fragmentsAllowed)
+      else { return false }
+      return (try? JSONDecoder().decode(Bool.self, from: json)) == true
+    default: return true
+    }
+  }
+
   public func receive(_ bytes: Data) async throws -> Data? {
     func response(_ id: Any, _ key: String, _ result: Object) throws -> Data {
       try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, key: result])
@@ -189,8 +236,9 @@ public actor AgentSession {
         let required = schema["required"] as? [String],
         let args = (params["arguments"] ?? Object()) as? Object,
         Set(args.keys).isSubset(of: fields.keys), Set(required).isSubset(of: args.keys),
+        validDesktopForm(name, args),
         args.allSatisfy({
-          name == "step" || (name == "run" && $0.key == "reset")
+          name == "step" || (name == "replace_source" && ["clear", "pin"].contains($0.key)) || (name == "run" && $0.key == "reset")
             || ($0.key == "edits" ? $0.value is [Object] : $0.value is String)
         })
       else { return try fault(-32602, "Unknown tool or invalid arguments", id: id) }
@@ -268,6 +316,10 @@ public actor AgentSession {
       return value
     }
     if name == "inspect" {
+      if attachment != nil, args["view"] as? String == "editors" {
+        let draft = try await editor.inspect()
+        return ["file": draft.file, "revision": prefix + draft.revision, "editors": try ActiveEditors(draft).editors]
+      }
       let cursor = try local("cursor")
       let draft: EditorConnection.Snapshot
       let active: EditorScreen.Preview?
@@ -306,10 +358,24 @@ public actor AgentSession {
         return try fields(await screen.tap(editor, preview: preview, id: id))
       }
     }
-    guard name == "replace_source", let source = args["source"] as? String,
-          let base = try local("revision") else { throw ToolError("Unknown editor operation.") }
+    guard name == "replace_source", let base = try local("revision") else { throw ToolError("Unknown editor operation.") }
     let draft = try await editor.inspect()
     guard draft.revision == base else { throw EditorConnection.Failure.stale }
+    if attachment != nil, let site = args["site"] as? String, let field = args["field"] as? String {
+      let operation: ActiveEditors.Operation
+      if let value = args["value"] as? String { operation = .set(value) }
+      else { operation = args["pin"] != nil ? .pin : .clear }
+      let source = try ActiveEditors(draft).replacing(site: site, field: field, operation: operation)
+      let view: EditorConnection.Snapshot
+      if let source {
+        view = try await editor.replace(source, revision: base)
+      } else {
+        view = try await editor.inspect()
+        guard view.revision == base else { throw EditorConnection.Failure.stale }
+      }
+      return ["file": view.file, "revision": prefix + view.revision, "changed": source != nil]
+    }
+    guard let source = args["source"] as? String else { throw ToolError("Missing source.") }
     // A full replacement of a partial inspect result could discard the
     // unseen suffix. Match bytes exactly, including normalization and CRLF.
     let replacement: String

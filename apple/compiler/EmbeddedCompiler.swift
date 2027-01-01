@@ -62,25 +62,11 @@ enum EmbeddedCompiler {
     }
 
     /// Compiles `files` into a `iso_hot` reactor entirely in-process.
-    static func compile(files: [URL], sdk: ToolchainCompiler.SDK) throws -> Data {
+    static func compile(files: [URL], libraries: [CompilerArguments.Library] = [], sdk: ToolchainCompiler.SDK,
+                        mode: CompilerArguments.Output = .reactor) throws -> Data {
         guard let data = DataPaths.bundled() else {
             throw CompileError(diagnostics: "embedded toolchain data missing from the bundle")
         }
-        let work = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("shaker-embedded-\(UUID().uuidString.prefix(8))")
-        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: work) }
-        let object = work.appendingPathComponent("UserApp.o")
-        let wasm = work.appendingPathComponent("UserApp.wasm")
-
-        // Snapshot sources (the editor auto-saves during builds).
-        var snapshots: [String] = []
-        for file in files {
-            let copy = work.appendingPathComponent(file.lastPathComponent)
-            try? FileManager.default.copyItem(at: file, to: copy)
-            snapshots.append(copy.path)
-        }
-
         // Macro expansion, still spawn-free: the in-process plugin server is
         // dlopened by the frontend, and it loads the bundled macro plugin
         // dylibs (libSwiftMacros, ObservationMacros, ...) in-process too.
@@ -94,24 +80,12 @@ enum EmbeddedCompiler {
                 .filter { $0.hasSuffix("Macros.dylib.framework") }.sorted()
                 .map { host + "/" + $0 + "/" + String($0.dropLast(".framework".count)) }
         }
-        let frontend = ["swift-frontend"] + CompilerArguments.frontend(
-            files: snapshots, object: object.path,
-            moduleCache: work.appendingPathComponent("module-cache").path, paths: paths, sdk: sdk)
-        let compileResult = run(entry: iso_swiftc_main, arguments: frontend)
-        guard compileResult.status == 0 else {
-            throw CompileError(diagnostics: ToolchainCompiler.prettify(compileResult.output))
+        return try CompilerArguments.build(files: files, libraries: libraries, paths: paths, sdk: sdk, mode: mode) { tool, args, _ in
+            let result = tool == .frontend
+                ? run(entry: iso_swiftc_main, arguments: ["swift-frontend"] + args)
+                : run(entry: iso_wasm_ld_main, arguments: ["wasm-ld"] + args)
+            return (result.status, result.output)
         }
-
-        let link = ["wasm-ld"] + CompilerArguments.link(object: object.path, output: wasm.path, paths: paths, sdk: sdk)
-        let linkResult = run(entry: iso_wasm_ld_main, arguments: link)
-        guard linkResult.status == 0 else {
-            throw CompileError(diagnostics: ToolchainCompiler.prettify(linkResult.output))
-        }
-
-        guard let bytes = try? Data(contentsOf: wasm), !bytes.isEmpty else {
-            throw CompileError(diagnostics: "embedded link produced no output")
-        }
-        return bytes
     }
 
     // MARK: - In-process tool invocation

@@ -44,6 +44,18 @@ public struct EditorChanges: Sendable {
         self.edits = edits
     }
 
+    /// Finish any in-flight write before inspecting the editor. Even a
+    /// successful flush of the visible file can leave another draft parked.
+    /// Return the exact changes a deferred discard would have to authorize.
+    public static func beforeLeaving(flush: () -> Bool, inspect: () -> Self,
+                                     proceed: () -> Void) -> Self? {
+        let saved = flush()
+        let changes = inspect()
+        guard saved, changes.edits.isEmpty else { return changes }
+        proceed()
+        return nil
+    }
+
     private func matches(_ current: Self) -> Bool {
         revision == current.revision && edits.count == current.edits.count &&
         zip(edits, current.edits).allSatisfy { a, b in

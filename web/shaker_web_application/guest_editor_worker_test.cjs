@@ -1,0 +1,124 @@
+// Offline worker lifetime and limit tests. No SDK, application or guest builds.
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { chromium } = require("playwright-core");
+
+function number(n) {
+  return n < 128 ? [n] : [128 | (n & 127), ...number(n >>> 7)];
+}
+const list = items => [...number(items.length), ...items.flat()];
+const name = text => list([...Buffer.from(text)]);
+const section = (tag, items) => [tag, ...list(list(items))];
+
+// Minimal ABI fixture with a one-byte panel. The real application would
+// reject its payload as unsupported. Here we test only the JS transport.
+function moduleBytes({ memory = [1, 2, 2], table, extra, loop, trap, wrongType, accepted = 1 } = {}) {
+  const i = 127, d = 124;
+  const type = (args, results = []) => [96, ...list(args), ...list(results)];
+  const types = [type([]), type([i], [i]), type([i]), type([i, i], [i]), type([d, d]), type([i, i, i, i])];
+  const imports = [[...name("iso_hot"), ...name("render_tree"), 0, 5]];
+  if (extra) imports.push([...name("wasi_snapshot_preview1"), ...name(extra), 0, 0]);
+  const forever = [3, 64, 12, 0, 11];
+  const body = [
+    ["_initialize", 0, loop === "start" ? forever : trap ? [0] : []],
+    ["iso_hot_alloc", 1, [65, 1]], ["iso_hot_free", 2, []],
+    ["iso_hot_start", wrongType ? 0 : 4, []],
+    ["iso_hot_render", 0, [65, 0, 65, 1, 65, 0, 65, 0, 16, 0]],
+    ["iso_hot_event", 5, loop === "event" ? forever : []],
+    ["shaker_editor_load", 3, [65, accepted]], ["shaker_editor_change", 3, [65, 0]],
+  ];
+  const bytes = Buffer.from([
+    0, 97, 115, 109, 1, 0, 0, 0,
+    ...section(1, types), ...section(2, imports), ...section(3, body.map(row => row[1])),
+    ...(table ? section(4, [[112, ...table]]) : []), ...section(5, [memory]),
+    ...section(7, [[...name("memory"), 2, 0],
+      ...body.map(([key], index) => [...name(key), 0, index + imports.length])]),
+    ...section(10, body.map(([, , code]) => list([0, ...code, 11]))),
+  ]);
+  assert(WebAssembly.validate(bytes), "fixture must be valid WebAssembly");
+  return bytes;
+}
+
+async function test() {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+  const page = await browser.newPage({ serviceWorkers: "block" });
+  const origin = "https://shaker.invalid";
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/") return route.fulfill({
+      contentType: "text/html",
+      body: '<script type="module">import {createGuestEditor} from "./guest_editor.js";' +
+        'window.guest=createGuestEditor();</script><button onclick="guest.choose(key)">Choose</button>',
+    });
+    if (!["/guest_editor.js", "/guest_editor_worker.js"].includes(url.pathname)) return route.abort();
+    return route.fulfill({ path: path.join(__dirname, url.pathname.slice(1)) });
+  });
+  let serial = 0;
+  async function pick(options) {
+    const key = String(++serial);
+    const buffer = moduleBytes(options);
+    await page.evaluate(id => window.key = id, key);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button").click();
+    await (await chooser).setFiles({ name: "Test.wasm", mimeType: "application/wasm", buffer });
+    const receipt = JSON.parse(await page.evaluate(() => guest.receipt(key)));
+    assert.equal(receipt.size, buffer.length);
+    assert.match(receipt.digest, /^[a-f0-9]{64}$/);
+    return key;
+  }
+  const open = (ms = 1500) => page.evaluate(ms => guest.open(key, "session", "e30=", ms), ms);
+  const activate = token => page.evaluate(token => guest.activate(token, "n.tap", ""), token);
+  try {
+    await page.goto(origin);
+    const old = await pick();
+    assert.equal(await open(), "AA==");
+    assert.equal(await activate("stale"), "");
+    assert.equal(await activate("session"), "unchanged");
+    assert.equal(await activate("session"), "");
+    await pick();
+    assert.equal(await page.evaluate(id => guest.open(id, "session", "e30=", 1000), old), "");
+    assert.equal(await open(), "AA==");
+    await page.evaluate(() => guest.release(key));
+    assert.equal(await activate("session"), "");
+    assert.equal(await open(), "");
+    await pick({ accepted: 0 });
+    assert.equal(await open(), "!declined");
+    assert.equal(await activate("session"), "");
+    for (const options of [
+      { memory: [0, 2] }, { memory: [1, 2, ...number(2049)] }, { memory: [3, 2, 2] },
+      { table: [0, 1] }, { table: [1, 1, ...number(200001)] }, { extra: "sock_send" },
+      { wrongType: true }, { trap: true }, { accepted: 2 },
+    ]) {
+      await pick(options);
+      assert.equal(await open(), "", JSON.stringify(options));
+    }
+    for (const loop of ["start", "event"]) {
+      await pick({ loop });
+      const start = Date.now();
+      const result = await open(300);
+      if (loop === "event") {
+        assert.equal(result, "AA==");
+        assert.equal(await activate("session"), "");
+      } else assert.equal(result, "");
+      assert(Date.now() - start < 2000);
+      assert.equal(await activate("session"), "");
+    }
+    await pick({ loop: "start" });
+    const interrupted = await page.evaluate(async () => {
+      const start = performance.now();
+      const pending = guest.open(key, "session", "e30=", 120000);
+      setTimeout(() => guest.cancel(key), 100);
+      return [await pending, performance.now() - start];
+    });
+    assert.equal(interrupted[0], "");
+    assert(interrupted[1] < 2000);
+    await pick();
+    assert.equal(await open(), "AA==");
+    assert.deepEqual(errors, []);
+    console.log("Worker ABI, memory, table, imports, trap, stale receipt, timeout and cancellation passed.");
+  } finally { await browser.close(); }
+}
+test().catch(error => { console.error(error); process.exitCode = 1; });

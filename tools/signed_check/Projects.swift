@@ -16,26 +16,19 @@ struct Projects {
     let signed: Bool
     var route: [Project] { [first, second, first] }
 
-    /// Inspect the manifests actually installed by the packaged editor. The
-    /// editor also accepts legacy revision pins, but new releases must not.
+    /// Examples pins a published dependency, which can precede the app being checked.
     func verifyBundledVersions(_ version: String?) throws {
-        guard let version else { return } // Unstamped preflight
-        guard OrbitExample.shakerVersion == version else {
-            throw Failure("Bundled Shaker version \(OrbitExample.shakerVersion) differs from release \(version)")
+        guard version != nil else { return } // Unstamped preflight
+        let folder = support.resolvingSymlinksInPath().appendingPathComponent("shaker/Projects/Examples")
+        guard folder.resolvingSymlinksInPath().path == folder.path,
+              let package = try? SwiftPackageFolder(opening: folder), let summary = package.summary else {
+            throw Failure("Missing or unreadable installed Examples/Package.swift")
         }
-        let root = support.resolvingSymlinksInPath().appendingPathComponent("shaker")
-        for path in ["BundledOrbit/Orbit", "BundledProjects/Examples"] {
-            let folder = root.appendingPathComponent(path)
-            guard folder.resolvingSymlinksInPath().path == folder.path,
-                  let package = try? SwiftPackageFolder(opening: folder), let summary = package.summary else {
-                throw Failure("Missing or unreadable installed \(path)/Package.swift")
-            }
-            guard summary.dependencies.count == 1,
-                  summary.dependencies[0].matches(url: OrbitExample.shakerURL, exact: version) else {
-                throw Failure("\(path)/Package.swift must depend only on \(OrbitExample.shakerURL) at exact version \(version)")
-            }
+        guard summary.dependencies.count == 1,
+              summary.dependencies[0].matches(url: BundledShaker.shakerURL, exact: BundledShaker.shakerVersion) else {
+            throw Failure("Examples/Package.swift must use the exact bundled Shaker release")
         }
-        say("Installed Orbit and Examples both require Shaker \(version) exactly.")
+        say("Installed Examples requires Shaker \(BundledShaker.shakerVersion) exactly.")
     }
 
     func source(_ project: Project) -> URL {

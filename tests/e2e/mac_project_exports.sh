@@ -30,10 +30,14 @@ for sdk in macosx iphoneos; do
 done
 
 flags=(-j1 -swift-version 6 -parse-as-library -module-cache-path "$work/modules")
-clean xcrun swiftc "${flags[@]}" -module-name ShakerWorkspace -emit-module \
-    -emit-module-path "$work/ShakerWorkspace.swiftmodule" -whole-module-optimization \
-    -emit-object Sources/ShakerWorkspace/*.swift -o "$work/ShakerWorkspace.o"
-clean xcrun swiftc "${flags[@]}" -I "$work" "$work/ShakerWorkspace.o" \
+objects=()
+for module in ShakerEditorDescription ShakerMedia ShakerWorkspace; do
+    clean xcrun swiftc "${flags[@]}" -I "$work" -module-name "$module" -emit-module \
+        -emit-module-path "$work/$module.swiftmodule" -whole-module-optimization \
+        -emit-object Sources/"$module"/*.swift -o "$work/$module.o"
+    objects+=("$work/$module.o")
+done
+clean xcrun swiftc "${flags[@]}" -I "$work" "${objects[@]}" \
     shared/app/ProjectExportApple.swift shared/app/ProjectExportTool.swift \
     tests/e2e/MacProjectExports.swift -o "$work/export"
 check_usage() {

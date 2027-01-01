@@ -14,7 +14,13 @@
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }
-  const source = await (await fetch("./assets/LivingTypography.swift")).text();
+  const example = new TextDecoder().decode(Uint8Array.from(atob(window.exampleSource), c => c.charCodeAt(0)));
+  const source = `import Isomer
+import SwiftUI
+@main struct Smoke: App {
+    var body: some Scene { WindowGroup { LivingTypography() } }
+}
+${example}`;
   const errors = await host.compile(source, "standalone");
   if (errors) throw new Error(errors.slice(0, 800));
   const edited = "An edit from the browser";

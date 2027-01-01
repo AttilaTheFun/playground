@@ -16,7 +16,6 @@ below describe the platform choices that affect the editor and runtime.
 | `ProjectBackup.swift`, `EditorAutosave.swift` | Mac editor and shared workspace | The Mac keeps a backup when upgrading the project library. Recovery copies made before autosave are separate. See [autosave and recovery](automation.md#autosave-and-recovery). |
 | `PackageDirectory.swift`, `ProjectLibrary.swift` | Darwin and Linux | A live directory check holds an open handle. Saved references use inode and birth time, plus the volume UUID on Mac. Linux reads creation time using statx. |
 | `DesktopEntry.swift`, `DesktopAgentAccess.swift`, `EditorAgentControls.swift` | macOS and Linux | [MCP Setup](mac-agent.md) controls a local server that follows the active Swift file. The isolated FTLS worker previews a supported SwiftUI screen beside the editor on Mac and above it on Linux. |
-| `LiveProducts.swift`, `LiveFunctionEditor.swift` | macOS and Linux | Start Live Preview compiles Orbit’s `gravityV1` and reports sample results. The Mac also hosts the linked game. The Linux editor exercises the function without the Metal view. |
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | Apple and Linux | Swift source links share one reviewed file. Apple platforms use the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Linux | Read-only source is paged to keep long text responsive. Page boundaries preserve UTF-8. The link or file contains all saved bytes. |
 
@@ -96,13 +95,6 @@ the child PID reserved until the last signal. Other hosts use Foundation's
 Process. The loopback MCP listener uses Glibc on Linux and Darwin on
 macOS. Other hosts use stdio. On Linux, the FTLS child limits its address
 space with Glibc before reading source.
-
-## Orbit
-
-On macOS, `OrbitApp.swift` mounts a first responder behind the game surface.
-`Pilot/OrbitDevices.swift` routes keyboard and controller input while the game
-has focus. The browser build uses Isomer Metal. Linux can run the same
-simulation headlessly and verify a saved take. See [Orbit](orbit.md).
 
 ## Slalom
 

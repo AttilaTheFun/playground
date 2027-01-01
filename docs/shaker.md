@@ -26,17 +26,20 @@ bazel run //apple/shaker_ios_application:run
 
 ## Projects and templates
 
-Start from a blank app or a bundled example such as Counter, Living
-Typography or 2048. Shaker keeps one copy per project. When an example
-changes, Shaker refreshes copies that still match a shipped version.
-It preserves your edits and remembers examples you removed.
+Choose **Examples** to explore an editable package with eleven products.
+Try **Living Typography** or **2048**. Open **Falling Vase** from
+**Content** for the 3D editor. On a phone, use the project menu to open a
+directory or to start a new project. See [creative projects](creative-projects.md)
+for the templates, project layout and public editor APIs.
 
 ## The editor
 
-Choose a project in the sidebar to see its saved Swift source. Choose
-**Edit source** to make changes. If the project contains an earlier
-conversation, **History** opens a read-only copy. Saving code leaves
-the conversation intact.
+**Content** shows the documents and the editors that can open them.
+**Files** shows the package hierarchy. When Swift Source is enabled, open
+a source file to edit it. Changes autosave. Use Undo to reverse an edit.
+Product selection, SwiftUI previews and visual editors are independent.
+Use Run for an executable, `#Preview` for an individual view or `#Editor` for
+a model that supports direct manipulation.
 
 You can work offline without an account. On a Mac, press ⌘, for
 **Settings**. On a phone, tap the gear. Choose **General**, **MCP Setup**

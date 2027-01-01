@@ -1,4 +1,4 @@
-// Run the generated templates and Git handoff against the staged Pages site.
+// Run single-file projections of the packaged apps and Git handoff against the staged Pages site.
 // No requests reach the network. See tests/e2e/native-share.cjs for the
 // companion test of links copied from a native editor.
 const assert = require("node:assert/strict");
@@ -43,10 +43,12 @@ async function projects() {
             return page;
         }
         const page = await open(base);
-        await templates(page,folder);
+        const fixture = fs.readFileSync(join(__dirname,"../fixtures/swiftui/TapState.swift"),"utf8");
+        await examples(page,folder,fixture);
         await page.close();
         // The package supplies its own @main, so use the view without its app wrapper.
-        const source = fs.readFileSync(join(__dirname,"../../shared/sample_sources/Counter.swift"),"utf8");
+        const [source,app] = fixture.split("\n@main\n");
+        assert(app && source.includes("struct TapState: View"));
         await require("./GitHandoff.cjs")(base,open,source);
         assert.deepEqual(errors,[]);
     } finally { await browser.close(); }
@@ -54,31 +56,28 @@ async function projects() {
 
 projects().catch(error => { console.error(error); process.exitCode = 1; });
 
-// This directory is the output of //web/shaker_web_application:templates.
-// Exercise the exact files seeded by Shaker, including each @main wrapper.
-async function templates(page,folder) {
-    const expected=require("./Templates.json");
+// This directory is the apps/ output of //tests/fixtures/swiftui:examples.
+async function examples(page,folder,fixture) {
+    const expected=require("../fixtures/swiftui/Diagnostics.json");
     const files=fs.readdirSync(folder).filter(name=>name.endsWith(".swift")).sort();
     assert.deepEqual(files,Object.keys(expected).sort());
     const input=files.map(name=>[name,fs.readFileSync(require("node:path").join(folder,name),"utf8")]);
-    const results=await page.evaluate(async input=>{
+    const results=await page.evaluate(async ({input,fixture})=>{
         const {Player}=await import("./runtime.js");
         const player=new Player();
         const results={};
         try {
-            const counter=input.find(([name])=>name==="Counter.swift")[1];
-            let sample=await player.build(counter);
-            results["Counter.swift"]=sample.screen;
+            let sample=await player.build(fixture);
+            if (sample.screen!=="TapState") throw Error("Missing tap fixture");
             let count=0;
             async function tap() {
                 const {id,action}=sample.tree.bindings[0];
                 sample=await player.tap(sample,id,action);
                 const value=sample.state.find(s=>s.key==="count").value;
-                if (value!==BigInt(++count)) throw Error("Lost Counter state between template checks");
+                if (value!==BigInt(++count)) throw Error("Lost state between example checks");
             }
             await tap();
             for (const [name,source] of input) {
-                if (name==="Counter.swift") continue;
                 try {
                     const next=await player.build(source,{reset:true});
                     results[name]=next.screen;
@@ -89,13 +88,13 @@ async function templates(page,folder) {
                     await tap();
                     continue;
                 }
-                sample=await player.build(counter,{reset:true});
+                sample=await player.build(fixture,{reset:true});
                 count=0;
                 await tap();
             }
             return results;
         } finally { player.close(); }
-    },input);
+    },{input,fixture});
     assert.deepEqual(results,expected);
-    console.log("Checked",files.length,"seeded projects with FTLS and retained Counter across rejected builds");
+    console.log("Checked",files.length,"example inputs with FTLS and retained state across rejected builds");
 }

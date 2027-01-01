@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#11152a">
 <meta name="referrer" content="no-referrer">
-<title>Slalom · Shaker</title>
+<title>Applause · Shaker</title>
 <link rel="stylesheet" href="./player.css">
 <script type="module" src="./player.js"></script>
 </head>
@@ -19,17 +19,17 @@
 <main>
     <section id="play" aria-label="Game">
         <div id="stage">
-            <canvas width="720" height="1200" aria-label="Slalom. Steer between gates with touch or arrow keys."></canvas>
-            <div id="hud" hidden><span>GATES</span> <strong id="score">00</strong></div>
+            <canvas width="720" height="1200" aria-label="Interactive project. Drag or use the arrow keys."></canvas>
+            <div id="hud" hidden><span>SCORE</span> <strong id="score">00</strong></div>
             <div id="intro">
-                <div class="kicker">ALPINE SERIES &nbsp; / &nbsp; 01</div>
-                <h1>Slalom</h1>
-                <p id="hint">Drag to ski between the flags</p>
+                <div class="kicker">SWIFT PROJECT</div>
+                <h1>Shaker</h1>
+                <p id="hint">Use touch or the arrow keys</p>
                 <button id="start" disabled>Loading Swift…</button>
             </div>
         </div>
         <section id="screen" aria-label="SwiftUI preview" hidden></section>
-        <footer><div><span id="author">Shaker · Slalom</span><span id="approximate" hidden>SwiftUI preview · Approximate styling</span></div><button id="share" disabled>Share</button></footer>
+        <footer><div><span id="author">Shaker · Applause</span><span id="approximate" hidden>SwiftUI preview · Approximate styling</span></div><button id="share" disabled>Share</button></footer>
     </section>
     <section id="editor" hidden aria-label="Swift editor">
         <div class="bar"><strong id="filename">Main.swift</strong>
@@ -54,14 +54,14 @@
         <summary>Export website or offline copy</summary>
         <p>Open the HTML file offline or unpack the ZIP on a static web host. Both include your Swift, the player and licenses.</p>
         <label for="projectName">Project name</label>
-        <input id="projectName" maxlength="64" value="Slalom">
+        <input id="projectName" maxlength="64" value="Applause">
         <p id="credit"></p>
-        <button id="offline">Save Slalom.html</button>
+        <button id="offline">Save Applause.html</button>
         <label id="onlineOption" hidden>
             <input type="checkbox" id="online" autocomplete="off">
             <span>Smaller ZIP for online use<br>Visitors need internet access to load the compiler from Shaker on GitHub Pages.</span>
         </label>
-        <button id="download">Download Slalom.zip</button>
+        <button id="download">Download Applause.zip</button>
         <p id="siteStatus" role="status"></p>
     </details>
 </dialog>

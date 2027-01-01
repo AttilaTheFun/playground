@@ -1,10 +1,10 @@
-// Run against //Examples/Slalom:web_site. Serve only the staged app.
+// Run against //tests/e2e/slalom:web_site. Serve only the staged app.
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 const { join, resolve } = require("node:path");
 
 async function play(browser, root, width, height) {
-  const base = "https://shaker.test/Examples/Slalom/";
+  const base = "https://shaker.test/slalom/";
   const mobile = width < 500;
   const page = await browser.newPage({
     viewport: { width, height }, hasTouch: mobile, isMobile: mobile,
@@ -18,7 +18,7 @@ async function play(browser, root, width, height) {
       errors.push(url.href);
       return route.abort();
     }
-    const name = url.pathname.slice("/Examples/Slalom/".length) || "index.html";
+    const name = url.pathname.slice("/slalom/".length) || "index.html";
     try {
       await route.fulfill({
         path: join(root, name),

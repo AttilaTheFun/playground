@@ -1,6 +1,15 @@
 {
-  "originHash" : "ead25359ded0a2052808fb996522c5198ada143ce248455add85e8462a8164c8",
+  "originHash" : "e45d19354aa78396651f6a4d128e87114d5142783c78e4361616d524224a1060",
   "pins" : [
+    {
+      "identity" : "shaker",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/AttilaTheFun/shaker.git",
+      "state" : {
+        "revision" : "f583454fe9594a597a0b1112c88dbddc74f46c40",
+        "version" : "0.74.1"
+      }
+    },
     {
       "identity" : "swift-argument-parser",
       "kind" : "remoteSourceControl",

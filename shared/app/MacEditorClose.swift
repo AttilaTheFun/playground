@@ -1,10 +1,61 @@
 #if os(macOS) && canImport(ShakerProjectLibrary)
 import AppKit
+import CoreServices
 import ShakerWorkspace
 import SwiftUI
 
 /// AppKit doesn't ask windowShouldClose when the application quits.
 @MainActor final class EditorTerminationDelegate: NSObject, NSApplicationDelegate {
+    // A WindowGroup hosts all packages in the same workspace. Handle
+    // Finder's open-documents event before the document controller looks
+    // for an NSDocument subclass. Leave URL schemes and reopen events to
+    // SwiftUI and the host's update integration.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(
+            self, andSelector: #selector(receiveDocuments(_:withReply:)),
+            forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments)
+        )
+    }
+
+    @objc private func receiveDocuments(_ event: NSAppleEventDescriptor, withReply reply: NSAppleEventDescriptor) {
+        guard let items = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { return }
+        // Opening a document replaces the normal open-application event.
+        // If no SwiftUI workspace mounted on this turn, request the same
+        // window as clicking our Dock icon. Target this process only.
+        defer {
+            DispatchQueue.main.async {
+                guard ShakerActions.shared.hasPendingDocument else { return }
+                let reopen = NSAppleEventDescriptor(
+                    eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEReopenApplication),
+                    targetDescriptor: NSAppleEventDescriptor(processIdentifier: ProcessInfo.processInfo.processIdentifier),
+                    returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID)
+                )
+                _ = try? reopen.sendEvent(options: .noReply, timeout: 1)
+            }
+        }
+        if let url = items.fileURLValue {
+            ShakerActions.shared.openDocument(url)
+        } else if items.numberOfItems > 0 {
+            for number in 1...items.numberOfItems {
+                if let url = items.atIndex(number)?.fileURLValue { ShakerActions.shared.openDocument(url) }
+            }
+        }
+    }
+
+    func application(_ sender: NSApplication, openFiles filenames: [String]) {
+        var accepted = false
+        for name in filenames {
+            if ShakerActions.shared.openDocument(URL(fileURLWithPath: name, isDirectory: true)) {
+                accepted = true
+            }
+        }
+        sender.reply(toOpenOrPrint: accepted ? .success : .failure)
+    }
+
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        ShakerActions.shared.openDocument(URL(fileURLWithPath: filename, isDirectory: true))
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         for window in sender.windows {
             if let editor = window.delegate as? EditorCloseDelegate, !editor.confirm() {

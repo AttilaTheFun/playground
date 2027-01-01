@@ -111,7 +111,7 @@ async function check() {
         window.testItem = key => get.call(localStorage, key);
       });
       await p.goto(base + "app/", { waitUntil: "domcontentloaded" });
-      let want = mode === "empty" ? "Counter" : mode === "existing" ? "Current project" : "Hand edited";
+      let want = mode === "empty" ? "Examples" : mode === "existing" ? "Current project" : "Hand edited";
       try {
         await p.getByText(want, { exact: true }).first().waitFor({ timeout: 18000 });
       } catch (e) {

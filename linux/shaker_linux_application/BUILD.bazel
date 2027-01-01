@@ -1,4 +1,4 @@
-load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
 package(default_visibility = ["//visibility:public"])
@@ -17,6 +17,7 @@ package(default_visibility = ["//visibility:public"])
 swift_binary(
     name = "shaker_linux_application_bin",
     srcs = [
+        "//apple/host:ProjectCompiler.swift",
         "//shared/app:srcs",
         "//shared/compiler:srcs",
         "//shared/desktop_host:srcs",
@@ -24,14 +25,23 @@ swift_binary(
     copts = ["-parse-as-library"],
     data = [
         ":shaker_wasm_loader",
+        "//shared/app:starter_package",
         "//apple/shaker_ios_application:shaker_sdk",
         "//shared/compiler:toolchain",
     ],
     module_name = "ShakerLinux",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
+        "//:ShakerEditorDescription",
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerOffline",
+        "//:ShakerRendering",
+        "//:ShakerScene",
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//Sources/ShakerEditor",
+        "//Sources/ShakerMedia",
         "//:ShakerMCP",
         "//:ShakerPreviewWorker",
         "@isomer//linux/libraries/swift_ui",
@@ -62,4 +72,16 @@ sh_binary(
     srcs = ["run.sh"],
     data = [":shaker_linux_application_bin"],
     target_compatible_with = ["@platforms//os:linux"],
+)
+
+swift_test(
+    name = "package_tests",
+    srcs = [
+        "PackageTests.swift",
+        "//shared/app:LocalPackages.swift",
+    ],
+    data = ["//shared/app:starter_package"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//:ShakerWorkspace"],
 )

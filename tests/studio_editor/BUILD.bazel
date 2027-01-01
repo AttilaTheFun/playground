@@ -1,0 +1,22 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+swift_test(
+    name = "StudioEditorTests",
+    srcs = [
+        "StudioEditorTests.swift",
+        "ContentProjectionTests.swift",
+        "//shared/app:ContentProjection.swift",
+        "//shared/app:StudioEditorScene.swift",
+        "//tools/studio_context:StudioCompanion.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerOffline",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        "//:ShakerWorkspace",
+        "//Sources/ShakerMedia",
+    ],
+)

@@ -1,0 +1,71 @@
+load("@build_bazel_rules_apple//apple:macos.bzl", "macos_application", "macos_unit_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library")
+
+# Use the same driver for local Xcode installations and cross-built tests.
+swift_binary(
+    name = "run_prebuilt",
+    testonly = True,
+    srcs = ["run_prebuilt.swift"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
+filegroup(
+    name = "host_sources",
+    testonly = True,
+    srcs = ["Host.swift"],
+    tags = ["manual"],
+    visibility = ["//apple/shaker_macos_application:__pkg__"],
+)
+
+# The driver is an explicit dependency only of this disposable host.
+# No global drive flag is needed on this build or the release app.
+macos_application(
+    name = "EditorControlHost",
+    testonly = True,
+    bundle_id = "com.LoganShire.ShakerEditorControlHost",
+    # The hosted tests refer to shared driver symbols through the app.
+    # Keep their protocol extensions even when only the tests call them.
+    features = ["-dead_strip"],
+    infoplists = ["Host.plist"],
+    minimum_os_version = "15.0",
+    resources = ["//shared/app:starter_package"],
+    tags = ["manual"],
+    deps = [
+        "//apple/shaker_macos_application:editor_test_lib",
+        "@isomer//drive/apple",
+    ],
+)
+
+swift_library(
+    name = "editor_tests",
+    testonly = True,
+    srcs = [
+        "CommandCheck.swift",
+        "EditorControlTests.swift",
+        "KeyboardCheck.swift",
+    ],
+    alwayslink = True,
+    module_name = "EditorControlTests",
+    tags = ["manual"],
+    deps = [
+        "//:ShakerWorkspace",
+        "@isomer//headless/isomer_headless",
+    ],
+)
+
+macos_unit_test(
+    name = "editor_controls",
+    # rules_apple expands Make variables first. The runner expands the
+    # escaped dollar when writing its per-run xctestrun environment.
+    env = {
+        "CFFIXED_USER_HOME": "$$TEST_TMP_DIR",
+        "HOME": "$$TEST_TMP_DIR",
+        "ISO_DRIVER": "none",
+        "TMPDIR": "$$TEST_TMP_DIR/",
+    },
+    minimum_os_version = "15.0",
+    tags = ["manual", "no-remote"],
+    test_host = ":EditorControlHost",
+    deps = [":editor_tests"],
+)

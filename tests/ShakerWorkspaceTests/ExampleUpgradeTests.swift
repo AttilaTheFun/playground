@@ -15,15 +15,6 @@ private let examples072 = [
     "BundledProjects/Examples/ReadingRoom/Sources/ReadingRoom/main.swift": "// entry",
 ]
 
-private let orbitBuild7 = [
-    "BundledOrbit/.shaker-orbit": "visible\n",
-    "BundledOrbit/Orbit/Package.swift": "// invalid after my edit",
-    "BundledOrbit/Orbit/Orbit/OrbitApp.swift": "// app",
-    "BundledOrbit/Orbit/Orbit/Abilities/Gravity.swift": "// my midair burst",
-    "BundledOrbit/Orbit/Shaker/Package.swift": "// my vendored dependency",
-    "BundledOrbit/Orbit/Shaker/Sources/ShakerWorld/World.swift": "// my world",
-]
-
 private let dependency073 = #".package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.73.1")"#
 
 private let examples073 = [
@@ -42,24 +33,6 @@ private let examples073 = [
     "Sources/ReadingRoom/Scene.swift": "// scene",
 ]
 
-private let gravity073 = """
-public func gravityV1(_ speed: Float, _ gravity: Float, _ energy: Float, _ airborne: Float) -> Float {
-    return 0
-}
-"""
-
-private func orbit073() throws -> Data {
-    let manifest = """
-    import PackageDescription
-    let package = Package(name: "Orbit", dependencies: [\(dependency073)], targets: [
-        .executableTarget(name: "Orbit", dependencies: [.product(name: "ShakerWorld", package: "shaker")], path: "Orbit")
-    ])
-    """
-    return try JSONEncoder().encode(["Package.swift": manifest, "Orbit/OrbitApp.swift": "// app",
-                                     "Orbit/SolarSystem.swift": "// worlds", "Orbit/Abilities/Gravity.swift": gravity073,
-                                     "LICENSE": "license", "OrbitCredits.txt": "credits"])
-}
-
 private func installed(_ fixture: [String: String], test: (URL) throws -> Void) throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -77,146 +50,58 @@ private func installed(_ fixture: [String: String], test: (URL) throws -> Void) 
 
 @Test(arguments: [false, true])
 func native073ProjectsKeepTheirOriginalPinAndEditsAcrossUpgrade(from072: Bool) throws {
-    let earlier = examples072.merging(orbitBuild7) { first, _ in first }
-    try installed(from072 ? earlier : [:]) { root in
+    try installed(from072 ? examples072 : [:]) { root in
         let examples = try #require(try ExampleLibrary.install(in: root) { examples073 })
-        let orbit = try OrbitExample.install(in: root, catalog: orbit073)
-        let game = try #require(orbit.url)
-        let gravity = "Orbit/Abilities/Gravity.swift"
         let scene = "Sources/ReadingRoom/Scene.swift"
         let course = "Sources/Slalom/Course.swift"
-        let products: [(ProjectProgram.Example, URL, String)] = [
-            (.orbit, game, gravity), (.slalom, examples, course), (.readingRoom, examples, scene)
+        let products: [(String, URL, String)] = [
+            ("Slalom", examples, course), ("ReadingRoom", examples, scene)
         ]
-        let stock = try OrbitExample.bundledFiles(orbit073())
         for edited in [false, true] {
             #expect(try ExampleLibrary.install(in: root) { [:] } == examples)
-            #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == orbit)
             for (product, directory, path) in products {
-                let original = product == .orbit ? stock : examples073
+                let original = examples073
                 let folder = try #require(try SwiftPackageFolder(opening: directory))
-                let program = try ProjectProgram(package: folder, product: product.rawValue, file: nil)
-                #expect(program.example == product)
-                #expect(folder.summary?.dependencies.first?.matches(url: OrbitExample.shakerURL, exact: "0.73.1") == true)
+                #expect(folder.summary?.dependencies.first?.matches(url: BundledShaker.shakerURL, exact: "0.73.1") == true)
                 let saved = try #require(original[path])
-                let edit = product == .orbit
-                    ? Data(saved.replacingOccurrences(of: "return 0", with: "return airborne * 4.0").utf8)
-                    : Data((saved + "\n// my changes\r\n").utf8)
+                let edit = Data((saved + "\n// my changes\r\n").utf8)
                 #expect(edit != Data(saved.utf8))
-                #expect(program.sources[path] == (edited ? edit : Data(saved.utf8)))
-                let changes = program.exampleEdits(comparedTo: original, liveGravity: false)
-                #expect((changes?.paths ?? []) == (edited ? [path] : []))
-                if product == .orbit {
-                    #expect(folder.openingSource(for: "Orbit") == gravity)
-                    #expect(program.exampleEdits(comparedTo: original, liveGravity: true) == nil)
-                }
+                // Preservation belongs to the project store. Opening a file
+                // never substitutes a bundled product or upgrades a dependency.
+                #expect(folder.summary?.executables.contains(product) == true)
+                #expect(try folder.open(path).original == (edited ? edit : Data(saved.utf8)))
                 if !edited { try edit.write(to: directory.appendingPathComponent(path)) }
             }
         }
     }
 }
 
-@Test func earlierOrbitExplainsHowToCarryAnEditIntoMatchingSources() throws {
-    try installed([:]) { root in
-        let original = try #require(try OrbitExample.install(in: root, catalog: orbit073).url)
-        let gravity = "Orbit/Abilities/Gravity.swift"
-        let boost = Data(gravity073.replacingOccurrences(of: "return 0", with: "return airborne * 4.0").utf8)
-        try boost.write(to: original.appendingPathComponent(gravity))
-        let folder = try #require(try SwiftPackageFolder(opening: original))
-        let program = try ProjectProgram(package: folder, product: "Orbit", file: nil)
-        let issue = try #require(ProjectProgram.EarlierOrbit(in: folder, product: "Orbit"))
-        #expect(issue.localizedDescription.contains("New Project"))
-        #expect(issue.localizedDescription.contains("Gravity.swift"))
-        #expect(!issue.localizedDescription.contains("Restore"))
-
-        var catalog = try OrbitExample.bundledFiles(orbit073())
-        let manifest = try #require(catalog["Package.swift"])
-        catalog["Package.swift"] = manifest.replacingOccurrences(of: "0.73.1", with: OrbitExample.shakerVersion)
-        catalog["Orbit/Abilities/OrbitDocument.swift"] = "// Added after 0.73"
-        for live in [false, true] {
-            let edits = try #require(program.exampleEdits(comparedTo: catalog, liveGravity: live))
-            #expect(edits.paths.contains(gravity) == !live)
-            #expect(edits.notice.contains("New Project"))
-            #expect(edits.notice.contains(live ? "gravityV1" : "Gravity.swift"))
-            #expect(!edits.notice.contains("OrbitDocument.swift"))
-        }
-
-        let copy = try OrbitExample.saveFreshCopy(to: root.appendingPathComponent("New Orbit")) {
-            try JSONEncoder().encode(catalog)
-        }
-        let fresh = try #require(try SwiftPackageFolder(opening: copy))
-        #expect(ProjectProgram.EarlierOrbit(in: fresh, product: "Orbit") == nil)
-        #expect(try Data(contentsOf: copy.appendingPathComponent(gravity)) == Data(gravity073.utf8))
-        #expect(try Data(contentsOf: original.appendingPathComponent(gravity)) == boost)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing }.url == original)
-    }
-}
-
-@Test func examples072AndBuild7OrbitRemainIndependentEditablePackages() throws {
-    try installed(examples072.merging(orbitBuild7) { first, _ in first }) { root in
+@Test func oldExamplesRemainAnIndependentEditablePackage() throws {
+    try installed(examples072) { root in
         let examples = try #require(try ExampleLibrary.install(in: root) { examples073 })
-        let orbit = try OrbitExample.install(in: root, catalog: orbit073)
-        let game = try #require(orbit.url)
         #expect(examples.path == root.appendingPathComponent("BundledProjects-073/Examples").path)
-        #expect(game.path == root.appendingPathComponent("BundledOrbit-073/Orbit").path)
         #expect(try ExampleLibrary.previous(in: root)?.path == root.appendingPathComponent("BundledProjects/Examples").path)
-        #expect(try OrbitExample.previous(in: root)?.path == root.appendingPathComponent("BundledOrbit/Orbit").path)
         #expect(try SwiftPackageFolder(opening: examples)?.paths.sorted() == examples073.keys.sorted())
-        #expect(!FileManager.default.fileExists(atPath: game.appendingPathComponent("Shaker").path))
-
-        let gravity = game.appendingPathComponent("Orbit/Abilities/Gravity.swift")
-        let edit = Data("// another edit".utf8)
-        try edit.write(to: gravity)
-        #expect(try ExampleLibrary.install(in: root) { [:] } == examples)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == orbit)
-        #expect(try OrbitExample.setRemoved(true, in: root) == .removed)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == .removed)
-        #expect(try OrbitExample.previous(in: root) == nil)
-        #expect(try OrbitExample.restore(in: root) { throw ProjectError.missing } == orbit)
-        #expect(try Data(contentsOf: gravity) == edit)
-
         try ExampleLibrary.delete(in: root)
         #expect(try ExampleLibrary.install(in: root) { [:] } == nil)
         #expect(try ExampleLibrary.previous(in: root) == nil)
         #expect(try ExampleLibrary.restore(in: root) { examples073 } == examples)
         #expect(try ExampleLibrary.previous(in: root) != nil)
-        try FileManager.default.removeItem(at: game)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == .missing)
-        #expect(try OrbitExample.restore(in: root, catalog: orbit073) == orbit)
-        #expect(try Data(contentsOf: gravity) == Data(gravity073.utf8))
     }
 }
 
-@Test func legacyRemovalRequiresExplicitRestoreEvenWhenOldSourcesStillExist() throws {
-    var hidden = orbitBuild7
-    hidden["BundledOrbit/.shaker-orbit"] = "removed\n"
-    hidden["BundledProjects/.shaker-examples"] = ""
+@Test func legacyRemovalRequiresExplicitRestore() throws {
+    let hidden = ["BundledProjects/.shaker-examples": ""]
     try installed(hidden) { root in
-        #expect(try ExampleLibrary.install(in: root) { [:] } == nil)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == .removed)
-        #expect(try OrbitExample.previous(in: root) == nil)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() == ["BundledOrbit", "BundledProjects"])
+        let deleted = try ExampleLibrary.install(in: root) { [:] }
+        #expect(deleted == nil)
         let examples = try ExampleLibrary.restore(in: root) { examples073 }
-        let orbit = try OrbitExample.restore(in: root, catalog: orbit073)
         #expect(try ExampleLibrary.install(in: root) { [:] } == examples)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == orbit)
         #expect(try ExampleLibrary.previous(in: root) == nil)
-        #expect(try OrbitExample.previous(in: root) != nil)
-    }
-    try installed(["BundledOrbit/.shaker-orbit": "visible\n"]) { root throws in
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == .missing)
-        #expect(try OrbitExample.restore(in: root, catalog: orbit073).url != nil)
-        #expect(try OrbitExample.previous(in: root) == nil)
     }
 }
 
-@Test func upgradeFailureIsRetryableAndUnrecognizedLayoutsRequireAnExplicitFreshCopy() throws {
-    try installed(orbitBuild7) { root throws in
-        #expect(throws: ProjectError.unsafeFile) { try OrbitExample.install(in: root) { Data("{}".utf8) } }
-        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["BundledOrbit"])
-        #expect(try OrbitExample.install(in: root, catalog: orbit073).url != nil)
-        #expect(try OrbitExample.previous(in: root) != nil)
-    }
+@Test func unrecognizedLayoutsRequireAnExplicitFreshCopy() throws {
     try installed(["BundledProjects/.shaker-examples": "", "BundledProjects/Examples/MyFile.swift": "personal"]) { root in
         let original = try #require(try ExampleLibrary.install(in: root) { [:] })
         #expect(try ExampleLibrary.previous(in: root) == nil)
@@ -225,31 +110,8 @@ func native073ProjectsKeepTheirOriginalPinAndEditsAcrossUpgrade(from072: Bool) t
     }
 }
 
-@Test func movingTheOldPackageDuringUpgradeCancelsPublication() throws {
-    try installed(orbitBuild7) { root in
-        let files = FileManager.default
-        let previous = root.appendingPathComponent("BundledOrbit/Orbit")
-        let moved = root.appendingPathComponent("User's copy")
-        #expect(throws: ProjectError.conflict) {
-            try OrbitExample.install(in: root) {
-                try files.moveItem(at: previous, to: moved)
-                return try orbit073()
-            }
-        }
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == .missing)
-        try files.moveItem(at: moved, to: previous)
-        #expect(try files.contentsOfDirectory(atPath: root.path) == ["BundledOrbit"])
-    }
-}
-
-@Test func linkedLegacyLayoutsOrOccupiedUpgradeDirectoriesAreNeverAdopted() throws {
+@Test func occupiedUpgradeDirectoriesAreNeverAdopted() throws {
     let files = FileManager.default
-    try installed(["BundledOrbit/.shaker-orbit": "visible\n", "BundledOrbit/Orbit/Package.swift": "// old"]) { root in
-        let link = root.appendingPathComponent("BundledOrbit/Orbit/Shaker")
-        try files.createSymbolicLink(at: link, withDestinationURL: root)
-        #expect(throws: ProjectError.unsafeFile) { try OrbitExample.install(in: root, catalog: orbit073) }
-        #expect(try files.contentsOfDirectory(atPath: root.path) == ["BundledOrbit"])
-    }
     try installed(examples072) { root in
         let other = root.appendingPathComponent("BundledProjects-073")
         try files.createDirectory(at: other, withIntermediateDirectories: false)
@@ -261,13 +123,58 @@ func native073ProjectsKeepTheirOriginalPinAndEditsAcrossUpgrade(from072: Bool) t
 
 @Test func currentInstallWithUserAddedCopiesOfLegacyFilesStaysCurrent() throws {
     try installed([:]) { root in
-        let current = try OrbitExample.install(in: root, catalog: orbit073)
-        let game = try #require(current.url)
-        let vendored = game.appendingPathComponent("Shaker/Package.swift")
-        try FileManager.default.createDirectory(at: vendored.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("// new dependency".utf8).write(to: vendored)
-        #expect(try OrbitExample.install(in: root) { throw ProjectError.missing } == current)
-        #expect(try OrbitExample.restore(in: root) { throw ProjectError.missing } == current)
-        #expect(try OrbitExample.previous(in: root) == nil)
+        let current = try #require(try ExampleLibrary.install(in: root) { examples073 })
+        let old = current.appendingPathComponent("Slalom/Main.swift")
+        try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("// user edit".utf8).write(to: old)
+        #expect(try ExampleLibrary.install(in: root) { [:] } == current)
+        #expect(try ExampleLibrary.restore(in: root) { [:] } == current)
+        #expect(try ExampleLibrary.previous(in: root) == nil)
+    }
+}
+
+@Test func installingExamplesLeavesPreviousStandaloneCheckoutsAndSavesAlone() throws {
+    // Exercise the actual 0.74.1 location, including a user-edited file.
+    let checkout = "BundledOrbit/Orbit"
+    let source = "Orbit/OrbitApp.swift"
+    let legacy = [
+        "BundledOrbit/.shaker-orbit": "visible\n",
+        checkout + "/Package.swift": """
+        import PackageDescription
+        let package = Package(name: "Orbit", dependencies: [
+            .package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.74.1")
+        ], targets: [.executableTarget(name: "Orbit", path: "Orbit")])
+        """,
+        checkout + "/" + source: "// my saved edit",
+        checkout + "/Flight.orbit": "saved flight",
+    ]
+    try installed(legacy) { root in
+        let archive = try ProjectExport.zip(ProjectTemplate.app.files(named: "Examples"))
+        let installed = try ProjectBundle.installOnce(in: root) { archive }
+        #expect(try ProjectBundle.installOnce(in: root) { throw ProjectError.missing } == installed)
+        _ = try ExampleLibrary.install(in: root) { examples073 }
+        try ExampleLibrary.delete(in: root)
+        _ = try ExampleLibrary.restore(in: root) { examples073 }
+        let folder = try #require(try SwiftPackageFolder(opening: root.appendingPathComponent(checkout)))
+        #expect(folder.openingSource(for: "Orbit") == source)
+        let program = try ProjectProgram(package: folder, product: "Orbit", file: nil)
+        #expect(program.sources[source] == Data("// my saved edit".utf8))
+    }
+}
+
+@Test func anEditedLegacyPackageCanMoveWithoutBeingReplaced() throws {
+    try installed(examples072) { root in
+        let files = FileManager.default
+        let previous = root.appendingPathComponent("BundledProjects/Examples")
+        let moved = root.appendingPathComponent("User copy")
+        #expect(throws: ProjectError.conflict) {
+            try ExampleLibrary.install(in: root) {
+                do { try files.moveItem(at: previous, to: moved) } catch { Issue.record(error) }
+                return examples073
+            }
+        }
+        #expect(try ExampleLibrary.install(in: root) { [:] } == nil)
+        try files.moveItem(at: moved, to: previous)
+        #expect(try files.contentsOfDirectory(atPath: root.path) == ["BundledProjects"])
     }
 }

@@ -21,6 +21,7 @@ public enum ProjectExportError: Error, LocalizedError, Sendable {
 }
 
 public enum ProjectExport {
+    static let entryLimit = 10_000
     static let limit = 256 * 1_024 * 1_024
 
     static func components(_ name: String) throws -> [String] {
@@ -45,7 +46,7 @@ public enum ProjectExport {
     static func archive(paths: [String], executables: Set<String> = [],
                         load: (String, Int) throws -> Data) throws -> Data {
         guard !paths.isEmpty else { throw ProjectExportError.empty }
-        guard paths.count <= PackageInventory.entryLimit else { throw ProjectExportError.tooLarge }
+        guard paths.count <= entryLimit else { throw ProjectExportError.tooLarge }
         var written = Set<String>()
         var zip = Data(), central = Data()
         var available = limit

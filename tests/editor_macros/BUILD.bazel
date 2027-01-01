@@ -1,0 +1,11 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+swift_test(
+    name = "EditorRuntimeTests",
+    srcs = ["EditorRuntimeTests.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [
+        "//Sources/ShakerEditor",
+        "@isomer//:swift_ui",
+    ],
+)

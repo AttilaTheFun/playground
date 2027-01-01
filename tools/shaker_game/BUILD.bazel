@@ -6,7 +6,7 @@ exports_files(["pages.sha256"], visibility = ["//web/splash_web_application:__pk
 
 swift_binary(
     name = "release_inventory",
-    srcs = ["InventoryCommand.swift", "ReleaseInventory.swift"],
+    srcs = ["InventoryCommand.swift", "PublishedPage.swift", "ReleaseInventory.swift"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
@@ -14,8 +14,8 @@ swift_binary(
 
 swift_test(
     name = "release_inventory_test",
-    srcs = ["ReleaseInventory.swift", "ReleaseInventoryTests.swift"],
-    data = ["pages.sha256"],
+    srcs = ["PublishedPage.swift", "ReleaseInventory.swift", "ReleaseInventoryTests.swift"],
+    data = ["pages.sha256", "site-0.74.1.tsv"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
@@ -36,22 +36,8 @@ swift_binary(
     deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
 )
 
-exports_files(
-    ["Swift-LICENSE.txt", "WASI-LICENSES.txt"],
-    visibility = ["//Examples/Orbit:__pkg__"],
-)
-
-genrule(
-    name = "ftls_license",
-    srcs = ["@shaker_ftls//:LICENSE"],
-    outs = ["FTLS-LICENSE.txt"],
-    cmd = "cp $< $@",
-    visibility = ["//Examples/Orbit:__pkg__"],
-)
-
 browser_reactor(
     name = "browser_compiler",
-    visibility = ["//Examples/Orbit:__pkg__"],
     builder = ":build_reactor",
     srcs = ["@shaker_ftls//:browser_sources"],
     target_compatible_with = ["@platforms//os:linux"],

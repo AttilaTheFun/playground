@@ -1,6 +1,5 @@
-#if canImport(ShakerWorkspace) && canImport(Orbit)
+#if canImport(ShakerWorkspace)
 import Foundation
-import Orbit
 import ShakerWorkspace
 import SwiftUI
 #if os(macOS)
@@ -13,26 +12,25 @@ import AppKit
     let id = UUID()
     let title: String
     let paths: [String]
+    let runtime: String
     let content: AnyView?
-    let notice: String?
-    let orbit: OrbitSession?
     let guest: AppleRun?
+    private var onStop: (() -> Void)?
 
-    init(title: String, paths: [String], orbit: OrbitSession? = nil, notice: String? = nil, content: AnyView) {
-        self.notice = notice
+    init(title: String, paths: [String], content: AnyView, runtime: String = "Native", onStop: @escaping () -> Void = {}) {
         self.title = title
         self.paths = paths
-        self.orbit = orbit
         self.content = content
+        self.runtime = runtime
+        self.onStop = onStop
         guest = nil
     }
 
     init(title: String, paths: [String], wasm: Data, savedProjectID: String? = nil) {
         self.title = title
         self.paths = paths
-        orbit = nil
+        runtime = "Wasm"
         content = nil
-        notice = nil
         // Only an explicit Run of a checked, pre-existing library entry
         // can use its own persistent app identity. Folder builds and
         // source previews receive a new isolated runtime every time.
@@ -41,23 +39,10 @@ import AppKit
         guest.start(.init(wasm: wasm, label: title, projectID: savedProjectID ?? id.uuidString, environment: [:]))
     }
 
-    func stop() { guest?.stop() }
-}
-
-struct ExampleNotice: View {
-    let message: String
-
-    var body: some View {
-        Label {
-            Text(verbatim: message).fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "info.circle")
-        }
-        .font(.callout)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar)
-        .accessibilityIdentifier("built-in-example-notice")
+    func stop() {
+        guest?.stop()
+        onStop?()
+        onStop = nil
     }
 }
 
@@ -72,10 +57,7 @@ struct RunningProject: View {
                 if let guest = instance.guest {
                     AppleRunSurface(run: guest, onStopped: close)
                 } else if let content = instance.content {
-                    VStack(spacing: 0) {
-                        if let message = instance.notice { ExampleNotice(message: message) }
-                        content
-                    }
+                    content
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -100,26 +82,7 @@ struct RunningProject: View {
                 }
             }
             .inspector(isPresented: $inspecting) {
-                Group {
-                    if let session = instance.orbit {
-                        OrbitInspector(session: session)
-                            #if os(macOS)
-                            .safeAreaInset(edge: .top, spacing: 0) {
-                                if ProjectRunWindow.shared.detachedOrbitID == instance.id {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("Detached from editor").font(.headline)
-                                            .accessibilityIdentifier("detached-orbit-run")
-                                        Text("Gravity.swift edits won’t reach this flight. To replace it, open Orbit and choose Project → Run.")
-                                            .font(.callout).fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    .padding(12)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(.bar)
-                                }
-                            }
-                            #endif
-                    } else { RunInspector(instance: instance) }
-                }
+                RunInspector(instance: instance, visible: inspecting)
                 .inspectorColumnWidth(min: 245, ideal: 285, max: 440)
                 #if os(iOS)
                 .presentationDetents([.medium, .large])
@@ -133,6 +96,7 @@ struct RunningProject: View {
 
 private struct RunInspector: View {
     let instance: ProjectInstance
+    let visible: Bool
     @State private var tree = ""
     @State private var logs = ""
 
@@ -146,29 +110,37 @@ private struct RunInspector: View {
         Form {
             Section("Application") {
                 LabeledContent("Product", value: instance.title)
-                LabeledContent("Runtime", value: instance.guest == nil ? "Bundled example" : "Wasm")
-                if instance.guest == nil {
-                    Text("This example uses the build included with Shaker. Rebuild the package with SwiftPM to run structural changes.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
+                LabeledContent("Runtime", value: instance.runtime)
             }
             if instance.guest != nil {
                 Section("View hierarchy") {
                     Text(verbatim: tree).font(.caption.monospaced()).textSelection(.enabled)
+                        .accessibilityIdentifier("run-hierarchy")
                     Button("Refresh", action: inspect)
                 }
                 Section("Console") {
                     Text(verbatim: logs).font(.caption.monospaced()).textSelection(.enabled)
                 }
             }
-            Section("Sources") {
+            Section("Build Inputs") {
                 ForEach(instance.paths, id: \.self) { path in
                     Text(verbatim: path).font(.caption).textSelection(.enabled)
                 }
             }
         }
         .formStyle(.grouped)
-        .onAppear(perform: inspect)
+        // SwiftUI may construct this column while hidden, before the
+        // Wasm guest publishes a tree. Snapshot upon presentation as well
+        // as on explicit Refresh. Stop waiting when this run disappears.
+        .task(id: visible) {
+            guard visible, let guest = instance.guest else { return }
+            inspect()
+            for _ in 0..<40 {
+                guard !Task.isCancelled, guest.current != nil, guest.model?.tree == nil else { break }
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+            }
+            if !Task.isCancelled { inspect() }
+        }
     }
 }
 
@@ -178,7 +150,6 @@ private struct RunInspector: View {
 @MainActor @Observable final class ProjectRunWindow {
     static let shared = ProjectRunWindow()
     private(set) var instance: ProjectInstance?
-    private(set) var detachedOrbitID: UUID?
     var isOpen: Bool { instance != nil }
     @ObservationIgnored private var window: NSWindow?
     @ObservationIgnored private var delegate: CloseDelegate?
@@ -190,7 +161,6 @@ private struct RunInspector: View {
 
     func present(_ next: ProjectInstance) {
         stop()
-        next.orbit?.requestInitialFocus()
         let delegate = CloseDelegate()
         let id = next.id
         let scene = RunningProject(instance: next) { [weak self] in
@@ -216,13 +186,6 @@ private struct RunInspector: View {
         window.makeKeyAndOrderFront(nil)
     }
 
-    // Editor views can overlap during navigation. Only the original editor
-    // holds this Run ID, even when a new editor opens the very same package.
-    func setEditorVisible(_ visible: Bool, for runID: UUID?) {
-        guard let runID, instance?.id == runID, instance?.orbit != nil else { return }
-        detachedOrbitID = visible ? nil : runID
-    }
-
     func show() { window?.makeKeyAndOrderFront(nil) }
 
     func stop() {
@@ -233,7 +196,6 @@ private struct RunInspector: View {
     private func clear() {
         let previous = instance
         instance = nil
-        detachedOrbitID = nil
         window?.delegate = nil
         delegate = nil
         window = nil

@@ -38,7 +38,7 @@ import org.json.JSONObject
 object ShakerAndroidServices {
     /** [activity]: the installer runs before the runtime attaches, so the
      *  context comes from the activity, not HostServices. */
-    fun install(activity: android.app.Activity) {
+    fun install(activity: androidx.activity.ComponentActivity) {
         val context = activity.applicationContext
         // Remove only the pre-0.38 key. The runtime owns the namespaced
         // renderer preference for the next process launch.
@@ -54,7 +54,9 @@ object ShakerAndroidServices {
                 .edit().clear().commit()
             if (cleared) preferences.edit().putBoolean("cleared_shared_run_logins", true).commit()
         }
-        SwiftUIBridge.installShakerHost(host = AndroidShakerHost(context))
+        val host = AndroidShakerHost(context)
+        SwiftUIBridge.installShakerHost(host = host)
+        SwiftUIBridge.installAndroidProjects(host = AndroidDocuments(activity, host))
         ShakerRun.listen(context)
         AppHostViews.factories["surface"] = { _, modifier, edit -> RunSurfaceView(modifier, edit) }
     }
@@ -188,25 +190,76 @@ class AndroidShakerHost(private val context: Context) : ShakerHostService {
     @Volatile private var status: String = if (toolchain.packaged) "Swift toolchain on the phone (swift-frontend for Android)" else "No compiler: " + (toolchain.ensure() ?: "")
     @Volatile private var lastBuild: File? = null
 
-    override suspend fun compile(source: String): String = suspendCoroutine { cont ->
-        thread(name = "shaker-compile") {
-            try { cont.resume(compileNow(source)) } catch (e: Throwable) { cont.resumeWithException(e) }
+    override suspend fun compile(source: String): String = compileInputs { listOf(source) }
+
+    // Project builds share the Swift argument builder with the native
+    // editors. This private editor bridge owns only the APK tools and their
+    // Android process environment. Guests never receive it.
+    suspend fun compilerSetup(): String = offMain {
+        toolchain.ensure()?.let { throw IllegalStateException(it) }
+        work.mkdirs()
+        val sdk = toolchain.manifest.getJSONObject("sdk")
+        val macros = toolchain.macroArguments
+        JSONObject().apply {
+            put("work", work.absolutePath)
+            put("sdk", File(toolchain.root, "sdk").absolutePath)
+            put("sysroot", File(toolchain.root, sdk.getString("sysroot")).absolutePath)
+            put("resourceDir", File(toolchain.root, sdk.getString("resourceDir")).absolutePath)
+            if (macros.isNotEmpty()) put("server", macros[1])
+            put("plugins", org.json.JSONArray(macros.drop(2).chunked(2).map { it[1] }))
+        }.toString()
+    }
+
+    private fun packageDirectory(id: String): File {
+        require(java.util.UUID.fromString(id).toString().equals(id, ignoreCase = true))
+        return File(work, "package-$id")
+    }
+
+    suspend fun compilerStep(id: String, link: Boolean, arguments: String): String = offMain {
+        val directory = packageDirectory(id)
+        val values = org.json.JSONArray(arguments)
+        val args = List(values.length()) { values.getString(it) }
+        val prefix = if (link) listOf("wasm-ld", "-flavor", "wasm") else listOf("swift-frontend")
+        val env = mapOf("HOME" to directory.absolutePath, "TMPDIR" to directory.absolutePath)
+        val result = run(if (link) toolchain.linker else toolchain.frontend, prefix + args, env, directory)
+        if (result.ok) "" else result.output.replace(directory.absolutePath + "/", "").ifBlank {
+            "The compiler stopped with code " + result.exitCode
         }
     }
 
-    private fun compileNow(source: String): String {
+    fun publishApplication(id: String) {
+        val built = File(packageDirectory(id), "UserApp.wasm")
+        val installed = File(work, "UserApp.wasm")
+        android.system.Os.rename(built.absolutePath, installed.absolutePath)
+        lastBuild = installed
+    }
+
+    private suspend fun compileInputs(read: () -> List<String>): String = offMain { compileNow(read()) }
+
+    private suspend fun offMain(body: () -> String): String = suspendCoroutine { cont ->
+        thread(name = "shaker-compile") {
+            try { cont.resume(body()) } catch (e: Throwable) { cont.resumeWithException(e) }
+        }
+    }
+
+    private fun compileNow(sources: List<String>): String {
         toolchain.ensure()?.let { status = "No compiler: $it"; return it }
         val manifest = toolchain.manifest.getJSONObject("sdk")
         val T = { path: String -> File(toolchain.root, path).absolutePath }
         work.mkdirs()
-        File(work, "App.swift").writeText(source)
+        // Staged names match BrowserProgram's diagnostic map. No project
+        // path, manifest text or compiler option comes from the archive.
+        val inputs = sources.mapIndexed { index, source ->
+            val path = if (sources.size == 1) "App.swift" else "File$index.swift"
+            File(work, path).apply { writeText(source) }.absolutePath
+        }
         val obj = File(work, "UserApp.o"); obj.delete()
         val wasm = File(work, "UserApp.link.wasm"); wasm.delete()
         File(work, "module-cache").mkdirs()
         val env = mapOf("HOME" to work.absolutePath, "TMPDIR" to work.absolutePath)
         // 1. swift-frontend -frontend -c … (the flags the web driver uses).
         val frontendArgs = mutableListOf(
-            "swift-frontend", "-frontend", "-c", "-primary-file", File(work, "App.swift").absolutePath,
+            "swift-frontend", "-frontend", "-c", *inputs.toTypedArray(),
             "-target", "wasm32-unknown-wasip1", "-Xcc", "--target=wasm32-unknown-wasip1",
             "-disable-objc-interop", "-use-static-resource-dir", "-sdk", T(manifest.getString("sysroot")),
             "-resource-dir", T(manifest.getString("resourceDir")), "-I", T(manifest.getString("modules")),
@@ -276,9 +329,9 @@ class AndroidShakerHost(private val context: Context) : ShakerHostService {
 
     /** Runs a toolchain executable with its libraries beside it; argv[0] is
      *  the program's name (what the frontend reads its own path from). */
-    private fun run(executable: File, argv: List<String>, env: Map<String, String>): Outcome {
+    private fun run(executable: File, argv: List<String>, env: Map<String, String>, directory: File = work): Outcome {
         val process = ProcessBuilder(listOf(executable.absolutePath) + argv.drop(1))
-            .directory(work)
+            .directory(directory)
             .redirectErrorStream(true)
             .apply { environment().putAll(env); environment()["LD_LIBRARY_PATH"] = toolchain.libraryPath }
             .start()

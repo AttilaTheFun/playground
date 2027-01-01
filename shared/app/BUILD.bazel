@@ -15,47 +15,19 @@ exports_files(glob(["*.swift"]))
 # shells. Other hosts keep the declarations beside their generated bindings.
 filegroup(
     name = "shell",
-    srcs = glob(["*.swift"], exclude = ["Services.swift"]) + [":starter_package", ":template_sources"],
+    srcs = glob(["*.swift"], exclude = ["Services.swift"]),
 )
 
 filegroup(
     name = "srcs",
-    srcs = glob(["*.swift"]) + [":starter_package", ":template_sources"],
+    srcs = glob(["*.swift"]),
 )
 
-# The templates' sources, compiled into the app: its store makes new
-# projects from these (TemplateSources.byName, keyed by file name), with
-# no files to read at run time.
-genrule(
-    name = "template_sources",
-    srcs = ["//web/shaker_web_application:templates"],
-    outs = ["TemplateSources.swift"],
-    cmd = """
-{
-  echo '// Generated from :templates (BUILD.bazel): the sample apps new projects start from.'
-  echo 'enum TemplateSources {'
-  echo '    static let byName: [String: String] = ['
-  for f in $(SRCS); do
-    printf '        "%s": ####\"\"\"\n' "$$(basename $$f)"
-    cat $$f
-    printf '\n\"\"\"####,\n'
-  done
-  echo '    ]'
-  echo '}'
-} > $@
-""",
-)
-
-# The installed Examples package has a released dependency and two products.
-# Orbit is installed separately and pins the public Shaker package.
+# One ordinary package, identical inside and outside the app.
 genrule(
     name = "starter_package",
-    srcs = [
-        "//:starter_sources",
-        "//Examples/ReadingRoom:starter_sources",
-        "//Examples/Slalom:starter_sources",
-    ],
-    outs = ["StarterPackage.swift"],
+    srcs = ["//:starter_sources"],
+    outs = ["Examples.zip"],
     cmd = "$(location //tools/starter_package:starter-package) $@ $(SRCS)",
     tools = ["//tools/starter_package:starter-package"],
 )

@@ -8,7 +8,6 @@ load("@isomer//tools/wasm:defs.bzl", "assemble_directory", "site_imports_test", 
 load("@isomer_signing//:signing.bzl", "TEAM_ID")
 load("//tools/signing:defs.bzl", "app_entitlements", "stamped_infoplist")
 load("//tools/variant:defs.bzl", "variant_infoplist")
-load(":samples.bzl", "shaker_sample")
 
 # What the apps tell UpdateKit (the distributor's app group and, on a Mac,
 # its bundle ids) and the builder's other keys (ShakeKit's, the shared GitHub
@@ -48,6 +47,16 @@ variant_infoplist(
 # SIMCTL_CHILD_*); the on-device backend links swift-frontend + lld as
 # static libraries (in progress — same seam, no UI change).
 
+# Hot SwiftUI displays view trees on the host. Keep the simulation and
+# timeline in that SDK without the full DOM renderer or its Metal surface.
+# Viewport becomes available in the full SDK via //:ShakerWorld.
+swift_library(
+    name = "world_simulation",
+    srcs = ["//:world_sources"],
+    features = ["swift.enable_v6"],
+    module_name = "ShakerWorld",
+)
+
 # The compile-against/link-with SDK: the slim `SwiftUI` module + the iso_hot
 # bridge and their transitive wasm32 archives, bundled with a manifest, and
 # the wasm Swift SDK's Foundation, CoreGraphics and Combine (Isomer's; the
@@ -57,6 +66,17 @@ wasm_sdk_bundle(
     name = "shaker_sdk",
     platform = "@isomer//swift_ffi/rules:wasm32-wasip1",
     deps = [
+        # The same portable libraries are available to all projects,
+        # including user-authored scenes and games in local targets.
+        "//:Destruction",
+        "//:Furniture",
+        "//:Physics",
+        "//:ShakerAnimation",
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        ":world_simulation",
         "@isomer//shared/platform_services",
         "@isomer//wasm/libraries/hot_swift_ui:hot_bridge_network",
         "@isomer//wasm/libraries/hot_swift_ui:isomer",
@@ -195,151 +215,6 @@ cc_library(
     }),
 )
 
-# The project templates (and the out-of-the-box projects): the SAME sources
-# the example apps ship, each assembled with a @main wrapper into one file
-# that compiles against the Shaker SDK (see samples.bzl).
-shaker_sample(
-    name = "counter_sample",
-    out = "Counter.swift",
-    title = "Counter",
-    app = [
-        "struct CounterApp: App {",
-        "    var body: some Scene { WindowGroup { NavigationStack { CounterScreen() } } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:Counter.swift"],
-)
-
-shaker_sample(
-    name = "living_typography_sample",
-    out = "LivingTypography.swift",
-    title = "Living Typography",
-    app = [
-        "struct LivingTypographyApp: App {",
-        "    var body: some Scene { WindowGroup { LivingTypography() } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:LivingTypography.swift"],
-)
-
-shaker_sample(
-    name = "game2048_sample",
-    out = "Game2048.swift",
-    title = "2048",
-    app = [
-        "struct Game2048App: App {",
-        "    var body: some Scene {",
-        "        // The cream board is a light design: keep the bar and status text dark.",
-        "        WindowGroup { NavigationStack { Game2048Screen() }.preferredColorScheme(.light) }",
-        "    }",
-        "}",
-    ],
-    srcs = [
-        "//shared/sample_sources:Availability.swift",
-        "//shared/sample_sources:Game2048.swift",
-    ],
-)
-
-shaker_sample(
-    name = "hackernews_sample",
-    out = "HackerNews.swift",
-    title = "Hacker News",
-    app = [
-        "struct HackerNewsApp: App {",
-        "    var body: some Scene { WindowGroup { NavigationStack { HackerNewsScreen() } } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:HackerNews.swift"],
-    services = True,
-    bridge_shim = True,
-)
-
-shaker_sample(
-    name = "meme_sample",
-    out = "MemeCreator.swift",
-    title = "Meme Creator",
-    app = [
-        "struct MemeCreatorApp: App {",
-        "    var body: some Scene { WindowGroup { NavigationStack { MemeCreatorScreen() } } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:MemeCreator.swift"],
-    services = True,
-    platform_services = True,
-)
-
-shaker_sample(
-    name = "pokedex_sample",
-    out = "Pokedex.swift",
-    title = "Pokédex",
-    app = [
-        "struct PokedexApp: App {",
-        "    @State private var pokedex = PokedexStore()",
-        "    var body: some Scene {",
-        "        WindowGroup { NavigationStack { PokedexScreen() }.environment(pokedex) }",
-        "    }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:Pokedex.swift"],
-    services = True,
-)
-
-shaker_sample(
-    name = "date_planner_sample",
-    out = "DatePlanner.swift",
-    title = "Date Planner",
-    app = [
-        "struct DatePlannerApp: App {",
-        "    var body: some Scene { WindowGroup { NavigationStack { DatePlannerScreen() } } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:DatePlanner.swift"],
-    services = True,
-)
-
-shaker_sample(
-    name = "map_explorer_sample",
-    out = "MapExplorer.swift",
-    title = "Map Explorer",
-    app = [
-        "struct MapExplorerApp: App {",
-        "    var body: some Scene { WindowGroup { NavigationStack { MapExplorerScreen() } } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:MapExplorer.swift"],
-    map_kit = True,
-)
-
-shaker_sample(
-    name = "floating_menu_sample",
-    out = "FloatingMenu.swift",
-    title = "Floating Menu",
-    app = [
-        "struct FloatingMenuApp: App {",
-        "    var body: some Scene { WindowGroup { NavigationStack { FloatingMenuScreen() } } }",
-        "}",
-    ],
-    srcs = ["//shared/sample_sources:FloatingMenu.swift"],
-)
-
-# "This website": the splash page with the example screens it embeds (as
-# web/splash_web_application:splash_lib compiles it), one file like the
-# others. The page declares its own `@main` App.
-shaker_sample(
-    name = "splash_sample",
-    out = "Splash.swift",
-    title = "This website",
-    srcs = [
-        "//web/splash_web_application:Splash.swift",
-        "//shared/sample_sources:Availability.swift",
-        "//shared/sample_sources:Counter.swift",
-        "//shared/sample_sources:Game2048.swift",
-        "//shared/sample_sources:Pokedex.swift",
-        "//shared/sample_sources:URLEncoding.swift",
-    ],
-    services = True,
-)
-
 apple_resource_group(
     name = "embedded_toolchain_data",
     structured_resources = glob(
@@ -367,16 +242,22 @@ swift_library(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerEditorDescription",
+        "//Sources/ShakerEditor",
+        "//Sources/ShakerMedia",
+        "//:ShakerOffline",
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerRendering",
+        "//:ShakerScene",
         "//:ShakerProjectLibrary",
-        "//Examples/Orbit:apple_preview",
-        "//Examples/ReadingRoom:apple_preview",
-        "//Examples/Slalom:apple_preview",
         "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",
         "@isomer//apple/libraries/wasm_view",
         # AppleRun makes the WasmKit engine itself (TimedEngine wraps it).
         "@isomer//shared/wasm_host:wasmkit_runtime",
+        "@isomer//shared/wasm_host:wasmkit",
         "@isomer//shared/platform_services",
         "@isomer//swift_ffi/runtime/swift_wasm_host",
         "@swiftpkg_agent_ui//:AgentUI",
@@ -408,7 +289,7 @@ local_provisioning_profile(
 )
 
 _RESOURCES = [
-    "//Examples/Orbit:mac_project",
+    "//shared/app:starter_package",
     ":shaker_sdk",
     ":shaker_site",
 ] + select({

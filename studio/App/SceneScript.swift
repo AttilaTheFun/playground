@@ -25,9 +25,9 @@ enum ScriptExample {
         import Destruction
 
         func makeScene(_ inputs: SceneInputs) -> Scene {
-            @Editable("height", "Height", 0.18...0.8, in: inputs) var height: Float = 0.42
-            @Editable("count", "Vessels", 1...7, unit: "", step: 1, in: inputs) var count: Float = 3
-            @Editable("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
+            @SceneInput("height", "Height", 0.18...0.8, in: inputs) var height: Float = 0.42
+            @SceneInput("count", "Vessels", 1...7, unit: "", step: 1, in: inputs) var count: Float = 3
+            @SceneInput("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
             return Scene("Stoneware", camera: Camera(eye: [0.4, 1.1, 2.4], target: [0, 0.28, 0])) {
                 for i in 0..<Int(count) {
                     Vase(height: height).identified("pot-\\(i)").physical(mass: weight)

@@ -110,7 +110,7 @@
     /// keep its own running state and refuse a stale revision on disk.
     private func counterAcrossTransports(_ file: URL, post: (String) throws -> String) throws {
       typealias Object = [String: Any]
-      let swift = try String(contentsOfFile: "shared/sample_sources/Counter.swift", encoding: .utf8)
+      let swift = try String(contentsOfFile: "tests/fixtures/swiftui/TapState.swift", encoding: .utf8)
       try swift.write(to: file, atomically: true, encoding: .utf8)
       let process = Process()
       let stdin = Pipe()

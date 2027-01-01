@@ -6,6 +6,9 @@
 // the views say back what can be asked (a project is open).
 
 import Observation
+#if os(macOS)
+import Foundation
+#endif
 
 @MainActor @Observable
 public final class ShakerActions {
@@ -21,7 +24,7 @@ public final class ShakerActions {
     #if os(macOS)
     var settingsPane: String? = "general"
     #endif
-    #if os(macOS) || os(Linux)
+    #if os(macOS) || os(Linux) || os(Windows)
     // Do not present a second editor over an unsaved source sheet.
     var projectSheetOpen = false
     var creatingProject = false
@@ -33,7 +36,31 @@ public final class ShakerActions {
     #endif
 
     #if os(macOS)
-    enum LibraryRequest { case restoreOrbit, restoreExamples, revealBackups, revealRecovery, openFile }
+    // Launch Services can deliver a document before SwiftUI mounts the
+    // workspace. Hold only the explicit, local project URLs until a view
+    // consumes them. The normal project-opening checks run in MacShelf.
+    private var pendingDocuments: [URL] = []
+    private(set) var documentRequests = 0
+    var hasPendingDocument: Bool { !pendingDocuments.isEmpty }
+
+    @discardableResult
+    func openDocument(_ url: URL) -> Bool {
+        guard url.isFileURL else { return false }
+        let file = (url as NSURL).filePathURL ?? url
+        guard (file.lastPathComponent as NSString).pathExtension.lowercased() == "shaker" else { return false }
+        if !pendingDocuments.contains(file) {
+            pendingDocuments.append(file)
+            documentRequests += 1
+        }
+        return true
+    }
+
+    func takeDocuments() -> [URL] {
+        defer { pendingDocuments.removeAll(keepingCapacity: false) }
+        return pendingDocuments
+    }
+
+    enum LibraryRequest { case restoreExamples, revealBackups, revealRecovery, openFile }
     private(set) var libraryRequest: LibraryRequest?
     private(set) var libraryRequests = 0
     func request(_ item: LibraryRequest) {

@@ -1,0 +1,11 @@
+-swift-version 6
+-parse-as-library
+-j 1
+tools/proof/AndroidReview.swift
+tools/proof/AppleReview.swift
+tools/proof/CompactReview.swift
+tools/proof/ProjectStartup.swift
+tests/e2e/AndroidChecks.swift
+tests/e2e/AndroidEvidence.swift
+tests/e2e/MobileChecks.swift
+tests/e2e/MobileMain.swift

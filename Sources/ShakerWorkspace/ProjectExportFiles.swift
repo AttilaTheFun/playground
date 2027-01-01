@@ -162,9 +162,20 @@ extension ProjectExport {
         if path.lowercased().split(separator: "/").contains(where: { ["dist", "out", "build", "products"].contains($0) }) {
             return false
         }
-        return assets.contains(ext) || ["c", "h", "m", "mm", "cpp", "hpp", "modulemap", "metal", "xcstrings",
+        return assets.contains(ext) || ["bmp", "c", "h", "m", "mm", "cpp", "hpp", "modulemap", "metal", "xcstrings",
                                         "strings", "stringsdict", "shaker", "storyboard", "xib"].contains(ext)
             || leaf == "package.resolved"
+    }
+
+    /// Read one explicitly selected UTF-8 Swift source from a granted directory.
+    /// Reject manifests, links and non-regular files. No sibling is enumerated.
+    public static func swiftSource(_ path: String, in root: PackageDirectory, limit: Int) throws -> String {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        guard name.hasSuffix(".swift"), name != "package.swift", !name.hasPrefix("package@"),
+              limit >= 0, limit <= 4 * 1024 * 1024 else { throw ProjectExportError.unsafePath }
+        let data = try read(path, in: root, limit: limit)
+        guard let text = String(data: data, encoding: .utf8) else { throw ProjectError.invalidText }
+        return text
     }
 
     /// Pin each path component while descending. Reject alternate hard

@@ -8,6 +8,7 @@
 #   <out>/shaker_wasm_loader  a build's window
 #   <out>/shaker_toolchain/   the compiler (swift-frontend, wasm-ld, the wasm SDK)
 #   <out>/shaker_sdk/         what a project compiles against
+#   <out>/Examples.zip        the editable starter package, installed once
 #   <out>/lib/                    the Swift runtime (LD_LIBRARY_PATH; the compiler's too)
 #   <out>/run.sh                  runs the app
 #
@@ -27,6 +28,7 @@ cp -L "$(files "${flags[@]}" //linux/shaker_linux_application:shaker_linux_appli
 cp -L "$(files "${flags[@]}" //linux/shaker_linux_application:shaker_wasm_loader)" "$out/shaker_wasm_loader"
 cp -RL "$(files "${flags[@]}" //shared/compiler:toolchain)/shaker_toolchain" "$out/shaker_toolchain"
 cp -RL "$(files "${flags[@]}" //apple/shaker_ios_application:shaker_sdk)" "$out/shaker_sdk"
+cp -L "$(files "${flags[@]}" //shared/app:starter_package)" "$out/Examples.zip"
 # Bazel's outputs are read-only; the copies are the package's own.
 chmod -R u+w "$out/shaker_toolchain" "$out/shaker_sdk"
 # The swift.org toolchain is Ubuntu 24.04's: its lld loads libxml2.so.2 (and

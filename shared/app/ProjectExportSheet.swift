@@ -1,4 +1,4 @@
-#if os(macOS) && canImport(ShakerWorkspace) && canImport(Orbit) && canImport(ShakerGLTF) && canImport(ShakerDocument)
+#if os(macOS) && canImport(ShakerWorkspace) && canImport(ShakerGLTF) && canImport(ShakerDocument)
 import AppKit
 import ShakerWorkspace
 import SwiftUI
@@ -25,7 +25,7 @@ import UniformTypeIdentifiers
                                          hasUnsavedChanges: hasUnsavedChanges, runID: runID, source: source)
         job = selection
         appFiles = selection.appFiles
-        _model = State(initialValue: selection.models.first ?? .courier)
+        _model = State(initialValue: selection.models.first ?? .document)
     }
 
     private var website: Bool { kind == .website || kind == .android || kind == .apk }
@@ -41,7 +41,6 @@ import UniformTypeIdentifiers
         switch type {
         case .sources: job.package == nil ? "Source file (.zip)" : "Swift package (.zip)"
         case .website: "Static website (.zip)"
-        case .soundtrack: "Built-in Orbit soundtrack (.wav)"
         case .model: "3D model"
         case .dmg: "Mac disk image (.dmg)"
         case .ipa: "Unsigned iPhone app (.ipa)"
@@ -54,7 +53,6 @@ import UniformTypeIdentifiers
 
     private func modelLabel(_ item: Model) -> String {
         switch item {
-        case .courier: "Built-in Orbit courier"
         case .document: job.name
         case .asset(let path): path
         }
@@ -67,14 +65,11 @@ import UniformTypeIdentifiers
             return "Includes saved Swift files, manifests and supported assets up to 10,000 files or 256 MiB. Open the folder in Shaker or Xcode. External dependencies stay separate."
         case .website:
             return "Unzip and serve over HTTPS with the application/wasm MIME type. A built site needs index.html at its root, up to 10,000 files and 256 MiB."
-        case .soundtrack:
-            return "Shaker renders the six bells and guided flight from its bundled score. Edits to the game won’t change this recording. Stereo PCM, 24 kHz, 16 bit, 44 seconds."
         case .model:
-            let origin = model == .courier ? "Edits to the game won’t change the built-in courier. " : ""
             switch format {
-            case .glb: return origin + "A single glTF file with materials. Shaker scene animations are included."
-            case .obj: return origin + "Static mesh at the first frame with normals, in metres."
-            case .stl: return origin + "Binary triangle mesh at the first frame, in millimetres. Check printability in your slicer."
+            case .glb: return "A single glTF file with materials. Shaker scene animations are included."
+            case .obj: return "Static mesh at the first frame with normals, in metres."
+            case .stl: return "Binary triangle mesh at the first frame, in millimetres. Check printability in your slicer."
             }
         case .dmg:
             return "Requires Xcode tools and a self-contained SwiftUI app without macros. Builds with swiftc and hdiutil for macOS 14+ (\(ProjectExportApple.macArchitecture)). Unsigned or ad hoc. Sign and notarize in Xcode for distribution."
@@ -95,7 +90,6 @@ import UniformTypeIdentifiers
         case .ipa: "ipa"
         case .apk: "apk"
         case .model: format.rawValue
-        case .soundtrack: "wav"
         default: "zip"
         }
     }
@@ -108,8 +102,6 @@ import UniformTypeIdentifiers
         case .android: title = job.name + " Android"
         case .macProject: title = job.name + " macOS"
         case .iosProject: title = job.name + " iOS"
-        case .soundtrack: title = "Orbit - The Lost Chord"
-        case .model where model == .courier: title = "Orbit courier"
         case .model: title = ((modelLabel(model) as NSString).lastPathComponent as NSString).deletingPathExtension
         default: title = job.name
         }
@@ -150,7 +142,7 @@ import UniformTypeIdentifiers
                             Text(folder?.lastPathComponent ?? "Choose a folder with index.html").lineLimit(1)
                             Button("Choose…", action: chooseFolder)
                         }
-                    } else if let entry = appFiles.first, kind != .sources && kind != .model && kind != .soundtrack {
+                    } else if let entry = appFiles.first, kind != .sources && kind != .model {
                         if appFiles.count == 1 {
                             LabeledContent("App source", value: entry)
                         } else {

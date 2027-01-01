@@ -121,7 +121,7 @@ async function check() {
       await item("101 meshes").waitFor();
       await editor.fill(initial);
       await item("Inputs").click();
-      await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("@Editable"));
+      await page.waitForFunction(() => document.querySelector("textarea")?.value.includes("@SceneInput"));
       const vessels = await editor.inputValue();
       await build(vessels);
       await item("4 meshes").waitFor();

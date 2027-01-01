@@ -1,14 +1,16 @@
-load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 
 package(default_visibility = ["//visibility:public"])
 
 # Shaker on Windows: the shared shell (shared/app) against Isomer's
 # Windows SwiftUI (MetalRenderer over Direct3D 11 in a Win32 window), with the
 # desktop host (shared/desktop_host). A project's build runs in the WasmKit
-# loader's window (:shaker_wasm_loader). Built on Windows (Swift's
-# toolchain cross-compiles to Windows from nowhere else).
+# loader's window (:shaker_wasm_loader). A package puts Examples.zip
+# (//shared/app:starter_package) beside shaker.exe and its compiler.
 #
 #   bazel build //windows/shaker_windows_application/...
+# On Linux with the approved Windows SDK and MSVC sysroot, add
+# --config=windows_on_linux --platforms=@isomer//tools/platforms:windows_arm64
 
 # GUI subsystem (no console window) with the console CRT entry Swift's @main
 # needs, and a 16 MiB main-thread stack: the view tree's build and the
@@ -22,16 +24,32 @@ _GUI_LINKOPTS = [
 swift_binary(
     name = "shaker",
     srcs = [
+        "WindowsToolchain.swift",
+        "//apple/host:AppleCommandTerminal.swift",
+        "//apple/host:ProjectCompiler.swift",
         "//shared/app:srcs",
         "//shared/compiler:srcs",
         "//shared/desktop_host:srcs",
     ],
     copts = ["-parse-as-library"],
+    data = ["//shared/app:starter_package"],
     linkopts = _GUI_LINKOPTS,
     module_name = "ShakerWindows",
     target_compatible_with = ["@platforms//os:windows"],
     deps = [
+        "//:ShakerEditorDescription",
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerOffline",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        "//:ShakerWorkspace",
+        "//Sources/ShakerEditor",
+        "//Sources/ShakerMedia",
         "@isomer//shared/platform_services",
+        "@isomer//shared/wasm_host:wasmkit",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
+        "@isomer//windows/libraries/image_io",
         "@isomer//windows/libraries/swift_ui",
         "@isomer//windows/libraries/swift_ui:isomer",
         "@swiftpkg_agent_ui//:AgentUI",
@@ -51,4 +69,51 @@ swift_binary(
         "@isomer//windows/libraries/swift_ui_wasm:host",
         "@isomer//windows/libraries/swift_ui_wasm:swift_ui_wasm",
     ],
+)
+
+# Console-only Wine/Windows smoke. Stage Examples.zip and the Swift runtime
+# DLLs beside package_probe.exe. Use --require-compiler with a staged Windows
+# distribution. Neither mode starts the compiler, renderer or project code.
+swift_binary(
+    name = "package_probe",
+    srcs = [
+        "PackageChecks.swift",
+        "PackageProbe.swift",
+        "WindowsToolchain.swift",
+        "//shared/app:LocalPackages.swift",
+    ],
+    copts = ["-parse-as-library"],
+    data = ["//shared/app:starter_package"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    linkopts = select({
+        "@platforms//os:windows": ["/STACK:16777216"],
+        "//conditions:default": [],
+    }),
+    tags = ["manual"],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//:ShakerWorkspace"],
+)
+
+swift_test(
+    name = "package_tests",
+    srcs = [
+        "PackageChecks.swift",
+        "PackageTests.swift",
+        "WindowsToolchain.swift",
+        "//shared/compiler:srcs",
+        "//shared/desktop_host:DesktopRun.swift",
+        "//shared/app:LocalPackages.swift",
+    ],
+    data = ["//shared/app:starter_package"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:windows": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = ["//:ShakerWorkspace"],
 )

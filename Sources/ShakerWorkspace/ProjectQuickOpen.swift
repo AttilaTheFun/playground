@@ -38,11 +38,13 @@ public struct ProjectQuickOpen: Sendable {
     }
 
     private static func fold(_ text: String) -> String {
-        #if os(WASI)
-        // Foundation Essentials on WASI has no localized String.folding.
-        text.lowercased()
-        #else
+        #if canImport(Darwin) || canImport(FoundationInternationalization)
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        #else
+        // Foundation Essentials exposes no localized folding. Keep the
+        // original byte spelling in Entry.path when ignoring combining marks.
+        let scalars = text.lowercased().unicodeScalars.filter { !$0.properties.isDiacritic }
+        return String(String.UnicodeScalarView(scalars))
         #endif
     }
 

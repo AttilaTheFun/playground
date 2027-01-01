@@ -1,4 +1,4 @@
-#if os(WASI)
+#if os(WASI) || os(Android)
 import SwiftUI
 
 /// Read the alternatives only after a user asks to preview. Changing the
@@ -6,6 +6,7 @@ import SwiftUI
 struct BrowserPreviewButton: View {
     let source: String
     let showing: Bool
+    var refresh = false
     let choose: (Int) -> Void
     let stop: () -> Void
     let fail: (String) -> Void
@@ -13,22 +14,25 @@ struct BrowserPreviewButton: View {
     @State private var choosing = false
 
     var body: some View {
-        if showing {
-            Button("Stop Preview", systemImage: "stop.fill", action: stop)
-        } else {
-            Button("Preview", systemImage: "eye") {
-                do {
-                    names = try BrowserProgram.previews(source).map(\.name)
-                    if names.count == 1 { choose(0) } else { choosing = true }
-                } catch { fail(String(describing: error)) }
+        HStack(spacing: 12) {
+            if showing {
+                Button("Stop Preview", systemImage: "stop.fill", action: stop)
             }
-            .help("Run a #Preview from this file")
-            .onChange(of: source) { _ in choosing = false }
-            .confirmationDialog("Choose a Preview", isPresented: $choosing, titleVisibility: .visible) {
-                ForEach(names.indices, id: \.self) { index in
-                    Button(names[index]) { choose(index) }
+            if !showing || refresh {
+                Button(refresh ? "Refresh Preview" : "Preview", systemImage: "eye") {
+                    do {
+                        names = try BrowserProgram.previews(source).map(\.name)
+                        if names.count == 1 { choose(0) } else { choosing = true }
+                    } catch { fail(String(describing: error)) }
                 }
-                Button("Cancel", role: .cancel) {}
+                .help("Run a #Preview from this file")
+                .onChange(of: source) { _ in choosing = false }
+                .confirmationDialog("Choose a Preview", isPresented: $choosing, titleVisibility: .visible) {
+                    ForEach(names.indices, id: \.self) { index in
+                        Button(names[index]) { choose(index) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
             }
         }
     }
@@ -37,23 +41,15 @@ struct BrowserPreviewButton: View {
 struct BrowserPreviewLayout<Content: View>: View {
     @Binding var title: String?
     let content: Content
-    var liveFlight = false
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         GeometryReader { box in
             let size = box.size
-            let flying = liveFlight && title != nil
-            let landscape = flying && size.width >= 530 && size.height < 400
-            let stacked = sizeClass == .compact && !landscape
+            let stacked = sizeClass == .compact && size.width < 530
             let layout = stacked ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
-            // A 50/50 split can leave less than 200 points for the game,
-            // clipping the inspector's Done button. Leave space for the
-            // flight controls while retaining several lines of source.
-            let short = flying && stacked && size.height < 720
-            let height = short ? max(86, size.height - 360) : nil
             layout {
-                content.frame(height: height)
+                content
                 panel
             }
             .frame(width: size.width, height: size.height)
@@ -73,6 +69,9 @@ struct BrowserPreviewLayout<Content: View>: View {
     }
 }
 
+#endif
+
+#if os(WASI)
 /// A launched app has its own presentation and controls. An inline
 /// #Preview uses just the run surface alongside its source.
 struct BrowserRun: View {
@@ -83,8 +82,7 @@ struct BrowserRun: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        // Moving a mounted iframe between DOM nodes reloads it. Keep
-        // the run in the first column even with the inspector closed.
+        // Keep the mounted run in the same column when the inspector opens.
         HStack(spacing: 0) {
             run.frame(maxWidth: .infinity, maxHeight: .infinity)
             if inspecting && sizeClass == .regular {

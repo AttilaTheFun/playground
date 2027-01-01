@@ -3,9 +3,6 @@ import Foundation
 import Isomer
 import ShakerSourceLinks
 import SwiftUI
-#if canImport(Orbit) && (os(iOS) || os(macOS))
-import Orbit
-#endif
 #if os(iOS) || os(macOS)
 import UniformTypeIdentifiers
 
@@ -33,10 +30,6 @@ struct SourceLinkSheet: View {
     static let player = SourcePlayer.native(override: ProcessInfo.processInfo.environment["SHAKER_PLAYER_URL"])
     let projectName: String
     let fileName: String
-    #if canImport(Orbit) && (os(iOS) || os(macOS))
-    private var readOrbit: (@MainActor () async throws -> OrbitDocument.Review)?
-    @State private var orbit: OrbitDocument.Review?
-    #endif
     @State private var checking = false
     let readSaved: () -> Data?
     @Environment(\.dismiss) private var dismiss
@@ -57,12 +50,6 @@ struct SourceLinkSheet: View {
         self.readSaved = readSaved
     }
 
-    #if canImport(Orbit) && (os(iOS) || os(macOS))
-    init(readOrbit: @escaping @MainActor () async throws -> OrbitDocument.Review) {
-        self.init(projectName: "Orbit", fileName: "Gravity.swift", readSaved: { nil })
-        self.readOrbit = readOrbit
-    }
-    #endif
 
     var body: some View {
         NavigationStack {
@@ -87,20 +74,7 @@ struct SourceLinkSheet: View {
                     ProgressView("Checking saved Swift…")
                 } else if let copy = review {
                     Section("Review Saved Swift") {
-                        #if canImport(Orbit) && (os(iOS) || os(macOS))
-                        if let orbit {
-                            Text("Gravity.swift · \(copy.bytes.count) bytes · \(orbit.length) link characters")
-                            Text("Anyone with the link can read this Swift and the opening settings. Check for private information. Creating the link works offline and uploads nothing.")
-                            Text("No other files, progress or unsaved game settings are included.").font(.footnote)
-                            Text(verbatim: "Game · " + copy.player.address)
-                            Text("Opening Settings").font(.headline)
-                            Text(verbatim: orbit.settings.isEmpty ? "Game defaults" : orbit.settings.joined(separator: "\n"))
-                        } else {
-                            fileSummary(copy)
-                        }
-                        #else
                         fileSummary(copy)
-                        #endif
                     }
                     Section("Source") {
                         if copy.requiresEscaping {
@@ -179,40 +153,8 @@ struct SourceLinkSheet: View {
             .font(.footnote)
     }
 
-    #if canImport(Orbit) && (os(iOS) || os(macOS))
-    private func checkOrbit(_ read: @escaping @MainActor () async throws -> OrbitDocument.Review,
-                            creating previous: OrbitDocument.Review? = nil) {
-        guard !checking else { return }
-        checking = true
-        message = ""
-        Task { @MainActor in
-            defer { checking = false }
-            do {
-                let current = try await read()
-                if let previous {
-                    link = try previous.link(ifCurrent: current)
-                    review = nil
-                    orbit = nil
-                } else {
-                    guard let game = SourcePlayer(OrbitDocument.publishedAddress) else {
-                        throw SourceReview.Failure.invalidDestination
-                    }
-                    review = try SourceReview(bytes: current.gravity, player: game)
-                    orbit = current
-                }
-            } catch {
-                review = nil
-                orbit = nil
-                message = error.localizedDescription + " To share other changes, send the Swift package as a ZIP."
-            }
-        }
-    }
-    #endif
 
     private func load() {
-        #if canImport(Orbit) && (os(iOS) || os(macOS))
-        if let readOrbit { checkOrbit(readOrbit); return }
-        #endif
         message = ""
         #if os(Linux)
         pageIndex = 0
@@ -243,9 +185,6 @@ struct SourceLinkSheet: View {
     }
 
     private func create(_ copy: SourceReview) {
-        #if canImport(Orbit) && (os(iOS) || os(macOS))
-        if let readOrbit { checkOrbit(readOrbit, creating: orbit); return }
-        #endif
         do {
             link = try copy.link(ifCurrent: readSaved())
             review = nil

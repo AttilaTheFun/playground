@@ -8,7 +8,7 @@ import Darwin
 public enum ExampleLibrary {
     private static let seed = PackageSeed(
         parentName: "BundledProjects", name: "Examples", markerName: ".shaker-examples",
-        markerData: Data(), hiddenData: nil, notices: [],
+        markerData: Data(),
         legacyPaths: ["Slalom/Main.swift", "Slalom/Sources/Slalom/SlalomApp.swift",
                       "Slalom/Sources/SlalomGame/SlalomScene.swift",
                       "ReadingRoom/Sources/ReadingRoom/main.swift", "ReadingRoom/Sources/ReadingRoom/Scene.swift"])
@@ -43,15 +43,8 @@ public enum ExampleLibrary {
     }
 }
 
-/// Orbit ships separately so an upgrade can offer it without touching the
-/// user's existing Examples package or any other project named Orbit.
-public enum OrbitExample: Equatable, Sendable {
-    case available(URL)
-    case removed
-    case missing
-
-    /// The two example generators and the editor must agree on the exact
-    /// package built into this version of Shaker.
+/// Supported pins for the bundled framework and existing editable packages.
+public enum BundledShaker {
     public static let shakerURL = "https://github.com/AttilaTheFun/shaker.git"
     public static let shakerVersion = "0.74.1"
     /// Existing editable checkouts retain the release or revision they shipped with.
@@ -66,68 +59,6 @@ public enum OrbitExample: Equatable, Sendable {
             || shaker.matches(url: shakerURL, exact: previousVersion)
             || shaker.matches(url: shakerURL, revision: shakerRevision)
     }
-
-    public var url: URL? {
-        if case let .available(url) = self { return url }
-        return nil
-    }
-
-    private static let hidden = Data("removed\n".utf8)
-    private static let seed = PackageSeed(
-        parentName: "BundledOrbit", name: "Orbit", markerName: ".shaker-orbit",
-        markerData: Data("visible\n".utf8), hiddenData: hidden, notices: ["LICENSE", "OrbitCredits.txt"],
-        legacyPaths: ["Shaker/Package.swift", "Shaker/Sources/ShakerWorld/World.swift"])
-
-    /// Read the resource only on first install, before publishing the package.
-    /// If the folder was moved or deleted in Finder, never recreate it.
-    public static func install(in root: URL, catalog: () throws -> Data) throws -> Self {
-        let installed = try seed.install(in: root) { try bundledFiles(catalog()) }
-        guard let package = installed.package else { return .missing }
-        return installed.hidden ? .removed : .available(package)
-    }
-
-    public static func previous(in root: URL) throws -> URL? {
-        try seed.previous(in: root)
-    }
-
-    /// Reopen a hidden checkout with its edits intact. Only a deleted
-    /// project or a pre-0.73 install requires a fresh copy of the catalog.
-    public static func restore(in root: URL, catalog: () throws -> Data) throws -> Self {
-        let installed = try seed.install(in: root, restoring: true) { try bundledFiles(catalog()) }
-        guard let package = installed.package else { throw ProjectError.missing }
-        return installed.hidden ? try setRemoved(false, in: root) : .available(package)
-    }
-
-    /// Parse the same catalog for installation and comparison with an editable checkout.
-    public static func bundledFiles(_ data: Data) throws -> [String: String] {
-        guard data.count < 2_000_000 else { throw ProjectError.oversized }
-        let files = try JSONDecoder().decode([String: String].self, from: data)
-        let required = seed.notices.union(["Package.swift", "Orbit/OrbitApp.swift",
-                                          "Orbit/Abilities/Gravity.swift"])
-        guard required.allSatisfy({ files[$0]?.isEmpty == false }),
-              files.keys.allSatisfy({ $0.hasPrefix("Orbit/") || required.contains($0) }),
-              Set(files.keys.map { $0.lowercased() }).count == files.count
-        else { throw ProjectError.unsafeFile }
-        return files
-    }
-
-    /// Export only on an explicit save to a new folder. The caller holds
-    /// access to its parent. No library entry or installation marker is used.
-    public static func saveFreshCopy(to destination: URL, catalog: () throws -> Data) throws -> URL {
-        try seed.publish(to: destination) { try bundledFiles(catalog()) }
-    }
-
-    /// The opt-out belongs to Shaker, outside the editable SwiftPM project.
-    /// Use restore(in:catalog:) to also handle a deletion or a legacy layout.
-    public static func setRemoved(_ removed: Bool, in root: URL) throws -> Self {
-        guard let installed = try seed.active(in: root), let package = installed.package
-        else { throw ProjectError.missing }
-        if installed.hidden != removed {
-            let data = removed ? hidden : seed.markerData
-            try data.write(to: seed.marker(installed.parent), options: .atomic)
-        }
-        return removed ? .removed : .available(package)
-    }
 }
 
 private struct PackageSeed: Sendable {
@@ -135,14 +66,11 @@ private struct PackageSeed: Sendable {
     let name: String
     let markerName: String
     let markerData: Data
-    let hiddenData: Data?
-    let notices: Set<String>
     let legacyPaths: [String]
 
     struct Installation: Equatable {
         let parent: URL
         let package: URL?
-        let hidden: Bool
         let current: Bool
     }
 
@@ -177,13 +105,13 @@ private struct PackageSeed: Sendable {
         let token = marker(parent)
         guard (!upgraded || current), try exists(token, as: .typeRegular),
               let size = try FileManager.default.attributesOfItem(atPath: token.path)[.size] as? NSNumber,
-              size.intValue == markerData.count || size.intValue == hiddenData?.count
+              size.intValue == markerData.count
         else { throw ProjectError.unsafeFile }
         let data = try Data(contentsOf: token)
-        guard data == markerData || data == hiddenData else { throw ProjectError.unsafeFile }
+        guard data == markerData else { throw ProjectError.unsafeFile }
         let package = parent.appendingPathComponent(name, isDirectory: true)
         return Installation(parent: parent, package: try exists(package, as: .typeDirectory) ? package : nil,
-                            hidden: data == hiddenData, current: current)
+                            current: current)
     }
 
     /// Once a sibling has been published its own opt-out is authoritative.
@@ -193,7 +121,7 @@ private struct PackageSeed: Sendable {
 
     func previous(in root: URL) throws -> URL? {
         guard let active = try installation(in: root, upgraded: true),
-              active.package != nil, !active.hidden else { return nil }
+              active.package != nil else { return nil }
         return try installation(in: root)?.package
     }
 
@@ -226,7 +154,7 @@ private struct PackageSeed: Sendable {
                 return restored
             }
             if !restoring {
-                guard !existing.hidden, let package = existing.package, try legacy(package) else { return existing }
+                guard let package = existing.package, try legacy(package) else { return existing }
             }
         }
 
@@ -234,7 +162,7 @@ private struct PackageSeed: Sendable {
         guard let directory = try PackageDirectory(opening: root) else { throw ProjectError.unsafeFile }
         let parent = container(directory.url, upgraded: existing != nil)
         let entries = try sources()
-        try stage(in: directory, to: parent) { staged in
+        try ProjectBundle.stage(in: directory, to: parent) { staged in
             try write(entries, to: staged.url.appendingPathComponent(name, isDirectory: true))
             try markerData.write(to: marker(staged.url), options: .withoutOverwriting)
             try Data().write(to: format(staged.url), options: .withoutOverwriting)
@@ -246,66 +174,16 @@ private struct PackageSeed: Sendable {
     }
 
     func publish(to destination: URL, entries load: () throws -> [String: String]) throws -> URL {
-        #if canImport(Darwin)
-        // NSSavePanel returns /private/tmp or /private/var. Foundation's
-        // canonical path omits /private on macOS. Only accept this exact
-        // spelling change, keeping the check against redirected parents.
-        let canonical = destination.deletingLastPathComponent().standardizedFileURL
-            .appendingPathComponent(destination.lastPathComponent, isDirectory: true)
-        let destination = (destination.isFileURL && destination.query == nil && destination.fragment == nil
-            && (canonical.path.hasPrefix("/tmp/") || canonical.path.hasPrefix("/var/"))
-            && destination.path.utf8.elementsEqual(("/private" + canonical.path).utf8))
-            ? canonical : destination
-        #endif
-        let files = FileManager.default
-        let name = destination.lastPathComponent
-        let parent = destination.deletingLastPathComponent()
-        guard destination.isFileURL, destination.query == nil, destination.fragment == nil,
-              !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf8.first != 46,
-              name.rangeOfCharacter(from: .controlCharacters) == nil,
-              !name.utf8.contains(47), !name.utf8.contains(92), !name.utf8.contains(58),
-              let directory = try PackageDirectory(opening: parent, matching: parent.path)
-        else { throw ProjectError.unsafeFile }
-        let target = directory.url.appendingPathComponent(name, isDirectory: true)
-        guard destination.path.utf8.elementsEqual(target.path.utf8) else { throw ProjectError.unsafeFile }
-        guard (try? files.attributesOfItem(atPath: target.path)) == nil else { throw CocoaError(.fileWriteFileExists) }
-
+        let (directory, target) = try ProjectBundle.destination(destination)
         let entries = try load()
-        try stage(in: directory, to: target) { staged in
+        try ProjectBundle.stage(in: directory, to: target) { staged in
             try write(entries, to: staged.url)
             guard let index = try SwiftPackageFolder(opening: staged, includingResources: true),
-                  index.inventory?.resourcePaths == notices,
-                  Set(index.paths).union(notices) == Set(entries.keys)
+                  index.inventory?.resourcePaths.isEmpty == true,
+                  Set(index.paths) == Set(entries.keys)
             else { throw ProjectError.unsafeFile }
         }
         return target
-    }
-
-    private func stage(in directory: PackageDirectory, to target: URL,
-                       populate: (PackageDirectory) throws -> Void) throws {
-        let files = FileManager.default
-        try directory.check()
-        let staging = directory.url.appendingPathComponent(".shaker-new-" + UUID().uuidString, isDirectory: true)
-        try files.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        guard let staged = try PackageDirectory(opening: staging, matching: staging.path) else { throw ProjectError.unsafeFile }
-        var published = false
-        defer {
-            if !published, (try? staged.check()) != nil { try? files.removeItem(at: staging) }
-        }
-        try populate(staged)
-        try directory.check()
-        try staged.check()
-        try Task.checkCancellation()
-        #if canImport(Darwin)
-        // A save panel's choice can become occupied during the copy, even
-        // by an empty directory. Publish with a single exclusive rename.
-        guard renamex_np(staging.path, target.path, UInt32(RENAME_EXCL)) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        #else
-        try files.moveItem(at: staging, to: target)
-        #endif
-        published = true
     }
 
     func write(_ entries: [String: String], to package: URL) throws {
@@ -316,7 +194,7 @@ private struct PackageSeed: Sendable {
             // Split filesystem bytes even if a combining character makes a
             // slash part of a longer Swift Character.
             let components = path.utf8.split(separator: 47, omittingEmptySubsequences: false)
-            guard path.hasSuffix(".swift") || notices.contains(path),
+            guard path.hasSuffix(".swift"),
                   path.rangeOfCharacter(from: .controlCharacters) == nil,
                   !path.utf8.contains(92), !path.utf8.contains(58),
                   components.allSatisfy({ !$0.isEmpty && $0.first != 46 })

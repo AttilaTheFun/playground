@@ -1,13 +1,35 @@
+export function base64(file) {
+    if (!file.size) return "";
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reader.onabort = () => reject(Error("Could not read the selected file"));
+        reader.onload = () => resolve(reader.result.split(",")[1]);
+        reader.readAsDataURL(file);
+    });
+}
+
 // The platform half of the Swift source picker. The input gives us an
 // ephemeral FileList, never a directory handle or write permission.
 export function createFolderPicker() {
-    let pending, files;
+    window.addEventListener("keydown", navigateProject, true);
+    let pending, files, stopWatching;
     let reveal = 0;
-    function choose(archive) {
+    let playing;
+    function stopMedia() {
+        if (!playing) return;
+        playing.pause();
+        URL.revokeObjectURL(playing.src);
+        playing = undefined;
+    }
+    function decoded(text, type) {
+        return new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))], { type });
+    }
+    function choose(archive, media = "") {
         if (pending || navigator.userActivation?.isActive === false) return false;
         const input = document.createElement("input");
         input.type = "file";
-        if (archive) input.accept = ".zip,application/zip";
+        if (media) input.accept = media;
+        else if (archive) input.accept = ".zip,application/zip";
         else {
             if (!("webkitdirectory" in input)) return false;
             input.webkitdirectory = true;
@@ -21,7 +43,7 @@ export function createFolderPicker() {
             };
             input.oncancel = () => finish(null);
             input.onchange = () => finish(Array.from(input.files || [])
-                .filter(file => archive || file.name.toLowerCase().endsWith(".swift")));
+                .filter(file => archive || media || file.name.toLowerCase().endsWith(".swift")));
         });
         document.body.appendChild(input);
         try {
@@ -35,10 +57,46 @@ export function createFolderPicker() {
             return false;
         }
     }
+    function download(name, blob) {
+        const link = document.createElement("a");
+        link.download = name;
+        link.href = URL.createObjectURL(blob);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    }
     return {
         ...folderSources(),
+        async examplesZIP() {
+            const response = await fetch(new URL("assets/Examples.zip", import.meta.url),
+                {mode: "same-origin", credentials: "omit", cache: "no-cache", redirect: "error"});
+            if (!response.ok) throw Error("Examples unavailable");
+            return base64(await response.blob());
+        },
+        downloadZIP(name, text) {
+            download(name, decoded(text, "application/zip"));
+        },
+        downloadSource(name, text) {
+            download(name, new Blob([text], { type: "text/plain;charset=utf-8" }));
+        },
         choose() { return choose(false); },
-        chooseOrbitZIP() { return choose(true); },
+        chooseZIP() { return choose(true); },
+        chooseMedia(image) { return choose(false, image ? ".bmp,image/bmp" : ".wav,audio/wav"); },
+        downloadMedia(image, text) {
+            download(image ? "Image.bmp" : "Audio.wav", decoded(text, image ? "image/bmp" : "audio/wav"));
+        },
+        async playMedia(text) {
+            stopMedia();
+            const player = new Audio(URL.createObjectURL(decoded(text, "audio/wav")));
+            playing = player;
+            player.onended = () => { if (playing === player) stopMedia(); };
+            try { await player.play(); }
+            catch (error) {
+                if (playing !== player) return;
+                stopMedia();
+                throw error;
+            }
+        },
+        stopMedia,
         async listing() {
             files = await pending;
             if (!files) return "";
@@ -47,17 +105,16 @@ export function createFolderPicker() {
         async read(index) {
             const file = files?.[index];
             if (!file) throw Error("No file selected");
-            // Empty files can produce just "data:" without a comma.
-            if (file.size === 0) return "";
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onerror = reader.onabort = () => reject(Error("Could not read the selected file"));
-                reader.onload = () => resolve(reader.result.split(",")[1]);
-                reader.readAsDataURL(file);
-            });
+            return base64(file);
         },
         releaseSelection() {
             pending = files = undefined;
+        },
+        watchSourceEditor(folder) {
+            requestAnimationFrame(() => {
+                stopWatching?.();
+                stopWatching = watchSourceEditor(folder);
+            });
         },
         revealFile(folder, slot, compact) {
             // Isomer's lazy List scrolls to a row, but the selected file
@@ -74,6 +131,149 @@ export function createFolderPicker() {
             }));
         },
     };
+}
+
+// Match the exact font metrics and scroll position of Isomer's nonwrapping
+// source field. SwiftUI owns the buttons, their actions and accessible names.
+// A compact picker, wrapped text, or overlapping declarations keep the list.
+function watchSourceEditor(folder) {
+    if (!/^folder-[0-9a-f-]{36}$/i.test(folder)) return;
+    const selector = '[data-testid="source-editor-' + folder + '"]';
+    let region;
+    const lifetime = new AbortController();
+    const options = { signal: lifetime.signal, capture: true };
+    let frame, field, list;
+    const resize = new ResizeObserver(schedule);
+    // Renderer updates can replace the region itself (for example after
+    // Open Quickly). Rebind without retaining the displaced textarea.
+    const changes = new MutationObserver(schedule);
+    document.addEventListener("scroll", event => {
+        if (event.target === field && list) list.style.translate = "0 " + -field.scrollTop + "px";
+    }, options);
+    document.addEventListener("focusin", event => {
+        if (!list?.hasAttribute("data-aligned") || !list.contains(event.target)) return;
+        const button = event.target.closest('[data-testid^="source-line-"]');
+        if (!button) return;
+        const top = button.offsetTop;
+        if (top < field.scrollTop || top + button.offsetHeight > field.scrollTop + field.clientHeight)
+            field.scrollTop = Math.max(0, top - field.clientHeight / 2);
+    }, options);
+    document.addEventListener("wheel", event => {
+        if (!list?.hasAttribute("data-aligned") || !list.parentElement.contains(event.target)) return;
+        event.preventDefault();
+        field.scrollTop += event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? field.clientHeight : 1);
+    }, { ...options, passive: false });
+
+    function schedule() {
+        if (!frame) frame = requestAnimationFrame(update);
+    }
+    function clear() {
+        if (!list) return;
+        list.removeAttribute("data-aligned");
+        list.style.translate = "";
+        list = null;
+    }
+    function update() {
+        frame = null;
+        if (!region?.isConnected) {
+            changes.disconnect();
+            region = document.querySelector(selector);
+            if (region) {
+                changes.observe(region, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-testid"] });
+                // Only direct replacements along this ancestry matter. Avoid
+                // observing the sidebar or a live preview's view hierarchy.
+                for (let parent = region.parentElement; parent; parent = parent.parentElement)
+                    changes.observe(parent, { childList: true });
+            }
+        }
+        const area = region?.querySelector('textarea[aria-label="Code"]');
+        if (field !== area) {
+            resize.disconnect();
+            field = area;
+            if (field) resize.observe(field);
+        }
+        const next = region?.querySelector('[data-testid="source-launches"]');
+        if (next !== list) clear();
+        if (!field || !next) return;
+        list = next;
+        const style = getComputedStyle(field);
+        const height = parseFloat(style.lineHeight);
+        const rows = Array.from(list.querySelectorAll('[data-testid^="source-line-"]'));
+        const lines = rows.map(button => Number(button.dataset.testid.slice("source-line-".length)));
+        if (style.whiteSpace !== "pre" || !(height >= 18) || new Set(lines).size !== lines.length) {
+            clear();
+            return;
+        }
+        const start = field.clientTop + parseFloat(style.paddingTop) + (height - 18) / 2;
+        list.setAttribute("data-aligned", "");
+        list.style.translate = "0 " + -field.scrollTop + "px";
+        rows.forEach((button, index) => {
+            button.style.setProperty("--source-top", start + (lines[index] - 1) * height + "px");
+        });
+    }
+    schedule();
+    return () => {
+        changes.disconnect();
+        resize.disconnect();
+        lifetime.abort();
+        if (frame) cancelAnimationFrame(frame);
+        clear();
+    };
+}
+
+// Keyboard navigation is scoped to package rows. Leave editor, search,
+// picker and dialog keys to their respective controls. The SwiftUI model
+// owns expansion, selection and the disclosure buttons' stable keys.
+function navigateProject(event) {
+    if (!["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(event.key)
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || event.defaultPrevented || event.isComposing) return;
+    const project = event.target.closest?.('[data-vid^="sidebar-folder-"], [data-vid^="files-folder-"]');
+    if (!project || event.target.closest("input, textarea, [contenteditable]")) return;
+    const groups = project.dataset.vid.startsWith("files-")
+        ? [project] : document.querySelectorAll('[data-vid^="sidebar-folder-"]');
+    const rows = [];
+    for (const group of groups) {
+        for (const label of group.querySelectorAll("[data-testid]")) {
+            const key = label.dataset.testid;
+            if (!/^(branch-(open|closed)|swift-file|requirement|dependency|product|content)-/.test(key)) continue;
+            const branch = key.startsWith("branch-");
+            const button = '[role="button"]';
+            // Package.swift has a separate nested button for reading the file.
+            if (!branch && label.closest('[data-testid^="branch-"]')) continue;
+            const control = branch ? label.closest(button) : label.matches(button) ? label : label.querySelector(button) ?? label;
+            if (!control || !control.getClientRects().length) continue;
+            rows.push({ key, control, branch });
+        }
+    }
+    const index = rows.findIndex(row => row.control.contains(event.target));
+    if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    function focus(control) {
+        if (!control.hasAttribute("tabindex")) control.tabIndex = -1;
+        control.focus({ preventScroll: true });
+        control.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    const row = rows[index];
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        const next = rows[index + (event.key === "ArrowUp" ? -1 : 1)];
+        if (next) focus(next.control);
+        return;
+    }
+    const expand = event.key === "ArrowRight";
+    if (!row.branch || row.key.startsWith("branch-open-") === expand) return;
+    const nextKey = row.key.replace(/^branch-(open|closed)-/, expand ? "branch-open-" : "branch-closed-");
+    row.control.click();
+    // A disclosure can be rebuilt by the renderer. Restore focus only if
+    // no other control has received it in the meantime.
+    requestAnimationFrame(() => {
+        if (document.activeElement !== document.body && !row.control.contains(document.activeElement)) return;
+        const next = Array.from(project.querySelectorAll('[data-testid^="branch-"]'))
+            .find(node => node.dataset.testid === nextKey)?.closest('[role="button"]');
+        if (next) focus(next);
+    });
 }
 
 // Isomer's home is an in-memory snapshot per tab, so reading a file
@@ -112,22 +312,24 @@ function folderSources() {
     }
     // A string key cannot collide with the [folder, slot] keys. Two tabs
     // can both fetch the catalog, but only one can install a starter.
-    const starterKey = "orbit-starter";
+    const starterKey = "examples-starter";
     return {
         async createSources(folder, text) {
             const files = JSON.parse(text);
             return transaction("readwrite", store => insert(store, folder, files));
         },
-        async orbitStarter(index, text) {
+        async examples(index, text, restoring) {
             const candidate = index && JSON.parse(index);
             const files = index && JSON.parse(text);
             return transaction(index ? "readwrite" : "readonly", (store, finish) => {
                 const request = store.get(starterKey);
                 request.onsuccess = () => {
-                    if (request.result) return finish(JSON.stringify(request.result));
+                    if (request.result === "removed") {
+                        if (!restoring) return finish("removed");
+                    } else if (request.result) return finish(JSON.stringify(request.result));
                     if (!candidate) return finish("");
                     insert(store, candidate.id, files);
-                    store.add(candidate, starterKey);
+                    store.put(candidate, starterKey);
                     finish(index);
                 };
             });
@@ -157,21 +359,69 @@ function folderSources() {
                 };
             });
         },
+        // An instance edit depends on the model, its call site and both
+        // manifests. Compare the whole snapshot before writing one file.
+        async replaceChecked(folder, slot, snapshot, source) {
+            const expected = JSON.parse(snapshot);
+            if (typeof expected[slot] !== "string") return false;
+            return transaction("readwrite", (store, finish) => {
+                const inputs = Object.entries(expected);
+                let pending = inputs.length, matches = true;
+                for (const [key, text] of inputs) {
+                    const request = store.get([folder, Number(key)]);
+                    request.onsuccess = () => {
+                        if (request.result !== text) matches = false;
+                        if (--pending > 0) return;
+                        if (matches) store.put(source, [folder, slot]);
+                        finish(matches);
+                    };
+                }
+            });
+        },
+        async publishedPaths(folder) {
+            return transaction("readonly", (store, finish) => {
+                const request = store.get([folder, "paths"]);
+                request.onsuccess = () => finish(request.result ?? "");
+            });
+        },
+        // Compare the recipe snapshot, then append the immutable bytes,
+        // index and Swift source together. A concurrent append loses its
+        // slot and must retry after refreshing the folder.
+        async publishMember(folder, publication) {
+            const {paths, value, slot, source, expected} = JSON.parse(publication);
+            if (slot !== undefined && typeof expected[slot] !== "string") return false;
+            return transaction("readwrite", (store, finish) => {
+                const index = paths.length - 1;
+                const inputs = Object.entries(expected).map(([key, value]) => [Number(key), value]);
+                inputs.push([index, undefined]);
+                let matches = true;
+                const previous = store.get([folder, "paths"]);
+                previous.onsuccess = () => {
+                    if (previous.result !== undefined && previous.result !== JSON.stringify(paths.slice(0, -1))) matches = false;
+                };
+                for (const [key, text] of inputs) {
+                    const request = store.get([folder, key]);
+                    request.onsuccess = () => {
+                        if (request.result !== text) matches = false;
+                        if (key !== index) return;
+                        if (matches) {
+                            store.add(value, [folder, index]);
+                            store.put(JSON.stringify(paths), [folder, "paths"]);
+                            if (slot !== undefined) store.put(source, [folder, slot]);
+                        }
+                        finish(matches);
+                    };
+                }
+            });
+        },
         async removeSources(folder) {
             return transaction("readwrite", store => {
                 store.delete(IDBKeyRange.bound([folder], [folder, []], false, true));
                 const request = store.get(starterKey);
                 request.onsuccess = () => {
-                    if (request.result?.id === folder) store.delete(starterKey);
+                    if (request.result?.id === folder) store.put("removed", starterKey);
                 };
             });
-        },
-        downloadSource(name, text) {
-            const link = document.createElement("a");
-            link.download = name;
-            link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(link.href), 60000);
         },
     };
 }

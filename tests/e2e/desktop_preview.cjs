@@ -31,7 +31,7 @@ async function check(toolchain, sdk, runtime) {
     // Serve the real browser runtime entirely from the selected local SDK.
     await page.route("**/*", route => {
       const url = new URL(route.request().url());
-      const match = /^\/(app|preview|standalone)\/(index\.html|app\.wasm|(?:runtime\/)?[\w.-]+\.js)$/.exec(url.pathname);
+      const match = /^\/(app|preview|standalone|graph)\/(index\.html|app\.wasm|(?:runtime\/)?[\w.-]+\.js)$/.exec(url.pathname);
       if (url.origin !== origin || !match || url.search) {
         issues.push(url.href);
         return route.abort();
@@ -43,7 +43,7 @@ async function check(toolchain, sdk, runtime) {
         contentType: wasm ? "application/wasm" : file === "index.html" ? "text/html" : "application/javascript",
       });
     });
-    for (const name of ["app", "preview", "standalone", "app"]) {
+    for (const name of ["app", "preview", "standalone", "graph", "app"]) {
       const morning = "Morning in the app", evening = "Evening in the preview";
       const expected = name === "app" ? morning : evening;
       const note = page.getByText("A note from the companion view", { exact: true });

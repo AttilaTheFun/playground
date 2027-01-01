@@ -1,0 +1,23 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+
+exports_files(
+    ["StudioCompanion.swift"],
+    visibility = ["//tests/studio_editor:__pkg__"],
+)
+
+swift_binary(
+    name = "export",
+    srcs = ["ExampleCapture.swift", "StudioCompanion.swift"],
+    data = ["//shared/app:starter_package"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["manual"],
+    deps = [
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerScene",
+        "//:ShakerWorkspace",
+        "//:studio_room_model",
+        "//:studio_watch_model",
+        "@swiftpkg_swift_argument_parser//:ArgumentParser",
+    ],
+)

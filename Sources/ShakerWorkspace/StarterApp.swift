@@ -64,7 +64,7 @@ public enum StarterApp {
             name: "\(name)",
             platforms: [.macOS(.v14), .iOS(.v17)],
             products: [.executable(name: "MyApp", targets: ["MyApp"])],
-            dependencies: [.package(url: "\(OrbitExample.shakerURL)", exact: "\(OrbitExample.shakerVersion)")],
+            dependencies: [.package(url: "\(BundledShaker.shakerURL)", exact: "\(BundledShaker.shakerVersion)")],
             targets: [
                 .executableTarget(name: "MyApp", dependencies: [
                     .product(name: "ShakerScene", package: "shaker")

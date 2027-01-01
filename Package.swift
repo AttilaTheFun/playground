@@ -1,10 +1,14 @@
 // swift-tools-version: 6.2
+import CompilerPluginSupport
 import PackageDescription
 
 let package = Package(
     name: "Shaker",
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
+        .library(name: "ShakerMedia", targets: ["ShakerMedia"]),
+        .library(name: "ShakerEditor", targets: ["ShakerEditor"]),
+        .library(name: "ShakerEditorDescription", targets: ["ShakerEditorDescription"]),
         .library(name: "ShakerWorld", targets: ["ShakerWorld"]),
         .library(name: "ShakerWorkspace", targets: ["ShakerWorkspace"]),
         .library(name: "Furniture", targets: ["Furniture"]),
@@ -25,9 +29,22 @@ let package = Package(
         .library(name: "ShakerGeometry", targets: ["ShakerGeometry"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/swiftlang/swift-syntax.git", exact: "604.0.0"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", exact: "1.8.2"),
     ],
     targets: [
+        .target(name: "ShakerMedia", exclude: ["BUILD.bazel"]),
+        .testTarget(name: "ShakerMediaTests", dependencies: ["ShakerMedia"], path: "tests/ShakerMediaTests", exclude: ["BUILD.bazel"]),
+        .macro(
+            name: "ShakerEditorMacros",
+            dependencies: [
+                .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
+                .product(name: "SwiftSyntax", package: "swift-syntax"),
+                .product(name: "SwiftSyntaxBuilder", package: "swift-syntax"),
+                .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
+            ]),
+        .target(name: "ShakerEditor", dependencies: ["ShakerEditorMacros"], exclude: ["BUILD.bazel"]),
+        .testTarget(name: "ShakerEditorTests", dependencies: ["ShakerEditor"], path: "tests/ShakerEditorTests"),
         .target(name: "ShakerWorld"),
         .testTarget(name: "ShakerWorldTests", dependencies: ["ShakerWorld"], path: "tests/ShakerWorldTests"),
         .systemLibrary(name: "CShakerZlib", providers: [.apt(["zlib1g-dev"])]),
@@ -35,15 +52,20 @@ let package = Package(
         .testTarget(name: "ShakerSourceLinksTests", dependencies: ["ShakerSourceLinks"], path: "tests/ShakerSourceLinksTests"),
         .target(name: "ShakerMCP", dependencies: ["ShakerAutomation", "ShakerGLTF", "ShakerDocument", "ShakerOffline", "ShakerWorkspace", "ShakerSourceLinks"]),
         .testTarget(name: "ShakerMCPTests", dependencies: ["ShakerMCP", "ShakerAutomation", "ShakerWorkspace"], path: "tests/ShakerMCPTests"),
-        .target(name: "ShakerWorkspace"),
-        .testTarget(name: "ShakerWorkspaceTests", dependencies: ["ShakerWorkspace"], path: "tests/ShakerWorkspaceTests"),
+        .target(name: "ShakerEditorDescription"),
+        .target(name: "ShakerWorkspace", dependencies: ["ShakerEditorDescription", "ShakerMedia"]),
+        .testTarget(name: "ShakerWorkspaceTests", dependencies: ["ShakerWorkspace", "ShakerEditorDescription", "ShakerMedia"], path: "tests/ShakerWorkspaceTests"),
         .testTarget(name: "FurnitureTests", dependencies: ["Furniture", "ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerRendering"], path: "tests/FurnitureTests"),
         .target(name: "Furniture", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene"]),
         .testTarget(name: "ShakerModifiersTests", dependencies: ["ShakerModifiers", "ShakerDocument", "ShakerScene", "ShakerMaterials", "Physics", "Destruction"], path: "tests/ShakerModifiersTests"),
         .target(name: "ShakerModifiers", dependencies: ["Physics", "Destruction", "ShakerScene", "ShakerDocument", "ShakerMaterials"]),
         .testTarget(name: "ShakerAutomationTests", dependencies: ["ShakerScene", "ShakerDocument", "ShakerGeometry", "ShakerAutomation", "ShakerOffline", "ShakerRendering", "ShakerAnimation"], path: "tests/ShakerAutomationTests"),
         .target(name: "ShakerAutomation", dependencies: ["Furniture", "ShakerScene", "ShakerGeometry", "ShakerMaterials", "ShakerRendering", "ShakerOffline", "ShakerAnimation", "ShakerDocument", "ShakerExamples", "Physics", "Destruction", "ShakerLive"]),
-        .executableTarget(name: "shaker", dependencies: ["ShakerMCP", "ShakerWorkspace", .product(name: "ArgumentParser", package: "swift-argument-parser"), "Physics", "Destruction", "ShakerAutomation", "ShakerGLTF", "ShakerScene", "ShakerGeometry", "ShakerRendering", "ShakerOffline", "ShakerDocument"]),
+        .target(name: "ShakerEditorBuilder", dependencies: ["ShakerWorkspace"], path: "shared/compiler",
+                exclude: ["BUILD.bazel", "toolchain.bzl", "editor/Reactor.swift"]),
+        .testTarget(name: "ShakerEditorBuilderTests", dependencies: ["ShakerEditorBuilder", "ShakerWorkspace"],
+                    path: "tests/ShakerEditorBuilderTests"),
+        .executableTarget(name: "shaker", dependencies: ["ShakerEditorBuilder", "ShakerMCP", "ShakerWorkspace", .product(name: "ArgumentParser", package: "swift-argument-parser"), "Physics", "Destruction", "ShakerAutomation", "ShakerGLTF", "ShakerScene", "ShakerGeometry", "ShakerRendering", "ShakerOffline", "ShakerDocument"]),
         .testTarget(name: "ShakerGLTFTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerAnimation", "ShakerExamples", "ShakerGLTF"], path: "tests/ShakerGLTFTests"),
         .target(name: "ShakerGLTF", dependencies: ["ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerAnimation", "ShakerRendering"]),
         .testTarget(name: "ShakerLiveTests", dependencies: ["ShakerGeometry", "ShakerScene", "ShakerDocument", "ShakerLive"], path: "tests/ShakerLiveTests"),

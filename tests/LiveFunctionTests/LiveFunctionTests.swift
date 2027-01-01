@@ -11,12 +11,12 @@ private var worker: URL {
     return Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("live_function_worker")
 }
 
-private let surface = SIMD4<Float>(5, 9, 1, 0)
-private let flight = SIMD4<Float>(8, 4, 1, 1)
-private let spec = LiveFunctionSpec(name: "gravityV1", range: -12...12, samples: [surface, flight])
-private let signature = "public func gravityV1(_ speed: Float, _ gravity: Float, _ energy: Float, _ airborne: Float) -> Float "
+private let muted = SIMD4<Float>(5, 9, 1, 0)
+private let active = SIMD4<Float>(8, 4, 1, 1)
+private let spec = LiveFunctionSpec(name: "scaleV1", range: -12...12, samples: [muted, active])
+private let signature = "public func scaleV1(_ input: Float, _ offset: Float, _ gain: Float, _ mix: Float) -> Float "
 private let original = signature + "{ return 0 }"
-private let burst = signature + "{ return energy * airborne * 4.0 }"
+private let scaled = signature + "{ return gain * mix * 4.0 }"
 
 /// Test the result even when a busy builder deschedules the worker for
 /// longer than a frame. stalledCallHasADeadline checks the real time limit.
@@ -54,18 +54,18 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("Gravity.swift")
-    try Data(burst.utf8).write(to: path)
+    let path = directory.appendingPathComponent("Scale.swift")
+    try Data(scaled.utf8).write(to: path)
     let file = try ProjectFile(opening: path)
     let live = LiveFunctionEditor(executable: worker, spec: spec)
     var draft = SourceDraft(original)
     await live.update(draft) { true }
-    draft.type(burst)
+    draft.type(scaled)
     live.retain(file, draft: draft)
     #expect(live.status(selected: nil, automatic: true).state == .previous)
     #expect(live.samples == [0, 0])
 
-    // Explicit Run while viewing a sibling stages the saved Gravity.swift.
+    // Explicit Run while viewing a sibling stages the saved Scale.swift.
     let staged = live.stagedDraft(file.original, at: file.file)
     await live.update(staged) { true }
     #expect(live.status(selected: nil, automatic: true).state == .running)
@@ -82,9 +82,9 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("Gravity.swift")
+    let path = directory.appendingPathComponent("Scale.swift")
     let other = directory.appendingPathComponent("Other.swift")
-    let saved = Data((burst + " // café").utf8)
+    let saved = Data((scaled + " // café").utf8)
     try saved.write(to: path)
     try saved.write(to: other)
     let file = try ProjectFile(opening: path)
@@ -99,7 +99,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let staged = live.stagedDraft(saved, at: file.file)
     #expect(staged.revision != pending.revision && !staged.canUndo)
     #expect(saved.elementsEqual(staged.text.utf8))
-    let changed = Data((burst + " // cafe\u{301}").utf8)
+    let changed = Data((scaled + " // cafe\u{301}").utf8)
     let external = live.stagedDraft(changed, at: file.file)
     #expect(external.revision != staged.revision && changed.elementsEqual(external.text.utf8))
     #expect(live.stagedDraft(changed, at: other).revision != external.revision)
@@ -108,13 +108,13 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
 @MainActor @Test func desktopDraftControlsTheRunningFunction() async throws {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
     var draft = SourceDraft(original)
-    let file = URL(fileURLWithPath: "/fixture/Gravity.swift")
+    let file = URL(fileURLWithPath: "/fixture/Scale.swift")
     let editor = EditorConnection(file: file, read: { draft }, write: { draft = $0 })
     let first = try editor.inspect()
     await live.update(draft) { true }
     #expect(live.diagnostic.isEmpty)
     #expect(live.samples == [0, 0])
-    let changed = try editor.replace(burst, revision: first.revision)
+    let changed = try editor.replace(scaled, revision: first.revision)
     #expect(!draft.isTyping)
     await live.update(draft) { true }
     #expect(live.revision == changed.revision)
@@ -127,31 +127,31 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(!draft.isTyping)
     await live.update(draft) { true }
     #expect(try editor.inspect().source == original)
-    expectCall(live, flight, 0)
+    expectCall(live, active, 0)
     draft.redo()
     await live.update(draft) { true }
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
     let revision = live.revision
     // Simulate a file switch while the compiler is responding.
     var checks = 0
     let stale = await live.update(SourceDraft(original)) { checks += 1; return checks == 1 }
     #expect(stale == .superseded)
     #expect(checks == 2 && live.revision == revision)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
 }
 
-@MainActor @Test func aFailedRunReportsTheErrorEvenWithAWorkingFlight() async {
+@MainActor @Test func aFailedRunReportsTheErrorEvenWithAWorkingFunction() async {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
-    var draft = SourceDraft(burst)
+    var draft = SourceDraft(scaled)
     let first = await live.update(draft) { true }
     #expect(first == .installed)
     let running = draft.revision
-    draft.type("public func gravityV1(")
+    draft.type("public func scaleV1(")
     let failed = await live.update(draft) { true }
     #expect(!live.diagnostic.isEmpty)
     #expect(failed == .rejected(live.diagnostic))
     #expect(live.revision == running)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
 
     draft.undo()
     let repaired = await live.update(draft) { true }
@@ -164,55 +164,55 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
 
 @MainActor @Test func invalidCandidatesAndAnUnexpectedRuntimeValueKeepThePreviousFunction() async {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
-    let good = SourceDraft(burst)
+    let good = SourceDraft(scaled)
     await live.update(good) { true }
     for code in [
-        "public func gravityV1(_ x: Float) -> Float { return x }",
+        "public func scaleV1(_ x: Float) -> Float { return x }",
         signature + "{ return }",
         signature + "{ return 13 }",
-        signature + "{ return 1.0 / airborne }",
-        signature + "{ var i: Float = speed; while i < 20000.0 { i = i + 1.0 }; return i }",
+        signature + "{ return 1.0 / mix }",
+        signature + "{ var i: Float = input; while i < 20000.0 { i = i + 1.0 }; return i }",
     ] {
         await live.update(SourceDraft(code)) { true }
         #expect(!live.diagnostic.isEmpty)
         if code.contains("while") { #expect(live.diagnostic.contains("512 steps")) }
         if code.contains("1.0 /") { #expect(live.diagnostic.contains("non-finite")) }
         #expect(live.revision == good.revision)
-        expectCall(live, flight, 4)
+        expectCall(live, active, 4)
     }
-    let conditional = SourceDraft(signature + "{ return speed }")
+    let conditional = SourceDraft(signature + "{ return input }")
     await live.update(conditional) { true }
     #expect(live.revision == conditional.revision && live.diagnostic.isEmpty)
     expectCall(live, SIMD4(20, 4, 1, 1), 4)
     #expect(live.revision == good.revision && !live.diagnostic.isEmpty)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
 }
 
 @MainActor @Test func repeatedInstallPreservesTheLastDistinctRuntimeFallback() async {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
-    let good = SourceDraft(burst)
+    let good = SourceDraft(scaled)
     await live.update(good) { true }
-    let conditional = SourceDraft(signature + "{ return speed }")
+    let conditional = SourceDraft(signature + "{ return input }")
     await live.update(conditional) { true }
     #expect(live.revision == conditional.revision)
     let identical = SourceDraft(conditional.text)
     await live.update(identical) { true }
     #expect(live.revision == identical.revision && live.diagnostic.isEmpty)
-    // Both workers would pass the two samples and reject this actual jump.
+    // Both workers would pass the two samples and reject this input.
     expectCall(live, SIMD4(20, 4, 1, 1), 4)
     #expect(live.revision == good.revision && !live.diagnostic.isEmpty)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
 }
 
 @MainActor @Test func previewActivityCountsOnlyRealCallsInThisAttachmentAndGeneration() async throws {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
-    let good = SourceDraft(burst)
+    let good = SourceDraft(scaled)
     let first = live.reader()
     await live.update(good) { true }
     #expect(first(good.revision)?.calls == 0)
     #expect(first(good.revision)?.lastValue == nil)
-    expectCall(live, surface, 0)
-    expectCall(live, flight, 4)
+    expectCall(live, muted, 0)
+    expectCall(live, active, 4)
     let broken = SourceDraft("public func broken(")
     await live.update(broken) { true }
     let retained = try #require(first(broken.revision))
@@ -220,7 +220,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let second = live.reader()
     #expect(first(good.revision) == nil)
     #expect(second(good.revision)?.calls == 0)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
     let next = SourceDraft(original)
     await live.update(next) { true }
     #expect(second(next.revision)?.calls == 0)
@@ -229,10 +229,10 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
 
 @MainActor @Test func returningToInstalledSourceSupersedesCompilationWithoutRestarting() async {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
-    let current = SourceDraft(burst)
+    let current = SourceDraft(scaled)
     let status = live.reader()
     await live.update(current) { true }
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
     var returning: Task<Void, Never>?
     await live.update(SourceDraft(original)) {
         if returning == nil {
@@ -244,7 +244,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     #expect(!live.compiling)
     #expect(live.revision == current.revision)
     #expect(status(current.revision)?.calls == 1)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
 }
 
 #if os(Linux)
@@ -272,7 +272,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: worker)
     let live = try LiveFunction(executable: link)
     let start = ContinuousClock.now
-    #expect(throws: (any Error).self) { try live.call(flight, within: spec.range) }
+    #expect(throws: (any Error).self) { try live.call(active, within: spec.range) }
     #expect(ContinuousClock.now - start < .milliseconds(150))
 }
 
@@ -280,13 +280,13 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let path = directory.appendingPathComponent("Gravity.swift")
+    let path = directory.appendingPathComponent("Scale.swift")
     try Data(original.utf8).write(to: path)
     var file = try ProjectFile(opening: path)
     var draft = SourceDraft(original)
-    draft.type(burst)
+    draft.type(scaled)
     #expect(draft.isTyping)
-    file.draft = Data(burst.utf8)
+    file.draft = Data(scaled.utf8)
     let live = LiveFunctionEditor(executable: worker, spec: spec)
     live.retain(file, draft: draft)
     var restored = try #require(live.restore(file))
@@ -299,7 +299,7 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
 
 @MainActor @Test func supersededCandidateCannotReplaceTheRunningGeneration() async {
     let live = LiveFunctionEditor(executable: worker, spec: spec)
-    let stable = SourceDraft(burst)
+    let stable = SourceDraft(scaled)
     await live.update(stable) { true }
     // Queue the newest edit before the earlier compilation leaves the
     // main actor. It must supersede that compilation even though it fails.
@@ -315,6 +315,6 @@ private let burst = signature + "{ return energy * airborne * 4.0 }"
     await newest?.value
     #expect(!live.diagnostic.isEmpty)
     #expect(live.revision == stable.revision)
-    expectCall(live, flight, 4)
+    expectCall(live, active, 4)
     #expect(live.report(for: stable.revision).diagnostic == nil)
 }

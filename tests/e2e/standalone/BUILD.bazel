@@ -1,0 +1,43 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_swift//swift:swift.bzl", "swift_interop_hint", "swift_test")
+load(":apps.bzl", "standalone")
+
+standalone()
+
+cc_library(
+    name = "display",
+    testonly = True,
+    hdrs = ["Display.h"],
+    aspect_hints = [":display_import"],
+    linkopts = ["-lX11", "-lXtst", "-lpng"],
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//tests/e2e:__pkg__"],
+)
+
+swift_interop_hint(
+    name = "display_import",
+    module_name = "CTestDisplay",
+)
+
+swift_test(
+    name = "launch_tests",
+    size = "medium",
+    srcs = ["LaunchTests.swift"],
+    data = [
+        ":DatePlanner",
+        ":FallingVase",
+        ":Game2048",
+        ":HackerNews",
+        ":LivingRoom",
+        ":LivingTypography",
+        ":MapExplorer",
+        ":MemeCreator",
+        ":PocketWatch",
+        ":Pokedex",
+        ":Slalom",
+    ],
+    features = ["swift.enable_v6"],
+    tags = ["manual", "no-remote"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [":display"],
+)

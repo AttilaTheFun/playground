@@ -17,6 +17,22 @@ filegroup(
     srcs = glob(["*.swift"], exclude = ["ShellBridge.swift"]) + ["@isomer//shared/swift_highlighter:srcs"],
 )
 
+# A hosted XCTest supplies its own entry point, without updater, account,
+# report, Metal shell or desktop launch handling.
+filegroup(
+    name = "editor_test_sources",
+    testonly = True,
+    srcs = glob(["*.swift"], exclude = [
+        "InstallSceneCompiler.swift",
+        "MetalShell.swift",
+        "ShakeRelay.swift",
+        "ShakerApp.swift",
+        "ShellBridge.swift",
+    ]) + ["@isomer//shared/swift_highlighter:srcs"],
+    tags = ["manual"],
+    visibility = ["//apple/shaker_macos_application:__pkg__"],
+)
+
 # No SwiftUI dependency. The host owns the service instance, and both
 # shells use this protocol and its process-wide storage.
 swift_library(

@@ -8,9 +8,9 @@ import ShakerScene
 /// modes occupy the same system slot so the last modifier wins.
 public struct Durability: SystemModifier {
     public static let pointsPerJoule: Float = 100
-    @Editable("health", "Health", 0.001...100_000_000, unit: "pt") public var health: Float = 100
-    @Editable("damage", "Damage", 0...100_000_000, unit: "pt") public private(set) var damage: Float = 0
-    @Editable("pieces", "Slices per band", 3...32, unit: "", step: 1) public var pieces: Float = 7
+    @SceneInput("health", "Health", 0.001...100_000_000, unit: "pt") public var health: Float = 100
+    @SceneInput("damage", "Damage", 0...100_000_000, unit: "pt") public private(set) var damage: Float = 0
+    @SceneInput("pieces", "Slices per band", 3...32, unit: "", step: 1) public var pieces: Float = 7
     public var remaining: Float { max(0, health - damage) }
     public init(health: Float, pieces: Int = 7) {
         self.health = health
