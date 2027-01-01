@@ -454,7 +454,19 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
         let resource = try #require(folder.paths.firstIndex(of: leaf))
         #expect(try await storage.replace(folder.id, resource, bytes.base64EncodedString(), "MA=="))
         await #expect(throws: BrowserProgram.Issue.self) { try await preview.validate(in: folder) }
-        for pin in ["0.74.0", "0.75.0"] {
+        files["Package.swift"] = Data(manifest.replacingOccurrences(of: "0.74.1", with: "0.75.1").utf8)
+        let current = try await copy(files)
+        let currentBuild = try await BrowserProgram(.product("Read"), in: current)
+        #expect(currentBuild.targetFiles == build.targetFiles)
+        #expect(current.chooseProduct("Share"))
+        #expect(current.canBuildLibrary)
+        files["Package.swift"] = Data(manifest.replacingOccurrences(of: "0.74.1", with: "0.75.1")
+            .replacingOccurrences(of: "ShakerGeometry", with: "ShakerEditor").utf8)
+        let outsideSDK = try await copy(files)
+        #expect(outsideSDK.chooseProduct("Share"))
+        #expect(!outsideSDK.canBuildLibrary)
+        await #expect(throws: BrowserProgram.Issue.self) { try await BrowserProgram(.product("Share"), in: outsideSDK) }
+        for pin in ["0.74.0", "0.75.0", "0.75.2"] {
             files["Package.swift"] = Data(manifest.replacingOccurrences(of: "0.74.1", with: pin).utf8)
             let other = try await copy(files)
             await #expect(throws: BrowserProgram.Issue.self) { try await BrowserProgram(.product("Read"), in: other) }
@@ -487,6 +499,7 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
         let archive = try ProjectExport.zip(files.mapValues { Data($0.utf8) })
         let folder = try await BrowserPackage(archive).copy(in: root, sources: storage)
         #expect(await folder.select(folder.selected))
+        #expect(folder.canBuildLibrary)
         let build = try await BrowserProgram(.product("Rules"), in: folder)
         #expect(build.libraryModule == "Model")
         #expect(build.targetFiles == ["Sources/Model/First.swift", "Sources/Model/Second.swift"])
@@ -495,6 +508,7 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
         #expect(input == ["public let answer = value", "let value = 42"])
         try await build.validate(in: folder)
         #expect(folder.chooseProduct("Both"))
+        #expect(!folder.canBuildLibrary)
         await #expect(throws: BrowserProgram.Issue.self) { try await build.validate(in: folder) }
         await #expect(throws: BrowserProgram.Issue.self) { try await BrowserProgram(.product("Both"), in: folder) }
         #expect(folder.chooseProduct("Tools"))

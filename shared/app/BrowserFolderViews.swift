@@ -583,9 +583,14 @@ struct BrowserFolderPage: View {
                     .disabled(!folder.saved)
             }
             if request == nil, folder.package?.libraries[folder.product] != nil {
-                Button("Build", systemImage: "hammer") { run(.product(folder.product)) }
-                    .accessibilityLabel("Build Product")
-                    .disabled(!folder.saved)
+                if folder.canBuildLibrary {
+                    Button("Build", systemImage: "hammer") { run(.product(folder.product)) }
+                        .accessibilityLabel("Build Product")
+                        .disabled(!folder.saved)
+                } else {
+                    Text("Needs SwiftPM").font(.caption).foregroundColor(.secondary)
+                        .help("Download the Swift ZIP to build this library in Xcode or SwiftPM.")
+                }
             }
             Spacer()
             if folder.inspecting == nil {

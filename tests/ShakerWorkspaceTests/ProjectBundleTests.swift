@@ -19,6 +19,11 @@ private func inProjects(_ work: (URL) throws -> Void) throws {
                 #expect(folder.summary?.name == kind.rawValue)
                 #expect(folder.paths.contains("Editor.swift"))
                 #expect(folder.paths.first == "Package.swift")
+                let summary = try #require(folder.summary)
+                for library in summary.libraries.keys {
+                    let requiresSwiftPM = [.workshop, .album, .albumWithSource].contains(kind)
+                    #expect(summary.canBuildEmbeddedLibrary(library) == !requiresSwiftPM)
+                }
                 #expect(throws: (any Error).self) { try kind.create(at: file) }
                 if [.workshop, .album, .albumWithSource].contains(kind) {
                     let manifest = try String(contentsOf: file.appendingPathComponent("Package.swift"), encoding: .utf8)

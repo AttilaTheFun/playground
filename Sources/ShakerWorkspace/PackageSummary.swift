@@ -102,6 +102,7 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
         guard !target.productsByPackage.isEmpty else { return [] }
         guard let framework = dependencies.first(where: {
             $0.matches(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.74.1")
+                || $0.matches(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.75.1")
         }) else { return nil }
         var result = Set<String>()
         for (name, products) in target.productsByPackage {
@@ -109,6 +110,21 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
             result.formUnion(products)
         }
         return result.sorted()
+    }
+
+    /// Check the declared library graph before offering the embedded Build
+    /// action. Source and resource validation still happens on the snapshot.
+    public func canBuildEmbeddedLibrary(_ product: String, targetLimit: Int = 17) -> Bool {
+        guard let roots = libraries[product], !roots.isEmpty, roots.count <= targetLimit else { return false }
+        var seen = Set<String>()
+        for root in roots {
+            guard let group = localTargets(requiredBy: root) else { return false }
+            for name in group where seen.insert(name).inserted {
+                guard seen.count <= targetLimit, let target = targets[name],
+                      target.kind == .regular, embeddedImports(of: target) != nil else { return false }
+            }
+        }
+        return true
     }
 
     /// The sole ordinary Swift target that declares this file. A selected

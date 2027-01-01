@@ -348,6 +348,12 @@ struct BrowserSavedProgram {
 }
 
 extension BrowserFolder {
+    var canBuildLibrary: Bool {
+        guard let package, let roots = package.libraries[product], roots.count == 1,
+              let name = roots.first, BrowserProgram.moduleName(name) else { return false }
+        return package.canBuildEmbeddedLibrary(product, targetLimit: 8)
+    }
+
     var canRunFile: Bool {
         saved && BrowserProgram.isSource(path) && text.map(BrowserProgram.hasEntry) == true
     }

@@ -971,6 +971,9 @@ struct ProjectFileSheet: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     openWith
                     if compiling { ProgressView().accessibilityLabel("Building") }
+                    else if libraryNeedsSwiftPM {
+                        Text("Needs SwiftPM").font(.caption).foregroundStyle(.secondary)
+                    }
                     else {
                         Button(action: launchProduct) {
                             if package?.summary?.libraries[product] != nil { Label("Build", systemImage: "hammer") }
@@ -1771,8 +1774,18 @@ struct ProjectFileSheet: View {
     }
 
     #if (os(macOS) || os(iOS))
+    #if os(iOS)
+    private var libraryNeedsSwiftPM: Bool {
+        guard let summary = package?.summary, summary.libraries[product] != nil else { return false }
+        return !summary.canBuildEmbeddedLibrary(product)
+    }
+    #endif
+
     private var canRunProduct: Bool {
         guard !compiling, !indexing, !conflict else { return false }
+        #if os(iOS)
+        guard !libraryNeedsSwiftPM else { return false }
+        #endif
         if let package {
             guard selectedPath != "Package.swift" || !dirty else { return false }
             return package.summary?.products.contains(where: { $0.name == product }) == true
