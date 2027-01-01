@@ -65,10 +65,12 @@ public struct ProjectMediaImport: Equatable, Sendable {
 
         let parent = String(path.dropLast(name.count))
         guard resources.contains(where: { $0 != path && $0.hasPrefix(parent) }) else { throw Issue.emptyFolder }
-        for resource in resources where !["bmp", "wav", "png", "jpg", "jpeg"].contains(
-            (resource as NSString).pathExtension.lowercased()
-        ) {
-            throw Issue.unknown(resource)
+        let supported = [".bmp", ".wav", ".png", ".jpg", ".jpeg"]
+        for resource in resources {
+            let folded = resource.lowercased()
+            guard supported.contains(where: { folded.hasSuffix($0) }) else {
+                throw Issue.unknown(resource)
+            }
         }
         for (file, data) in sources {
             try Task.checkCancellation()
