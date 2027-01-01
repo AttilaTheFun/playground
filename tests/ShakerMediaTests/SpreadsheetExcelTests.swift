@@ -59,11 +59,11 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
         SheetCell("B2", .text("=SUM(B2)")),
         SheetCell("C2", .boolean(false)),
         SheetCell("A3", .error("#DIV/0!")),
-        SheetCell("B3", .formula("=NEWER(1)", cached: .text("_x003b_\n"))),
-        SheetCell("C3", .formula("=NEWER(2)", cached: .error("#N/A"))),
-        SheetCell("D3", .formula("=NEWER(3)", cached: .boolean(true))),
-        SheetCell("E3", .formula("=NEWER(4)", cached: .number(0.5))),
-        SheetCell("F3", .formula("=NEWER(5)")),
+        SheetCell("B3", .formula("=ROUND(1,2)", cached: .text("_x003b_\n"))),
+        SheetCell("C3", .formula("=ROUND(2,2)", cached: .error("#N/A"))),
+        SheetCell("D3", .formula("=ROUND(3,2)", cached: .boolean(true))),
+        SheetCell("E3", .formula("=ROUND(4,2)", cached: .number(0.5))),
+        SheetCell("F3", .formula("=ROUND(5,2)")),
         SheetCell("A4", .blank, style: SheetStyle(italic: true)),
         SheetCell("B4", .text("")),
     ], columnWidths: [1: 90, 2: 120], rowHeights: [1: 28],
@@ -159,9 +159,9 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
     let data = try OfficeArchive.write(exampleParts("""
     <sheetData><row>
     <c><f>2+2</f><v/></c>
-    <c t="n"><f>FUTURE(A1)</f><v></v></c>
-    <c><f>FUTURE(A1)</f><v>0</v></c>
-    <c t="str"><f>FUTURE(A1)</f><v/></c>
+    <c t="n"><f>ROUND(A1,2)</f><v></v></c>
+    <c><f>ROUND(A1,2)</f><v>0</v></c>
+    <c t="str"><f>ROUND(A1,2)</f><v/></c>
     </row></sheetData>
     """))
     let book = try Spreadsheet.importingExcel(data)
@@ -289,7 +289,12 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
     #expect(grid.value(sheet: 0, address: "E1") == .error("#NAME?"))
     #expect(try saved.delimited(sheet: 0) == Data("60,45,50,46,#NAME?\r\n".utf8))
     #expect(try saved.delimited(sheet: 0, delimiter: "\t") == Data("60\t45\t50\t46\t#NAME?\r\n".utf8))
-    #expect(try Spreadsheet.importingExcel(saved.xlsx()) == saved)
+    let exported = try Spreadsheet.importingExcel(saved.xlsx())
+    #expect(exported.sheets[0].cell(at: "B1")?.content == .number(45))
+    #expect(exported.sheets[0].cell(at: "C1")?.content == .number(50))
+    #expect(exported.sheets[0].cell(at: "D1")?.content == .formula("=B1+1"))
+    #expect(exported.sheets[0].cell(at: "E1")?.content == .text("=Amount2025"))
+    #expect(exported.warnings == saved.warnings)
 }
 
 @Test func spreadsheetReadsFallbackTextOnceAndReportsOmittedAnnotations() throws {

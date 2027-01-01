@@ -37,18 +37,18 @@ enum ExcelText {
 
 public extension Spreadsheet {
     /// Export standard inline strings and formula caches for readers that do
-    /// not calculate. Unsupported formulas retain their original saved value.
-    /// Omitted name definitions are not recreated. Another app may report
-    /// a name error if it recalculates a formula that depends on them.
+    /// not calculate. Check excelExportWarning for formulas that will be
+    /// replaced with saved values or literal text in the exported workbook.
     func xlsx() throws -> Data {
         let snapshot = try calculated()
-        var writer = ExcelWriter(snapshot: snapshot)
+        var writer = ExcelWriter(snapshot: snapshot, formulas: ExcelFormulas(self))
         return try writer.write(self)
     }
 }
 
 private struct ExcelWriter {
     let snapshot: Spreadsheet.Calculation
+    let formulas: ExcelFormulas
     var styles = [SheetStyle()]
     var ids = [SheetStyle(): 0]
     var remainingText = Spreadsheet.textLimit
@@ -107,7 +107,7 @@ private struct ExcelWriter {
         }
         parts["[Content_Types].xml"] = Data((types + "</Types>").utf8)
         parts["_rels/.rels"] = Data((root + "</Relationships>").utf8)
-        parts["xl/workbook.xml"] = Data((index + "</sheets><calcPr calcId=\"0\" fullCalcOnLoad=\"1\"/></workbook>").utf8)
+        parts["xl/workbook.xml"] = Data((index + "</sheets></workbook>").utf8)
         parts["xl/_rels/workbook.xml.rels"] = Data((links + "</Relationships>").utf8)
         parts["xl/styles.xml"] = Data(ExcelStyles.xml(styles).utf8)
         return try OfficeArchive.write(parts)
@@ -188,13 +188,17 @@ private struct ExcelWriter {
         var formula = ""
         var value = cell.content.literal
         if case let .formula(expression, cached) = cell.content {
-            formula = "<f>" + OfficeXML.escape(String(expression.dropFirst())) + "</f>"
-            if snapshot.warning(sheet: sheet, address: cell.address) != nil { value = cached }
-            else {
-                value = snapshot.value(sheet: sheet, address: cell.address)
-                if case .text(let text) = value {
-                    if text.utf8.count > remainingText { value = nil }
-                    else { remainingText -= text.utf8.count }
+            if let replacement = formulas.replacement(expression, cached: cached) {
+                value = replacement
+            } else {
+                formula = "<f>" + OfficeXML.escape(String(expression.dropFirst())) + "</f>"
+                if snapshot.warning(sheet: sheet, address: cell.address) != nil { value = cached }
+                else {
+                    value = snapshot.value(sheet: sheet, address: cell.address)
+                    if case .text(let text) = value {
+                        if text.utf8.count > remainingText { value = nil }
+                        else { remainingText -= text.utf8.count }
+                    }
                 }
             }
         }

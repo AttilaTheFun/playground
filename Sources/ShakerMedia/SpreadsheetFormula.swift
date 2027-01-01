@@ -21,10 +21,14 @@ struct SheetFormula {
     }
 
     private var source: FormulaText
+    // Export can keep a wider Excel address or a span of sheets. Neither
+    // changes the set of references the local calculator can evaluate.
+    private let excel: Bool
     private(set) var nodes = [Node]()
     private(set) var root = 0
 
-    init(_ expression: String) throws {
+    init(_ expression: String, excel: Bool = false) throws {
+        self.excel = excel
         source = FormulaText(expression)
         guard take(61) else { throw FormulaFault.syntax }
         root = try parse(depth: 0)
@@ -113,9 +117,12 @@ struct SheetFormula {
         default: break
         }
         if FormulaText.word(source.next) {
-            let word = source.identifier().uppercased()
+            let token = source.identifier()
+            let word = token.uppercased()
             source.space()
             if take(40) {
+                // A Unicode name can uppercase to an ASCII built-in.
+                if excel, !token.utf8.allSatisfy({ $0 < 128 }) { throw FormulaFault.unsupported }
                 var arguments = [Int]()
                 source.space()
                 if !take(41) {
@@ -162,15 +169,17 @@ struct SheetFormula {
     private mutating func reference() throws -> Reference {
         let start = source.index
         var sheet: String?
-        if source.next == 39 {
-            guard let name = source.quoted(39) else { throw FormulaFault.syntax }
+        if source.next == 39 || FormulaText.word(source.next) {
+            let quoted = source.next == 39
+            guard let name = quoted ? source.quoted(39) : source.identifier() else { throw FormulaFault.syntax }
             source.space()
-            guard take(33), !name.contains("["), !name.contains(":") else { throw FormulaFault.unsupported }
-            sheet = name
-        } else if FormulaText.word(source.next) {
-            let word = source.identifier()
-            source.space()
-            if take(33) { sheet = word }
+            if excel, let (first, last) = source.sheetRange(startingWith: name) {
+                guard take(33) else { throw FormulaFault.syntax }
+                sheet = first + ":" + last
+            } else if take(33) {
+                guard !name.contains("["), !name.contains(":") else { throw FormulaFault.unsupported }
+                sheet = name
+            } else if quoted { throw FormulaFault.unsupported }
             else { source.index = start }
         }
         source.space()
@@ -186,16 +195,16 @@ struct SheetFormula {
         // Treat it like any other unsupported name so its saved result is usable.
         if column.count > 3, !fixedColumn, !fixedRow { throw FormulaFault.unsupported }
         let row = source.bytes[digits..<source.index]
-        let address = String(decoding: column + row, as: UTF8.self)
-        guard let address = SheetAddress(address) else {
-            // Excel allows references through XFD1048576. Do not expand the
-            // local grid or confuse an unsupported coordinate with #REF!.
-            if column.count <= 3, row.count <= 7, row.first != 48,
-               column.reduce(0, { $0 * 26 + Int($1 & 0xdf) - 64 }) <= 16_384,
-               row.reduce(0, { $0 * 10 + Int($1) - 48 }) <= 1_048_576 {
-                throw FormulaFault.outsideGrid
-            }
-            throw FormulaFault.reference
+        let address: SheetAddress
+        if let local = SheetAddress(String(decoding: column + row, as: UTF8.self)) {
+            address = local
+        } else {
+            guard column.count <= 3, row.count <= 7, row.first != 48 else { throw FormulaFault.reference }
+            let x = column.reduce(0, { $0 * 26 + Int($1 & 0xdf) - 64 })
+            let y = row.reduce(0, { $0 * 10 + Int($1) - 48 })
+            guard x <= 16_384, y <= 1_048_576 else { throw FormulaFault.reference }
+            guard excel else { throw FormulaFault.outsideGrid }
+            address = SheetAddress(row: y, column: x)
         }
         return Reference(sheet: sheet, address: address, full: start..<source.index,
                          column: column.indices, row: digits..<source.index)
