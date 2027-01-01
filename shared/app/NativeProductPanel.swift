@@ -140,6 +140,9 @@ final class NativeProductRunner {
         case .running:
             status = "Running"
             acceptsInput = true
+            #if os(macOS)
+            if let pid = execution?.applicationProcessIdentifier { revealApplication(pid) }
+            #endif
         case .output(let bytes):
             output.append(bytes)
             let limit = 256 * 1024
@@ -150,6 +153,27 @@ final class NativeProductRunner {
             revision += 1
         }
     }
+
+    #if os(macOS)
+    // Only transfer focus while the person who pressed Run is still waiting
+    // in this window. SwiftUI registers its application after posix_spawn.
+    private func revealApplication(_ pid: pid_t) {
+        guard let window = NSApp.keyWindow, window.identifier?.rawValue == "Shaker.Product" else { return }
+        Task { [weak self, weak window] in
+            for _ in 0..<50 {
+                guard window?.isKeyWindow == true, NSApp.isActive,
+                      self?.execution?.applicationProcessIdentifier == pid else { return }
+                if let app = NSRunningApplication(processIdentifier: pid),
+                   app.activationPolicy == .regular, app.isFinishedLaunching, !app.isTerminated {
+                    NSApp.yieldActivation(to: app)
+                    app.activate(options: [])
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+    #endif
 
     fileprivate func send(_ text: String) -> Bool {
         guard acceptsInput else { return false }

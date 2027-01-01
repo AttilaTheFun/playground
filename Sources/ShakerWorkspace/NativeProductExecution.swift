@@ -23,6 +23,58 @@ public final class NativeProductExecution: @unchecked Sendable {
 
     public init(approved plan: NativeProductPlan) { self.plan = plan }
 
+    #if os(macOS)
+    /// Only the approved running GUI child may be brought forward.
+    public var applicationProcessIdentifier: Int32? {
+        lock.withLock {
+            guard plan.launchesSwiftUIApp, interactive, !stopped else { return nil }
+            return process?.pid
+        }
+    }
+
+    // An unbundled SwiftUI executable can draw a window but macOS won't
+    // activate it or deliver keystrokes. Give it its own temporary identity.
+    // Keep the original build (including Bundle.module resources) intact.
+    private func stageApplication(_ executable: URL, in root: URL) throws -> URL {
+        let manager = FileManager.default
+        let name = executable.lastPathComponent
+        let bundle = root.appendingPathComponent(name + ".app", isDirectory: true)
+        let contents = bundle.appendingPathComponent("Contents", isDirectory: true)
+        let macOS = contents.appendingPathComponent("MacOS", isDirectory: true)
+        for folder in [bundle, contents, macOS] {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        }
+        let metadata = try PropertyListSerialization.data(fromPropertyList: [
+            "CFBundleExecutable": name,
+            "CFBundleIdentifier": "app.shaker.run." + UUID().uuidString,
+            "CFBundlePackageType": "APPL",
+            "CFBundleName": name,
+            "CFBundleVersion": "1",
+        ], format: .xml, options: 0)
+        try metadata.write(to: contents.appendingPathComponent("Info.plist"), options: .withoutOverwriting)
+        let child = macOS.appendingPathComponent(name)
+        try manager.copyItem(at: executable, to: child)
+
+        // SwiftPM places Bundle.module bundles beside the product. The
+        // macOS accessor looks in the main bundle's Resources directory.
+        // Keep @loader_path siblings usable without duplicating large assets.
+        let resources = contents.appendingPathComponent("Resources", isDirectory: true)
+        try manager.createDirectory(at: resources, withIntermediateDirectories: false)
+        let products = executable.deletingLastPathComponent()
+        for item in try manager.contentsOfDirectory(at: products, includingPropertiesForKeys: nil) {
+            let parent: URL
+            switch item.pathExtension {
+            case "bundle": parent = resources
+            case "dylib": parent = macOS
+            default: continue
+            }
+            let link = parent.appendingPathComponent(item.lastPathComponent)
+            try manager.createSymbolicLink(at: link, withDestinationURL: item)
+        }
+        return child
+    }
+    #endif
+
     public func stop() {
         lock.withLock {
             stopped = true
@@ -96,7 +148,11 @@ public final class NativeProductExecution: @unchecked Sendable {
         let prefix = build.resolvingSymlinksInPath().path + "/"
         guard prefix.hasPrefix(directory.url.path + "/"), executable.path.hasPrefix(prefix),
               fm.isExecutableFile(atPath: executable.path) else { throw ProjectError.unsafeFile }
-        return try await launch(executable.path, [], directory: package, environment: environment,
+        var child = executable
+        #if os(macOS)
+        if plan.launchesSwiftUIApp { child = try stageApplication(executable, in: directory.url) }
+        #endif
+        return try await launch(child.path, [], directory: package, environment: environment,
                                 interactive: true, report: report)
     }
 
@@ -134,7 +190,7 @@ public final class NativeProductExecution: @unchecked Sendable {
 /// standard descriptors. Neither a shell nor an inherited file is involved.
 private final class NativeProductProcess: @unchecked Sendable {
     private let master: Int32
-    private let pid: pid_t
+    let pid: pid_t
     private var exitCode: Int32?
 
     init(_ path: String, _ arguments: [String], directory: URL, environment: [String: String]) throws {

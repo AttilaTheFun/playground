@@ -8,6 +8,9 @@ import Foundation
 public struct NativeProductPlan: Sendable {
     public let product: String
     public let buildOnly: Bool
+    /// Inspect only this executable’s reviewed sources. A UI dependency,
+    /// a library or another app in the package must never turn a CLI into a GUI.
+    public let launchesSwiftUIApp: Bool
     /// Only remote releases appear here. A local folder is listed separately
     /// so the user can review its origin before granting execution.
     public let dependencies: [String]
@@ -59,7 +62,15 @@ public struct NativeProductPlan: Sendable {
 
         let graph = try NativeProductGraph(root: current, grants: localPackages)
         try graph.select(product)
-        files = try graph.snapshot()
+        let snapshot = try graph.snapshot()
+        files = snapshot
+        let entryTargets = selection.targets.compactMap { summary.targets[$0] }
+        launchesSwiftUIApp = !self.buildOnly && current.paths.contains { path in
+            guard path.hasSuffix(".swift"), path != "Package.swift", path != "Editor.swift",
+                  entryTargets.contains(where: { $0.contains(path) }), let data = snapshot[path],
+                  let source = String(data: data, encoding: .utf8) else { return false }
+            return ProjectPreview.entry(in: source) == .app
+        }
         dependencies = graph.releases.sorted()
         self.localPackages = graph.packages.dropFirst().map { $0.folder.root }
         usesMacros = graph.packages.contains { $0.usesMacros }
