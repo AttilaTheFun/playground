@@ -101,7 +101,7 @@ private struct WaveFit {
         let peak = abs(base)
         guard peak >= 1, peak <= 32_769, slope * base < 0 else { return nil }
         let hertz = rate * abs(slope) / (4 * peak)
-        guard hertz >= 1, hertz * duration < 0.7 else { return nil }
+        guard hertz >= 1, hertz * duration < 1 else { return nil }
         return Estimate(hertz: hertz, offset: base > 0 ? 0.5 : 0, peak: peak)
     }
 
@@ -172,7 +172,7 @@ private struct WaveFit {
             guard aa > 0.001, ax > 0 else { return nil }
             peak = ax / aa
             let error = max(0, energy - ax * peak) / Double(samples)
-            if error < 0.12 || iteration == 8 {
+            if (iteration >= 2 && error < 0.12) || iteration == 8 {
                 guard error < 0.5, peak >= 1, peak <= 32_769 else { return nil }
                 let phase = center - cycles * 0.5
                 return Estimate(hertz: cycles / duration, offset: phase - phase.rounded(), peak: peak)
@@ -301,22 +301,31 @@ private struct WaveFit {
             if value != result.last { result.append(value) }
             return result
         }
-        let frequencies = candidates(fit.hertz, tolerance: uncertainty / duration)
         let phase = fit.offset * 2 * .pi
-        var phases = candidates(phase, tolerance: uncertainty)
+        let frequencies = candidates(fit.hertz, tolerance: uncertainty / duration)
+        var phases = candidates(phase, tolerance: 2 * .pi * uncertainty)
         // A phase may have been expressed in radians or as a small fraction
-        // of a period. Keep the simplest fraction compatible with the fit.
+        // of a period. Several fractions can be compatible with the fit.
+        // Prefer the closest one, keeping the denominator bounded.
+        var nearest = 0.0
         for divisor in 1...128 {
             let multiple = (fit.offset * Double(divisor)).rounded()
-            let radians = multiple / Double(divisor) * 2 * .pi
-            if abs(radians - phase) <= uncertainty {
-                phases.insert(radians, at: 0)
-                break
-            }
+            let fraction = multiple / Double(divisor)
+            if abs(fraction - fit.offset) < abs(nearest - fit.offset) { nearest = fraction }
+        }
+        if abs(nearest - fit.offset) <= uncertainty {
+            let radians = nearest * 2 * .pi
+            if !phases.contains(radians) { phases.insert(radians, at: 0) }
         }
         var trials = 0
-        for hz in frequencies where hz >= 1 && hz < rate * 0.495 {
-            for radians in phases {
+        for radians in phases {
+            // Frequency and initial phase estimates are correlated, especially
+            // in short clips. Also try keeping the fitted midpoint fixed when
+            // rounding the initial phase.
+            let centered = fit.hertz + (phase - radians) / (.pi * duration)
+            let anchored = candidates(centered, tolerance: uncertainty / duration)
+            let options = frequencies + anchored.filter { !frequencies.contains($0) }
+            for hz in options where hz >= 1 && hz < rate * 0.495 {
                 let trial = Estimate(hertz: hz, offset: radians / (2 * .pi), peak: fit.peak)
                 guard plausible(trial, wave: wave, points: points) else { continue }
                 trials += 1

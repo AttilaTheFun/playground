@@ -33,6 +33,15 @@ struct SpectralSimpleWaveTests {
         }
     }
 
+    @Test func briefClipsWithLittleSustain() throws {
+        for wave in Waveform.allCases {
+            for hz in [30.0, 72.0, 101.0, 7020.259] {
+                let tone = AudioInput.tone(frequency: hz, duration: 0.01, wave: wave)
+                _ = try recovered(tone.render([]))
+            }
+        }
+    }
+
     /// Independent PCM definition, not rendered through the analyzed model.
     private func control(_ wave: Waveform, phase: Double, attack: Int, release: Int) throws -> PCMBuffer {
         var samples = [Int16]()
@@ -55,7 +64,7 @@ struct SpectralSimpleWaveTests {
 
     @Test func independentLevelPhaseAndAsymmetricRamps() throws {
         for wave in Waveform.allCases {
-            for phase in [-0.931, 0.33, .pi / 2] {
+            for phase in [-0.931, 0.33, .pi / 2, .pi * 2 * 0.13] {
                 let signal = try control(wave, phase: phase, attack: 125, release: 312)
                 let model = try recovered(signal)
                 #expect(model.partials.first?.wave == wave)
