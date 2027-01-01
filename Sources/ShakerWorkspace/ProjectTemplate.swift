@@ -18,7 +18,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
     /// The app stamp and desktop host have one version. A release must
     /// request that exact tag, even if an earlier draft was superseded.
     /// Unstamped source checkouts have a .0 line, not a published tag.
-    public static let buildVersion = "0.76.0"
+    public static let buildVersion = "0.77.0"
 
     static var shakerDependency: String {
         let rule = buildVersion.hasSuffix(".0") ? "from" : "exact"

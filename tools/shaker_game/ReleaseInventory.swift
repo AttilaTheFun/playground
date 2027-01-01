@@ -48,10 +48,10 @@ struct ReleaseInventory {
         let bytes = old.map { "\($0.key)\t\($0.value.fields)\n" }.sorted().joined()
         guard old.count == 16,
               try sha256(Data(bytes.utf8)) == "439bf68d521644a8ddf13be3413bff8da54a84614924e7c22d1121b04882f07b"
-        else { throw ValidationError("Expected the reviewed v0.75.1 player and compiler inventory.") }
+        else { throw ValidationError("Expected the reviewed v0.76.1 player and compiler inventory.") }
         let paths = Set(current.keys.filter(player))
         guard paths == Set(old.keys), paths.allSatisfy({ current[$0] == old[$0]?.digest }) else {
-            throw ValidationError("Unexpected player changes since v0.75.1. Review the player and compiler files.")
+            throw ValidationError("Unexpected player changes since v0.76.1. Review the player and compiler files.")
         }
     }
 

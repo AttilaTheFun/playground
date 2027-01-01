@@ -487,17 +487,17 @@ Examples ZIP from the build. It rejects captures and saved replays.
 
 Site packaging preserves the published `/shaker/orbit/` address so players
 can return to the same page with their local saves. The Swift staging tool
-downloads the [v0.75.1 site archive](https://github.com/AttilaTheFun/shaker/releases/download/v0.75.1/shaker-site.tar.gz),
+downloads the [v0.76.1 site archive](https://github.com/AttilaTheFun/shaker/releases/download/v0.76.1/shaker-site.tar.gz),
 checks the archive size and SHA-256, and copies only the 42 files under
-`orbit/`. It verifies each file against the [reviewed inventory](../tools/shaker_game/site-0.75.1.tsv)
+`orbit/`. It verifies each file against the [reviewed inventory](../tools/shaker_game/site-0.76.1.tsv)
 before staging it and again inside the finished archive. A missing, changed
 or extra file in that directory stops packaging. The app and its Examples
 ZIP remain independent of this archived page.
 
-For an offline proof or local package, set `SHAKER_SITE_0751_ARCHIVE` to
+For an offline proof or local package, set `SHAKER_SITE_0761_ARCHIVE` to
 the absolute path of the original `shaker-site.tar.gz`. The same checks apply.
-The archive must be 131,494,443 bytes with SHA-256
-`94c228daf7cfc6405521664430c35c2ee02f727d42a4a3539d021dfa257609c3`.
+The archive must be 136,869,013 bytes with SHA-256
+`f44d7ed845ae6cdd8b95359f727571f072c8609ea5f0954623add923738b696f`.
 
 To check a draft archive on Linux, build the site from its revision
 and run the following commands.
@@ -509,7 +509,7 @@ bazel run -c opt //tools/shaker_game:release_inventory -- \
     --archive "$PWD/shaker-site.tar.gz" \
     --manifest "$PWD/tools/shaker_game/pages.sha256" \
     --examples "$site/app/assets/Examples.zip" \
-    --baseline "$PWD/tools/shaker_game/site-0.75.1.tsv" \
+    --baseline "$PWD/tools/shaker_game/site-0.76.1.tsv" \
     --report-prefix "$PWD/shaker-site.tar.gz"
 ```
 
