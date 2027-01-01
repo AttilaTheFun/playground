@@ -1,4 +1,4 @@
-// Run against the splash site with CHROMIUM and playwright-core.
+// Run against //studio:web_site with CHROMIUM and playwright-core.
 // Linux headless SwiftShader needs both ANGLE and Vulkan to present a canvas.
 const { chromium } = require("playwright-core");
 const { join, resolve } = require("node:path");
@@ -18,7 +18,7 @@ async function check() {
     await page.route("**/*", async route => {
       const url = new URL(route.request().url());
       if (!url.href.startsWith(base)) return route.abort();
-      const path = url.pathname.slice("/shaker/".length);
+      const path = url.pathname.slice("/shaker/".length) || "index.html";
       try {
         await route.fulfill({
           path: join(root, path, path.endsWith("/") ? "index.html" : ""),
@@ -47,8 +47,7 @@ async function check() {
       }, previous);
       return result.jsonValue();
     };
-    await page.goto(base + "app/");
-    await tap("3D Studio");
+    await page.goto(base);
     await tap("Scene");
     await tap("Open");
     await tap("Play Snowshift");
@@ -67,7 +66,7 @@ async function check() {
     await tap("Pause");
     await tap("Swift");
     await tap("Files (10)");
-    await tap("Examples/Snowshift/Moves/Backflip.swift");
+    await tap("studio/Snowshift/Moves/Backflip.swift");
     assert.match(await page.getByTestId("swift-source-preview").innerText(), /func Backflip/);
     await tap("Back to Snowshift");
     await tap("Done");

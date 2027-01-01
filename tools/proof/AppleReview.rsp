@@ -1,0 +1,18 @@
+-swift-version 6
+-parse-as-library
+-j 1
+tools/proof/AppleReview.swift
+tools/proof/AppleReviewMain.swift
+tools/proof/CompactReview.swift
+tools/proof/CompactPictures.swift
+tools/proof/MacPackages.swift
+tools/proof/MacUpgrade.swift
+tools/proof/ProjectStartup.swift
+Sources/ShakerWorkspace/ProjectArchive.swift
+Sources/ShakerWorkspace/ProjectExport.swift
+Sources/ShakerWorkspace/ProjectExportPrivacy.swift
+Sources/ShakerMedia/MediaAsset.swift
+Sources/ShakerMedia/MediaAudio.swift
+Sources/ShakerMedia/MediaDocument.swift
+Sources/ShakerMedia/MediaImage.swift
+Sources/ShakerMedia/MediaRecipe.swift

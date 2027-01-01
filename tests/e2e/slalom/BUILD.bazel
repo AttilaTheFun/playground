@@ -1,0 +1,51 @@
+load("@isomer//tools/wasm:defs.bzl", "isomer_web_app")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library", "swift_test")
+
+# Exercise the same game and tests as Examples. The headless browser
+# driver adds just an entry point, with no Xcode preview macro.
+swift_library(
+    name = "Slalom",
+    srcs = [
+        "//:Examples/Sources/Slalom/Course.swift",
+        "//:Examples/Sources/Slalom/SlalomScene.swift",
+    ],
+    copts = ["-parse-as-library", "-enable-testing"],
+    features = ["swift.enable_v6"],
+    module_name = "Slalom",
+    tags = ["manual"],
+    deps = ["@isomer//:swift_ui"],
+)
+
+swift_binary(
+    name = "linux",
+    srcs = ["Launch.swift"],
+    copts = ["-parse-as-library"],
+    features = ["swift.enable_v6"],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//tests/e2e/standalone:__pkg__"],
+    deps = [":Slalom", "@isomer//:swift_ui"],
+)
+
+swift_library(
+    name = "app",
+    srcs = ["Launch.swift"],
+    alwayslink = True,
+    copts = ["-parse-as-library"],
+    features = ["swift.enable_v6"],
+    tags = ["manual"],
+    deps = [":Slalom", "@isomer//:swift_ui"],
+)
+
+isomer_web_app(
+    name = "web",
+    index = "index.html",
+    swift_library = ":app",
+)
+
+swift_test(
+    name = "SlalomGameTests",
+    srcs = ["//:Examples/Tests/SlalomGameTests/SlalomTests.swift"],
+    features = ["swift.enable_v6"],
+    deps = [":Slalom"],
+)

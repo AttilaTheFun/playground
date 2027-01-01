@@ -30,6 +30,10 @@ import Testing
 
 private extension Editor {
     func check() throws {
+        // Let the initial Examples package load. Collapse its navigator
+        // so the new project's manifest is the only visible Package.swift.
+        try wait(#"document.querySelector('[aria-label="Choose Product"]')"#, for: "Examples package")
+        try click("span", text: "Examples")
         try click(#"[aria-label="Project Options"]"#)
         try click("span", text: "New Project…")
         try click(#"input[placeholder="Untitled"]"#)

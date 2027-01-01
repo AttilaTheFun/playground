@@ -132,10 +132,10 @@ func assessBothCopies(_ artifact: Artifact) throws {
     defer { try? FileManager.default.removeItem(at: root) }
     try Projects(support: root, signed: false).verifyBundledVersions(nil)
     let projects = Projects(support: root, signed: true)
-    let version = OrbitExample.shakerVersion
+    let version = BundledShaker.shakerVersion
     let remote = "https://github.com/AttilaTheFun/shaker.git"
     let pin = #".package(url: "\#(remote)", exact: "\#(version)")"#
-    let paths = ["shaker/BundledOrbit/Orbit", "shaker/BundledProjects/Examples"]
+    let paths = ["shaker/Projects/Examples"]
     func install(_ dependencies: String, in path: String) throws {
         let folder = root.appendingPathComponent(path)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -156,7 +156,7 @@ func assessBothCopies(_ artifact: Artifact) throws {
         for invalid in [
             stale,
             pin.replacingOccurrences(of: version, with: "0.73.1"),
-            #".package(url: "\#(remote)", revision: "\#(OrbitExample.shakerRevision)")"#,
+            #".package(url: "\#(remote)", revision: "\#(BundledShaker.shakerRevision)")"#,
             pin.replacingOccurrences(of: "exact:", with: "from:"),
             pin.replacingOccurrences(of: remote, with: "https://example.org/shaker.git"),
             pin.replacingOccurrences(of: "url:", with: #"name: "Alias", url:"#),
@@ -232,57 +232,25 @@ func assessBothCopies(_ artifact: Artifact) throws {
     #expect(throws: Failure.self) { try Juicebox.accessible(trusted: false, required: true) }
 }
 
-@Test(arguments: [true, false]) func packagedDriverUsesOnlyAppResources(trusted: Bool) throws {
+@Test func recoveryProofMustBeCompleteAndFresh() throws {
     let root = try scratch()
     defer { try? FileManager.default.removeItem(at: root) }
-    let app = root.appendingPathComponent("zip/Shaker.app")
-    let catalog = app.appendingPathComponent("Contents/Resources/OrbitProject.json")
-    var modes = [String]()
-    let warnings = try EditorChecks.verify(app: app, work: root, trusted: trusted) { args in
-        let mode = try #require(EditorChecks.Mode(rawValue: String((args.last ?? "").dropFirst(2))))
-        modes.append(mode.rawValue)
-        let evidence = root.appendingPathComponent(mode.rawValue)
-        #expect(args == ["--app", app.path, "--catalog", catalog.path, "--proof", evidence.path, "--" + mode.rawValue])
-        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
-        try Data((mode.success + "\n").utf8).write(to: evidence.appendingPathComponent("steps.log"))
-        return true
-    }
-    if trusted {
-        #expect(modes == ["quit", "consent"])
-        #expect(warnings.isEmpty)
-    } else {
-        #expect(modes == ["headless"])
-        #expect(warnings.count == 2)
-        #expect(warnings.allSatisfy { $0.contains("AXIsProcessTrusted=false") })
-        for phrase in ["--quit", "Close", "Cancel", "Save failure", "recovery", "--consent",
-                       "edit-only autosave", "Start Live Preview", "revocation"] {
-            #expect(warnings.contains { $0.contains(phrase) })
-        }
-    }
-}
-
-@Test func partialOrStaleMacDriverProofFails() throws {
-    let root = try scratch()
-    defer { try? FileManager.default.removeItem(at: root) }
-    let app = root.appendingPathComponent("Shaker.app")
-    func verify(_ run: ([String]) throws -> Bool) throws {
-        _ = try EditorChecks.verify(app: app, work: root, trusted: true, run: run)
-    }
-    #expect(throws: Failure.self) { try verify { _ in false } }
-    #expect(throws: Failure.self) { try verify { _ in true } }
-    var attempted = [String]()
+    #expect(throws: Failure.self) { try EditorChecks.verifyRecovery(work: root) { _ in } }
     #expect(throws: Failure.self) {
-        try verify { args in
-            let evidence = URL(fileURLWithPath: args[5])
+        try EditorChecks.verifyRecovery(work: root) { evidence in
             try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
-            attempted.append(evidence.lastPathComponent)
-            // A successful Quit report cannot stand in for a Consent run.
-            try Data(EditorChecks.Mode.quit.success.utf8).write(to: evidence.appendingPathComponent("steps.log"))
-            return true
+            try Data("PASS Mac editor".utf8).write(to: evidence.appendingPathComponent("steps.log"))
         }
     }
-    #expect(attempted == ["quit", "consent"])
-    #expect(throws: Failure.self) { try verify { _ in Issue.record("Reused an old proof directory"); return true } }
+    #expect(throws: Failure.self) {
+        try EditorChecks.verifyRecovery(work: root) { _ in Issue.record("Reused an old evidence directory") }
+    }
+    let another = try scratch()
+    defer { try? FileManager.default.removeItem(at: another) }
+    try EditorChecks.verifyRecovery(work: another) { evidence in
+        try FileManager.default.createDirectory(at: evidence, withIntermediateDirectories: false)
+        try Data("PASS Mac editor autosave recovery\n".utf8).write(to: evidence.appendingPathComponent("steps.log"))
+    }
 }
 
 @Test func editorRequiresAutosavedBytesInTheSelectedProject() throws {

@@ -1,6 +1,6 @@
 // A standalone probe of the installed Mac editor. Only target the new child
-// process. Never type into an existing window, use the clipboard, request
-// system permissions, or read the contents of another application.
+// process and optionally its generated Postcard child. Never type into an
+// existing window, use the clipboard or request system permissions.
 import Foundation
 #if os(macOS)
 import ApplicationServices
@@ -20,8 +20,9 @@ private enum Postcard {
     let package = Package(
         name: "Postcard",
         platforms: [.macOS(.v14)],
-        products: [.executable(name: "Postcard", targets: ["Postcard"])],
-        targets: [.executableTarget(name: "Postcard")]
+        products: [.executable(name: "Postcard", targets: ["Postcard"]),
+                   .library(name: "Swatches", targets: ["Swatches"])],
+        targets: [.executableTarget(name: "Postcard"), .target(name: "Swatches")]
     )
 
     """
@@ -63,8 +64,15 @@ private enum Postcard {
 
     // Edit here
     """
+    static let samples = """
+    import SwiftUI
+
+    #Preview("Ink") { Text("First " + "sample") }
+    \(String(repeating: "// More swatches\n", count: 160))
+    #Preview("Ink") { Text("Second " + "sample").font(.title) }
+    """
     static let files = ["Package.swift": manifest, "Sources/Postcard/PostcardApp.swift": app,
-                        "Sources/Postcard/Greeting.swift": greeting]
+                        "Sources/Postcard/Greeting.swift": greeting, "Sources/Swatches/Samples.swift": samples]
 
     static func day(_ value: Int) -> String {
         greeting.replacingOccurrences(of: "Companion", with: "Day \(value)")
@@ -73,14 +81,22 @@ private enum Postcard {
 
     static func create(_ root: URL) throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("Sources/Postcard"),
-                                                withIntermediateDirectories: true)
         for (path, content) in files {
-            try Data(content.utf8).write(to: root.appendingPathComponent(path), options: .withoutOverwriting)
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(content.utf8).write(to: file, options: .withoutOverwriting)
         }
     }
 }
 
+#if SIGNED_CHECK
+public enum PackagedEditor {
+    public static func checkRecovery(_ binary: URL, _ evidence: URL) throws {
+        let driver = try Driver(proof: evidence, screenshots: false)
+        try driver.run(binary, issues: true)
+    }
+}
+#else
 @main private enum MacEditor {
     static func main() {
         do {
@@ -92,14 +108,16 @@ private enum Postcard {
             }
             let options = Set(args.dropFirst(4))
             guard args.count == options.count + 4, args[0] == "--app", args[2] == "--proof",
-                  options.isSubset(of: ["--issues", "--screenshots"]) else {
-                throw Failure("Usage: mac-editor --app Shaker.app --proof new-directory [--issues] [--screenshots]")
+                  options.isSubset(of: ["--issues", "--screenshots", "--run-postcard"]),
+                  !options.isSuperset(of: ["--issues", "--run-postcard"]) else {
+                throw Failure("Usage: mac-editor --app Shaker.app --proof new-directory [--issues | --run-postcard] [--screenshots]")
             }
             #if os(macOS)
             let app = URL(fileURLWithPath: args[1]).resolvingSymlinksInPath()
             guard let bundle = Bundle(url: app), bundle.bundleIdentifier == "com.LoganShire.Shaker",
                   let binary = bundle.executableURL else { throw Failure("Expected the ordinary Shaker.app bundle") }
-            let driver = try Driver(proof: URL(fileURLWithPath: args[3]), screenshots: options.contains("--screenshots"))
+            let driver = try Driver(proof: URL(fileURLWithPath: args[3]), screenshots: options.contains("--screenshots"),
+                                    runPostcard: options.contains("--run-postcard"))
             try driver.run(binary, issues: options.contains("--issues"))
             #else
             throw Failure("Interactive editor checks require macOS")
@@ -110,6 +128,7 @@ private enum Postcard {
         }
     }
 }
+#endif
 
 #if os(macOS)
 private final class Driver {
@@ -122,9 +141,11 @@ private final class Driver {
     private var greeting: URL { package.appendingPathComponent("Sources/Postcard/Greeting.swift") }
     private let proof: URL
     private let screenshots: Bool
+    private let runPostcard: Bool
     private var log = ""
 
-    init(proof: URL, screenshots: Bool) throws {
+    init(proof: URL, screenshots: Bool, runPostcard: Bool = false) throws {
+        self.runPostcard = runPostcard
         self.proof = proof
         self.screenshots = screenshots
         try files.createDirectory(at: proof, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -208,7 +229,8 @@ private final class Driver {
         for item in roots {
             let role = value(item, "AXRole") as? String ?? ""
             if match(item, role) { return item }
-            guard role != "AXTextArea", role != "AXBrowser" else { continue }
+            // Native source text areas own the declaration gutter buttons.
+            guard role != "AXBrowser" else { continue }
             let children = value(item, "AXChildren") as? [Element] ?? []
             if let found = find(children, depth: depth + 1, match) { return found }
         }
@@ -331,8 +353,7 @@ private final class Driver {
     }
 
     private func editor(_ text: String) throws -> Element {
-        let type = text == Postcard.manifest ? "Package.swift" :
-            text == Postcard.app ? "PostcardApp.swift" :
+        let type = text == Postcard.app ? "PostcardApp.swift" :
             text.contains("struct Greeting: View") ? "Greeting.swift" : "new SwiftUI entry"
         return try wait("exact \(type) text in the editor (\(text.utf8.count) bytes)") {
             find(windows) { item, role in role == "AXTextArea" && value(item, "AXValue") as? String == text }
@@ -674,6 +695,89 @@ private final class Driver {
         usleep(250_000)
     }
 
+    private func gutter(_ source: String, in window: Element) throws -> Element {
+        let lines = source.components(separatedBy: "\n")
+        guard let index = lines.lastIndex(where: { $0.hasPrefix("#Preview") }) else {
+            throw Failure("Expected a preview in the fixture")
+        }
+        return try wait("accessible gutter at line \(index + 1)") {
+            id("launch-preview-\(index + 1)", in: window)
+        }
+    }
+
+    // The native runner launches the product as a direct child. Restrict
+    // guest AX reads to that child. All control actions still go to Shaker.
+    private func postcardPID() throws -> Int32? {
+        guard child.isRunning else { throw Failure("Shaker exited before Postcard") }
+        let task = Process()
+        let output = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        task.arguments = ["-P", String(child.processIdentifier), "-x", "Postcard"]
+        task.standardOutput = output
+        try task.run()
+        task.waitUntilExit()
+        if task.terminationStatus == 1 { return nil }
+        let raw = output.fileHandleForReading.readDataToEndOfFile()
+        guard task.terminationStatus == 0,
+              let pid = Int32(String(decoding: raw, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
+              pid > 1, child.isRunning else { throw Failure("Expected a single Postcard child") }
+        return pid
+    }
+
+    private func reviewPostcard(in window: Element) throws {
+        let button = try wait("one-time native build review") { id("native-product-approve", in: window) }
+        let fixture = package.resolvingSymlinksInPath()
+        guard fixture.deletingLastPathComponent().path == home.resolvingSymlinksInPath().path,
+              fixture.lastPathComponent == "Postcard", named(button, "Trust, Build and Run Once"),
+              find([window], { item, _ in named(item, fixture.path) || named(item, package.path) }) != nil,
+              id("native-product-stop", in: window) == nil,
+              try postcardPID() == nil else {
+            throw Failure("Run must ask before building the private Postcard fixture")
+        }
+        try snapshot("04-review")
+        guard runPostcard else {
+            try note("Run requested one-time approval. No native build requested.")
+            return
+        }
+        // Never approve an imported project or a modified fixture.
+        let paths = try files.subpathsOfDirectory(atPath: fixture.path)
+        var remaining = Postcard.files
+        for path in paths {
+            let file = fixture.appendingPathComponent(path)
+            let type = try files.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType
+            if type == .typeDirectory { continue }
+            guard type == .typeRegular, let expected = remaining.removeValue(forKey: path),
+                  try Data(contentsOf: file) == Data(expected.utf8) else {
+                throw Failure("Unexpected file in Postcard before approval")
+            }
+        }
+        guard remaining.isEmpty else { throw Failure("Incomplete Postcard before approval") }
+        try press(button)
+        try wait("native Stop button") { id("native-product-stop", in: window) }
+        try wait("native Postcard to run", seconds: 180) { () -> Element? in
+            guard let status = id("native-product-status", in: window) else { return nil }
+            if named(status, "Running") { return status }
+            guard id("native-product-stop", in: window) != nil else { throw Failure("Postcard build stopped") }
+            return nil
+        }
+        let pid = try wait("Postcard child") { try postcardPID() }
+        let running = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(running, 2)
+        try wait("native Postcard greeting", seconds: 30) {
+            guard try postcardPID() == pid else { throw Failure("Native Postcard exited") }
+            let guestWindows = value(running, "AXWindows") as? [Element] ?? []
+            return find(guestWindows) { item, role in role == "AXStaticText" && named(item, "Morning app") }
+        }
+        try note("AX confirmed Morning app in the approved Postcard child.")
+        _ = AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
+        _ = AXUIElementPerformAction(window, "AXRaise" as CFString)
+        try until("Postcard review window to regain focus") {
+            guard let focus = link(app, "AXFocusedWindow") else { return false }
+            return CFEqual(window, focus)
+        }
+        try snapshot("04-run")
+    }
+
     private func previewAndRun() throws {
         try quickOpen("PostcardApp.swift", source: Postcard.app)
         let editorWindow = try wait("main editor window") { link(app, "AXFocusedWindow") }
@@ -707,9 +811,12 @@ private final class Driver {
         try key(36, [.maskCommand, .maskAlternate])
         try until("preview pane to hide") { id("start-swiftui-preview") == nil }
         try snapshot("03-preview-hidden")
-        try key(36, [.maskCommand, .maskAlternate])
+        try press(gutter(Postcard.app, in: editorWindow))
         try wait("preview pane to return") { id("start-swiftui-preview") }
         try expectReview()
+        guard id("stop-swiftui-preview", in: editorWindow) == nil else {
+            throw Failure("A gutter press bypassed pending companion review")
+        }
         try press(button("Resume"))
         try until("preview build", seconds: 90) {
             guard let start = id("start-swiftui-preview", in: editorWindow) else { return false }
@@ -727,17 +834,43 @@ private final class Driver {
             }
         }
         try wait("editor Stop control") { id("stop-product", in: editorWindow) }
-        try guest("Morning app", window: product, stage: "04-run")
         guard let focus = link(app, "AXFocusedWindow"), CFEqual(product, focus) else {
             throw Failure("Run did not focus its own window")
         }
+        try reviewPostcard(in: product)
         try key(13, .maskCommand)
         try until("Run window to close and editor Run to return") {
             !windows.contains { CFEqual($0, product) } && windows.contains { CFEqual($0, editorWindow) }
                 && id("run-product", in: editorWindow) != nil
         }
+        try until("no remaining Postcard child") { try postcardPID() == nil }
         try guest("Evening canvas", window: editorWindow, stage: "05-return")
-        try note("⌘R opened Postcard with its own inspector. ⌘W closed only the app and preserved the preview.")
+        try note("⌘R opened the Postcard Run window. ⌘W closed it and preserved the preview.")
+
+        try key(36, [.maskCommand, .maskAlternate])
+        try until("preview pane to hide") { id("start-swiftui-preview") == nil }
+        try quickOpen("Samples.swift", source: Postcard.samples, directory: "Sources/Swatches")
+        try select(CFRange(location: 0, length: 0), in: Postcard.samples)
+        try key(125, .maskCommand) // Move to the bottom, scrolling the second declaration into view.
+        try until("second Ink preview to scroll into view") {
+            let text = try editor(Postcard.samples)
+            guard let raw = value(text, "AXVisibleCharacterRange"), CFGetTypeID(raw) == AXValueGetTypeID() else {
+                return false
+            }
+            var visible = CFRange()
+            return AXValueGetValue(raw as! AXValue, .cfRange, &visible)
+                && visible.location > 0 && visible.location + visible.length >= Postcard.samples.utf16.count
+        }
+        try press(gutter(Postcard.samples, in: editorWindow))
+        try wait("repeated name selector") { id("preview-selector", in: editorWindow) }
+        try wait("library preview", seconds: 90) { id("stop-swiftui-preview", in: editorWindow) }
+        try guest("Second sample", window: editorWindow, stage: "05-library")
+        try wait("Run still selects Postcard") {
+            find([editorWindow]) { item, role in
+                (role == "AXPopUpButton" || role == "AXMenuButton") && named(item, "Postcard")
+            }
+        }
+        try note("The scrolled gutter launched the second Ink preview in Swatches without changing Run.")
     }
 
     private func export() throws {
@@ -759,7 +892,7 @@ private final class Driver {
             archive.range(of: Data((path + source).utf8)) != nil
         }) else { throw Failure("Export omitted or changed a package source") }
         try archive.write(to: proof.appendingPathComponent("Postcard.zip"), options: .withoutOverwriting)
-        try note("File › Export wrote a Swift package ZIP with the manifest and both original Swift files")
+        try note("File › Export wrote a Swift package ZIP with the manifest and all three original Swift files")
     }
 
     private func newProject() throws {
@@ -775,22 +908,30 @@ private final class Driver {
         // The template alert is above the normal window level.
         try snapshot("07-template", window: ownWindows().first?.number)
         try press(button("Create"))
-        let project = directory.appendingPathComponent("My App")
-        try until("new package and SwiftUI entry") {
-            files.fileExists(atPath: project.appendingPathComponent("Package.swift").path)
-                && files.fileExists(atPath: project.appendingPathComponent("Sources/MyApp/main.swift").path)
+        let project = directory.appendingPathComponent("My App.shaker", isDirectory: true)
+        let manifest = project.appendingPathComponent("Package.swift")
+        let configuration = project.appendingPathComponent("Editor.swift")
+        let source = project.appendingPathComponent("Sources/MyApp/App.swift")
+        try until("new package, editor configuration and SwiftUI entry") {
+            [manifest, configuration, source].allSatisfy { files.fileExists(atPath: $0.path) }
         }
-        let entry = try String(contentsOf: project.appendingPathComponent("Sources/MyApp/main.swift"), encoding: .utf8)
-        guard entry.contains("@main"), entry.contains("#Preview") else { throw Failure("Unexpected SwiftUI template") }
+        let package = try String(contentsOf: manifest, encoding: .utf8)
+        let settings = try String(contentsOf: configuration, encoding: .utf8)
+        let entry = try String(contentsOf: source, encoding: .utf8)
+        guard package.contains(#"name: "My App""#), package.contains(#".executableTarget(name: "MyApp")"#),
+              settings.contains("import ShakerEditorDescription"), settings.contains("navigator: .files"),
+              settings.contains(".source"), entry.contains("@main"), entry.contains("#Preview") else {
+            throw Failure("Unexpected SwiftUI template or editor configuration")
+        }
         _ = try editor(entry)
         try snapshot("07-new")
-        try note("⌘N created My App and selected its SwiftUI source with @main and #Preview")
-        try exportAfterAddingHelpers(to: project, entry: entry)
+        try note("⌘N created My App.shaker with Editor.swift and selected Sources/MyApp/App.swift")
+        try exportAfterAddingHelpers(to: project, source: source, entry: entry)
     }
 
     // An external editor adds two files after Shaker has already indexed the
     // starter. Only File > Export should refresh the list in this exercise.
-    private func exportAfterAddingHelpers(to project: URL, entry: String) throws {
+    private func exportAfterAddingHelpers(to project: URL, source: URL, entry: String) throws {
         let view = """
         import SwiftUI
         struct Tagline: View { var body: some View { Text(words) } }
@@ -805,7 +946,7 @@ private final class Driver {
         }
         let updated = entry.replacingOccurrences(of: #"Text("Hello, world!")"#, with: "Tagline()")
         guard updated != entry else { throw Failure("Could not connect the new helpers") }
-        try Data(updated.utf8).write(to: project.appendingPathComponent("Sources/MyApp/main.swift"), options: .atomic)
+        try Data(updated.utf8).write(to: source, options: .atomic)
         _ = try editor(updated)
         try press(menu("Export…"))
         try wait("package export after adding helpers") {
@@ -823,7 +964,7 @@ private final class Driver {
 
     private func exercise(issues: Bool) throws {
         try until("Shaker to initialize a disposable home", seconds: 30) {
-            files.fileExists(atPath: home.appendingPathComponent("Library/Application Support/shaker/BundledOrbit/Orbit/Package.swift").path)
+            files.fileExists(atPath: home.appendingPathComponent("Library/Application Support/shaker/Projects/Examples/Package.swift").path)
                 && !windows.isEmpty
         }
         _ = AXUIElementSetAttributeValue(app, "AXFrontmost" as CFString, kCFBooleanTrue)
@@ -836,7 +977,7 @@ private final class Driver {
         try key(31, .maskCommand)
         try go(to: package)
         try press(button("Open"))
-        _ = try editor(Postcard.manifest)
+        _ = try editor(Postcard.app)
         if issues {
             try quickOpen("Greeting.swift", source: Postcard.day(1))
             try recoverEdits()

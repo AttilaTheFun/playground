@@ -13,6 +13,24 @@ import IsomerNativePlatformServices
 /// off Apple; on Apple it is the system keychain, and the desktop host does
 /// not run there, so the removal test is skipped under `canImport(Security)`.)
 final class DesktopRunLoginsTests: XCTestCase {
+    func testProofProfileRequiresItsOwnInstallationAndMarker() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID().uuidString
+        let run = root.appendingPathComponent("proof/\(id)")
+        let app = run.appendingPathComponent("app")
+        let user = run.appendingPathComponent("profile")
+        let exe = app.appendingPathComponent("shaker.exe")
+        for item in [app, user] { try FileManager.default.createDirectory(at: item, withIntermediateDirectories: true) }
+        try Data().write(to: exe)
+        XCTAssertNil(DisposableDesktopProfile(token: id, executable: exe, profile: user))
+        try Data(id.utf8).write(to: run.appendingPathComponent(".disposable"))
+        XCTAssertNotNil(DisposableDesktopProfile(token: id, executable: exe, profile: user))
+        XCTAssertNil(DisposableDesktopProfile(token: UUID().uuidString, executable: exe, profile: user))
+        XCTAssertNil(DisposableDesktopProfile(token: id, executable: exe, profile: root))
+        XCTAssertNil(DisposableDesktopProfile(token: id, executable: root.appendingPathComponent("shaker.exe"), profile: user))
+    }
+
     // MARK: namespaces — one per project id, never the shared name
 
     func testEachProjectHasItsOwnNamespace() {

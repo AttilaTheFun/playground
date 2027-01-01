@@ -7,15 +7,18 @@ struct ProjectStartup {
     struct Report: Decodable {
         let rows: [String]
         let errors: [String]
+        let opened: [String]?
+        let document: [String]?
     }
     enum Issue: String, Error {
         case dirty = "Expected a fresh Shaker home"
         case stale = "A report already exists for this launch"
         case timeout = "No project list report. The sidebar may not have appeared or the report write may have failed."
         case install = "The app reported a project list error"
-        case orbit = "Expected one Orbit row"
         case examples = "Expected one Examples row"
-        case previous = "Unexpected number of Examples (Previous) rows"
+        case missingSource = "The Mac sidebar never opened the project’s source editor"
+        case missingDocument = "Opening the document package never displayed its source"
+        case previous = "Unexpected built-in project row"
         case incomplete = "Missing current package sources"
         case modified = "The previous Examples package was changed"
     }
@@ -24,6 +27,8 @@ struct ProjectStartup {
     let phase: Phase
     let stamp: UUID
     let prepare: Bool
+    var expectsEditor = false
+    var expectsDocument = false
 
     // here_simulator() creates proof-<its PID>. No personal, pooled or
     // unbooted simulator is a target, even given its exact device ID.
@@ -32,9 +37,8 @@ struct ProjectStartup {
         struct List: Decodable { let devices: [String: [Device]] }
         guard parent > 1, UUID(uuidString: udid) != nil,
               let list = try? JSONDecoder().decode(List.self, from: devices) else { return false }
-        return list.devices.values.joined().contains {
-            $0.udid == udid && $0.state == "Booted" && $0.name == "proof-\(parent)"
-        }
+        let matches = list.devices.values.joined().filter { $0.udid == udid }
+        return matches.count == 1 && matches[0].state == "Booted" && matches[0].name == "proof-\(parent)"
     }
 
     /// A .ips has a one-line header followed by the incident. Never collect a
@@ -61,10 +65,12 @@ struct ProjectStartup {
     ]
 
     private func checkFiles() throws {
-        let examples = phase == .upgrade ? "BundledProjects-073/Examples" : "BundledProjects/Examples"
-        for path in ["BundledOrbit/Orbit/Package.swift", "BundledOrbit/Orbit/Orbit/Abilities/Gravity.swift",
-                     examples + "/Package.swift", examples + "/Sources/Slalom/Course.swift",
-                     examples + "/Sources/ReadingRoom/ReadingRoomApp.swift"] {
+        let examples = "Projects/Examples/"
+        let roots = ["LivingRoom", "PocketWatch", "FallingVase", "Slalom", "Game2048", "Pokedex", "MapExplorer",
+                     "HackerNews", "DatePlanner", "LivingTypography", "MemeCreator"]
+        let required = ["Package.swift", "Editor.swift", "Sources/Slalom/Course.swift",
+                        "Sources/LivingRoom/LivingRoom.swift"] + roots.map { "Sources/" + $0 + "/App.swift" }
+        for path in required.map({ examples + $0 }) {
             guard let data = try? Data(contentsOf: root.appendingPathComponent(path)), !data.isEmpty else {
                 throw Issue.incomplete
             }
@@ -104,11 +110,11 @@ struct ProjectStartup {
             if files.fileExists(atPath: report.path) {
                 let list = try JSONDecoder().decode(Report.self, from: Data(contentsOf: report))
                 guard list.errors.isEmpty else { throw Issue.install }
-                if list.rows.filter({ $0 == "Orbit" }).count != 1 { missing = .orbit }
-                else if list.rows.filter({ $0 == "Examples" }).count != 1 { missing = .examples }
-                else if list.rows.filter({ $0 == "Examples (Previous)" }).count != (phase == .upgrade ? 1 : 0) {
-                    missing = .previous
-                } else {
+                if list.rows.filter({ $0 == "Examples" }).count != 1 { missing = .examples }
+                else if list.rows != ["Examples"] { missing = .previous }
+                else if expectsDocument && list.document != ["opened"] { missing = .missingDocument }
+                else if expectsEditor && list.opened != ["source"] { missing = .missingSource }
+                else {
                     return try checkFiles()
                 }
             }
@@ -128,7 +134,7 @@ struct ProjectStartup {
         init(_ message: String) { self.message = message }
     }
     private static let appID = "com.LoganShire.Shaker"
-    private static let files = FileManager.default
+    private static var files: FileManager { .default }
     private static let work = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 
     private static func log(_ message: String) {
@@ -167,19 +173,42 @@ struct ProjectStartup {
         return try String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func check(_ phase: ProjectStartup.Phase, home: String,
-                              launch: (String) throws -> () throws -> Void) throws {
+    private static func check(_ phase: ProjectStartup.Phase, home: String, expectsEditor: Bool = false,
+                              document: URL? = nil, opening: Bool = false,
+                              launch: (String, URL?) throws -> () throws -> Void) throws {
         let stamp = UUID()
         try ProjectStartup(home: home, phase: phase, stamp: stamp, prepare: true).run()
-        let stop = try launch(stamp.uuidString)
+        let package = document.map { _ in
+            URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent("Launch-\(stamp.uuidString).shaker", isDirectory: true)
+        }
+        if let package {
+            let sources = package.appendingPathComponent("Sources/Messages")
+            try files.createDirectory(at: sources, withIntermediateDirectories: true)
+            try Data("""
+            // swift-tools-version: 6.2
+            import PackageDescription
+            let package = Package(name: "Letters", products: [
+                .executable(name: "Messages", targets: ["Messages"])
+            ], targets: [.executableTarget(name: "Messages")])
+            """.utf8).write(to: package.appendingPathComponent("Package.swift"))
+            try Data(#"print("Letters")"#.utf8).write(to: sources.appendingPathComponent("main.swift"))
+        }
+        let stop = try launch(stamp.uuidString, opening ? package : nil)
         do {
-            try ProjectStartup(home: home, phase: phase, stamp: stamp, prepare: false).run()
+            if !opening {
+                try ProjectStartup(home: home, phase: phase, stamp: stamp, prepare: false, expectsEditor: expectsEditor).run()
+            }
+            if let app = document, let package {
+                if !opening { try tool("open", ["-a", app.path, package.path], "opening a document with Shaker running") }
+                try ProjectStartup(home: home, phase: phase, stamp: stamp, prepare: false, expectsDocument: true).run()
+                log("PASS macOS document package on " + (opening ? "cold launch" : "warm launch"))
+            }
         } catch {
             try? stop()
             throw error
         }
         try stop()
-        let rows = phase == .upgrade ? "Orbit, Examples and preserved Examples (Previous)" : "Orbit and Examples"
+        let rows = phase == .upgrade ? "Examples and intact user edits" : "Examples"
         log("PASS \(phase.rawValue) start — \(rows)")
     }
 
@@ -206,12 +235,16 @@ struct ProjectStartup {
         func processID() throws -> Int32? {
             try Int32(tool("pgrep", ["-n", "-f", pattern], "finding the Mac process", seconds: 5))
         }
-        for phase in ProjectStartup.Phase.allCases {
+        for (number, phase) in (ProjectStartup.Phase.allCases + [.first]).enumerated() {
+            let cold = number == ProjectStartup.Phase.allCases.count
             log("Checking macOS \(phase.rawValue) start")
-            let home = work.appendingPathComponent(phase == .upgrade ? "previous" : "fresh")
+            let home = work.appendingPathComponent(cold ? "document" : phase == .upgrade ? "previous" : "fresh")
             if phase != .second { try files.createDirectory(at: home, withIntermediateDirectories: false) }
-            try check(phase, home: home.path) { stamp in
-                try tool("open", ["-n", "-a", app.path, "--env", "CFFIXED_USER_HOME=" + home.path,
+            try check(phase, home: home.path, expectsEditor: true,
+                      document: cold || phase == .upgrade ? app : nil, opening: cold) { stamp, package in
+                var options = ["-n", "-a", app.path]
+                if let package { options.append(package.path) }
+                try tool("open", options + ["--env", "CFFIXED_USER_HOME=" + home.path,
                                   "--env", "HOME=" + home.path, "--env", "TZ=UTC",
                                   "--env", "ISO_SHAKER_PROJECTS_PROBE=" + stamp,
                                   "--args", "-ApplePersistenceIgnoreState", "YES"], "opening Shaker")
@@ -252,7 +285,7 @@ struct ProjectStartup {
                 try tool("xcrun", ["simctl", "install", udid, app.path], "installing the proof app", seconds: 120)
             }
             let home = try tool("xcrun", ["simctl", "get_app_container", udid, appID, "data"], "locating the data container")
-            try check(phase, home: home) { stamp in
+            try check(phase, home: home) { stamp, _ in
                 log("Waiting up to 300 s for simctl to launch Shaker")
                 try tool("xcrun", ["simctl", "launch", udid, appID], "simctl to launch Shaker in the iPhone simulator",
                          seconds: 300, environment: ["SIMCTL_CHILD_ISO_SHAKER_PROJECTS_PROBE": stamp, "SIMCTL_CHILD_TZ": "UTC"])

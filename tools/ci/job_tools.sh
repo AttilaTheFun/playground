@@ -30,6 +30,11 @@ for pair in "${wanted[@]}"; do
 done
 # Isomer's Linux apps' libraries (linux/libraries/swift_ui), by pkg-config.
 platforms=" ${ISOMER_PLATFORMS:-linux} "
+if [[ $platforms == *" linux "* ]]; then
+    # Run the Linux editor in an isolated X server during the test pass.
+    command -v Xvfb > /dev/null || packages+=(xvfb)
+    ldconfig -p | grep -F 'libXtst.so.6 ' >/dev/null || packages+=(libxtst6)
+fi
 if [[ $platforms == *" linux "* ]] &&
     ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl gtk+-3.0 webkit2gtk-4.1 &&
         command -v ld.lld > /dev/null; }; then

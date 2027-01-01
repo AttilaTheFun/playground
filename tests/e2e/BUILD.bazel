@@ -1,16 +1,67 @@
-load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_library", "swift_test")
 
-# The isolated release boot receives only one checker. Link the real driver
-# without its standalone entry point or its optional screenshot recognizer.
+# Link the Postcard fixture without its standalone entry point.
 swift_library(
     name = "mac_driver",
-    srcs = [
-        "live_product.swift",
-        "live_product_mac.swift",
-    ],
+    srcs = ["mac_editor.swift"],
     copts = ["-DSIGNED_CHECK"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerMacDriver",
     target_compatible_with = ["@platforms//os:macos"],
     visibility = ["//tools/signed_check:__pkg__"],
+)
+
+# Each test uses a private Xvfb display and a disposable home.
+swift_test(
+    name = "linux_media_test",
+    size = "medium",
+    srcs = [
+        "LinuxDesktop.swift",
+        "LinuxMediaTests.swift",
+        "LinuxWorkshopTests.swift",
+    ],
+    data = ["//linux/shaker_linux_application:shaker_linux_application_bin"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["no-remote"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//:ShakerWorkspace",
+        "//tests/e2e/standalone:display",
+    ],
+)
+
+swift_test(
+    name = "linux_creative_mcp_test",
+    size = "medium",
+    srcs = [
+        "DesktopMCPClient.swift",
+        "LinuxCreativeMCPTests.swift",
+        "LinuxDesktop.swift",
+    ],
+    data = ["//linux/shaker_linux_application:shaker_linux_application_bin"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["no-remote"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//tests/e2e/standalone:display"],
+)
+
+MOBILE_SOURCES = [
+    "AndroidChecks.swift",
+    "AndroidEvidence.swift",
+    "MobileChecks.swift",
+    "//tools/proof:mobile_review_sources",
+]
+
+swift_binary(
+    name = "mobile",
+    testonly = True,
+    srcs = MOBILE_SOURCES + ["MobileMain.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+)
+
+swift_test(
+    name = "mobile_test",
+    size = "small",
+    srcs = MOBILE_SOURCES + ["MobileTests.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
 )

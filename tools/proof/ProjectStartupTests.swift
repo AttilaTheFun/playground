@@ -2,6 +2,18 @@ import Foundation
 import ShakerWorkspace
 import Testing
 
+@Test func theWindowsCapturesAreRealAndIsolated() throws {
+    let check = Process()
+    check.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    let env = ProcessInfo.processInfo.environment
+    check.currentDirectoryURL = URL(fileURLWithPath: try #require(env["TEST_SRCDIR"]))
+        .appendingPathComponent(try #require(env["TEST_WORKSPACE"])).appendingPathComponent("tools/proof")
+    check.arguments = ["python3", "-B", "-m", "unittest", "windows_profile_test"]
+    try check.run()
+    check.waitUntilExit()
+    #expect(check.terminationStatus == 0)
+}
+
 @Test func theWallpaperCanArriveAfterTheFirstLaunch() throws {
     // Exercise the capture script's decision on tiny grayscale pictures.
     // The simulator and Pillow are only needed to take real screenshots.
@@ -79,27 +91,29 @@ func startupNeedsActualRowsAndIntactProjects(upgrading: Bool) throws {
     }
 
     try check(phase, stamp, prepare: true)
-    _ = try ExampleLibrary.install(in: root) {
-        ["Package.swift": "// Examples", "Sources/Slalom/Course.swift": "// Ski",
-         "Sources/ReadingRoom/ReadingRoomApp.swift": "// Room"]
+    var contents = try ProjectTemplate.app.files(named: "Examples")
+    for target in ["LivingRoom", "PocketWatch", "FallingVase", "Slalom", "Game2048", "Pokedex", "MapExplorer",
+                   "HackerNews", "DatePlanner", "LivingTypography", "MemeCreator"] {
+        contents["Sources/" + target + "/App.swift"] = Data("// Entry".utf8)
     }
-    _ = try OrbitExample.install(in: root) {
-        try JSONEncoder().encode(["Package.swift": "// Orbit", "Orbit/OrbitApp.swift": "// App",
-                                  "Orbit/Abilities/Gravity.swift": "// Jump", "LICENSE": "ok", "OrbitCredits.txt": "ok"])
-    }
-    let rows = ["Orbit", "Examples"] + (upgrading ? ["Examples (Previous)"] : [])
+    contents["Sources/Slalom/Course.swift"] = Data("// Ski".utf8)
+    contents["Sources/LivingRoom/LivingRoom.swift"] = Data("// Room".utf8)
+    _ = try ProjectBundle.installOnce(in: root) { try ProjectExport.zip(contents) }
+    let rows = ["Examples"]
     try report(stamp, rows: [])
-    #expect(throws: ProjectStartup.Issue.orbit) { try check(phase, stamp) }
-    try report(stamp, rows: ["Orbit"])
     #expect(throws: ProjectStartup.Issue.examples) { try check(phase, stamp) }
     try report(stamp, rows: rows, errors: ["Examples"])
     #expect(throws: ProjectStartup.Issue.install) { try check(phase, stamp) }
     try report(stamp, rows: rows)
     try check(phase, stamp)
+    #expect(throws: ProjectStartup.Issue.missingSource) {
+        try ProjectStartup(home: home.path, phase: phase, stamp: stamp, prepare: false, expectsEditor: true)
+            .run(timeout: 0)
+    }
     #expect(throws: ProjectStartup.Issue.stale) { try check(phase, stamp, prepare: true) }
     #expect(throws: ProjectStartup.Issue.dirty) { try check(.upgrade, UUID(), prepare: true) }
     if upgrading {
-        try report(stamp, rows: ["Orbit", "Examples"])
+        try report(stamp, rows: ["Retired", "Examples"])
         #expect(throws: ProjectStartup.Issue.previous) { try check(phase, stamp) }
         try report(stamp, rows: rows)
         try Data().write(to: root.appendingPathComponent("BundledProjects/Examples/Slalom/Main.swift"))
@@ -110,7 +124,7 @@ func startupNeedsActualRowsAndIntactProjects(upgrading: Bool) throws {
         #expect(throws: ProjectStartup.Issue.timeout) { try check(.second, next) }
         try report(next, rows: rows)
         try check(.second, next)
-        try files.removeItem(at: root.appendingPathComponent("BundledOrbit/Orbit/Orbit/Abilities/Gravity.swift"))
+        try files.removeItem(at: root.appendingPathComponent("Projects/Examples/Editor.swift"))
         #expect(throws: ProjectStartup.Issue.incomplete) { try check(.second, next) }
     }
 }

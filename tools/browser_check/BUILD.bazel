@@ -1,14 +1,5 @@
 load("@rules_swift//swift:swift.bzl", "swift_test")
 
-exports_files(
-    [
-        "Chrome.swift",
-        "Site.swift",
-        "StageSite.swift",
-    ],
-    visibility = ["//tools/orbit_check:__pkg__"],
-)
-
 swift_test(
     name = "editor_browser_test",
     srcs = [
@@ -24,18 +15,8 @@ swift_test(
 )
 
 swift_test(
-    name = "orbit_handoff_test",
-    size = "large",
-    srcs = [
-        "Chrome.swift",
-        "Editor.swift",
-        "OrbitHandoffTests.swift",
-        "Site.swift",
-        "StageSite.swift",
-        "//Examples/Orbit:Abilities/OrbitDocument.swift",
-        "//web/shaker_web_application:OrbitSourceArchive.swift",
-    ],
-    data = ["//web/splash_web_application:site"],
+    name = "site_test",
+    srcs = ["Site.swift", "SiteTests.swift"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
 )

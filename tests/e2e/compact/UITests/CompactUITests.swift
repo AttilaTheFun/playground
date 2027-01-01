@@ -1,0 +1,297 @@
+import XCTest
+
+final class CompactUITests: XCTestCase {
+    @MainActor
+    func testContentAndSource() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let shaker = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
+        shaker.launchEnvironment["TZ"] = "UTC"
+        shaker.launchEnvironment["ISO_SHAKER_CANNED_NETWORK"] = "1"
+        shaker.launch()
+
+        func capture(_ name: String) {
+            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            capture.name = name
+            capture.lifetime = .keepAlways
+            add(capture)
+            let tree = XCTAttachment(string: shaker.debugDescription)
+            tree.name = name + "-tree"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        func visible(_ item: XCUIElement, _ name: String, seconds: TimeInterval = 18) throws {
+            guard item.exists || item.waitForExistence(timeout: seconds),
+                  item.isHittable || item.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+                capture(name + "-unavailable")
+                throw NSError(domain: "CompactUI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cannot reach \(name)."])
+            }
+        }
+        func tap(_ identifier: String) throws {
+            let button = shaker.buttons[identifier].firstMatch
+            try visible(button, identifier)
+            button.tap()
+        }
+        func check(_ element: XCUIElement, _ name: String, value: String, contains: Bool = false) throws {
+            try visible(element, name)
+            let predicate = NSPredicate(format: contains ? "value CONTAINS %@" : "value == %@", value)
+            if predicate.evaluate(with: element) { return }
+            let match = XCTNSPredicateExpectation(predicate: predicate, object: element)
+            guard XCTWaiter.wait(for: [match], timeout: 10) == .completed else {
+                capture(name + "-unexpected")
+                throw NSError(domain: "CompactUI", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "Expected \(name) to show \(value)."
+                ])
+            }
+        }
+        let height = shaker.buttons["studio-value-height"].firstMatch
+        let slider = shaker.sliders["studio-field-height"].firstMatch
+        let tool = shaker.buttons["studio-tool"].firstMatch
+        let wire = shaker.buttons["studio-wire"].firstMatch
+        func checkHeight(_ expected: String) throws {
+            try check(height, "Height", value: expected)
+            try visible(slider, "Height slider")
+            XCTAssertEqual(slider.label, "Height")
+            XCTAssertEqual(height.label, "Edit Height")
+        }
+        func source(height: String, shot: String) throws -> String {
+            try tap("Show Source")
+            let editor = shaker.textViews["editor"].firstMatch
+            try check(editor, "Swift source", value: "Vase(height: \(height),", contains: true)
+            try visible(shaker.buttons["run-product"].firstMatch, "Run product")
+            capture(shot)
+            XCTAssertFalse(shaker.buttons["Save"].exists)
+            XCTAssertFalse(shaker.buttons["Edit source"].exists)
+            return try XCTUnwrap(editor.value as? String)
+        }
+        func openStudio(height: String) throws {
+            try tap("open-with")
+            let option = shaker.buttons.matching(NSPredicate(
+                format: "label == '3D Studio' OR label == 'Falling Vase · 3D Studio'"
+            )).firstMatch
+            try visible(option, "3D Studio")
+            option.tap()
+            try checkHeight(height)
+        }
+
+        let examples = shaker.buttons["Examples"].firstMatch
+        try visible(examples, "Examples", seconds: 70)
+        capture("01-projects")
+        examples.tap()
+        let vase = shaker.buttons.matching(NSPredicate(
+            format: "(identifier BEGINSWITH 'content-' OR identifier BEGINSWITH 'open-document-') AND label CONTAINS 'Falling Vase'"
+        )).firstMatch
+        try visible(vase, "Falling Vase", seconds: 45)
+        capture("02-content")
+        vase.tap()
+
+        try visible(tool, "Tool", seconds: 40)
+        XCTAssertEqual(tool.label, "Tool")
+        try check(tool, "Tool", value: "Orbit")
+        try check(wire, "Wireframe", value: "Off")
+        try check(shaker.buttons["studio-object"].firstMatch, "Selected object", value: "Vase")
+        try checkHeight("0.43")
+        for id in ["studio-tool", "studio-camera", "studio-zoom-out", "studio-zoom-in", "studio-wire",
+                   "studio-object", "studio-value-height"] {
+            let control = shaker.buttons[id].firstMatch
+            try visible(control, id)
+            // Allow a half point for rounding to physical display pixels.
+            XCTAssertGreaterThanOrEqual(control.frame.width, 43.5, id)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 43.5, id)
+        }
+        let viewport = shaker.staticTexts["Vase  ·  Orbit"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout: 15))
+        XCTAssertLessThan(viewport.frame.midY, height.frame.minY)
+        capture("03-studio")
+        let original = try source(height: "0.43", shot: "04-source")
+        try openStudio(height: "0.43")
+
+        for (choice, expected) in [("Pan", "Pan"), ("Move", "Move X"), ("Y", "Move Y"), ("Orbit", "Orbit")] {
+            try tap("studio-tool")
+            try tap(choice)
+            try check(tool, "Tool", value: expected)
+        }
+        try tap("studio-zoom-in")
+        try tap("studio-camera")
+        try tap("Frame All")
+        try tap("studio-wire")
+        try check(wire, "Wireframe", value: "On")
+        capture("05-wireframe")
+        try tap("studio-wire")
+        try check(wire, "Wireframe", value: "Off")
+        try tap("studio-camera")
+        try tap("Home")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try checkHeight("0.43")
+        XCTAssertGreaterThan(shaker.frame.width, shaker.frame.height)
+        XCTAssertTrue(viewport.waitForExistence(timeout: 15))
+        XCTAssertLessThan(viewport.frame.midX, slider.frame.minX)
+        capture("06-landscape")
+        XCUIDevice.shared.orientation = .portrait
+        try checkHeight("0.43")
+        XCTAssertLessThan(shaker.frame.width, shaker.frame.height)
+
+        let entry = shaker.textFields["studio-entry-height"].firstMatch
+        try tap("studio-value-height")
+        try check(entry, "Height entry", value: "0.43")
+        try tap("Cancel")
+        try checkHeight("0.43")
+        try tap("studio-value-height")
+        try check(entry, "Height entry", value: "0.43")
+        // Tap the empty trailing end to place the insertion point after the
+        // number. Submit on Return even if the keyboard covers Apply.
+        entry.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        entry.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "63\n")
+        try checkHeight("0.63")
+        capture("07-edited")
+        let changed = try source(height: "0.63", shot: "08-edited-source")
+        XCTAssertEqual(changed, original.replacingOccurrences(of: "Vase(height: 0.43,", with: "Vase(height: 0.63,"))
+
+        // Switching to Swift and back must preserve the same undo history.
+        try openStudio(height: "0.63")
+        try tap("Undo")
+        try checkHeight("0.43")
+        try tap("Redo")
+        try checkHeight("0.63")
+        try tap("Undo")
+        try checkHeight("0.43")
+        capture("09-restored")
+        let restored = try source(height: "0.43", shot: "10-restored-source")
+        XCTAssertEqual(restored, original)
+
+        // Launch two different executable products while keeping the same
+        // visual editor file selected. Match content unique to each guest.
+        for (product, text, name) in [("2048", "Swipe the board to merge tiles.", "17-game"),
+                                      ("Pokedex", "Bulbasaur", "18-index")] {
+            try tap("package-product")
+            try tap(product)
+            try tap("run-product")
+            let sheet = shaker.buttons["stop-running-app"].firstMatch
+            try visible(sheet, product + "-launch", seconds: 120)
+            let mark = shaker.descendants(matching: .any).matching(
+                NSPredicate(format: "label CONTAINS %@", text)
+            ).firstMatch
+            try visible(mark, product + "-content", seconds: 45)
+            capture(name)
+            sheet.tap()
+            try visible(shaker.buttons["run-product"].firstMatch, "Return from " + product)
+            try check(shaker.textViews["editor"].firstMatch, "Source after " + product, value: original)
+        }
+    }
+}
+
+extension CompactUITests {
+    /// Start with the user's New Project flow, so this also exercises app-local
+    /// Files storage and switching products without a template-specific hook.
+    @MainActor
+    func testThreeProducts() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
+        app.launchEnvironment["TZ"] = "UTC"
+        app.launch()
+
+        func save(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = name + "-tree"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+
+        func waitFor(_ element: XCUIElement, _ name: String, seconds: TimeInterval = 18) throws {
+            guard element.waitForExistence(timeout: seconds) else {
+                save(name + "-missing")
+                throw NSError(domain: "ShakerProducts", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Missing " + name
+                ])
+            }
+        }
+
+        func press(_ identifier: String, seconds: TimeInterval = 18) throws {
+            let button = app.buttons[identifier].firstMatch
+            try waitFor(button, identifier, seconds: seconds)
+            guard button.wait(for: \.isHittable, toEqual: true, timeout: 8), button.isEnabled else {
+                save(identifier + "-blocked")
+                throw NSError(domain: "ShakerProducts", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "Disabled " + identifier
+                ])
+            }
+            button.tap()
+        }
+
+        func product(_ name: String, action: String) throws {
+            try press("package-product")
+            try press(name)
+            let run = app.buttons["run-product"].firstMatch
+            try waitFor(run, name)
+            XCTAssertEqual(run.label, action)
+            try press("run-product")
+        }
+
+        try press("project-menu", seconds: 65)
+        try press("new-project")
+        let template = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@", "App, Library and Command Line Tool"
+        )).firstMatch
+        try waitFor(template, "Select Toolkit")
+        template.tap()
+        save("11-new-kit")
+        try press("create-package")
+        try waitFor(app.buttons["package-product"].firstMatch, "My App", seconds: 40)
+        save("12-open-kit")
+
+        try product("ProjectLibrary", action: "Build")
+        try waitFor(app.alerts["Build Succeeded"].firstMatch, "Build library", seconds: 120)
+        XCTAssertFalse(app.buttons["stop-running-app"].exists)
+        save("13-build-library")
+        try press("OK")
+
+        try product("MyCLI", action: "Run")
+        let input = app.textFields["command-input"].firstMatch
+        try waitFor(input, "Terminal", seconds: 120)
+        XCTAssertTrue(input.wait(for: \.isEnabled, toEqual: true, timeout: 20))
+        input.tap()
+        input.typeText("Ada")
+        try press("command-send")
+        let expected = app.staticTexts.matching(NSPredicate(
+            format: "identifier == 'command-output' AND label CONTAINS 'Hello, Ada!'"
+        )).firstMatch
+        try waitFor(expected, "Read CLI response")
+        let status = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS 'Exited with status 0'"
+        )).firstMatch
+        try waitFor(status, "CLI exit")
+        save("14-terminal")
+        try press("stop-running-app")
+
+        try product("MyApp", action: "Run")
+        try waitFor(app.buttons["stop-running-app"].firstMatch, "App sheet", seconds: 120)
+        try waitFor(app.staticTexts["Hello"].firstMatch, "App resource greeting", seconds: 45)
+        save("15-application")
+        try press("show-inspector")
+        let hierarchy = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'run-hierarchy' AND (label CONTAINS 'Hello' OR value CONTAINS 'Hello')"
+        )).firstMatch
+        try waitFor(hierarchy, "Rendered guest hierarchy")
+        save("16-inspector")
+        // The compact inspector starts at the medium detent. Its Form
+        // doesn't create accessibility nodes for offscreen file rows.
+        let library = app.staticTexts["Sources/ProjectLibrary/Greeting.swift"].firstMatch
+        let resource = app.staticTexts["Resources/ProjectLibrary/Message.txt"].firstMatch
+        for _ in 0..<3 {
+            if library.exists && resource.exists { break }
+            let form = app.collectionViews.firstMatch
+            if form.exists && form.isHittable { form.swipeUp() }
+            else { app.staticTexts["View hierarchy"].firstMatch.swipeUp() }
+        }
+        try waitFor(library, "Library input")
+        try waitFor(resource, "Bundled resource")
+        save("19-inputs")
+    }
+}

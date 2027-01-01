@@ -1,6 +1,6 @@
 """Exercise Shaker's native Linux editors in a fresh home and Xvfb display.
 
-Run with the path to shaker_linux_application_bin beside its Bazel runfiles.
+Run with the path to shaker_linux_application beside its Bazel runfiles.
 Requires Python 3, libX11, libXtst and Xvfb. Use Isomer 0.87.1 or later.
 """
 
@@ -45,6 +45,17 @@ class Input:
             self.events.XTestFakeButtonEvent(self.display, 1, pressed, 45)
         self.x.XSync(self.display, 0)
         time.sleep(0.3)
+
+    def drag(self, x, y, end_x, end_y):
+        self.events.XTestFakeMotionEvent(self.display, 0, x, y, 0)
+        self.events.XTestFakeButtonEvent(self.display, 1, 1, 55)
+        for step in range(1, 9):
+            px = x + (end_x - x) * step // 8
+            py = y + (end_y - y) * step // 8
+            self.events.XTestFakeMotionEvent(self.display, 0, px, py, 75)
+        self.events.XTestFakeButtonEvent(self.display, 1, 0, 50)
+        self.x.XSync(self.display, 0)
+        time.sleep(0.4)
 
     def type(self, value, control=False):
         def key(symbol, down):
@@ -109,7 +120,7 @@ def exercise(home, ui, child):
         ui.click(981, 112)  # Counter pencil
         ui.click(455, 285)
         ui.type("z")
-        ui.click(842, 751)  # Save in the shared editor
+        ui.click(842, 751)  # Move the cursor while waiting for autosave
         check(counter, source)
         ui.click(340, 145)  # Close
 
@@ -159,8 +170,8 @@ def exercise(home, ui, child):
     ui.type("z")
     swift.write_bytes(long)
     time.sleep(2.6)
-    ui.click(839, 751)  # Save disabled during conflict
-    ui.click(436, 254)  # Keep My Edits as a Local Project
+    ui.click(840, 144)  # Run disabled during conflict
+    ui.click(634, 273)  # Keep My Edits as a Local Project
     if swift.read_bytes() != long:
         raise AssertionError("The conflicting save replaced the external file")
     copies = [p for p in json.loads(index.read_text())["projects"] if p["name"] == "Main (local edits)"]
@@ -172,10 +183,10 @@ def exercise(home, ui, child):
     print("Disk preserved and both edits recovered")
 
 
-def main(action=exercise):
+def main(action=exercise, *, legacy=True):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    binary = parser.parse_args().binary.resolve(strict=True)
+    binary = parser.parse_args().binary.absolute()
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="shaker-test-") as root:
         with process(["Xvfb", "-displayfd", "1", "-screen", "0", "1180x900x24", "-nolisten", "tcp"],
                      stdout=subprocess.PIPE) as server:
@@ -183,7 +194,18 @@ def main(action=exercise):
             ui = Input(display)
             env = dict(DISPLAY=display, HOME=root, PATH="/usr/bin:/bin", LANG="C.UTF-8",
                        XDG_DATA_HOME=root + "/.local/share", LIBGL_ALWAYS_SOFTWARE="1",
-                       ISO_SHAKER_OPEN_PROJECT="Counter", RUNFILES_DIR=str(binary) + ".runfiles")
+                       RUNFILES_DIR=(os.environ.get("TEST_SRCDIR") or str(binary) + ".runfiles"))
+            if legacy:
+                # Exercise the saved-file editor using a previous installation.
+                # Starter templates are no longer copied into the project index.
+                library = Path(root) / ".local/share/shaker"
+                item = {"id": "D3D711DE-5195-4122-9D18-FFA403BD7A98", "name": "Counter"}
+                folder = library / item["id"]
+                folder.mkdir(parents=True)
+                source = Path(__file__).resolve().parents[1] / "fixtures/swiftui/TapState.swift"
+                (folder / "App.swift").write_text("// User edit\n" + source.read_text())
+                (library / "projects.json").write_text(json.dumps({"projects": [item]}))
+                env["ISO_SHAKER_OPEN_PROJECT"] = item["name"]
             try:
                 with process([str(binary)], env=env, cwd=root) as app:
                     action(Path(root), ui, app)

@@ -31,7 +31,8 @@ final class Chrome {
         return chrome
     }
 
-    init(path: String, site: Site, work: URL, missing: Set<String> = []) throws {
+    init(path: String, site: Site, work: URL, missing: Set<String> = [],
+         showScrollbars: Bool = false, arguments: [String] = []) throws {
         self.site = site
         self.missing = missing
         log = work.appendingPathComponent("chrome.log")
@@ -47,10 +48,12 @@ final class Chrome {
             "--disable-background-networking", "--disable-component-update", "--disable-default-apps",
             "--disable-features=NetworkTimeServiceQuerying,DnsOverHttpsUpgrade,AimEnabled,PreconnectToSearch,AutofillServerCommunication",
             "--disable-sync", "--disable-domain-reliability", "--host-resolver-rules=MAP * ~NOTFOUND",
-            "--mute-audio", "--hide-scrollbars", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
+            "--mute-audio", "--enable-unsafe-webgpu", "--use-angle=swiftshader",
             "--enable-features=Vulkan", "--use-vulkan=swiftshader",
         ]
-        if getuid() == 0 { args.append("--no-sandbox") }
+        if !showScrollbars { args.append("--hide-scrollbars") }
+        args += arguments
+        if getuid() == 0 && !args.contains("--no-sandbox") { args.append("--no-sandbox") }
         let argv = (args + ["about:blank"]).map { strdup($0) } + [nil]
         let environment = ["HOME=\(work.path)", "TMPDIR=\(work.path)", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"]
         let env = environment.map { strdup($0) } + [nil]
@@ -75,7 +78,7 @@ final class Chrome {
         waitpid(pid, nil, 0)
     }
 
-    func open(downloads: URL) throws {
+    func open(downloads: URL, touch: Bool = true) throws {
         var options: Object = ["url": "about:blank"]
         var files: Object = ["behavior": "allow", "downloadPath": downloads.path]
         if let target {
@@ -87,7 +90,8 @@ final class Chrome {
             options["browserContextId"] = context
             files["browserContextId"] = context
         }
-        try send("Browser.setDownloadBehavior", files)
+        // The first command also waits for a cold CI browser to start.
+        try send("Browser.setDownloadBehavior", files, timeout: 60)
         let created = try send("Target.createTarget", options)
         guard let id = created["targetId"] as? String else { throw Failure("No Chrome page") }
         target = id
@@ -99,7 +103,7 @@ final class Chrome {
         // The page also serves the compiler worker’s requests. A dedicated
         // worker target has no separate Fetch domain in Chrome for Testing.
         try send("Fetch.enable", ["patterns": [["urlPattern": "*"]]])
-        try send("Emulation.setTouchEmulationEnabled", ["enabled": true, "maxTouchPoints": 5])
+        if touch { try send("Emulation.setTouchEmulationEnabled", ["enabled": true, "maxTouchPoints": 5]) }
     }
 
     /// Asset replies can arrive after the command that requested the page
@@ -157,9 +161,9 @@ final class Chrome {
     }
 
     @discardableResult
-    func send(_ method: String, _ params: Object = [:]) throws -> Object {
+    func send(_ method: String, _ params: Object = [:], timeout: TimeInterval = 30) throws -> Object {
         let id = try post(method, params)
-        let deadline = Date().addingTimeInterval(30)
+        let deadline = Date().addingTimeInterval(timeout)
         while true {
             let value = try next(before: deadline)
             if value["id"] != nil || value["error"] != nil {
@@ -173,7 +177,7 @@ final class Chrome {
                       let key = event["requestId"] as? String, request["method"] as? String == "GET"
                 else { throw Failure("Unexpected browser request") }
                 // Chromium asks for this independently of the page.
-                if url == "https://orbit.test/favicon.ico" {
+                if url == "https://shaker.test/favicon.ico" {
                     _ = try post("Fetch.fulfillRequest", ["requestId": key, "responseCode": 204])
                     continue
                 }

@@ -38,7 +38,7 @@ def exercise(home, ui, child):
     command = DesktopClient(child.args[0], home)
     command.expect_disabled()
     session = home / ".local/share/ShakerAgent/session"
-    source = (Path(__file__).resolve().parents[2] / "shared/sample_sources/Counter.swift").read_text()
+    source = (Path(__file__).resolve().parents[1] / "fixtures/swiftui/TapState.swift").read_text()
     verify_worker(child.args[0], source)
     os.environ["DISPLAY"] = ui.address
     os.environ["SDL_VIDEODRIVER"] = "x11"

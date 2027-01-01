@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Shaker's release proof: its app on the tier-1 platforms (and on
 Linux and Windows when named), each with its one renderer (SwiftUI on iOS
-and the Mac, Compose on Android, React on the web, OpenGL on Linux, DirectX
+and the Mac, Compose on Android, DOM on the web, OpenGL on Linux, DirectX
 on Windows): its projects, a project open, and 2048 and the Pokédex built on
-the device by the compiler it carries and running
-(ISO_SHAKER_RUN_PROJECT=<name>). Isomer's own proof (the Storybook) is
+the device by the compiler it carries and running. On the web, the proof
+clicks through the Examples package. Isomer's own proof (the Storybook) is
 isomer's tools/proof/proof.py, whose machinery this is.
 
   tools/proof/proof.py [ios] [macos] [android] [web] [linux] [windows] --review <dir>
@@ -52,32 +52,14 @@ Windows VMs; the web in this machine's headless Chrome), released however
 the run ends. Stamp the build's version first, as CI does
 (tools/shaker/stamp.py), and check the files out after.
 """
-import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
+import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time
 
 # The repository's root: Shaker's Bazel module.
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = {"name": "Shaker", "bundle": "com.LoganShire.Shaker"}
-# Shaker's screens: its opening screen, a project open, its code in
-# the editor (SwiftUI's TextEditor on Android, the Apple apps' and the web
-# page's highlighted editors elsewhere), and two projects built on the
-# device and running (2048; the Pokédex, whose
-# @Observable needs the compiler's macro plugins). Each: its slug, which
-# names its capture and is its id in the proof (ios/phone/game2048; keep
-# it as it is, lowercase letters, digits, - and . alone, or Reviews finds
-# no picture of it in the previous release), its title, its environment
-# and how long it waits.
-SHAKER_SHOTS = [
-    ("projects", "Projects", {}, "open"),
-    ("project", "A project (2048)", {"ISO_SHAKER_OPEN_PROJECT": "2048"}, "open"),
-    ("editor", "A project's code in its editor (2048)", {"ISO_SHAKER_EDIT_PROJECT": "2048"}, "open"),
-    ("game2048", "2048, built here and running", {"ISO_SHAKER_RUN_PROJECT": "2048"}, "run"),
-    ("pokedex", "The Pokédex, built here and running", {"ISO_SHAKER_RUN_PROJECT": "Pokédex",
-                                                       "ISO_SHAKER_CANNED_NETWORK": "1"}, "run"),
-]
-
-# On Apple platforms Open and Edit both land in the source editor now.
-# Preserve both launch routes and picture different source files.
-APPLE_PROJECT = ("project", "A project (Counter)", {"ISO_SHAKER_OPEN_PROJECT": "Counter"}, "open")
+# Only the local platform drivers can open specific products from the
+# Examples package. The optional launch-only adapters capture startup once.
+# Old project-name environment variables cannot select a package product.
 
 # What the app is launched with, whatever the machine: UTC, so anything it
 # shows of the clock shows the same on GitHub's runners (UTC) and Shireworks'
@@ -319,27 +301,20 @@ class Review:
         missing = [item for item, capture in shots if not os.path.exists(os.path.join(out, capture))]
         with lock:
             failures.extend(f"{name}: {item}" for item in missing)
-        json.dump(self.manifest(name, device, orientation, items), open(os.path.join(out, "manifest.json"), "w"), indent=1)
+        with open(os.path.join(out, "manifest.json"), "w") as output:
+            json.dump(self.manifest(name, device, orientation, items), output, indent=1)
         log(f"{name}: {len(items)} screens" + (f", MISSING {missing}" if missing else ""))
 
 
 def shoot_shaker(review, platform, device, orientation, launcher, waits):
-    """Shaker's screens on one platform, into
-    review-<platform>-shaker. `launcher(environment, wait, path)`
-    launches the app afresh with `environment`, waits, and shoots `path`.
-    `waits`: seconds after a launch: open (the app's opening screen or a
-    project), run (a project built and running)."""
+    """Record the workspace on a host without package controls."""
     name = f"{platform}-shaker"
     out = review.dir(name)
-    shots = []
-    for shot in SHAKER_SHOTS:
-        slug, title, environment, kind = APPLE_PROJECT if platform in ("ios", "macos") and shot[0] == "project" else shot
-        capture = f"{slug}.png"
-        try:
-            launcher(environment, waits[kind], os.path.join(out, capture))
-        except Exception as error:
-            log(f"shaker {slug}: {error}")
-        shots.append((title, capture))
+    shots = [("Projects", "projects.png")]
+    try:
+        launcher({}, waits["open"], os.path.join(out, "projects.png"))
+    except Exception as error:
+        log(f"shaker projects: {error}")
     review.cell(name, device, orientation, shots)
 
 
@@ -468,12 +443,35 @@ def here_simulator():
     return {"SHIREWORKS_ID": udid, "SHIREWORKS_UDID": udid, "here": True}
 
 
+def apple_review(work):
+    helper = os.path.join(work, "apple-review")
+    sh(["xcrun", "swiftc", "@tools/proof/AppleReview.rsp", "-o", helper], timeout=180)
+    return helper
+
+
+def compact_on_device(review, simulator, work):
+    results = os.path.join(work, "compact")
+    try:
+        helper = apple_review(work)
+        sh([helper, "compact", "--installed", simulator.udid, results])
+        os.makedirs(review.folder, exist_ok=True)
+        captures = os.path.abspath(os.path.join(review.folder, "review-ios-shaker"))
+        receipt = sh([helper, "pictures", results, captures])
+        items = [(shot["name"], shot["capture"]) for shot in json.loads(receipt.stdout)]
+        review.cell("ios-shaker", "iPhone (simulator)", "portrait", items)
+    except Exception:
+        if os.path.isdir(results):
+            shutil.copytree(results, os.path.join(review.folder, "ios-failures", "compact"))
+        raise
+
+
 def ios(review, ipa):
     local = HERE or os.environ.get("PROOF_IOS", "lease") == "local"
     if not local and (api := shireworks_api()) < 20:
         raise RuntimeError(f"the iPhone's proof needs Shireworks' API 20 (an ios lease's launch environment); "
                            f"this server's is {api}. PROOF_IOS=local for a server whose simulators are its Mac's")
     env = here_simulator() if HERE else lease("ios")
+    work = None
     try:
         simulator = LocalSimulator(env["SHIREWORKS_UDID"]) if local else LeasedSimulator(env["SHIREWORKS_ID"])
         if local:
@@ -485,6 +483,10 @@ def ios(review, ipa):
         else:
             simulator.install_ipa(ipa)
         simulator.prepare()
+        if env.get("here"):
+            compact_on_device(review, simulator, work)
+            check_project_startup(work, "--ios", app, "--udid", simulator.udid)
+            return
 
         # This is a new install. Learn the home screen once before the first
         # launch. After terminate returns the previous app may still be on
@@ -551,9 +553,9 @@ def ios(review, ipa):
 
         shoot_shaker(review, "ios", "iPhone (simulator)", "portrait", launcher, {"open": 5, "run": 25})
         simulator.terminate(APP["bundle"])
-        if env.get("here"):
-            check_project_startup(work, "--ios", app, "--udid", simulator.udid)
     finally:
+        if work:
+            shutil.rmtree(work, ignore_errors=True)
         if env.get("here"):
             sh(["xcrun", "simctl", "shutdown", env["SHIREWORKS_UDID"]], check=False)
             sh(["xcrun", "simctl", "delete", env["SHIREWORKS_UDID"]], check=False)
@@ -676,8 +678,6 @@ def macos_here(review, archive):
     script = os.path.join(work, "window.js")
     with open(script, "w") as file:
         file.write(MAC_WINDOW_JS)
-    # No "quit unexpectedly" dialog over the next launch after a crash.
-    sh(["defaults", "write", "com.apple.CrashReporter", "DialogType", "-string", "none"], check=False)
     sh(["ditto", "-x", "-k", archive, work])
     bundle = os.path.join(work, f"{APP['name']}.app")
     running = {}
@@ -687,6 +687,16 @@ def macos_here(review, archive):
 
     def stop():
         pid = running.pop("pid", None)
+        child = running.pop("child", None)
+        if child is not None:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+            return
         if pid:
             subprocess.run(["kill", str(pid)], capture_output=True)
             if not wait_until(lambda: not alive(pid), 10):
@@ -706,22 +716,27 @@ def macos_here(review, archive):
                     break
                 log(f"macos {os.path.basename(path)}: a flat capture (try {attempt + 1} of 3)")
                 time.sleep(2)
+            if flat(candidate):
+                raise RuntimeError(f"No detail in Mac review {os.path.basename(path)}")
             cut_corners(candidate)
             os.replace(candidate, path)
 
-    def launcher(environment, wait, path):
+    def launch_editor(directory, stamp, document=None):
         stop()
         executable = sh(["plutil", "-extract", "CFBundleExecutable", "raw", "-o", "-",
                          os.path.join(bundle, "Contents", "Info.plist")]).stdout.strip()
         binary = os.path.join(bundle, "Contents", "MacOS", executable)
         command = ["open", "-n", "-a", bundle]
-        for key, value in {"CFFIXED_USER_HOME": home, **HELD_ENVIRONMENT, **environment}.items():
+        if document is not None:
+            command.append(document)
+        for key, value in {"CFFIXED_USER_HOME": directory, "HOME": directory, **HELD_ENVIRONMENT,
+                           "ISO_SHAKER_PROJECTS_PROBE": stamp}.items():
             command += ["--env", f"{key}={value}"]
         sh(command + ["--args", *MAC_ARGUMENTS, "-AppleShowScrollBars", "WhenScrolling",
                       "-ApplePersistenceIgnoreState", "YES"])
 
         def started():
-            found = subprocess.run(["pgrep", "-n", "-f", f"^{binary}"], capture_output=True, text=True).stdout.strip()
+            found = subprocess.run(["pgrep", "-n", "-f", f"^{re.escape(binary)}([[:space:]]|$)"], capture_output=True, text=True).stdout.strip()
             if found:
                 running["pid"] = int(found)
             return bool(found)
@@ -729,15 +744,72 @@ def macos_here(review, archive):
             raise RuntimeError(f"{APP['name']} didn't start")
         if not wait_until(lambda: window() != "", 60):
             raise RuntimeError(f"no window of {APP['name']} in a minute")
-        time.sleep(wait)
-        shoot(path)
+        proof = os.path.join(directory, "Library/Application Support/shaker", f".startup-{stamp}.json")
 
+        def opened():
+            if not os.path.exists(proof):
+                return False
+            with open(proof) as stream:
+                receipt = json.load(stream)
+            if receipt["errors"]:
+                raise RuntimeError("Shaker could not load Examples")
+            return receipt["document"] == ["opened"] if document else receipt["rows"] == ["Examples"]
+        if not wait_until(opened, 60):
+            raise RuntimeError("Shaker did not present the requested project")
+
+    import uuid
     version = sh(["sw_vers", "-productVersion"]).stdout.strip()
+    identity = "macos-shaker"
+    pictures = review.dir(identity)
+    items = []
+
+    def picture(key, title):
+        time.sleep(2)
+        filename = key + ".png"
+        shoot(os.path.join(pictures, filename))
+        items.append((title, filename))
+
     try:
-        shoot_shaker(review, "macos", f"Mac (macOS {version})", "landscape", launcher, {"open": 6, "run": 30})
+        helper = apple_review(work)
+        launch_editor(home, str(uuid.uuid4()).upper())
+        picture("projects", "Projects")
+        for module, screen, editor, title in [
+                ("Game2048", "game2048", "editor", "2048"),
+                ("Pokedex", "pokedex", "project", "Pokédex")]:
+            stop()
+            directory = os.path.join(work, module)
+            os.mkdir(directory)
+            stamp = str(uuid.uuid4()).upper()
+            document = os.path.join(directory, "Launch-" + stamp + ".shaker")
+            original = sh([helper, "stage", os.path.join(bundle, "Contents/Resources/Examples.zip"),
+                           os.path.join(ROOT, "Examples"), document, module]).stdout
+            launch_editor(directory, stamp, document)
+            picture(editor, title + " package in Shaker")
+            stop()
+            sh([helper, "verify", document], input=original)
+            # A separately built product is evidence about the shipped
+            # Swift, not a simulated approval of Shaker's native Run dialog.
+            options = ["xcrun", "swift", "build", "--package-path", document,
+                       "--scratch-path", os.path.join(directory, "scratch"), "--jobs", "2"]
+            sh([*options, "--product", module], timeout=240)
+            output = sh([*options, "--show-bin-path"]).stdout.strip()
+            binary = os.path.join(output, module)
+            env = {**os.environ, **HELD_ENVIRONMENT, "HOME": directory, "CFFIXED_USER_HOME": directory,
+                   "ISO_SHAKER_CANNED_NETWORK": "1"}
+            with open(os.path.join(directory, "launch.log"), "w") as stream:
+                guest = subprocess.Popen([binary, *MAC_ARGUMENTS, "-ApplePersistenceIgnoreState", "YES"],
+                                         cwd=directory, env=env, stdout=stream, stderr=stream)
+            running.update(pid=guest.pid, child=guest)
+            if not wait_until(lambda: guest.poll() is not None or bool(window()), 60) or guest.poll() is not None:
+                raise RuntimeError(f"No Mac window for {module}")
+            picture(screen, title + " built independently from the bundled Swift source")
+            stop()
+            sh([helper, "verify", document], input=original)
+        review.cell(identity, f"Mac (macOS {version})", "landscape", items)
+        check_project_startup(work, "--mac", bundle)
     finally:
         stop()
-    check_project_startup(work, "--mac", bundle)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def macos_slot(review, archive):
@@ -931,6 +1003,28 @@ def android(review, apk):
             from PIL import Image
             image = Image.open(path)
             image.crop((0, status_bar, image.width, image.height)).save(path)
+        if HERE:
+            from PIL import Image
+            name = "android-shaker"
+            output = os.path.abspath(review.dir(name))
+            with tempfile.TemporaryDirectory(prefix="proof-android-") as work:
+                driver = os.path.join(work, "android-review")
+                sh(["swiftc", "-swift-version", "6", "-parse-as-library",
+                    "tools/proof/AndroidReview.swift", "tools/proof/AndroidReviewMain.swift",
+                    "-o", driver], timeout=120)
+                result = sh([driver], env=dict(os.environ, PROOF_ANDROID_PACKAGE=bundle,
+                                               PROOF_ANDROID_CAPTURES=output), timeout=600)
+                print(result.stdout, end="", flush=True)
+            receipt = os.path.join(output, "shots.json")
+            with open(receipt) as file:
+                items = [(shot["name"], shot["capture"]) for shot in json.load(file)]
+            os.remove(receipt)
+            for _, filename in items:
+                path = os.path.join(output, filename)
+                with Image.open(path) as image:
+                    image.crop((0, status_bar, image.width, image.height)).save(path)
+            review.cell(name, "Android phone (emulator)", "portrait", items)
+            return
         # The first launch after an install shows the splash a while longer.
         launcher({}, 8, os.path.join(tempfile.mkdtemp(), "warm.png"))
         shoot_shaker(review, "android", "Android phone (emulator)", "portrait", launcher, {"open": 6, "run": 30})
@@ -939,7 +1033,7 @@ def android(review, apk):
         release(env)
 
 
-# --- The web (this machine's headless Chrome, the optimized site served here)
+# --- The web (the optimized site loaded through a private DevTools pipe)
 
 def build_web(toolchain):
     """Shaker's whole site (the splash page and Shaker under
@@ -953,63 +1047,18 @@ def build_web(toolchain):
     return os.path.join(work, "site")
 
 
-def shoot_homepage(review, cdp, chrome_env, url):
-    """Capture the packaged SwiftUI site after hydration, including the showcase."""
-    ready = ("window.__isoLastTree && document.body.innerText.includes('Open Shaker') && "
-             "Array.from(document.images).some(i=>i.src.includes('orbit.webp') && i.naturalWidth)")
-    for device, width, height, orientation in [
-            ("desktop", 1280, 800, "landscape"), ("phone", 390, 844, "portrait")]:
-        name = f"web-home-{device}"
-        shots = []
-        for scheme in ["light", "dark"]:
-            capture = f"homepage-{scheme}.png"
-            path = os.path.join(review.dir(name), capture)
-            shot = sh([sys.executable, cdp, url, path, "until=" + ready, "wait=0.5",
-                       f"width={width}", f"height={height}"],
-                      env=dict(chrome_env, CDP_COLOR_SCHEME=scheme))
-            if "UNTIL timed out" in shot.stdout:
-                raise RuntimeError(f"Homepage did not finish loading at {width} in {scheme} mode")
-            shots.append((f"Shaker homepage, {device}, {scheme}", capture))
-        review.cell(name, f"Chrome ({device} width)", orientation, shots)
-
-
 def web(review, site):
-    port = 8700 + os.getpid() % 150
-    server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"],
-                              cwd=site, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    cdp = os.path.join(ROOT, "tools", "testing", "cdp.py")
-    # Chrome's profile is the run's own: a page's stored state outlasted the
-    # run that made it in a shared one (Shaker opened on the project
-    # the last run's 2048 shot had chosen).
-    profile = tempfile.mkdtemp(prefix="proof-chrome-")
-    # Light, whatever this machine's appearance is (Chrome follows it).
-    chrome_env = dict(os.environ, CDP_PROFILE=profile, CDP_COLOR_SCHEME="light", **HELD_ENVIRONMENT)
-    try:
-        time.sleep(1)
-
-        def launcher(environment, wait, path):
-            query = "&".join(["renderer=react"] + [f"{k}={urllib.parse.quote(v)}" for k, v in environment.items()])
-            url = f"http://127.0.0.1:{port}/app/?{query}"
-            # The page drawn (the renderer's first tree committed) before the
-            # wait, which is then the settling: a fixed wait alone shot a blank
-            # page when a load ran slow. A page that never drew in a minute is
-            # loaded again: one run's Pokédex was the bare background.
-            for attempt in range(3):
-                shot = sh([sys.executable, cdp, url, path, "until=window.__isoLastTree", f"wait={wait}",
-                           "width=1280", "height=800"], env=chrome_env)
-                if "UNTIL timed out" not in shot.stdout:
-                    break
-                log(f"web {os.path.basename(path)}: the page never drew (try {attempt + 1} of 3)")
-
-        # A fresh Chrome profile's first load compiles the reactor: warmed up
-        # before the shots.
-        launcher({}, 15, os.path.join(tempfile.mkdtemp(), "warm.png"))
-        shoot_homepage(review, cdp, chrome_env, f"http://127.0.0.1:{port}/")
-        # A run fetches and starts the in-browser compiler first.
-        shoot_shaker(review, "web", "Chrome (desktop width)", "landscape", launcher, {"open": 8, "run": 75})
-    finally:
-        server.terminate()
-        shutil.rmtree(profile, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="proof-web-review-") as work:
+        driver = os.path.join(work, "web-review")
+        sh(["swiftc", "-swift-version", "6", "-parse-as-library", "-j", "2",
+            "tools/browser_check/Chrome.swift", "tools/browser_check/Site.swift",
+            "tools/browser_check/Editor.swift", "tests/e2e/WebReview.swift",
+            "-o", driver], timeout=120)
+        result = sh([driver, os.path.abspath(site), os.path.abspath(review.folder)],
+                    env=dict(os.environ, **HELD_ENVIRONMENT), timeout=900)
+        print(result.stderr, end="", flush=True)
+        for cell in json.loads(result.stdout):
+            review.cell(cell["name"], cell["device"], cell["orientation"], cell["shots"])
 
 
 # --- Linux (packaged in a Linux container by tools/ci/proof.sh, run on a leased VM)
@@ -1072,51 +1121,53 @@ def build_windows():
     return {"sdk": os.path.join(work, "shaker_sdk.tgz"), "data": os.path.join(work, "wasm_data.tgz"), "source": source}
 
 
-# PowerShell, with $bin the module's bazel-bin: the app in C:\proof\shaker
+# PowerShell, with $bin the module's bazel-bin: the app in the disposable run
 # as it would ship: its executables with the DLLs their runfiles name beside
 # them, version.txt, and the compiler beside the app: the VM's Swift
 # toolchain's frontend, wasm-ld, macro plugin server and plugins with the
 # DLLs they load (Windows' toolchain keeps them all in usr\bin), the wasm
 # SDK's data and the Shaker SDK from the build machine.
-def windows_package(version):
+def windows_package(version, run):
     executables = ["shaker.exe", "shaker_wasm_loader.exe"]
     return "; ".join([
-        "$out = \"$bin\\windows\\shaker_windows_application\"; $app = 'C:\\proof\\shaker'",
-        "Remove-Item -Recurse -Force $app -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $app | Out-Null",
+        f"$out = \"$bin\\windows\\shaker_windows_application\"; $app = '{run}\\app'",
+        "New-Item -ItemType Directory -ErrorAction Stop $app | Out-Null",
         "Copy-Item " + ", ".join(f"\"$out\\{e}\"" for e in executables) + " $app",
+        "Copy-Item \"$bin\\shared\\app\\Examples.zip\" $app -ErrorAction Stop",
         "foreach ($m in " + ", ".join(f"'{e}'" for e in executables) + ") { Get-Content \"$out\\$m.runfiles_manifest\" | "
         "ForEach-Object { $real = $_.Substring($_.IndexOf(' ') + 1); if ($real.EndsWith('.dll')) { Copy-Item $real $app -Force } } }",
         f"Set-Content \"$app\\version.txt\" '{version}'",
         "$tc = (Get-ChildItem \"$env:LOCALAPPDATA\\Programs\\Swift\\Toolchains\" | Select-Object -First 1).FullName + '\\usr\\bin'",
         "New-Item -ItemType Directory -Force \"$app\\shaker_toolchain\\usr\\bin\" | Out-Null",
         "Copy-Item \"$tc\\swift-frontend.exe\", \"$tc\\wasm-ld.exe\", \"$tc\\*.dll\" \"$app\\shaker_toolchain\\usr\\bin\"",
-        "tar -xzf C:\\Users\\runner\\wasm_data.tgz -C \"$app\\shaker_toolchain\"",
-        "tar -xzf C:\\Users\\runner\\shaker_sdk.tgz -C $app",
-        # Its projects start from the templates (a VM that ran an earlier
-        # build keeps that build's in Application Support). Guarded: on a
-        # fresh VM there is none, and a failed Remove-Item, silent or not, as
-        # the last command fails the whole step.
-        "if (Test-Path \"$env:LOCALAPPDATA\\shaker\") { Remove-Item -Recurse -Force \"$env:LOCALAPPDATA\\shaker\" }",
+        f"tar -xzf {run}\\wasm_data.tgz -C \"$app\\shaker_toolchain\"",
+        f"tar -xzf {run}\\shaker_sdk.tgz -C $app",
     ])
 
 
 def windows(review, builds):
+    import uuid
+    from pathlib import Path
+
+    token = str(uuid.uuid4()).upper()
+    run = "C:\\proof\\" + token
+    upload = run.replace("\\", "/")
+    task = "ShakerProof-" + token
     env = lease("windows", "--config=swift-6.3.2")
+    ps = lambda command, check=True: ssh(env, command, check)
+    stop = (f"Get-Process -Name shaker,shaker_wasm_loader -ErrorAction SilentlyContinue | "
+            f"Where-Object {{ $_.Path -in @('{run}\\app\\shaker.exe','{run}\\app\\shaker_wasm_loader.exe') }} | "
+            "Stop-Process -ErrorAction SilentlyContinue")
     try:
+        # All uploads, tasks, user files and build inputs belong to this
+        # run. Never mirror over a checkout or remove any existing profile.
+        ps(f"$ErrorActionPreference = 'Stop'; New-Item -ItemType Directory -Path '{run}' | Out-Null; "
+           f"New-Item -ItemType Directory -Path '{run}\\src','{run}\\profile','{run}\\tmp' | Out-Null; "
+           f"[IO.File]::WriteAllText('{run}\\.disposable','{token}',[Text.Encoding]::ASCII)")
         for path in builds.values():
-            scp(env, path, f"C:/Users/runner/{os.path.basename(path)}")
-        ps = lambda command, check=True: ssh(env, command, check)
-        # Python for rules_swift's autoconfiguration (the build layer carries
-        # it from isomer's tools/ci/shireworks/windows-swift.ps1; older ones don't).
-        ps("if (-not (Test-Path 'C:\\Program Files\\Python312-arm64\\python.exe')) { winget install --id Python.Python.3.12 --silent --scope machine "
-           "--accept-package-agreements --accept-source-agreements | Out-Null }; "
-           "Remove-Item -Recurse -Force C:\\shaker-src -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force C:\\shaker-src | Out-Null; "
-           "tar -xzf C:\\Users\\runner\\shaker-src.tgz -C C:\\shaker-src")
-        # The checkout mirrored into the workspace Bazel built before (its
-        # output base keyed by the path, so builds stay warm): files this
-        # commit deleted go too, Bazel's convenience junctions are left alone.
-        ps("robocopy C:\\shaker-src C:\\shaker /MIR /XJ /XD bazel-* /NFL /NDL /NJH /NJS /NP | Out-Null; "
-           "if ($LASTEXITCODE -ge 8) { exit 1 } else { exit 0 }")
+            scp(env, path, f"{upload}/{os.path.basename(path)}")
+        # The Windows build layer supplies Python for rules_swift.
+        ps(f"tar -xzf {run}\\shaker-src.tgz -C {run}\\src")
         # Bazel in MSVC's environment (SwiftPM finds link.exe there) with Git's
         # bash for genrules, and Git's find, cp and od ahead of Windows' find
         # (rules_swift_package_manager runs them). Repository rules see the
@@ -1125,12 +1176,12 @@ def windows(review, builds):
         repo_env = " ".join("--repo_env=" + name for name in [
             "SDKROOT", "PATH", "INCLUDE", "LIB", "LIBPATH", "UniversalCRTSdkDir", "UCRTVersion",
             "WindowsSdkDir", "WindowsSDKVersion", "VCToolsInstallDir", "VCINSTALLDIR", "VSINSTALLDIR"])
-        open(build, "w").write("\r\n".join([
+        Path(build).write_text("\r\n".join([
             "@echo off",
             'call "C:\\Program Files (x86)\\Microsoft Visual Studio\\2022\\BuildTools\\VC\\Auxiliary\\Build\\vcvarsall.bat" arm64 >nul',
             'set "BAZEL_SH=C:\\Program Files\\Git\\bin\\bash.exe"',
             'set "PATH=%PATH:C:\\WINDOWS\\system32;=C:\\Program Files\\Git\\usr\\bin;C:\\WINDOWS\\system32;%"',
-            "cd /d C:\\shaker",
+            f"cd /d {run}\\src",
             # The command, then its arguments.
             "set command=%1",
             "shift",
@@ -1138,13 +1189,12 @@ def windows(review, builds):
             # must see the same ones to name the same output base), then the rest.
             f"bazel --output_user_root=C:/b %command% {repo_env} %1 %2 %3 %4 %5 %6 %7 %8 %9",
         ]) + "\r\n")
-        scp(env, build, "C:/Users/runner/build.cmd")
-        ps("cmd /c C:\\Users\\runner\\build.cmd build -c opt //windows/shaker_windows_application:shaker "
+        scp(env, build, f"{upload}/build.cmd")
+        ps(f"cmd /c {run}\\build.cmd build -c opt //windows/shaker_windows_application:shaker "
            "//windows/shaker_windows_application:shaker_wasm_loader")
-        ps("$bin = (cmd /c C:\\Users\\runner\\build.cmd info -c opt bazel-bin 2>$null | Select-Object -Last 1); "
-           + windows_package(review.version))
+        ps(f"$bin = (cmd /c {run}\\build.cmd info -c opt bazel-bin 2>$null | Select-Object -Last 1); "
+           + windows_package(review.version, run))
 
-        stop = "Stop-Process -Name shaker,shaker_wasm_loader -ErrorAction SilentlyContinue"
         scripts = tempfile.mkdtemp(prefix="proof-windows-run-")
 
         def powershell_string(value):
@@ -1158,7 +1208,7 @@ def windows(review, builds):
         # cropped to, so the taskbar's clock and the wallpaper don't count. A
         # window taller than the screen reaches behind the taskbar.
         rect_script = os.path.join(scripts, "rect.ps1")
-        open(rect_script, "w").write("\r\n".join([
+        Path(rect_script).write_text("\r\n".join([
             'Add-Type @"',
             "using System; using System.Runtime.InteropServices;",
             "public static class ProofWindow {",
@@ -1172,17 +1222,17 @@ def windows(review, builds):
             "[ProofWindow]::DwmGetWindowAttribute([ProofWindow]::GetForegroundWindow(), 9, [ref]$r, 16) | Out-Null",
             "$w = New-Object ProofWindow+Rect",
             "[ProofWindow]::SystemParametersInfo(0x30, 0, [ref]$w, 0) | Out-Null",
-            '"$([Math]::Max($r.L, $w.L)) $([Math]::Max($r.T, $w.T)) $([Math]::Min($r.R, $w.R)) $([Math]::Min($r.B, $w.B))" | Set-Content C:\\proof\\rect.txt',
+            f'"$([Math]::Max($r.L, $w.L)) $([Math]::Max($r.T, $w.T)) $([Math]::Min($r.R, $w.R)) $([Math]::Min($r.B, $w.B))" | Set-Content {run}\\rect.txt',
         ]) + "\r\n")
-        scp(env, rect_script, "C:/proof/rect.ps1")
+        scp(env, rect_script, f"{upload}/rect.ps1")
 
         def window_box():
-            ps("if (Test-Path C:\\proof\\rect.txt) { Remove-Item C:\\proof\\rect.txt }; "
-               "schtasks /create /f /tn ShakerProofRect /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\proof\\rect.ps1' "
-               "/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn ShakerProofRect | Out-Null", check=False)
+            ps(f"if (Test-Path {run}\\rect.txt) {{ Remove-Item {run}\\rect.txt }}; "
+               f"schtasks /create /f /tn {task}-Rect /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {run}\\rect.ps1' "
+               f"/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn {task}-Rect | Out-Null", check=False)
             for _ in range(10):
                 time.sleep(1)
-                found = ssh(env, "if (Test-Path C:\\proof\\rect.txt) { Get-Content C:\\proof\\rect.txt }", check=False).stdout.split()
+                found = ssh(env, f"if (Test-Path {run}\\rect.txt) {{ Get-Content {run}\\rect.txt }}", check=False).stdout.split()
                 if len(found) == 4:
                     return tuple(map(int, found))
             return None
@@ -1192,14 +1242,17 @@ def windows(review, builds):
             # through a task: a script of its own, copied in, sets the
             # environment and starts the app.
             script = os.path.join(scripts, "run.ps1")
-            open(script, "w").write("\r\n".join(
-                ["Set-Location C:\\proof\\shaker"]
+            Path(script).write_text("\r\n".join(
+                ["$ErrorActionPreference = 'Stop'", f"Set-Location '{run}\\app'",
+                 f"$env:USERPROFILE = '{run}\\profile'", "$env:LOCALAPPDATA = $env:USERPROFILE",
+                 "$env:APPDATA = $env:USERPROFILE", f"$env:TEMP = '{run}\\tmp'", "$env:TMP = $env:TEMP",
+                 f"$env:SHAKER_DISPOSABLE_WINDOWS_PROOF = '{token}'"]
                 + [f"$env:{k} = {powershell_string(v)}" for k, v in environment.items()]
                 + ["Start-Process .\\shaker.exe"]) + "\r\n")
-            scp(env, script, "C:/proof/run.ps1")
+            scp(env, script, f"{upload}/run.ps1")
             ps(f"{stop}; "
-               "schtasks /create /f /tn ShakerProof /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\\proof\\run.ps1' "
-               "/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn ShakerProof | Out-Null")
+               f"schtasks /create /f /tn {task} /tr 'powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File {run}\\run.ps1' "
+               f"/sc once /st 23:59 /ru runner /it | Out-Null; schtasks /run /tn {task} | Out-Null")
             time.sleep(wait)
             shoot(path)
 
@@ -1215,9 +1268,11 @@ def windows(review, builds):
         # The first launch after packaging is scanned by Windows first: longer.
         launcher({}, 30, os.path.join(tempfile.mkdtemp(), "warm.png"))
         shoot_shaker(review, "windows", "Windows 11 (VM, ARM64)", "landscape", launcher, {"open": 12, "run": 60})
-        ps(stop, check=False)
     finally:
-        release(env)
+        try:
+            ps(f"{stop}; schtasks /delete /f /tn {task}; schtasks /delete /f /tn {task}-Rect", check=False)
+        finally:
+            release(env)
 
 
 PLATFORMS = {

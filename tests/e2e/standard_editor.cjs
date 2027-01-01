@@ -36,23 +36,17 @@ async function check() {
       }
     });
     const label = name => page.getByLabel(name, { exact: true });
-    const checkEditor = async () => {
-      await item("Counter").waitFor();
-      await item("App.swift").waitFor();
-      await item("Edit source").waitFor();
-      assert.equal(await page.getByPlaceholder("Describe the app…").count(), 0);
-      assert.equal(await item("3D Studio").count(), disabled ? 0 : 1);
-      assert.equal(await item("Run project").count(), 1);
-    };
     await page.goto(base + "app/" + (disabled ? "?scenes=swift&compiler=swift" : ""));
-    await checkEditor();
+    await item("Examples").waitFor();
+    await label("Run Product").waitFor();
+    assert.equal(await page.getByPlaceholder("Describe the app…").count(), 0);
+    await page.evaluate(require("./project_search.js"));
     if (process.argv.includes("--project-runs")) {
-      await require("./project_runs.cjs")(page, item, label);
+      await require("./project_runs.cjs")(page, label);
       assert.deepEqual(errors, []);
       console.log("Project Run kept code, files, preferences and keychain together after switching and reloading");
       return;
     }
-    await page.evaluate(require("./project_search.js"), !disabled);
     if (disabled) assert.deepEqual(studioRequests, []);
     else {
       assert(studioRequests.some(path => path.endsWith("/StudioBridge.js")));
@@ -75,22 +69,21 @@ async function check() {
     await item("General").click();
     await item("Version").waitFor();
     await item("Done").click();
-    await item("Edit source").click();
     const code = label("Code");
     const original = await code.inputValue();
-    assert(original.includes("Hello from Isomer!"));
-    const edited = original.replace("Hello from Isomer!", "Saved Counter");
+    assert(original.includes("Hello, world!"));
+    const edited = original
+      .replace("struct ContentView: View {", 'struct ContentView: View {\n    @State private var title = "Saved message"')
+      .replace('Text("Hello, world!")', 'Button(title) { title = "Pressed" }');
     await code.fill(edited);
-    await item("Save").click();
-    await code.waitFor({ state: "hidden" });
-    await page.getByText(/Saved Counter/).waitFor();
+    await label("Run Product").click({ trial: true });
     await page.reload();
-    await checkEditor();
-    await label("Run").click();
-    await page.waitForFunction(() => window.__shakerHost.uiTree().includes("Saved Counter"), null, { timeout: 120000 });
-    await page.evaluate(() => window.__shakerHost.tap("Tap me"));
-    await page.waitForFunction(() => window.__shakerHost.uiTree().includes("Tapped 1 times"));
-    await page.evaluate(() => window.__shakerHost.stop());
+    await page.waitForFunction(text => document.querySelector('textarea[aria-label="Code"]')?.value === text, edited);
+    await label("Run Product").click();
+    const guest = page.locator(".run-host");
+    await guest.getByText("Saved message", { exact: true }).click({ timeout: 120000 });
+    await guest.getByText("Pressed", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
     if (disabled) assert.deepEqual(studioRequests, []);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
@@ -105,9 +98,9 @@ async function check() {
       await item("Done").waitFor();
     }
     await item("Done").click();
-    await item("Counter").waitFor();
+    await item("Pokédex").waitFor();
     assert.deepEqual(errors, []);
-    console.log("Source, provider-free settings, search, saved Swift and Counter interaction passed");
+    console.log("Source, provider-free settings, search, saved Swift and Run Product interaction passed");
   } finally {
     await browser.close();
   }
