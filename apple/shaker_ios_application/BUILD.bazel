@@ -244,6 +244,7 @@ swift_library(
         "//:ShakerWorkspace",
         "//:ShakerEditorDescription",
         "//Sources/ShakerEditor",
+        "//Sources/ShakerTools",
         "//Sources/ShakerMedia",
         "//:ShakerOffline",
         "//:ShakerGeometry",

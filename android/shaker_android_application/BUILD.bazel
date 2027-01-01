@@ -43,6 +43,7 @@ swift_library(
         "//:ShakerRendering",
         "//:ShakerScene",
         "//Sources/ShakerEditor",
+        "//Sources/ShakerTools",
         "//Sources/ShakerMedia",
         "@isomer//android/libraries/swift_ui:image_io",
         "@isomer//shared/platform_services",

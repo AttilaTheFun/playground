@@ -88,8 +88,14 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
         .onChange(of: model) { _, _ in crop = nil }
     }
 
+    private func materialize(_ model: ImageRecipe) async throws -> ImageInput {
+        let frame = try await TraceResult.render(model)
+        if let drawing = frame.drawing { return .vector(drawing) }
+        return .storing(frame.image)
+    }
+
     private func controls(_ model: ImageRecipe) -> some View {
-        RecipePanel(editing: editing, saveAsset: saveAsset) { output in
+        RecipePanel(editing: editing, saveAsset: saveAsset, materialize: materialize) { output in
             MediaImagePreview(image: output)
             if !model.isFrozen {
                 Button("Crop…") { crop = MediaCropRequest(model: model, index: model.effects.count) }
@@ -147,7 +153,11 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
 @MainActor struct MediaAudioEditor: Editor {
     let editing: EditorBinding<AudioRecipe>
     let saveAsset: MediaAssetHandler?
+    @Environment(\.reconstructSoundEnabled) private var reconstruction
     @State private var analysis: AudioAnalysisRequest?
+    @State private var instrument: PCMBuffer?
+    @State private var session = PianoSession()
+    @State private var previews = AudioPreviews()
 
     init(editing: EditorBinding<AudioRecipe>) {
         self.init(editing: editing, saveAsset: nil)
@@ -161,18 +171,32 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
     var body: some View {
         let model = editing.wrappedValue
         Group {
-            if let analysis, analysis.model == model {
-                AudioAnalysisView(request: analysis, editing: editing) { self.analysis = nil }
+            if reconstruction, let analysis, analysis.model == model {
+                AudioAnalysisView(request: analysis, editing: editing, previews: previews, session: session) {
+                    self.analysis = nil
+                }
             } else {
+                #if os(WASI) || os(iOS) || os(macOS) || os(Linux)
+                if let instrument {
+                    RenderedInstrument(buffer: instrument, session: session) { self.instrument = nil }
+                } else {
+                    controls(model)
+                }
+                #else
                 controls(model)
+                #endif
             }
         }
-        .onChange(of: model) { _, _ in analysis = nil }
+        .onChange(of: model) { _, _ in analysis = nil; instrument = nil }
+        .onChange(of: reconstruction) { _, enabled in if !enabled { analysis = nil } }
     }
 
     private func controls(_ model: AudioRecipe) -> some View {
-        RecipePanel(editing: editing, saveAsset: saveAsset, renderer: audioPreview) { output in
-            MediaAudioPreview(audio: output)
+        RecipePanel(editing: editing, saveAsset: saveAsset, renderer: previews.render,
+                    materialize: previews.materialize) { output in
+            MediaAudioPreview(audio: output) { sample in
+                if editing.wrappedValue == model { instrument = sample }
+            }
         } source: { input in
             if case .synthesized(let sound) = input.wrappedValue {
                 SynthControls(sound: sound) { input.wrappedValue = .synthesized($0) }
@@ -199,9 +223,11 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
                 if let saveAsset { saveAsset(.importSource(data)) }
                 else { input.wrappedValue = try .embeddingImport(data) }
             }
-            AudioAnalysisButtons(model: model) { request in
-                guard editing.wrappedValue == model else { return }
-                analysis = request
+            if reconstruction {
+                AudioAnalysisButtons(model: model) { request in
+                    guard editing.wrappedValue == model else { return }
+                    analysis = request
+                }
             }
         } add: { effects in
             Button("Gain") { effects.wrappedValue.append(.gain(0.75)) }
@@ -209,13 +235,25 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             Button("Fade Out") { effects.wrappedValue.append(.fadeOut(0.25)) }
             Button("Trim") { effects.wrappedValue.append(.trim(start: 0.1, end: 0.9)) }
             Button("Reverse") { effects.wrappedValue.append(.reverse) }
-        } effect: { _, effect in
+            if reconstruction {
+                Button("Reconstruct Sound…") {
+                    analysis = AudioAnalysisRequest(model: model, index: model.effects.count)
+                }.accessibilityIdentifier("audio-add-reconstruction")
+            }
+        } effect: { index, effect in
             switch effect.wrappedValue {
             case .gain(let v): MediaSlider("Gain", v, 0...4) { effect.wrappedValue = .gain($0) }
             case .fadeIn(let v): MediaSlider("Fade in (s)", v, 0.01...max(5, v)) { effect.wrappedValue = .fadeIn($0) }
             case .fadeOut(let v): MediaSlider("Fade out (s)", v, 0.01...max(5, v)) { effect.wrappedValue = .fadeOut($0) }
             case .reverse: Text("Reverse")
-            case .reconstruct: Text("Reconstruct Sound")
+            case .reconstruct(let detail):
+                if reconstruction {
+                    Button("Reconstruct · \(detail.rawValue.capitalized)…") {
+                        analysis = AudioAnalysisRequest(model: model, index: index)
+                    }.accessibilityIdentifier("audio-reconstruct-\(index)")
+                } else {
+                    Text("Reconstruct · \(detail.rawValue.capitalized)")
+                }
             case let .trim(a, b):
                 VStack {
                     MediaSlider("Start", a, 0...b, fraction: true) { effect.wrappedValue = .trim(start: $0, end: b) }
