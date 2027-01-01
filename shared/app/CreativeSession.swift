@@ -22,6 +22,7 @@ import AppKit
     private(set) var path = ""
     private(set) var value: StudioDocument?
     private(set) var recipe: MediaDocument?
+    let mediaInput = PendingEditorInput()
     private(set) var readingMedia = false
     private(set) var savingAsset = false
     @ObservationIgnored private var assetJob: Task<Void, Never>?
@@ -118,7 +119,7 @@ import AppKit
     }
 
     func present(_ entry: Item) {
-        guard let content, content.items.contains(entry) else { return }
+        guard let content, content.items.contains(entry), mediaInput.canLeave() else { return }
         if selection != entry.id {
             guestReview = UUID()
             cancelAsset()
@@ -383,7 +384,7 @@ struct CreativeEditor: View {
             MediaEditorView(editing: EditorBinding(get: { session.recipe ?? media }, set: {
                 guard session.selection == selection, session.recipe == media else { return }
                 session.changeMedia($0)
-            }), saveAsset: session.assetHandler)
+            }), saveAsset: session.assetHandler, input: session.mediaInput)
                 .id(selection)
                 .disabled(session.savingAsset)
                 .overlay { if session.savingAsset { ProgressView("Saving resource…").padding().background(.regularMaterial) } }
@@ -428,7 +429,7 @@ struct CreativeEditor: View {
             .toolbar {
                 #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { session.dismiss() } label: { Label("Close", systemImage: "xmark") }
+                    Button { if session.mediaInput.canLeave() { session.dismiss() } } label: { Label("Close", systemImage: "xmark") }
                 }
                 #endif
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -443,7 +444,7 @@ struct CreativeEditor: View {
                         .help("Open With")
                     }
                     if session.showsSource, let path = session.item?.path {
-                        Button { session.showSource(path) } label: {
+                        Button { if session.mediaInput.canLeave() { session.showSource(path) } } label: {
                             Label("Show Source", systemImage: "swift").editorLabelStyle()
                         }
                     }
@@ -499,6 +500,10 @@ struct CreativeEditor: View {
         guard let active, active.window === window, let handler = active.session?.history else { return false }
         handler(redo)
         return true
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        session?.mediaInput.canLeave() ?? true
     }
 
     func windowWillClose(_ notification: Notification) {

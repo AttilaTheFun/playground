@@ -7,12 +7,13 @@ import Glibc
 #endif
 
 enum OfficeFormat: String, Sendable, CaseIterable {
-    case image, pptx, docx, pdf
+    case image, pptx, docx, xlsx, csv, tsv, pdf
 
     var editor: String {
         switch self {
         case .pptx, .image, .pdf: "deck"
         case .docx: "document"
+        case .xlsx, .csv, .tsv: "spreadsheet"
         }
     }
 
@@ -21,13 +22,15 @@ enum OfficeFormat: String, Sendable, CaseIterable {
         case .image: "a PNG or JPEG"
         case .pptx: "a PowerPoint presentation"
         case .docx: "a Word document"
-        case .pdf: "a PDF file"
+        case .xlsx: "an Excel workbook"
+        case .csv, .tsv, .pdf: "a \(rawValue.uppercased()) file"
         }
     }
 
     var limit: Int {
         switch self {
         case .image: 4
+        case .csv, .tsv: 8
         default: 32
         }
     }

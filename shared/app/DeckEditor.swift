@@ -79,6 +79,7 @@ import SwiftUI
                 .padding(10)
             }
         }
+        .modifier(SlidePictureScope())
         .onChange(of: deck) { _, newValue in
             selection = selection.clamped(to: newValue)
         }
@@ -173,8 +174,7 @@ import SwiftUI
                 else { jump(i) }
             } label: {
                 VStack(spacing: 3) {
-                    SlidePreview(deck: model, slide: model.slides[i])
-                        .frame(width: 90, height: 52)
+                    SlidePreview(deck: model, slide: model.slides[i], thumbnail: CGSize(width: 90, height: 52))
                         .background(Color.secondary.opacity(0.08))
                         .overlay {
                             RoundedRectangle(cornerRadius: 3)

@@ -82,7 +82,7 @@ func creativeTemplateProvidesEditableContentAndBundledMedia(_ variant: CreativeT
             switch snapshot.document {
             case .image(let input): #expect(try input.render().width == 360)
             case .audio(let input): #expect(try input.render().sampleRate == 44_100)
-            case .deck, .document: Issue.record("The album starts with one image and one sound.")
+            case .deck, .document, .spreadsheet: Issue.record("The album starts with one image and one sound.")
             }
         }
         let exported = try ProjectBundle.files(in: ProjectExport.sourceZIP(folder))
@@ -100,7 +100,7 @@ func creativeTemplateProvidesEditableContentAndBundledMedia(_ variant: CreativeT
         #expect(choice.directory == "Sources/CreativeAlbum")
         #expect(choice.resources == ["Resources/CreativeAlbum/Chime.wav", "Resources/CreativeAlbum/Daybreak.bmp"])
         let choices = try ProjectMediaCreation.sources(at: choice, in: folder)
-        #expect(choices == [.gradient, .tone, .deck, .document] + choice.resources.map(ProjectMediaOptions.Source.resource))
+        #expect(choices == [.gradient, .tone, .deck, .document, .spreadsheet] + choice.resources.map(ProjectMediaOptions.Source.resource))
         #endif
         #if os(macOS) || os(Linux)
         do {

@@ -17,7 +17,7 @@ public enum ProjectMediaOptions {
     }
 
     public enum Source: Hashable, Sendable {
-        case gradient, tone, deck, document, resource(String)
+        case gradient, tone, deck, document, spreadsheet, resource(String)
     }
 
     public enum Issue: LocalizedError, Equatable {
@@ -78,6 +78,7 @@ public enum ProjectMediaOptions {
         if configuration.editors.contains(.audio) { choices.append(.tone) }
         if configuration.editors.contains(.deck) { choices.append(.deck) }
         if configuration.editors.contains(.document) { choices.append(.document) }
+        if configuration.editors.contains(.spreadsheet) { choices.append(.spreadsheet) }
         for path in location.resources {
             let isImage = path.lowercased().hasSuffix(".bmp")
             if configuration.editors.contains(isImage ? .image : .audio) { choices.append(.resource(path)) }
@@ -111,6 +112,7 @@ public enum ProjectMediaOptions {
         case .tone: .audio(AudioRecipe())
         case .deck: .deck(.starter)
         case .document: .document(.starter)
+        case .spreadsheet: .spreadsheet(.starter)
         case .resource(let file):
             file.lowercased().hasSuffix(".bmp")
                 ? .image(ImageRecipe(source: .resource(file)))

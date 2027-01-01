@@ -433,6 +433,7 @@ swift_test(
 )
 
 exports_files(["LICENSE"], visibility = ["//studio:__pkg__"])
+exports_files(["THIRD_PARTY_NOTICES.md"], visibility = ["//web/splash_web_application:__pkg__"])
 
 # Only this explicit list can reach the standalone Pages player.
 filegroup(

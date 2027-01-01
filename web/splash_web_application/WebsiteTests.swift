@@ -1,4 +1,5 @@
 import Foundation
+@_spi(Office) import ShakerMedia
 import Testing
 
 private let site = URL(fileURLWithPath: "web/splash_web_application/splash_web_application_site", isDirectory: true)
@@ -20,6 +21,15 @@ private func page(_ path: String) throws -> String {
         let file = site.appendingPathComponent("assets/" + name + ".webp")
         #expect(try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0 > 0)
     }
+}
+
+@Test func downloadsLinkToTheFullFontLicenseShownInSettings() throws {
+    let path = "ShakerThirdPartyNotices.txt"
+    let downloads = try page("documentation/downloads/")
+    #expect(downloads.contains(#"<base href="../../">"#))
+    #expect(downloads.contains("href=\"./" + path + "\""))
+    let notices = try Data(contentsOf: site.appendingPathComponent(path))
+    #expect(notices.range(of: Data(OfficePDFTypeface.license.utf8)) != nil)
 }
 
 @Test func exampleMenusAndArticlesFollowTheSwiftPackage() throws {

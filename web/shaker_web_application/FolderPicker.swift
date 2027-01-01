@@ -13,6 +13,8 @@ public protocol BrowserProjectService {
     func chooseZIP() -> Bool
     func chooseMedia(image: Bool) -> Bool
     func chooseOffice(format: String) -> Bool
+    func previewPicture(bytes: [UInt8], width: Int32, height: Int32, shrink: Bool) async throws -> String
+    func releasePicture(url: String)
     func playMedia(base64: String) async throws
     func stopMedia()
     func processAudio(id: String, input: String, preview: Bool) async throws -> String
@@ -27,6 +29,7 @@ public protocol BrowserProjectService {
     func releaseSelection()
     func revealFile(folder: String, slot: Int32, compact: Bool)
     func watchSourceEditor(folder: String)
+    func mouseActivation() -> Bool
     func createSources(folder: String, text: String) async throws
     func readSources(folder: String, slots: String) async throws -> String
     func replaceSource(folder: String, slot: Int32, expected: String, source: String) async throws -> Bool

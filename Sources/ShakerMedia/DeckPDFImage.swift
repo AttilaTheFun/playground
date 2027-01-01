@@ -3,15 +3,15 @@ import Foundation
 extension PDFWriter {
     /// Dimensions have already been checked by Deck.validate(). JPEG bytes
     /// and opaque PNG scanlines can be used directly by standard PDF filters.
-    mutating func image(_ data: Data, remainingBytes: inout Int) throws -> Int {
+    mutating func image(_ data: Data, name: String, remainingBytes: inout Int) throws -> Int {
         let (width, height) = try SlideElement.imageSize(data)
         let header = "/Type /XObject /Subtype /Image /Width \(width) /Height \(height) /BitsPerComponent 8"
-        let bytes = Array(data)
-        if bytes[0] == 0xFF {
-            let color = try jpegColorSpace(bytes)
+        if data.first == 0xFF {
+            let data = try OfficePicture.export(data, name: name)
+            let color = try jpegColorSpace(Array(data))
             return try stream("\(header) /ColorSpace /\(color) /Filter /DCTDecode", data)
         }
-        var png = PDFPNG(bytes: bytes, width: width, height: height)
+        var png = PDFPNG(bytes: Array(data), width: width, height: height)
         try png.read()
         let row = 1 + (width * png.channels * png.depth + 7) / 8
         let length = row * height
@@ -69,34 +69,13 @@ private struct PDFPNG {
     var depth = 0, format = 0, channels = 0
     var palette = [UInt8](), transparency = [UInt8]()
     var compressed = [UInt8]()
-    private static let table: [UInt32] = (0..<256).map {
-        var c = UInt32($0)
-        for _ in 0..<8 { c = (c >> 1) ^ (c & 1 == 0 ? 0 : 0xedb8_8320) }
-        return c
-    }
-
-    static func checksum(_ bytes: ArraySlice<UInt8>) -> UInt32 {
-        var crc = UInt32.max
-        for byte in bytes { crc = table[Int((crc ^ UInt32(byte)) & 255)] ^ (crc >> 8) }
-        return ~crc
-    }
-
-    private func word(_ index: Int) -> UInt32 {
-        bytes[index..<(index + 4)].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-    }
-
     mutating func read() throws {
         var p = 8
         var seenData = false, endedData = false
         for _ in 0..<4096 {
-            guard bytes.count - p >= 12, let size = Int(exactly: word(p)), size <= bytes.count - p - 12
-            else { throw PDFError.invalidImage }
-            let start = p + 8, end = start + size
-            let type = bytes[(p + 4)..<start]
-            guard type.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) }),
-                  bytes[p + 6] & 32 == 0,
-                  Self.checksum(bytes[(p + 4)..<end]) == word(end) else { throw PDFError.invalidImage }
-            let name = String(decoding: type, as: UTF8.self)
+            guard let chunk = OfficePNGChunk(bytes, offset: p) else { throw PDFError.invalidImage }
+            let start = p + 8, size = chunk.size, end = start + size
+            let name = chunk.name
             guard name == "IHDR" || depth != 0 else { throw PDFError.invalidImage }
             if seenData && name != "IDAT" { endedData = true }
             switch name {
@@ -143,7 +122,7 @@ private struct PDFPNG {
                 // or apply any of their contents to the pixel stream.
                 guard bytes[p + 4] & 32 != 0 else { throw PDFError.unsupportedPNG }
             }
-            p = end + 4
+            p = chunk.next
         }
         throw PDFError.limit
     }

@@ -12,9 +12,16 @@ export function base64(file) {
 // ephemeral FileList, never a directory handle or write permission.
 export function createFolderPicker() {
     window.addEventListener("keydown", navigateProject, true);
+    // Browsers also send mouseenter for a tap. Keep just the input type
+    // so a first finger tap need not bring up the software keyboard.
+    let mouse = false;
+    window.addEventListener("pointerdown", event => { mouse = event.pointerType === "mouse"; }, true);
     const types = {
         pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        csv: "text/csv",
+        tsv: "text/tab-separated-values",
         pdf: "application/pdf"
     };
     const audioJobs = new Map();
@@ -111,6 +118,7 @@ export function createFolderPicker() {
         },
         choose() { return choose(false); },
         chooseZIP() { return choose(true); },
+        mouseActivation() { return mouse; },
         chooseMedia(image) { return choose(false, image ? ".bmp,image/bmp" : ".wav,audio/wav"); },
         chooseOffice(format) {
             if (format === "image") return choose(false, ".png,.jpg,.jpeg,image/png,image/jpeg");
@@ -118,7 +126,7 @@ export function createFolderPicker() {
             return choose(false, "." + format + "," + types[format]);
         },
         downloadOffice(name, text) {
-            const match = name.match(/^[^./\\][^/\\]*\.(pdf|pptx|docx)$/i);
+            const match = name.match(/^[^./\\][^/\\]*\.(pdf|pptx|docx|xlsx|csv|tsv)$/i);
             if (!match) return false;
             try {
                 download(name, decoded(text, types[match[1].toLowerCase()]));
@@ -176,6 +184,22 @@ export function createFolderPicker() {
             });
         },
         cancelAudio(id) { audioJobs.get(id)?.cancel(); },
+        // Browser counterpart of ImageIO thumbnails. Swift validates each
+        // header, chooses the pixel size, and owns the returned object URL.
+        async previewPicture(bytes, width, height, shrink) {
+            if (bytes.length > 4194304 || width < 1 || width > 2048 || height < 1 || height > 2048) return "";
+            const source = new Blob([bytes], { type: bytes[0] === 137 ? "image/png" : "image/jpeg" });
+            if (!shrink) return URL.createObjectURL(source);
+            const bitmap = await createImageBitmap(source, {
+                resizeWidth: width, resizeHeight: height, resizeQuality: "high", imageOrientation: "none",
+            });
+            try {
+                const canvas = new OffscreenCanvas(width, height);
+                canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+                return URL.createObjectURL(await canvas.convertToBlob({ type: "image/png" }));
+            } finally { bitmap.close(); }
+        },
+        releasePicture(url) { URL.revokeObjectURL(url); },
         async listing() {
             files = await pending;
             if (!files) return "";

@@ -20,11 +20,63 @@ extension EditorBrowserTests {
             let app = OfficeBrowser(editor: editor, work: work, owner: "deck", entry: "Presentation")
             try app.checkSlides(input, file: file)
             #expect(try Data(contentsOf: file) == data)
+            try app.checkPictures()
         }
     }
 }
 
 private extension OfficeBrowser {
+    /// Repeating the same picture on another slide should neither decode a
+    /// new thumbnail nor put thumbnail bytes into the exported presentation.
+    func checkPictures() throws {
+        // 360 by 180 PNG, two vertical gray bars.
+        let png = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAWgAAAC0CAAAAACcBenpAAABN0lEQVR42u3QAQ0AAAgDoIczvqGM4b5BBLKFplBE" +
+            "ixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYt" +
+            "WrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo" +
+            "0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJF" +
+            "ixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYtWrRo0aJFixYt" +
+            "WrRo0aJFixYtWrRo0aJFi/5xdy6A2wUGICkAAAAASUVORK5CYII="))
+        let picture = SlideElement(kind: .image, x: 80, y: 70, width: 800, height: 400, image: png)
+        let deck = Deck(slides: Array(repeating: Slide(elements: [picture]), count: 3))
+        let file = work.appendingPathComponent("Pictures.pptx")
+        try deck.pptx().write(to: file)
+        try choose(file)
+        try hit("import-replace")
+        try editor.wait("!\(node("review")) && \(node("canvas"))", for: "the picture deck")
+        let ready = """
+            (() => {
+                const photo = root => root?.querySelector('img[src^="blob:"]');
+                const small = [1, 2, 3].map(i => photo(document.querySelector('[data-testid="deck-slide-' + i + '"]')));
+                const large = photo(\(node("canvas")));
+                return large?.naturalWidth === 360 && large.naturalHeight === 180 &&
+                    small.every(img => img?.naturalWidth === 128 && img.naturalHeight === 64 &&
+                        img.src === small[0].src && Math.abs(img.getBoundingClientRect().width - 75) < 2) &&
+                    large.src !== small[0].src;
+            })()
+            """
+        try editor.wait(ready, for: "one shared thumbnail and an independent canvas picture")
+        _ = try page.evaluate("""
+            (() => {
+                const strip = \(node("slide-1")), canvas = \(node("canvas"));
+                window.previews = new Set([strip, canvas].map(root => root.querySelector('img[src^="blob:"]').src));
+                const release = URL.revokeObjectURL;
+                URL.revokeObjectURL = function(url) {
+                    window.previews.delete(url);
+                    return release.apply(this, arguments);
+                };
+                return true;
+            })()
+            """)
+        try files("pptx")
+        let previous = work.appendingPathComponent("Presentation.pptx")
+        try FileManager.default.moveItem(at: previous, to: work.appendingPathComponent("First.pptx"))
+        let exported = try Deck.importingPowerPoint(download("Presentation.pptx")).deck
+        #expect(exported.slides.map { $0.elements.first?.image } == [png, png, png])
+        try editor.click(#"[data-testid="close-editor"]"#)
+        try editor.wait("window.previews.size === 0", for: "releasing the preview URLs on close")
+    }
+
     func checkSlides(_ input: Deck, file: URL) throws {
         try create("Slide Deck", named: "Slide Lab")
         try choose(file)
