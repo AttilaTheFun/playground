@@ -86,10 +86,14 @@ extension SpectralSound {
         func rounded(_ x: Double) -> Double { (x * 100_000).rounded() / 100_000 }
         let hz = rounded(advance / radians)
         guard (1...0.495 * rate).contains(hz) else { return nil }
-        var partial = Partial(frequency: hz, gain: rounded(fit[2]), phase: rounded(phase.remainder(dividingBy: 2 * .pi)))
+        let phases = phaseChoices(phase)
+        var partial = Partial(frequency: hz, gain: rounded(fit[2]), phase: phases.primary)
         func exact(_ candidate: Partial) throws -> Self? {
-            let patch = Self(sampleRate: input.sampleRate, frames: input.frameCount, partials: [candidate])
+            var patch = Self(sampleRate: input.sampleRate, frames: input.frameCount, partials: [candidate])
             guard (try? patch.validate()) != nil else { return nil }
+            if try patch.render() == input { return patch }
+            guard phases.alternate != phases.primary else { return nil }
+            patch.partials[0].phase = phases.alternate
             return try patch.render() == input ? patch : nil
         }
         if glide {

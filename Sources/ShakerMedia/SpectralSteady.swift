@@ -5,9 +5,37 @@ import Foundation
 /// one of the short windows used to track changing sounds. Refine the peaks
 /// jointly, since one tone also contributes to its neighbors' projections.
 extension SpectralSound {
+    /// A short decimal control may wrap to a non-terminating decimal in
+    /// ±π. Also try the equivalent phase or a small fraction of a turn.
+    /// Keep the original rounding as the first choice, and verify either
+    /// proposal against the complete PCM stream.
+    static func phaseChoices(_ radians: Double) -> (primary: Double, alternate: Double) {
+        let turn = 2 * Double.pi
+        let phase = radians.remainder(dividingBy: turn)
+        let primary = (phase * 100_000).rounded() / 100_000
+        let shifted = phase > 0 ? phase - turn : phase + turn
+        let other = (shifted * 100_000).rounded() / 100_000
+        let tolerance = 0.5 / 100_000
+        for divisor in 1...128 {
+            let multiple = (phase / turn * Double(divisor)).rounded()
+            let fraction = multiple / Double(divisor) * turn
+            if abs(phase - fraction) <= tolerance { return (primary, fraction) }
+        }
+        // Prefer short decimal controls when one of the branches
+        // would require additional digits.
+        if abs(other) <= turn && abs(shifted - other) <= tolerance {
+            let short = (other * 10_000).rounded() / 10_000 == other
+            let precise = abs(shifted - other) < abs(phase - primary)
+            if short || (precise && (primary * 10_000).rounded() / 10_000 != primary) {
+                return (primary, other)
+            }
+        }
+        return (primary, primary)
+    }
+
     static func steadyTones(_ input: PCMBuffer, detail: Detail) throws -> SpectralSound? {
         guard input.frameCount >= 1_024 else { return nil }
-        var tones = [Partial]()
+        var tones = [(tone: Partial, alternate: Double)]()
         for channel in 0..<input.channels {
             try Task.checkCancellation()
             let values = stride(from: channel, to: input.samples.count, by: input.channels).map {
@@ -18,9 +46,12 @@ extension SpectralSound {
             tones += found
         }
         guard !tones.isEmpty else { return nil }
-        let proposal = SpectralSound(sampleRate: input.sampleRate, frames: input.frameCount,
-                                     channels: input.channels, partials: tones)
-        // This alternative can never make the general analyzer less accurate.
+        var proposal = SpectralSound(sampleRate: input.sampleRate, frames: input.frameCount,
+                                     channels: input.channels, partials: tones.map(\.tone))
+        if try proposal.render() == input { return proposal }
+        // One extra pass for the whole bank, never a search over combinations.
+        guard tones.contains(where: { $0.tone.phase != $0.alternate }) else { return nil }
+        for i in tones.indices { proposal.partials[i].phase = tones[i].alternate }
         return try proposal.render() == input ? proposal : nil
     }
 }
@@ -31,7 +62,7 @@ private struct SteadyFit {
     var phase: Double
 
     static func match(_ samples: [Double], rate: Double, limit: Int, channel: Int) throws
-        -> [SpectralSound.Partial]? {
+        -> [(tone: SpectralSound.Partial, alternate: Double)]? {
         let count = samples.count
         let center = count / 2
         let energy = samples.reduce(0) { $0 + $1 * $1 }
@@ -105,8 +136,10 @@ private struct SteadyFit {
             // small quantization errors before spelling them in the recipe.
             let hz = rounded(tone.frequency, places: 100_000)
             let initial = tone.phase - scale * hz * Double(center)
-            let phase = rounded(initial.remainder(dividingBy: 2 * .pi), places: 100_000)
-            return .init(frequency: hz, gain: rounded(tone.amplitude, places: 100_000), phase: phase, channel: channel)
+            let phases = SpectralSound.phaseChoices(initial)
+            let partial = SpectralSound.Partial(frequency: hz, gain: rounded(tone.amplitude, places: 100_000),
+                                                phase: phases.primary, channel: channel)
+            return (partial, phases.alternate)
         }
     }
 
