@@ -3,13 +3,29 @@ import AVFoundation
 import Combine
 import ShakerMedia
 
+struct PianoOutputUnavailable: LocalizedError {
+    var errorDescription: String? {
+        "No audio output is available. Connect headphones or a speaker and reopen the keyboard."
+    }
+}
+
 final class PianoDevice {
     let stream: PianoStream
-    private let engine = AVAudioEngine()
+    private let engine: AVAudioEngine
     private let node: AVAudioSourceNode
     private var configuration: AnyCancellable?
 
+    // The simulator's session can report a speaker while the engine has
+    // zero hardware channels. Preparing that graph can raise an exception.
+    private static func hasOutput(_ engine: AVAudioEngine) -> Bool {
+        let hardware = engine.outputNode.outputFormat(forBus: 0)
+        return hardware.channelCount > 0 && hardware.sampleRate.isFinite && hardware.sampleRate > 0
+    }
+
     init(_ stream: PianoStream) throws {
+        let engine = AVAudioEngine()
+        guard Self.hasOutput(engine) else { throw PianoOutputUnavailable() }
+        self.engine = engine
         self.stream = stream
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)
         else { throw MediaFailure.invalidAudio }
@@ -38,6 +54,7 @@ final class PianoDevice {
     // or playback action before restarting, with no previous voices queued.
     func resume() -> Bool {
         if engine.isRunning { return true }
+        guard Self.hasOutput(engine) else { return false }
         do {
             try engine.start()
             return true
