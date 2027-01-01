@@ -65,7 +65,11 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
 @MainActor struct MediaImageEditor: Editor {
     let editing: EditorBinding<ImageRecipe>
     let saveAsset: MediaAssetHandler?
+    @Environment(\.liveTraceEnabled) private var liveTraceEnabled
     @State private var crop: MediaCropRequest?
+    @State private var trace: TraceRequest?
+    @State private var result: TraceResult?
+    @State private var editingPaths = false
 
     init(editing: EditorBinding<ImageRecipe>) {
         self.init(editing: editing, saveAsset: nil)
@@ -81,25 +85,57 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
         Group {
             if let crop, crop.model == model {
                 MediaCropEditor(request: crop, editing: editing) { self.crop = nil }
+            } else if let trace, liveTraceEnabled, trace.model == model {
+                TraceEditor(request: trace, editing: editing, stage: { result = $0 }) { self.trace = nil }
+            } else if editingPaths, !model.isFrozen, case .vector(let drawing) = model.source {
+                TracePathEditor(model: model, drawing: drawing, editing: editing) { editingPaths = false }
             } else {
                 controls(model)
             }
         }
-        .onChange(of: model) { _, _ in crop = nil }
+        .onChange(of: model) { _, next in
+            crop = nil
+            trace = nil
+            if case .vector = next.source, !next.isFrozen { return }
+            editingPaths = false
+        }
+    }
+
+    private func imagePreview(_ model: ImageRecipe) async throws -> RGBImage {
+        let input: ImageRecipe
+        if let result, result.model == model { input = ImageRecipe(source: .vector(result.drawing)) }
+        else { input = model }
+        let frame = try await TraceResult.render(input)
+        try Task.checkCancellation()
+        if editing.wrappedValue == model {
+            result = frame.drawing.map { TraceResult(model: model, drawing: $0) }
+        }
+        return frame.image
     }
 
     private func materialize(_ model: ImageRecipe) async throws -> ImageInput {
+        if let result, result.model == model { return .vector(result.drawing) }
         let frame = try await TraceResult.render(model)
         if let drawing = frame.drawing { return .vector(drawing) }
         return .storing(frame.image)
     }
 
     private func controls(_ model: ImageRecipe) -> some View {
-        RecipePanel(editing: editing, saveAsset: saveAsset, materialize: materialize) { output in
+        RecipePanel(editing: editing, saveAsset: saveAsset, renderer: imagePreview,
+                    materialize: materialize) { output in
             MediaImagePreview(image: output)
+            if let result, result.model == model {
+                TraceExporter(drawing: result.drawing)
+            }
             if !model.isFrozen {
-                Button("Crop…") { crop = MediaCropRequest(model: model, index: model.effects.count) }
-                    .disabled(model.effects.count >= 24)
+                HStack {
+                    Button("Crop…") { crop = MediaCropRequest(model: model, index: model.effects.count) }
+                    if liveTraceEnabled {
+                        Button("Live Trace…") { trace = TraceRequest(model: model, index: model.effects.count) }
+                            .accessibilityIdentifier("image-live-trace")
+                    }
+                }
+                .disabled(model.effects.count >= 24)
             }
         } source: { input in
             if case let .gradient(w, h, a, b) = input.wrappedValue {
@@ -112,6 +148,15 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
                         Button("Sea") { input.wrappedValue = .gradient(width: w, height: h, first: 0x14285B, last: 0x47E5CA) }
                         Button("Mono") { input.wrappedValue = .gradient(width: w, height: h, first: 0, last: 0xFFFFFF) }
                     }
+                }
+            } else if case .vector(let drawing) = input.wrappedValue {
+                HStack {
+                    if drawing.paths.count == 1 { Text("1 vector path") }
+                    else { Text("\(drawing.paths.count) vector paths") }
+                    Spacer()
+                    Button("Edit Paths…") { editingPaths = true }
+                        .disabled(drawing.paths.isEmpty)
+                        .accessibilityIdentifier("image-edit-paths")
                 }
             } else if let path = input.wrappedValue.resourcePath {
                 Label(String(path.split(separator: "/").last ?? ""), systemImage: "lock.fill")
@@ -126,6 +171,9 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             }
         } add: { effects in
             Button("Crop…") { crop = MediaCropRequest(model: model, index: model.effects.count) }
+            if liveTraceEnabled {
+                Button("Live Trace…") { trace = TraceRequest(model: model, index: model.effects.count) }
+            }
             Button("Brightness") { effects.wrappedValue.append(.brightness(0.1)) }
             Button("Contrast") { effects.wrappedValue.append(.contrast(1.2)) }
             Button("Saturation") { effects.wrappedValue.append(.saturation(0.5)) }
@@ -143,8 +191,11 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             case .saturation(let v): MediaSlider("Saturation", v, 0...2) { effect.wrappedValue = .saturation($0) }
             case .invert: Text("Invert")
             case .mirror: Text("Mirror")
-            case .trace: Text("Live Trace")
             case .rotateRight: Text("Rotate Right")
+            case .trace:
+                if liveTraceEnabled {
+                    Button("Edit Live Trace…") { trace = TraceRequest(model: model, index: index) }
+                } else { Text("Live Trace") }
             }
         }
     }

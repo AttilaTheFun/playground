@@ -10,12 +10,12 @@ struct MediaCropRequest: Sendable, Equatable {
     let model: ImageRecipe
     let index: Int
 
-    func preview() throws -> RGBImage {
+    func input() throws -> ImageRecipe {
         guard !model.isFrozen else { throw MediaFailure.frozen }
-        if index == model.effects.count { return try model.render() }
+        if index == model.effects.count { return model }
         guard model.effects.indices.contains(index), case .crop = model.effects[index]
         else { throw MediaFailure.invalidEffect }
-        return try model.replacing(effects: Array(model.effects.prefix(index))).render()
+        return try model.beforeEffect(at: index)
     }
 
     func selection(in image: RGBImage) -> CGRect {
@@ -125,7 +125,7 @@ private struct CropFields: Equatable {
         }
         .task(id: request) {
             do {
-                let input = try await Task.detached { try request.preview() }.value
+                let input = try await TraceResult.render(request.input()).image
                 try Task.checkCancellation()
                 let frame = try await input.previewPicture()
                 fields = CropFields(request.selection(in: input))

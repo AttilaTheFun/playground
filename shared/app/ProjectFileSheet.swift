@@ -525,7 +525,13 @@ struct ProjectFileSheet: View {
         EditorAgentControls(agent: agent, draft: Binding(get: { draft }, set: recordChange),
                             history: history, canUndo: canStep(false), canRedo: canStep(true), file: file.file,
                             available: file.isSwift && !compiling && !conflict && !text.utf8.contains(0),
-                            isSource: file.isPlayerSource, live: nil)
+                            isSource: file.isPlayerSource, live: nil, tools: {
+                                #if canImport(ShakerEditor) && canImport(ShakerMedia)
+                                Set(creative.content?.configuration.tools.map { $0.id } ?? [])
+                                #else
+                                []
+                                #endif
+                            })
         #endif
     }
 

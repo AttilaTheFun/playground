@@ -129,10 +129,11 @@ async function test() {
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     window.writes = [];
-    const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = async function () {
-      await play.call(this);
-      window.played = this.duration;
+    const start = AudioBufferSourceNode.prototype.start;
+    window.auditions = [];
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      start.apply(this, args);
+      window.auditions.push(this);
     };
     const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value, key) {
@@ -140,6 +141,19 @@ async function test() {
       return put.apply(this, arguments);
     };
   });
+  async function playPreview(duration, tolerance = 0) {
+    const index = await page.evaluate(() => window.auditions.length);
+    const play = page.getByTestId("audition-play");
+    await play.click();
+    await page.waitForFunction(index => window.auditions[index]?.context.state === "running", index);
+    const actual = await page.evaluate(index => {
+      const source = window.auditions[index];
+      return { seconds: source.buffer.duration, loop: source.loop };
+    }, index);
+    assert(Math.abs(actual.seconds - duration) <= tolerance, JSON.stringify(actual));
+    assert.equal(actual.loop, false);
+    assert.equal(await page.getByTestId("audition-version-0").count(), 0);
+  }
   await page.route("**/*", route => {
     const request = route.request(), url = new URL(request.url());
     const file = url.pathname.slice(1) || "index.html";
@@ -201,8 +215,7 @@ async function test() {
 
     await entry("Chime").click();
     await text("Chime.wav").waitFor();
-    await text("Play").click();
-    await page.waitForFunction(() => Math.abs(window.played - 0.65) < 0.01);
+    await playPreview(0.65, 0.01);
     await capture(prefix + "-chime");
     await done();
     await entry("Sun Ring").click();
@@ -493,14 +506,13 @@ async function test() {
     assert.equal(picture.toString("ascii", 0, 2), "BM");
     assert.equal(picture.readUInt32LE(18), 64);
     const importing = page.waitForEvent("filechooser");
-    await text("Import BMP…").click();
+    await text("Import Image…").click();
     await (await importing).setFiles({ name: "Picture.bmp", mimeType: "image/bmp", buffer: picture });
     await text("Embedded RGB image").waitFor();
     await done();
     await text("Chime").click();
-    await text("Play").click();
-    await page.waitForFunction(() => window.played === 1);
-    await text("Stop").click();
+    await playPreview(1);
+    await page.getByTestId("audition-play").filter({ hasText: "Pause" }).click();
     await text("Add Effect").click();
     await text("Fade Out").click();
     await page.waitForFunction(() => window.writes.at(-1)?.includes(".fadeOut("));
@@ -549,7 +561,7 @@ async function test() {
       const photo = fs.readFileSync(await (await generated).path());
       assert(photo.length > 65536);
       const upload = page.waitForEvent("filechooser");
-      await text("Import BMP…").click();
+      await text("Import Image…").click();
       await (await upload).setFiles({ name: "Photo.bmp", mimeType: "image/bmp", buffer: photo });
       await page.waitForFunction(() => window.writes.at(-1)?.includes("/Import-"));
       const photoRecipe = await page.evaluate(() => window.writes.at(-1));
@@ -618,8 +630,7 @@ async function test() {
       await done();
       await visual("Signal").click();
       await text(path.basename(wav)).waitFor();
-      await text("Play").click();
-      await page.waitForFunction(() => window.played === 0.25);
+      await playPreview(0.25);
       await text("Add Effect").click();
       await text("Reverse").click();
       await page.waitForFunction(() => window.writes.at(-1)?.includes(".reverse"));

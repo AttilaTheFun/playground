@@ -30,6 +30,39 @@ private let translucent = Data(base64Encoded:
     #expect(png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]))
     let size = try SlideElement.imageSize(png)
     #expect(size.width == 1 && size.height == 1)
+    let checker = try LinuxSlidePreview.image(jpeg)
+    #expect(checker.width == 2 && checker.height == 2)
+    let paths = try TraceSettings(threshold: 0.25, smoothing: 0, minimumArea: 0).trace(checker)
+    #expect(try paths.render().pixels == [255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0])
+}
+
+@Test func reviewingAnImageKeepsTheExactBitmapAndFlattensPNGAlphaOnWhite() throws {
+    let files = FileManager.default
+    let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: folder) }
+    let url = folder.appendingPathComponent("New draft.png")
+    try translucent.write(to: url)
+    let choice = try LinuxImageSelection(path: url.path)
+    #expect(choice.name == "New draft.png")
+    #expect(choice.image.width == 4 && choice.image.height == 2)
+    #expect(Array(choice.image.pixels.prefix(3)) == [195, 161, 144])
+    #expect(try RGBImage(bmp: choice.data) == choice.image)
+    #expect(try Data(contentsOf: url) == translucent)
+    let original = try ImageInput.initial.render([]).bmp()
+    try original.write(to: url)
+    let bitmap = try LinuxImageSelection(path: url.path)
+    #expect(bitmap.data == original)
+    try Data("not a picture".utf8).write(to: url)
+    #expect(try RGBImage(bmp: bitmap.data) == bitmap.image)
+    #expect(try RGBImage(bmp: choice.data) == choice.image)
+    #expect(throws: LinuxImageSelection.Failure.format) { try LinuxImageSelection(path: url.path) }
+    try Data(count: MediaDocument.resourceByteLimit + 1).write(to: url)
+    #expect(throws: LinuxImageSelection.Failure.format) { try LinuxImageSelection(path: url.path) }
+    let link = folder.appendingPathComponent("Link.bmp")
+    try files.createSymbolicLink(at: link, withDestinationURL: url)
+    #expect(throws: OfficeFileIssue.unreadable) { try LinuxImageSelection(path: link.path) }
+    #expect(throws: OfficeFileIssue.path) { try LinuxImageSelection(path: "New draft.png") }
 }
 
 @Test func slidePreviewRejectsBadDataAndDimensions() {

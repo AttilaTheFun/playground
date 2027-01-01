@@ -14,7 +14,7 @@ Shaker installs Examples once as an editable package. Your copy can differ from 
 
 Choose **File → New Project…** on a Mac or **New Project** in the project menu. Choose **Creative Album** for visual editing or **Creative Album with Swift Source** to work in both representations. You can create and edit the album offline.
 
-Open **Daybreak** to crop a picture, **Chime** to work with a sound or **Sun Ring** to adjust a 3D model. **New Media…** starts another image or sound from a generator or a supported resource in the target. An album is a library. It has tests and editable content and needs no app entry point.
+Open **Daybreak** to crop a picture, **Chime** to work with a sound or **Sun Ring** to adjust a 3D model. **New Media…** starts another image or sound from a generator or a supported resource in the target. You can also [add slides, documents and spreadsheets](office-editors.md). An album is a library. It has tests and editable content and needs no app entry point.
 
 New albums keep recipes in `Sources/CreativeAlbum`, the shared ring model in `Sources/AlbumModels` and tests in `Tests/CreativeAlbum`. Originals and new renders live in `Resources/CreativeAlbum`. SwiftPM copies that directory into the bundle, where `AlbumResources.read` looks up each file in the `CreativeAlbum` subdirectory of `Bundle.module`. Run `swift test` from the album folder to check the editors, model and bundled media.
 

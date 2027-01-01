@@ -12,6 +12,8 @@ public protocol BrowserProjectService {
     func choose() -> Bool
     func chooseZIP() -> Bool
     func chooseMedia(image: Bool) -> Bool
+    func pictureRGB(bytes: [UInt8], sourceWidth: Int32, sourceHeight: Int32,
+                    width: Int32, height: Int32) async throws -> [UInt8]
     func chooseOffice(format: String) -> Bool
     func previewPicture(bytes: [UInt8], width: Int32, height: Int32, shrink: Bool) async throws -> String
     func releasePicture(url: String)
@@ -60,8 +62,28 @@ enum BrowserProjectHost {
     // Open synchronously while the browser still recognizes the user gesture.
     static func pickMedia(image: Bool) -> (@MainActor () async throws -> Data?)? {
         guard let picker = service, picker.chooseMedia(image: image) else { return nil }
-        return selectedFile(picker) { size in
+        let read = selectedFile(picker) { size in
             guard (1...MediaDocument.resourceByteLimit).contains(size) else { throw MediaFailure.limit }
+        }
+        guard image else { return read }
+        return {
+            guard let bytes = try await read() else { return nil }
+            if bytes.starts(with: "BM".utf8) { return bytes }
+            // Reject unsupported formats and oversized headers before the
+            // browser decodes compressed pixels. BMP remains byte-for-byte.
+            guard let (w, h) = try? SlideElement.imageSize(bytes) else { throw MediaFailure.invalidImage }
+            let longest = max(w, h), side = min(864, longest)
+            let width = max(1, (w * side + longest / 2) / longest)
+            let height = max(1, (h * side + longest / 2) / longest)
+            let result = try await picker.pictureRGB(bytes: Array(bytes), sourceWidth: Int32(w), sourceHeight: Int32(h),
+                                                     width: Int32(width), height: Int32(height))
+            try Task.checkCancellation()
+            // The first byte records whether the browser applied a quarter
+            // turn for camera orientation. All other bytes are packed RGB.
+            guard result.count == width * height * 3 + 1, result[0] <= 1 else { throw MediaFailure.invalidImage }
+            let rotated = result[0] == 1
+            return try RGBImage(width: rotated ? height : width, height: rotated ? width : height,
+                                pixels: Array(result.dropFirst())).bmp()
         }
     }
 

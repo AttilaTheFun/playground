@@ -38,15 +38,68 @@ For Sound Reconstruction and Live Trace, reopening a frozen recipe uses the save
 
 1. Open **Chime** in a Creative Album or create a sound with **New Media…**. Unfreeze it first if it is locked.
 2. Choose **Analyze WAV…** and pick a file. On Linux, enter its full path and confirm the selection. This reads the recording locally without adding it to the project. To keep the WAV in the project, import it first and choose **Analyze Current Input**.
-3. Switch between **Original** and **Synth** and press **Play**. The comparison uses the dry input so you can hear what the reconstruction changed. **Cancel** leaves your recipe alone.
-4. Choose **Use Synth** to replace just the input in one undoable edit. The same effects now run on the synth. The original file stays unchanged.
-5. Use **Transpose** for all tones or choose a **Component** to change its waveform, frequency or level. **Noise level** controls all noise bands. In **Swift Source**, edit the amplitude envelopes, pitch curves, filter cutoffs and starting phases. Keep the file as a single literal recipe to switch back to the visual editor.
+3. **Compact** appears first. Choose **Balanced** or **Detailed** to prepare another version. Detailed is labeled **Regular** in the comparison. Switch between the available versions and **Original** as the sound plays. Level matching affects playback only.
+4. Click or tap the waveform to seek. Drag to loop a passage. **Restart** plays it from the beginning and **Clear** removes the loop. Choose **Keyboard** to [play the sound as an instrument](#play-and-record-an-instrument).
+5. Choose **Keep Live** or **Use Synth** to apply the selected settings in one undoable edit. Listening to **Original** leaves the selected synth available. **Cancel** leaves the recipe unchanged.
 
-**Compact** starts with a small, editable patch. For most recordings it aims for 10% of decoded PCM size, with a 4 KiB minimum allowance. It normally stops at 48 KiB, or 96 KiB for long bass resonances. **Balanced** retains more of each curve. Both allow up to 24 tones per channel. **Detailed** allows 32 and can produce a Swift file almost as large as a short recording. Compare the displayed size and sound at each setting. More detail does not guarantee a better match.
+**Keep Live** saves a `.reconstruct` step in the recipe, so upstream edits change the sound. **Analyze Current Input** runs before the other effects. **Add Effect → Reconstruct Sound…** runs after them. Click an existing reconstruction in **Effects** to edit its settings. The comparison uses the sound at that stage. A recipe supports up to two live reconstructions.
 
-Shaker looks for simple waveforms and stationary tones, measures overlapping windows of each channel with a fast Fourier transform, then follows peaks over time. It can fit very short strikes and slower, beating bass notes separately. Filtered noise represents the remaining texture. The model keeps the duration, sample rate and channel count. It stores neither the waveform nor a path to the input.
+**Use Synth** writes an editable oscillator bank in Swift. It replaces the input and any steps through the reconstruction, keeping later effects. The original resource stays in the project. An external WAV opened with **Analyze WAV…** offers only **Use Synth**, preserving the existing effect chain.
 
-The **waveform match** compares every decoded 16-bit sample before effects. At 90%, the squared error adds up to one tenth of the input energy. Only zero differences earn the exact label. The frequency comparison looks at the energy across time, frequency bands and channels. That comparison ignores a steady recording offset. The waveform score includes it. An inverted recording can sound the same and score zero. Listen before accepting, especially for speech, noise and overlapping instruments. You can always keep the WAV. See the [measurement and reference sounds](../tools/sound_check/README.md).
+On a synth, use **Transpose** for all tones or choose a **Component** to change its waveform, frequency or level. **Noise level** controls all noise bands. In **Swift Source**, edit the amplitude envelopes, pitch curves, filter cutoffs and starting phases. Keep the file as a single literal recipe to switch back to the visual editor.
+
+When the comparison waveform has focus, use these keyboard controls on Apple platforms, Linux and the web.
+
+| Key | Action |
+| --- | --- |
+| Space | Play again from the start of the loop or recording |
+| Shift-Space | Return to that start and toggle playback |
+| ↑ or ↓ | Switch versions |
+| ← or → | Move the playhead by 50 ms |
+| Shift-← or Shift-→ | Select from the playhead or adjust the selection |
+| Escape | Clear the selection |
+
+The player also has onscreen controls. Android has **Original**, **Synth**, **Play** and **Stop** without looping. Windows has no WAV picker or playback controls.
+
+**Match** shows the lower of two scores. **Waveform match** compares every decoded 16-bit sample at the selected stage. At 99%, squared error totals one hundredth of the input energy. Only zero differences earn the exact label. **Noise check** measures added background noise in the worst stretch of up to 0.3 seconds. Even a high match can miss changes in tone or quiet details. Listen to the start and the fade before accepting. You can always keep the WAV. See the [measurements and reference sounds](../tools/sound_check/README.md).
+
+**Compact** aims for 10% of decoded PCM size, with a 4 KiB minimum allowance. It normally stops at 48 KiB and allows up to 96 KiB for resonance fits. **Balanced** retains more of each curve. Both start with up to 24 tones per channel. **Detailed** starts with 32 and can produce a Swift file almost as large as a short recording. Short attacks and ringing sounds can use up to 12 additional tones per channel. Compare the displayed sizes and listen to each version.
+
+Shaker looks for simple waveforms and stationary tones, measures overlapping windows of each channel with a fast Fourier transform, then follows peaks over time. It can fit very short strikes and slower, beating bass notes separately. Filtered noise represents part of the remaining texture. The model keeps the duration, sample rate and channel count. It stores neither the waveform nor a path to the input.
+
+### Play and record an instrument
+
+Choose **Keyboard** in Resynthesis to play each version with the same tuning. Open **Keyboard** beside the main audio preview to play the final result, including its effects. The instrument works on Apple platforms, Linux and the web.
+
+Shaker estimates the root pitch from the original sound. Use **−** or **+** to set its note manually and **Auto** to return to the estimate. A drum hit or noisy sample with no clear pitch starts at C4. **Sustain** searches for a steady section to loop while a key is held. Short or percussive samples may still play just once.
+
+| Key | Action |
+| --- | --- |
+| 0–8 | Choose the octave for new notes. Press 4, then A for middle C |
+| A S D F G H J K L ; ' | White keys from C through F in the next octave |
+| W E T Y U O P | Black keys |
+| ↑ or ↓ | Switch the active sound under the same performance |
+| R | Arm or finish recording |
+| Space | Play or stop the take |
+| Escape | Stop all voices |
+
+Tap or slide across the keys. On touchscreens you can hold several notes at once. **Record** starts the clock at the first note and preserves each key’s timing through release. A take can hold up to 60 seconds or 512 notes. Choose **Play** to hear it on the current version. **Swift** exports `Take.swift`, an array named `take` with pitches and start times and durations in seconds. The recording stays in the open editor. Save it before closing the editor or starting a new take.
+
+A target with the `ShakerMedia` product can render the same take through another sample. Supply the sample’s root frequency in hertz. Each chunk contains interleaved stereo PCM.
+
+```swift
+import ShakerMedia
+
+func renderTake(_ notes: [InstrumentPerformance.Note], sample: PCMBuffer,
+                root: Double, write: (PCMBuffer) throws -> Void) throws {
+    let voice = try SampleInstrument(buffer: sample, rootFrequency: root, sustain: true)
+    var mixer = try InstrumentMixer(instruments: [voice], sampleRate: sample.sampleRate)
+    try mixer.play(notes)
+    while mixer.isPlaying {
+        try write(mixer.render(frames: 512))
+    }
+}
+```
 
 ### Reuse a sound in an app
 
@@ -64,15 +117,16 @@ The export is an independent copy. Export again to pick up later edits. **Export
 
 ### Analyze an input in Swift
 
-Pass the bytes of a WAV to this function to get a visual editor document. Its `#Editor` declaration needs the `ShakerEditor` and `ShakerMedia` products.
+Add `ShakerTools` and `ShakerMedia` to a target to run the same tool headlessly. Pass a WAV to this function to get a visual editor document. Its `#Editor` declaration needs the `ShakerEditor` and `ShakerMedia` products.
 
 ```swift
 import Foundation
 import ShakerMedia
+import ShakerTools
 
-func editableSound(from wav: Data) throws -> String {
+func editableSound(from wav: Data) async throws -> String {
     let input = try PCMBuffer(wav: wav)
-    var sound = try SpectralSound(analyzing: input, detail: .balanced)
+    var sound = try await ReconstructSound(detail: .balanced).process(input: input)
     sound.semitones = -3
     sound.noiseGain = 0.5
     let recipe = AudioRecipe(source: .synthesized(sound))
@@ -104,9 +158,14 @@ Without a resource destination or on a host that only edits Swift, Freeze and Fl
 
 In the browser use **Open Swift ZIP…** to bring the original resources along. The ordinary folder picker only copies Swift files. **Download Swift ZIP** preserves the resource bytes while keeping recipe edits. Use **Download BMP** or **Download WAV** for an individual rendered asset.
 
-## Restore an imported original
+## Keep or discard an original
 
-After you close the native project, show hidden files in its root and move the file named in the recovery alert (for example, `.shaker-recovery-Import-….wav`) back to its original Resources folder, removing the `.shaker-recovery-` prefix. Keep both copies if a file already occupies that path.
+Shaker keeps your imports by default. To try this in a **Creative Album**, open **Daybreak**, choose **Import Image…**, apply [Live Trace](live-trace.md), then **Flatten…**. The editable paths now stand on their own. You can also try this with a WAV in **Chime**.
+
+- On Mac, iPhone, iPad and Linux, choose **Discard Original…** and review the filename. **Move to Recovery** moves the imported copy out of `Resources` and future project ZIPs. It stays on disk as a hidden file at the project root. Use **Restore Original** while the project is open. Undo and Redo also restore it before reinstating a reference. An occupied filename stops the operation. After closing the project you can reveal hidden files, move the file back to its original folder and remove the `.shaker-recovery-` prefix.
+- In the browser, choose **Download ZIP Without Original**. Only this copy leaves out the import. The browser project, its Undo history and the normal **Download Swift ZIP** still include the file.
+
+Only the most recent import during this session is eligible. Shaker checks the saved bytes and every Swift source before proceeding. It keeps shared files and refuses packages with unknown code or incomplete inventories. This check covers up to 128 Swift files and 16 MiB of source. The native editor holds up to four originals for restoration. Keep originals needed by other versions or external projects.
 
 ## Use a bundled resource in SwiftPM
 
@@ -140,7 +199,7 @@ For an 80 × 52 pixel input this prints `52 80`.
 
 Parse with `try MediaDocument(swiftSource: text)` to index a file without opening any resources. Inspect `document.resourcePaths` for the input and frozen asset in that order. Call `try document.resolving(read)` or `try MediaDocument(swiftSource: text, resolving: read)` when opening the editor. The synchronous `(String) throws -> Data` callback receives one validated path per external asset. Generated and embedded inputs require no reads.
 
-Read only exact indexed regular files inside the user's package grant. Reject links, missing members and changes to files during a read. Limit each read to `MediaDocument.resourceByteLimit + 1` bytes and reject oversize results. Resolution retains an immutable snapshot. It verifies that any frozen output matches the original and listed effects.
+Read only exact indexed regular files inside the user's package grant. Reject links, missing members and changes to files during a read. Limit each read to `MediaDocument.resourceByteLimit + 1` bytes and reject oversize results. Resolution retains an immutable snapshot. When the recipe uses Live Trace or Sound Reconstruction, Shaker validates the input, effects and frozen result independently. Other recipes verify the frozen result against a fresh render.
 
 In a native ShakerWorkspace host, call `ProjectMediaSave.destination(for:in:)` to check availability. On an explicit action, run `try ProjectMediaSave(action, document: resolved, sourcePath: path, in: package)` off the main actor. Recheck the selection, source revision and directory grant. Adopt the returned package index while preserving current drafts and call `check(in:)` on the original and returned media snapshots. Commit `result.source` as one undoable edit and present `result.snapshot.document`.
 
@@ -148,4 +207,5 @@ In a native ShakerWorkspace host, call `ProjectMediaSave.destination(for:in:)` t
 - An original can occupy at most 4 MiB. Use an uncompressed, bottom-up 24-bit BMP or a mono or stereo WAV. Images support up to 4,096 pixels per side and 786,432 pixels total.
 - WAV supports 8-, 16-, 24- or 32-bit integer PCM and 32- or 64-bit IEEE float, including compatible WAVE_FORMAT_EXTENSIBLE files. Analysis, playback and WAV export use 16-bit PCM. Imports keep the original bytes.
 - Audio supports 8,000–96,000 Hz and up to 1,200,000 samples across all channels. At 44.1 kHz that is about 27 seconds mono or 13.6 seconds stereo, subject to the file size limit. Analysis needs at least 16 frames and a non-silent signal.
-- Each Swift recipe supports up to 24 effects and 8 MiB of source including frozen output.
+- Each Swift recipe supports up to 24 effects and 8 MiB of source including frozen output. A vector drawing can contain up to 2,048 paths and 16,384 commands in total.
+- A browser project can contain 2,048 files and 16 MiB of file data, including the original assets, generated Swift and any tool modules. If Freeze would put the project over the limit, the editor leaves the recipe and Undo history unchanged. Reduce the project size or open the package on desktop to continue.

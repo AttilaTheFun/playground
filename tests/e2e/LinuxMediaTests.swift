@@ -44,7 +44,12 @@ struct LinuxMediaTests {
         try ui.open(project.root)
         try ui.click(360, ui.label("Cover", 332...390, 412...445),
                      on: "Cover", expecting: "the fitted four-color preview", fitted)
-        try ui.click(116, ui.label("Existing crop", 55...201, 762...806, action: true),
+        // The image picker has its own row. Reveal the effect stack and find
+        // its first action relative to the header, below the Import button.
+        ui.scrollDown(850, 736, steps: 2)
+        let header = try ui.label("Add Effect", 1037...1058, 630...789, action: true)
+        let crop = try ui.label("Existing crop", 55...201, (header + 16)...(header + 46), action: true)
+        try ui.click(116, crop,
                      on: "Existing crop", shows: "Apply Crop", 1030...1124, 182...222, action: true)
         // The controls above the canvas use system text metrics. Find the
         // top of the fixture's red quadrant. The 480 × 288 image fits into
@@ -82,6 +87,28 @@ struct LinuxMediaTests {
         try #require(try Data(contentsOf: project.bitmap) == original)
 
         print("Verified fitted pixels, crop draft, Apply, Undo, Redo, Undo and the immutable original.")
+
+        // In Compare, the original is on the left. At the same position on
+        // the right, the red quadrant is black in Ink and red in Color.
+        ui.scrollUp(850, 736, steps: 3)
+        let trace = try ui.label("Live Trace", 130...211, 560...605, action: true)
+        try ui.click(162, trace, on: "Live Trace", expecting: "original and ink previews") {
+            try ui.pixel(225, 323).red > 200 && ui.pixel(780, 323).red < 10
+        }
+        try ui.click(855, ui.label("Color", 832...892, 568...605), on: "Color", expecting: "color preview") {
+            try ui.pixel(780, 323).red > 200 && ui.pixel(1050, 465).blue < 40
+        }
+        try #require(try project.image.text() == source)
+        ui.scrollDown(888, 504, steps: 5)
+        let apply = try ui.label("Apply", 1080...1124, 719...778, action: true)
+        try ui.click(1096, apply, on: "Apply", expecting: "a live color trace after the crop") {
+            let text = try project.image.text()
+            return text.contains(".contrast(1.03),") && text.contains(".trace(TraceSettings(") && text.contains("colors: 8,")
+        }
+        try ui.click(1024, 151, on: "Undo", expecting: "the original recipe and its preview") {
+            try project.image.text() == source && fitted()
+        }
+        try #require(try Data(contentsOf: project.bitmap) == original)
 
         try ui.backToProject()
         try ui.click(382, 488, on: "New Media", shows: "Cancel on the New Media sheet",

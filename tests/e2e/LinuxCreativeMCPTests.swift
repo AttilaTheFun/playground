@@ -74,7 +74,8 @@ import Testing
             }
         }
         func invert(to source: String) throws {
-            let y = try ui.click(1067, 746, on: "Add Effect", shows: "Invert", 475...555, 475...505)
+            let row = try ui.label("Add Effect", 1037...1058, 746...797, action: true)
+            let y = try ui.click(1067, row, on: "Add Effect", shows: "Invert", 475...555, 493...524)
             try ui.click(520, y, on: "Invert", expecting: "the saved image effect") {
                 try image.text() == source
             }
