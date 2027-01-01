@@ -12,6 +12,11 @@
     html, body { margin: 0; height: 100%; background: light-dark(#fff, rgb(18, 18, 20)); overscroll-behavior: none; }
     #canvas { width: 100%; height: 100%; display: block; touch-action: none; }
     #error { font: 14px monospace; color: #b00; padding: 16px; white-space: pre-wrap; }
+    [data-testid="source-launches"][data-aligned] { position: relative; width: 44px; }
+    [data-testid="source-launches"][data-aligned] [data-testid^="source-line-"] {
+      position: absolute !important; left: 0; top: var(--source-top);
+    }
+    [data-iso-scroll]:has([data-aligned]) { overflow: clip !important; }
     /* The user's build, run full screen over Shaker. */
     #shaker-run { position: fixed; inset: 0; display: none; flex-direction: column; z-index: 1000;
       background: light-dark(#fff, rgb(18, 18, 20)); }
@@ -48,7 +53,9 @@
     import { boot } from "./runtime/boot.js";
     import { Dependencies } from "./app_bridge.js";
     import { createRunner, topModal } from "./hot_runner.js";
-    import { createFolderPicker } from "./folder_picker.js";
+    import { createGuestEditor } from "./guest_editor.js";
+    import { base64, createFolderPicker } from "./folder_picker.js";
+    import { commandService } from "./terminal.js";
     import { projectKeychain, removeSharedKeychain } from "./run_services.js";
 
     // --- Platform services (docs/wasm_di.md): browser implementations ----
@@ -138,6 +145,8 @@
     const projectOverride = new URLSearchParams(location.search).get("projectRenderer");
     // An opt-in build stages the Worker and its prelinked SwiftUI host together.
     const useFTLS = new URLSearchParams(location.search).get("compiler") === "ftls";
+    // The optional Metal SDK and its host are staged together for local trials.
+    const metalTrial = new URLSearchParams(location.search).get("metal") === "1";
     let liveCompiler;
     let lastEdit = 0;
     const runner = createRunner({
@@ -149,8 +158,7 @@
             return mountProject(await shell, container, sendEvent);
           } : null,
     });
-    // A menu or sheet above the game gets Escape first. The Run cover
-    // itself holds the run host. Keys inside Orbit stay in its iframe.
+    // Escape dismisses a menu or sheet above the running app first.
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape" || event.repeat || event.isComposing || event.defaultPrevented) return;
       const top = topModal();
@@ -201,9 +209,23 @@
     let toolchainStatus = "probing…";
     if (!useFTLS) ask({ probe: true, scope: "standalone" }).then((r) => { toolchainStatus = r.status; release(); });
     async function compileInWorker(input) {
-      const result = await ask(input);
+      let renderer;
+      if (metalTrial) {
+        const trial = await import("./metal/renderer.js").catch(() => null);
+        if (!trial) return "The Metal trial is unavailable on this site. Remove ?metal=1 to use the standard renderer.";
+        if (trial.requiresMetal(input)) renderer = trial.runMetal;
+      }
+      const result = await ask(renderer ? { ...input, metal: true } : input);
       release();
-      if (result.ok) { lastBuild = result.wasm; return ""; }
+      if (result.ok) {
+        // The guest bridge configures map gestures and tiles on DOM hosts.
+        // WebGPU currently configures navigation alone. Decide per build so
+        // a map never replaces the user's renderer choice for another run.
+        const mapImport = /^\s*(?:@(?:preconcurrency|_exported|testable)\s+)?import\s+(?:Isomer)?MapKit\b/m;
+        const maps = (input.target?.files ?? input.target ?? [input.source]).some(file => mapImport.test(file));
+        lastBuild = { wasm: result.wasm, maps, renderer };
+        return "";
+      }
       if (result.unavailable) return "The Swift compiler couldn’t load. Check your connection and try again. Your source is still here.";
       return result.diagnostics || "compile failed";
     }
@@ -239,7 +261,7 @@
         const environment = Object.fromEntries([...new URLSearchParams(location.search)]
           .filter(([name]) => name.startsWith("ISO_") && !/token|key|secret|password/i.test(name)));
         if (useFTLS) return liveCompiler.run(runner, lastBuild, project, environment);
-        return runner.run(lastBuild, project, environment);
+        return runner.run(lastBuild.wasm, project, environment, {}, lastBuild.maps, lastBuild.renderer);
       },
       stop() { runner.stop(); },
       logs() { return runner.logs(); },
@@ -273,74 +295,37 @@
 
     // Dev hook: headless verification drives the host directly.
     window.__shakerHost = host;
-    // Only the assembled Shaker site has a sibling game. A link supplies
-    // source in a fragment, never the location of an executable or catalog.
-    const playerPath = document.head.querySelector('meta[name="shaker-orbit"][content="../orbit/"]')?.content;
-    const orbit = playerPath ? new URL(playerPath, location.href) : null;
-    function readOrbitLink() {
-      const link = location.hash;
-      if (!orbit || !/^#orbit[12]\./.test(link)) return "";
-      history.replaceState(history.state, "", location.pathname + location.search);
-      return link.length <= 16384 ? link : "#invalid";
-    }
-    // Swift owns the link under review. Keep at most the latest subsequent
-    // paste here and notify the running app without forwarding source text.
-    let pendingOrbitLink = readOrbitLink();
-    const notifyOrbit = () => window.dispatchEvent(new CustomEvent("iso:openurl", {
-      detail: location.origin + location.pathname,
-    }));
-    const afterModal = new MutationObserver(() => {
-      if (topModal()) return;
-      afterModal.disconnect();
-      if (pendingOrbitLink) notifyOrbit();
-    });
-    if (orbit) window.addEventListener("hashchange", event => {
-      if (event.newURL !== location.href) return;
-      pendingOrbitLink = readOrbitLink();
-      if (pendingOrbitLink) notifyOrbit();
-    });
     const projectHost = {
       ...createFolderPicker(),
-      hasOrbit() { return !!orbit; },
-      takeOrbitLink() {
-        if (pendingOrbitLink && topModal()) {
-          afterModal.observe(document.body, { childList: true, subtree: true });
-          return "";
-        }
-        const link = pendingOrbitLink;
-        pendingOrbitLink = "";
-        return link;
-      },
-      async orbitSources() {
-        if (!orbit) return "";
-        const reply = await fetch(new URL("assets/OrbitSource.json", orbit), {
-          mode: "same-origin", credentials: "omit", redirect: "error", cache: "no-cache"
-        });
-        return reply.ok ? reply.text() : "";
-      },
-      runOrbit(folder, fragment, session) {
-        if (!orbit || !/^folder-[a-f0-9-]{36}$/i.test(folder) || fragment.length > 16384 ||
-            (session && !/^[a-f0-9-]{36}$/i.test(session)) ||
-            (fragment && !/^#orbit[12]\.[A-Za-z0-9_-]+={0,2}$/.test(fragment))) return false;
-        const url = new URL(orbit);
-        if (session && new URL(location.href).searchParams.has("traceEdits")) url.searchParams.set("traceEdits", "1");
-        url.hash = fragment;
-        return runner.runOrbit(url, folder, session);
-      },
-      reviseOrbit: runner.reviseOrbit,
-      orbitStatus: runner.orbitStatus,
-      stopOrbit: runner.stopOrbit,
+      ...commandService(ask, release, useFTLS),
       compileStandalone: source => host.compile(source, "standalone"),
+      async compileLibrary(library, sources) {
+        if (useFTLS) return JSON.stringify({ diagnostics: "Remove ?compiler=ftls to build libraries with the standard Swift compiler." });
+        const result = await ask({ target: JSON.parse(sources), library, scope: "local" });
+        release();
+        if (!result.ok) return JSON.stringify({ diagnostics: result.unavailable
+          ? "The Swift compiler couldn’t load. Check your connection and try again."
+          : result.diagnostics || "Library build failed." });
+        return JSON.stringify({
+          dependencies: await Promise.all(result.dependencies.map(async dep => ({
+            name: dep.name, module: await base64(new Blob([dep.module])), object: await base64(new Blob([dep.object])),
+          }))),
+          module: await base64(new Blob([result.module])),
+          object: await base64(new Blob([result.object])),
+        });
+      },
       async compileTarget(sources) {
         if (useFTLS) return "Remove ?compiler=ftls to build a multi-file target with the standard Swift compiler.";
         return compileInWorker({ target: JSON.parse(sources), scope: "local" });
       },
     };
+    const guestHost = createGuestEditor();
     const dependencies = {
       analytics: runDependencies.analytics,
       configuration: runDependencies.configuration,
       imagePicker: Dependencies.imagePickerService(() => imagePicker),
       host: Dependencies.shakerHostService(() => host),
+      guestHost: Dependencies.browserGuestService(() => guestHost),
       projectHost: Dependencies.browserProjectService(() => projectHost),
     };
     if (Dependencies.profileService) {

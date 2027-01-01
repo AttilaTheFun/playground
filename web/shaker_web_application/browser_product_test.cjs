@@ -36,6 +36,7 @@ let package = Package(
   [entry]: `import SwiftUI
 
 private let name = "Kitchen basil"
+let previewName = "Lemon thyme"
 
 @main struct GardenApp: App {
     var body: some Scene {
@@ -70,10 +71,11 @@ struct PlantCard: View {
     }
 }
 
-#Preview("Morning") { PlantCard(name: "Lemon thyme") }
+#Preview("Morning") { PlantCard(name: previewName) }
 #Preview("Evening") { PlantCard(name: name) }
 `,
   "Sources/Botany/Plant.swift": "#error(\"Unrelated product\")",
+  "Sources/Botany/Family.swift": "let family = \"mint\"",
   "Sources/Shop/App.swift": "#error(\"External dependency\")",
   "Tests/PlantCard.swift": "#error(\"Unrelated test\")",
 };
@@ -129,16 +131,45 @@ async function check(browser, folder) {
     await source(files["Package.swift"]);
     await text("Botany").waitFor();
     assert.equal(await action("Run Product").count(), 0);
-    await text("▸").click();
-    await text("Catalog").click();
-    await text("Checkout").waitFor();
-    await text("From 1.0.0").waitFor();
+    const sidebar = page.locator('[data-vid^="sidebar-folder-"]').last();
+    await sidebar.getByRole("button").first().focus();
+    const key = async (key, row) => {
+      await page.keyboard.press(key);
+      await page.waitForFunction(value => document.activeElement?.textContent === value, row);
+    };
+    await key("ArrowDown", "▸Package.swift");
+    await key("ArrowRight", "▾Package.swift");
+    await key("ArrowDown", "▸Catalog");
+    await key("ArrowRight", "▾Catalog");
+    await key("ArrowDown", "From 1.0.0");
+    await key("ArrowDown", "Checkout");
+    await key("ArrowUp", "From 1.0.0");
+    await key("ArrowUp", "▾Catalog");
+    await key("ArrowLeft", "▸Catalog");
+    await key("ArrowDown", "▸Sources");
+    await key("ArrowRight", "▾Sources");
+    await key("ArrowDown", "▸Botany");
+    await key("ArrowDown", "▸Garden");
+    await key("ArrowRight", "▾Garden");
+    await key("ArrowDown", "GardenApp.swift");
+    await page.keyboard.press("Enter");
+    await source(files[entry]);
+    await key("ArrowDown", "PlantCard.swift");
+    await key("ArrowUp", "GardenApp.swift");
+    await key("ArrowUp", "▾Garden");
+    await key("ArrowUp", "▸Botany");
+    await key("ArrowUp", "▾Sources");
+    await key("ArrowLeft", "▸Sources");
+    await key("ArrowUp", "▸Catalog");
+    await key("ArrowRight", "▾Catalog");
+    await sidebar.getByTestId("swift-file-Package.swift").click();
+    await source(files["Package.swift"]);
     await action("Choose Product").click();
     await text("Garden").waitFor();
     await shot("products");
     await text("Shop").click();
     await action("Run Product").click();
-    await page.getByText(/This target needs dependencies/).waitFor();
+    await page.getByText(/This target uses dependencies/).waitFor();
     await text("Done").click();
     await action("Choose Product").click();
     await text("Garden").click();
@@ -173,6 +204,29 @@ async function check(browser, folder) {
     assert.deepEqual(requests.filter(file => file.startsWith("toolchain/") && file !== "toolchain/manifest.json"), []);
     assert(!requests.some(file => file.startsWith("prebuilt/")));
 
+    // The source belongs to Garden. Keep the library selected for Run,
+    // while the declaration uses a value from Garden's other Swift file.
+    await action("Choose Product").click();
+    await page.getByText("Botany", { exact: true }).last().click();
+    await action("Build Product").waitFor();
+    const morning = files[card].split("\n").findIndex(line => line.startsWith('#Preview("Morning")')) + 1;
+    await page.waitForFunction(line => {
+      const button = document.querySelector('[data-aligned] [data-testid="source-line-' + line + '"]');
+      const area = document.querySelector("textarea");
+      if (!button || !area) return false;
+      const style = getComputedStyle(area), rect = button.getBoundingClientRect();
+      const expected = area.getBoundingClientRect().top + area.clientTop + parseFloat(style.paddingTop)
+        + parseFloat(style.lineHeight) * (line - 0.5) - area.scrollTop;
+      return Math.abs(rect.top + rect.height / 2 - expected) < 1;
+    }, morning);
+    await action("Preview Morning at line " + morning).click();
+    await guest("Lemon thyme").waitFor({ timeout: 90_000 });
+    await action("Build Product").waitFor();
+    await shot("preview-from-source");
+    await text("Stop Preview").click();
+    await action("Choose Product").click();
+    await page.getByText("Garden", { exact: true }).last().click();
+    await action("Run Product").waitFor();
     await text("Preview").click();
     await text("Evening").click();
     await guest("Evening mint").waitFor({ timeout: 90_000 });
@@ -230,6 +284,38 @@ async function check(browser, folder) {
     assert.equal(fs.readFileSync(path.join(folder, entry), "utf8"), files[entry]);
     await text("Done").click();
 
+    // A library builds explicitly, without launch. Check real diagnostics,
+    // then verify both Swift's binary module and the relocatable Wasm object.
+    await action("Choose Product").click();
+    await page.getByText("Botany", { exact: true }).last().click();
+    await action("Build Product").click();
+    await page.getByText(/Sources\/Botany\/Plant\.swift:1:\d+: error/).first().waitFor({ timeout: 90_000 });
+    await text("Done").click();
+    await action("Open Quickly").click();
+    await page.getByPlaceholder("Find a file").fill("Plant.swift");
+    await text("Sources/Botany/Plant.swift").click();
+    await source(files["Sources/Botany/Plant.swift"]);
+    const plant = page.getByLabel("Code", { exact: true });
+    await plant.fill("public func plantFamily() -> String { family }");
+    await action("Build Product").click();
+    await text("Built Botany for WASI").waitFor({ timeout: 90_000 });
+    await shot("library");
+    assert.equal(await action("Stop").count(), 0);
+    const download = page.waitForEvent("download");
+    await text("Download Library").click();
+    const archive = await download;
+    assert.equal(archive.suggestedFilename(), "Botany.zip");
+    const data = fs.readFileSync(await archive.path()), headers = {};
+    for (let i = 0; data.readUInt32LE(i) === 0x04034b50;) {
+      const length = data.readUInt32LE(i + 18), end = i + 30 + data.readUInt16LE(i + 26);
+      const payload = end + data.readUInt16LE(i + 28);
+      headers[data.toString("utf8", i + 30, end)] = data.toString("hex", payload, payload + 4);
+      i = payload + length;
+    }
+    assert.deepEqual(headers, { "Botany.o": "0061736d", "Botany.swiftmodule": "e29ca80e" });
+    await plant.fill("public let plantFamily = 4");
+    await text("Download Library").waitFor({ state: "hidden" });
+
     // Only explicit creation adopts a browser package. It starts in its
     // editable Swift file, without compiling or running anything on open.
     const builds = () => requests.filter(file => file === "toolchain/manifest.json").length;
@@ -242,7 +328,7 @@ async function check(browser, folder) {
     await action("Run Product").waitFor();
     const code = page.getByLabel("Code", { exact: true });
     const starter = await code.inputValue();
-    assert(starter.includes("#Preview { RootView() }"));
+    assert.match(starter, /#Preview\s*\{\s*ContentView\(\)\s*\}/);
     assert.equal(builds(), previous);
     await shot("new-package");
     await page.setViewportSize({ width: 390, height: 844 });
@@ -264,40 +350,34 @@ async function check(browser, folder) {
     await source(starter);
     await page.setViewportSize(desktop);
     await text("Preview").click();
-    await guest("Hello, Isomer").waitFor({ timeout: 90_000 });
+    await guest("Hello, world!").waitFor({ timeout: 90_000 });
     await shot("blank-preview");
     await text("Stop Preview").click();
-    await guest("Hello, Isomer").waitFor({ state: "hidden" });
-    await code.fill(starter.replace("Hello, Isomer", "Hello from Field notes"));
+    await guest("Hello, world!").waitFor({ state: "hidden" });
+    await code.fill(starter.replace("Hello, world!", "Hello from Field notes"));
     await action("Run Product").click();
     await guest("Hello from Field notes").waitFor({ timeout: 90_000 });
     await action("Stop").click();
 
-    // The existing Counter and its App.swift editor keep their identity.
-    // Choosing a preview never launches the app, and Run masks its macros.
-    await text("Counter").click();
-    await text("Edit source").click();
-    const edited = await code.inputValue() +
-      '\n#Preview("Left") { Text("Unused sample") }\n#Preview("Right") { Text("Selected sample") }\n';
-    assert(edited.includes("struct CounterApp"));
+    await action("Project Options").click();
+    await text("Open Examples").click();
+    await action("Choose Product").click();
+    await text("LivingRoom").waitFor();
+    await page.getByText("2048", { exact: true }).last().click();
+    await action("Open Quickly").click();
+    await page.getByPlaceholder("Find a file").fill("Game2048.swift");
+    await text("Sources/Game2048/Game2048.swift").click();
+    await page.waitForFunction(() => document.querySelector("textarea")?.value.includes('title: "SCORE"'));
+    const edited = (await code.inputValue()).replace('title: "SCORE"', 'title: "POINTS"');
     await code.fill(edited);
-    await text("Save").click();
-    await code.waitFor({ state: "hidden" });
-    await text("Preview").click();
-    await text("Right").click();
-    await guest("Selected sample").waitFor({ timeout: 90_000 });
-    assert.equal(await guest("Tap me").count(), 0);
-    await shot("saved-preview");
-    await text("Run project").click();
-    await guest("Tap me").waitFor({ timeout: 90_000 });
-    await guest("Tap me").click();
-    await guest("Tapped 1 times").waitFor();
+    await action("Run Product").click();
+    await guest("POINTS").waitFor({ timeout: 90_000 });
+    await shot("edited-2048");
     await action("Stop").click();
     await page.reload();
-    await text("Edit source").click();
     await source(edited);
     assert.deepEqual(errors, []);
-    console.log("Picker, file search, local multi-file Run, previews, mobile inspector, stale build and templates passed.");
+    console.log("Picker, keyboard, file search, library outputs, local multi-file Run, previews, mobile inspector, stale build and edited Examples passed.");
   } finally { await context.close(); }
 }
 

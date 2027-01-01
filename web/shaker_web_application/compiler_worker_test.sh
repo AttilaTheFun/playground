@@ -93,7 +93,20 @@ async function localTarget() {
   const context = vm.createContext({ self, URL, fetch });
   vm.runInContext(worker + "\n" + extra, context);
   const target = [source, "private let helper = 2"];
-  for (const data of [{ target, scope: "standalone" }, { target, source }, { target: [] },
+  const module = { name: "Helper", count: 1, resources: [], sdk: [] };
+  const app = { ...module, name: "Main" };
+  const graph = { files: target, modules: [module, app] };
+  const invalid = changes => ({ target: { ...graph, modules: [{ ...module, ...changes }, app] } });
+  for (const data of [{ target: graph, commandMain: 0 }, { target: graph, library: "Other" },
+                      { target: graph, scope: "standalone" }, invalid({ count: 2 }), invalid({ count: -1 }),
+                      invalid({ name: "../Module" }), invalid({ name: "main" }), invalid({ sdk: ["--verbose"] }),
+                      invalid({ resources: [{ path: "../File", data: "MTI=" }] }),
+                      invalid({ resources: [{ path: "File", data: "abc!" }] }),
+                      { target, scope: "standalone" }, { target, source }, { target: [] },
+                      { target, commandMain: 2 }, { target, commandMain: -2 }, { target, commandMain: "0" },
+                      { target, commandMain: 0, library: "Model" }, { target, commandMain: 0, scope: "standalone" },
+                      { target, library: "../Demo" }, { target: [source] }, { library: "Demo" },
+                      { target: [source], library: "-driver" }, { target, library: 1 },
                       { target: [source, 1] }, { target: Array(257).fill("") }]) {
     await self.onmessage({ data: { id: 1, scope: "local", ...data } });
     assert.match(result.at(-1).diagnostics, /Invalid local Swift target/);

@@ -4,6 +4,7 @@
 // part of the `swiftc` driver (which forks subprocesses — wasm cannot).
 //
 //   compileWithToolchain(toolchain, source) → { ok, wasm } | { ok, diagnostics }
+//   compileWithToolchain(toolchain, files, library) → { ok, module, object } | { ok, diagnostics }
 //
 // `toolchain.manifest` (toolchain/manifest.json) describes the bundle:
 //   { "frontend": "swift-frontend.wasm", "linker": "wasm-ld.wasm",
@@ -570,22 +571,92 @@ function mount(toolchain) {
   return fs;
 }
 
-export async function compileWithToolchain(toolchain, source) {
+// Like SwiftPM, add an internal Bundle.module accessor as a separate
+// source. Commands mount their own immutable resources. The GUI host has a
+// private /tmp per instance, discarded on Stop. Strings in generated Swift
+// are base64 only, including names that contain quotes or interpolation.
+function resourceAccessor(resources, index, command) {
+  const path = "/tmp/shaker-bundle-" + index;
+  if (command) return 'import Foundation\nextension Bundle { static let module = Bundle(path: "' + path + '")! }';
+  const pairs = resources.map(({ path, data }) =>
+    '("' + btoa(String.fromCharCode(...encoder.encode(path))) + '", "' + data + '")');
+  return `import Foundation
+extension Bundle {
+    static let module: Bundle = {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let resources: [(String, String)] = [${pairs.join(",\n")}]
+        do {
+            for (key, value) in resources {
+                let name = String(decoding: Data(base64Encoded: key)!, as: UTF8.self)
+                let destination = root.appendingPathComponent(name)
+                try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(base64Encoded: value)!.write(to: destination)
+            }
+        } catch { fatalError("Could not prepare the module resources.") }
+        return Bundle(url: root)!
+    }()
+}`;
+}
+
+export async function compileWithToolchain(toolchain, source, library = undefined) {
+  const modules = source?.modules ?? [{ name: library ?? "UserApp", count: source.length, resources: [] }];
+  const files = source?.files ?? source;
+  for (const target of modules) {
+    const sdk = toolchain.manifest.sdk.modules;
+    for (const module of target.sdk ?? []) {
+      if (!toolchain.files.has(sdk + "/" + module + ".swiftmodule")) {
+        return { ok: false, diagnostics: "The embedded preview SDK does not include " + module + ". Use SwiftPM to build this package." };
+      }
+    }
+    if (source?.modules && toolchain.files.has(sdk + "/" + target.name + ".swiftmodule")) {
+      return { ok: false, diagnostics: "The local target " + target.name + " shares a name with an SDK module. Use SwiftPM for this package." };
+    }
+  }
+  // Reuse the compiled frontend, with a fresh WASI instance per module.
+  // Only its emitted artifacts survive each step. Release the frontend
+  // before loading the linker to limit peak memory on smaller devices.
+  let frontend = await moduleFor(toolchain, "frontend");
+  const dependencies = [];
+  let offset = 0, budget = 32 * 1024 * 1024;
+  for (const [index, target] of modules.entries()) {
+    const root = index === modules.length - 1;
+    const inputs = source?.modules ? files.slice(offset, offset + target.count) : files;
+    const result = compileModule(toolchain, frontend, inputs, target, index, offset, dependencies, root, library);
+    if (!result.ok) return result;
+    budget -= result.object.byteLength + (result.module?.byteLength ?? 0);
+    if (budget < 0 && modules.length > 1) return { ok: false, diagnostics: "Use SwiftPM for more than 32 MiB of local module outputs." };
+    if (!root) {
+      dependencies.push({ name: target.name, module: result.module, object: result.object });
+      offset += target.count;
+    } else {
+      frontend = null;
+      if (library !== undefined) return { ...result, dependencies };
+      return linkWithToolchain(toolchain, result.object, { fs: result.fs, dependencies, linker: await moduleFor(toolchain, "linker") });
+    }
+  }
+}
+
+function compileModule(toolchain, frontend, source, target, index, offset, dependencies, root, library) {
   const { manifest } = toolchain;
   const sdk = manifest.sdk;
-  // The linker is compiled only after the frontend has run and is let go
-  // (linkWithToolchain asks for it): one tool alive at a time.
-  let frontend = await moduleFor(toolchain, "frontend");
   const fs = mount(toolchain);
+  const command = toolchain.commandMain !== undefined;
+  const emitModule = !root || library !== undefined;
+  for (const dependency of dependencies) fs.put("/work/modules/" + dependency.name + ".swiftmodule", dependency.module);
   // With multiple Swift inputs frontend's whole-module invocation emits a
   // single object. Each file keeps its imports, private scope and locations.
-  // Only generated numeric names ever reach the filesystem and arguments.
-  const inputs = Array.isArray(source) ? source.map((file, index) => {
-    const path = "/work/File" + index + ".swift";
+  // Source paths are generated locally and stable across the snapshot.
+  const inputs = Array.isArray(source) ? source.map((file, position) => {
+    const slot = offset + position;
+    const path = slot === toolchain.commandMain ? "/work/main.swift" : "/work/File" + slot + ".swift";
     fs.put(path, encoder.encode(file));
     return path;
   }) : ["-primary-file", "/work/App.swift"];
   if (!Array.isArray(source)) fs.put("/work/App.swift", encoder.encode(source));
+  if (target.resources.length) {
+    fs.put("/work/ResourceBundle.swift", encoder.encode(resourceAccessor(target.resources, index, command)));
+    inputs.push("/work/ResourceBundle.swift");
+  }
   const output = [];
   const onOutput = (fd, line) => output.push(line);
   const T = (p) => "/toolchain/" + p;
@@ -596,11 +667,14 @@ export async function compileWithToolchain(toolchain, source) {
     "-target", "wasm32-unknown-wasip1", "-Xcc", "--target=wasm32-unknown-wasip1",
     "-disable-objc-interop", "-use-static-resource-dir", "-sdk", T(sdk.sysroot), "-resource-dir", T(sdk.resourceDir),
     "-I", T(sdk.modules), "-module-cache-path", "/work/module-cache",
-    "-swift-version", "5", "-Onone", "-parse-as-library", "-module-name", "UserApp", "-o", "/work/UserApp.o",
+    "-swift-version", "5", "-Onone", ...(root && toolchain.commandMain >= 0 ? [] : ["-parse-as-library"]),
+    "-module-name", target.name, "-o", "/work/UserApp.o",
     // Clang's working directory: the frontend gives it the process's (WASI's
     // getcwd says "/", no preopen) unless one is named; Swift 6.4's then fails
     // "unable to set working directory: /".
     "-Xcc", "-working-directory", "-Xcc", "/work"];
+  if (dependencies.length) frontendArgs.push("-I", "/work/modules");
+  if (emitModule) frontendArgs.push("-emit-module-path", "/work/Library.swiftmodule");
   for (const entry of sdk.clangModules || []) {
     if (entry.modulemap) frontendArgs.push("-Xcc", "-fmodule-map-file=" + T(entry.modulemap));
     if (entry.include) frontendArgs.push("-Xcc", "-I", "-Xcc", T(entry.include));
@@ -612,14 +686,21 @@ export async function compileWithToolchain(toolchain, source) {
   let wasi = new WASI({ fs, args: frontendArgs, env: { HOME: "/work", TMPDIR: "/work" }, onOutput });
   let plugins = pluginImports(fs, () => wasi.memory, (line) => onOutput(2, line));
   let code = wasi.run(frontend, { iso_plugin: plugins });
-  // The frontend's module, instance and memory let go before the link.
-  frontend = null;
   wasi = null;
   plugins = null;
   if (code !== 0 || !fs.has("/work/UserApp.o")) {
-    return { ok: false, diagnostics: output.join("\n").replaceAll("/work/", "") || `swift-frontend exited with ${code}` };
+    let diagnostics = output.join("\n").replaceAll("/work/", "") || `swift-frontend exited with ${code}`;
+    if (/no such module ['‘]Metal(?:Kit)?['’]|cannot find ['‘](?:MetalView|Viewport|ViewportFrame)['’]/.test(diagnostics)) {
+      diagnostics = "This browser SDK lacks the Metal viewport. Download Swift ZIP and open Package.swift in Xcode on a Mac.\n" + diagnostics;
+    }
+    return { ok: false, diagnostics };
   }
-  return linkWithToolchain(toolchain, fs.get("/work/UserApp.o"), { fs, linker: await moduleFor(toolchain, "linker") });
+  if (emitModule) {
+    const object = fs.get("/work/UserApp.o"), module = fs.get("/work/Library.swiftmodule");
+    if (!module?.length || !object?.length) return { ok: false, diagnostics: "Swift did not emit a library module and object file." };
+    return { ok: true, object, module };
+  }
+  return { ok: true, fs, object: fs.get("/work/UserApp.o") };
 }
 
 /** The reactor link alone (also used to test the linker with a natively
@@ -636,15 +717,37 @@ export async function linkWithToolchain(toolchain, object, reuse = null) {
 
   // 2. wasm-ld: the reactor link (the flags Shaker's clang link expands to).
   const linkArgs = ["wasm-ld", "-m", "wasm32", "-L" + T(sdk.resourceDir) + "/wasi", "-L" + T(sdk.sysroot) + "/lib/wasm32-wasip1",
-    T(sdk.sysroot) + "/lib/wasm32-wasip1/crt1-reactor.o", "--entry", "_initialize", "/work/UserApp.o", "--whole-archive"];
-  for (const archive of sdk.archives) linkArgs.push(T(archive));
-  linkArgs.push("--no-whole-archive");
+    T(sdk.sysroot) + "/lib/wasm32-wasip1/crt1-reactor.o", "--entry", "_initialize", "/work/UserApp.o"];
+  for (const [index, dependency] of (reuse?.dependencies ?? []).entries()) {
+    const path = "/work/Module" + index + ".o";
+    fs.put(path, dependency.object);
+    linkArgs.push(path);
+  }
+  const command = toolchain.commandMain !== undefined;
+  if (command) {
+    // A command calls libc's main adapter after the reactor CRT initializes.
+    // Only link the non-UI archives of the embedded preview SDK.
+    const support = new Set([
+      "FoundationEssentials", "Foundation", "Dispatch", "Combine", "CoreGraphics",
+      "ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerRendering",
+      "ShakerAnimation", "Physics", "Destruction", "Furniture", "world_simulation",
+    ]);
+    for (const archive of sdk.archives) {
+      if (support.has(archive.match(/_lib(\w+)\.a$/)?.[1])) linkArgs.push(T(archive));
+    }
+    linkArgs.push("--max-memory=268435456", "--gc-sections", "--export=__main_void",
+      "--export=setbuf", "--export=stdout", "--export=stderr", "--export=fflush");
+  } else {
+    linkArgs.push("--whole-archive", ...sdk.archives.map(T), "--no-whole-archive");
+  }
   if (toolchain.scene) linkArgs.push("--max-memory=268435456");
   // The hosts' entries exported and the rest dead-stripped, as isomer ships
   // its reactors (Foundation would otherwise be all there); an SDK without
   // the list exports everything.
-  if (sdk.exports) linkArgs.push("--gc-sections", ...sdk.exports.map((name) => "--export-if-defined=" + name));
-  else linkArgs.push("--export-all", "--no-gc-sections");
+  if (!command) {
+    if (sdk.exports) linkArgs.push("--gc-sections", ...sdk.exports.map((name) => "--export-if-defined=" + name));
+    else linkArgs.push("--export-all", "--no-gc-sections");
+  }
   linkArgs.push("-z", "stack-size=16777216",
     T(sdk.resourceDir) + "/wasi/wasm32/swiftrt.o",
     "-lswiftCore", "-lswiftSwiftOnoneSupport", "-lswiftWASILibc", "-lswift_Concurrency", "-lswift_RegexParser", "-lswift_StringProcessing",
