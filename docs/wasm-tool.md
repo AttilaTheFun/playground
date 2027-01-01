@@ -124,7 +124,7 @@ A registration identifies the provider as `PhotoTools.Tint`. For a portable buil
 
 ## Compile the package
 
-The compiler and macro plugin are native executables. Use trusted tools and source. The inputs below point to the toolchain and SDK in the same checkout. The SwiftPM CLI can compile a module. For local execution use the Bazel CLI, which includes WasmKit.
+The compiler and macro plugin are native executables. Use trusted tools and source. The inputs below point to the toolchain and SDK in the same checkout. The SwiftPM CLI can compile a module and run the built-in tools. It lists portable tools as unavailable. To execute them locally, use the Bazel CLI, which includes WasmKit.
 
 On Linux, keep the installed app’s `lib/` and `shaker_toolchain/` directories together if you pass its `shaker_toolchain/usr/bin` to `--swift-bin`. The CLI uses that copy of the Swift runtime for the compiler.
 
