@@ -39,6 +39,7 @@ import Testing
     let host = DeckCommit.Host(revision: { String(history.count) }, publish: { deck in
         history.append(current)
         current = deck
+        return .init(revision: String(history.count), deck: deck)
     })
     edits.enqueue(.duplicateSlide)
     edits.enqueue(.notes("Second slide"))
@@ -86,21 +87,59 @@ import Testing
     #expect(current.slides.allSatisfy { !$0.elements[0].underline })
 }
 
-@Test @MainActor func closingDeckDropsQueuedEdits() async throws {
+@Test @MainActor func closingDeckWaitsForAcceptedEdits() async {
+    let input = PendingEditorInput()
     let edits = DeckCommit()
-    let deck = Deck.starter
+    var deck = Deck.starter
+    var writes = 0
     edits.enqueue(.duplicateSlide)
-    edits.enqueue(.deleteSlide)
-    let job = Task { @MainActor in
-        try await edits.drain(from: deck, at: .init(), revision: nil, host: nil, current: { deck },
-                              write: { _ in Issue.record("Wrote a canceled edit") },
-                              didCommit: { _ in Issue.record("Selected a canceled edit") })
+    edits.enqueue(.notes("Last edit"))
+    let job = input.submit {
+        do {
+            try await edits.drain(from: deck, at: .init(), revision: nil, host: nil, current: { deck },
+                                  write: { deck = $0; writes += 1 },
+                                  didCommit: { _ in
+                #expect(input.pending && !input.canLeave())
+            })
+        } catch { Issue.record("Could not finish queued edits: \(error)") }
     }
-    job.cancel()
+    // The first close can run before the worker even starts.
+    #expect(input.committing && !input.canLeave())
+    await job.value
+    #expect(writes == 2)
+    #expect(deck.slides[1].notes == "Last edit")
+    #expect(!input.pending && input.canLeave())
+}
+
+@Test @MainActor func neverRebaseAQueuedFormatOntoAnAgentEdit() async throws {
+    let edits = DeckCommit()
+    var deck = Deck(slides: [Slide(elements: [
+        SlideElement(kind: .text, x: 12, y: 8, width: 100, height: 36, text: "Title")
+    ])])
+    var revision = "before"
+    var writes = 0
+    let host = DeckCommit.Host(revision: { revision }, publish: { result in
+        writes += 1
+        deck = result
+        revision = "published"
+        let receipt = DeckCommit.Publication(revision: revision, deck: result)
+        // Another main-actor action lands before the caller resumes.
+        deck.slides[0].notes = "Agent"
+        revision = "newer"
+        return receipt
+    })
+    let target = Deck.Selection(slide: 0, element: 0)
+    edits.format({ $0.styleText(.bold(true)) }, in: deck, at: target)
+    edits.format({ $0.styleText(.italic(true)) }, in: deck, at: target)
     do {
-        try await job.value
-        Issue.record("Ignored cancellation")
-    } catch is CancellationError {}
+        try await edits.drain(from: deck, at: target, revision: revision, host: host, current: { deck },
+                              write: { _ in Issue.record("Bypassed the host") }, didCommit: { _ in })
+        Issue.record("Applied an edit after the host was superseded")
+    } catch DeckCommit.Failure.changed {}
+    #expect(writes == 1)
+    #expect(deck.slides[0].notes == "Agent")
+    #expect(deck.slides[0].elements[0].bold)
+    #expect(!deck.slides[0].elements[0].italic)
 }
 
 private func deckFolder() throws -> URL {

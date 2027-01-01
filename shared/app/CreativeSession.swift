@@ -325,7 +325,8 @@ import AppKit
         }
     }
 
-    private func publishAsset(_ action: MediaAssetAction) async throws {
+    @discardableResult
+    private func publishAsset(_ action: MediaAssetAction) async throws -> (UUID, MediaDocument) {
         guard presented, let entry = item, entry.mode == .media, let document = recipe, let content,
               let source = content.sources[entry.path], let prepareAsset else { throw EditableSource.Failure.stale }
         let folder = try prepareAsset(entry.path)
@@ -349,6 +350,7 @@ import AppKit
         do { try apply(result.source, path: entry.path, edited: result.snapshot.document, prepared: prepared) }
         catch { originalMedia = previous; throw error }
         if let original = result.imported { recentImport = original }
+        return (contentRevision, result.snapshot.document)
     }
 
     struct OriginalReview: Identifiable {
@@ -444,8 +446,9 @@ import AppKit
                 guard assetHandler != nil else { throw DeckCommit.Failure.resources }
                 savingAsset = true
                 defer { savingAsset = false }
-                try await publishAsset(.storePictures(.deck(deck)))
-                return
+                let (revision, saved) = try await publishAsset(.storePictures(.deck(deck)))
+                guard case .deck(let stored) = saved else { throw DeckCommit.Failure.changed }
+                return .init(revision: revision.uuidString, deck: stored)
             }
             let token = contentRevision
             let previous = originalMedia
@@ -463,6 +466,7 @@ import AppKit
             guard presented, selection == entry.id, contentRevision == token,
                   package?.directory.identity == folder?.directory.identity else { throw DeckCommit.Failure.changed }
             try apply(text, path: entry.path, edited: .deck(deck), prepared: prepared)
+            return .init(revision: contentRevision.uuidString, deck: deck)
         })
     }
 
@@ -529,7 +533,7 @@ private struct OriginalActions: View {
             Button("Move to Recovery", role: .destructive) { confirm(review) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("If no recipe uses \(asset.name), Shaker moves it out of Resources and future ZIPs. The file stays hidden at the project root. You can restore it here until you close the project.")
+            Text("If no recipe uses \(asset.name), Shaker moves it out of Resources and future ZIPs. Shaker keeps the file as \(asset.recoveryName) at the project root. You can restore it here until you close the project.")
         }
     }
 }
@@ -604,6 +608,7 @@ struct CreativeEditor: View {
                 #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
                     Button { if session.mediaInput.canLeave() { session.dismiss() } } label: { Label("Close", systemImage: "xmark") }
+                        .disabled(session.mediaInput.committing)
                 }
                 #endif
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -658,6 +663,10 @@ struct CreativeEditor: View {
 
     static func present(_ session: CreativeSession) {
         if active?.session !== session {
+            guard active?.session?.mediaInput.committing != true else {
+                active?.window.makeKeyAndOrderFront(nil)
+                return
+            }
             active?.window.close()
             active = CreativeWindow(session)
         }

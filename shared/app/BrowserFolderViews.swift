@@ -305,7 +305,7 @@ struct BrowserFolderPage: View {
                 editorOptions.disabled(mediaInput.pending)
                 Button("Done") { if mediaInput.canLeave() { folder.inspecting = nil } }
                     .accessibilityIdentifier("close-editor")
-                    .disabled(folder.writingContent)
+                    .disabled(folder.writingContent || mediaInput.committing)
             }
             Divider()
             visualEditor
@@ -348,7 +348,9 @@ struct BrowserFolderPage: View {
             }
             try Task.checkCancellation()
             guard active(), folder.inspecting == target else { throw DeckCommit.Failure.changed }
-            try await folder.publishMedia(source, revision: revision, asset: asset)
+            let (installed, saved) = try await folder.publishMedia(source, revision: revision, asset: asset)
+            guard case .deck(let stored) = saved else { throw DeckCommit.Failure.changed }
+            return .init(revision: installed.uuidString, deck: stored)
         })
     }
 
