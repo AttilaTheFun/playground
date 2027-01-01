@@ -718,6 +718,13 @@ def macos_here(review, archive):
                 time.sleep(2)
             if flat(candidate):
                 raise RuntimeError(f"No detail in Mac review {os.path.basename(path)}")
+            if os.path.basename(path) == "projects.png":
+                deadline = time.monotonic() + 45
+                while not json.loads(sh([helper, "gallery", candidate]).stdout):
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Missing thumbnails in the Mac gallery")
+                    time.sleep(0.5)
+                    capture_mac_window(window, candidate)
             cut_corners(candidate)
             os.replace(candidate, path)
 
@@ -779,7 +786,9 @@ def macos_here(review, archive):
             stop()
             directory = os.path.join(work, module)
             os.mkdir(directory)
-            stamp = str(uuid.uuid4()).upper()
+            # The document name is visible in the sidebar. Keep it stable
+            # across reviews, inside each run's new private directory.
+            stamp = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://github.com/AttilaTheFun/shaker/Examples/" + module)).upper()
             document = os.path.join(directory, "Launch-" + stamp + ".shaker")
             original = sh([helper, "stage", os.path.join(bundle, "Contents/Resources/Examples.zip"),
                            os.path.join(ROOT, "Examples"), document, module]).stdout

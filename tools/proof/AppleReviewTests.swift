@@ -6,6 +6,20 @@ import Testing
 
 private let manager = FileManager.default
 
+@Test func macGalleryWaitsForEveryThumbnail() {
+    let centres = [(100, 52), (162, 52), (224, 52), (286, 52), (100, 107), (162, 107)]
+    let ready = MacGallery.ready { _, _ in (95, 102, 116) }
+    #expect(ready)
+    for (cx, cy) in centres {
+        let partial = MacGallery.ready { x, y in
+            guard abs(x - cx) <= 24 && abs(y - cy) <= 14 else { return (95, 102, 116) }
+            if abs(x - cx) < 4 && abs(y - cy) < 4 { return (0, 122, 255) }
+            return (220, 220, 220)
+        }
+        #expect(!partial)
+    }
+}
+
 @Test func timedOutReviewStepsFailAndCloseTheirPrivateLog() throws {
     let root = try ReviewFiles.temporary("review-test")
     defer { try? manager.removeItem(at: root) }

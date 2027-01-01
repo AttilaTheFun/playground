@@ -4,7 +4,7 @@ import ArgumentParser
 #endif
 
 enum AppleReviewCommand: String, CaseIterable {
-    case compact, pictures, stage, verify, upgrade
+    case compact, pictures, gallery, stage, verify, upgrade
 
     func run(_ args: [String]) throws {
         func url(_ index: Int) -> URL { URL(fileURLWithPath: args[index]) }
@@ -19,6 +19,8 @@ enum AppleReviewCommand: String, CaseIterable {
             try CompactReview(tools: ReviewTools(work: work), fixture: fixture).run(args)
         case .pictures where args.count == 2:
             try emit(CompactPictures.collect(results: url(0), destination: url(1)))
+        case .gallery where args.count == 1:
+            try emit(MacGallery.ready(capture: url(0)))
         case .stage where args.count == 4:
             try emit(MacPackages.stage(shipped: url(0), checkout: url(1), document: url(2), module: args[3]))
         case .verify where args.count == 1:
@@ -27,7 +29,7 @@ enum AppleReviewCommand: String, CaseIterable {
         case .upgrade where args.count == 2:
             try MacUpgrade.check(before: url(0), after: url(1))
         default:
-            throw ReviewFailure("Expected compact IPA RESULTS, pictures RESULTS DEST, stage ZIP SOURCES DOC MODULE, verify DOC or upgrade OLD_ZIP NEW_ZIP")
+            throw ReviewFailure("Expected compact IPA RESULTS, pictures RESULTS DEST, gallery PNG, stage ZIP SOURCES DOC MODULE, verify DOC or upgrade OLD_ZIP NEW_ZIP")
         }
     }
 }
@@ -49,7 +51,7 @@ extension AppleReviewCommand: ExpressibleByArgument {}
         do {
             var words = CommandLine.arguments.dropFirst()
             guard let verb = words.popFirst(), let command = AppleReviewCommand(rawValue: verb) else {
-                throw ReviewFailure("Expected compact, pictures, stage, verify or upgrade")
+                throw ReviewFailure("Expected compact, pictures, gallery, stage, verify or upgrade")
             }
             try command.run(Array(words))
         } catch {

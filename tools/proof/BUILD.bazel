@@ -36,6 +36,7 @@ APPLE_REVIEW_SOURCES = [
     "AppleReview.swift",
     "CompactPictures.swift",
     "CompactReview.swift",
+    "MacGallery.swift",
     "MacPackages.swift",
     "MacUpgrade.swift",
     "ProjectStartup.swift",

@@ -5,6 +5,7 @@ tools/proof/AppleReview.swift
 tools/proof/AppleReviewMain.swift
 tools/proof/CompactReview.swift
 tools/proof/CompactPictures.swift
+tools/proof/MacGallery.swift
 tools/proof/MacPackages.swift
 tools/proof/MacUpgrade.swift
 tools/proof/ProjectStartup.swift

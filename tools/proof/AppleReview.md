@@ -37,6 +37,11 @@ the app stopped, discard the guest with its temporary folder intact.
 
 ## Installed Mac examples
 
+The `gallery PNG` command checks the six visible thumbnails in the first
+Mac window. It returns a JSON Boolean. The capture waits up to 45 seconds
+for all six images to replace the grey placeholders. Each staged example
+uses a stable document name inside a fresh temporary directory.
+
 The Mac proof uses the following pair before and after taking pictures.
 Keep the original JSON receipt outside the document. The selected module
 must be `Game2048` or `Pokedex`. Only the allowlisted files that match the
