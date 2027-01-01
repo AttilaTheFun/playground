@@ -109,7 +109,9 @@ jobs:
           tools/ci/container_build.sh package .ci/project-list --ios_multi_cpus=sim_arm64 \
             //apple/shaker_ios_application:shaker_ios_sim_application \
             //apple/shaker_macos_application:shaker_macos_application
-      - name: Orbit and Examples on first launch, relaunch and upgrade
+          tools/ci/container_build.sh package .ci/controls --compilation_mode=opt --config=adhoc --macos_cpus=arm64 \
+            //tests/e2e/mac_headful:EditorControlHost //tests/e2e/mac_headful:editor_controls
+      - name: Examples, project recovery and Mac editor controls
         run: |
           bazel shutdown
           trap 'juicebox-ci down' EXIT
@@ -118,6 +120,11 @@ jobs:
             -D STARTUP_PROOF tools/proof/ProjectStartup.swift -o /tmp/check-projects
           juicebox-ci run --timeout 480 -- env -u RUNNER_TEMP /tmp/check-projects \
             --mac .ci/project-list/shaker_macos_application.zip
+          juicebox-ci run --timeout 360 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            swift tests/e2e/mac_headful/run_prebuilt.swift .ci/controls/EditorControlHost.zip .ci/controls/editor_controls.zip
+          juicebox-ci run --timeout 560 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            swift tests/e2e/mac_headful/run_prebuilt.swift .ci/controls/EditorControlHost.zip .ci/controls/editor_controls.zip \
+            --check-local-command
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
