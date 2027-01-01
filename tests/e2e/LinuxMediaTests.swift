@@ -30,10 +30,10 @@ struct LinuxMediaTests {
         }
 
         try ui.open(project.root)
-        ui.click(360, try ui.label("Cover", 332...390, 412...445))
-        try ui.wait("the fitted four-color preview", until: fitted)
-        ui.click(116, try ui.label("Existing crop", 55...201, 762...806, action: true))
-        _ = try ui.label("Apply Crop", 1030...1124, 182...222, action: true)
+        try ui.click(360, ui.label("Cover", 332...390, 412...445),
+                     on: "Cover", expecting: "the fitted four-color preview", fitted)
+        try ui.click(116, ui.label("Existing crop", 55...201, 762...806, action: true),
+                     on: "Existing crop", shows: "Apply Crop", 1030...1124, 182...222, action: true)
         // The controls above the canvas use system text metrics. Find the
         // top of the fixture's red quadrant. The 480 × 288 image fits into
         // 500 × 300 points, so these offsets select the same source pixels.
@@ -57,10 +57,11 @@ struct LinuxMediaTests {
         try ui.press("Escape")
         _ = try ui.label("Apply Crop after Escape", 1030...1124, 182...222, action: true)
         try #require(try project.image.text() == source)
-        ui.click(1063, 199)
         let edited = source.replacingOccurrences(
             of: "32, y: 27, width: 416, height: 234", with: "140, y: 46, width: 308, height: 215")
-        try ui.wait("the edited crop with contrast preserved") { try project.image.text() == edited }
+        try ui.click(1063, 199, on: "Apply Crop", expecting: "the edited crop with contrast preserved") {
+            try project.image.text() == edited
+        }
         for (x, text) in [(1023, source), (1094, edited), (1023, source)] {
             ui.click(Int32(x), 152)
             try ui.wait("crop undo or redo") { try project.image.text() == text }
@@ -70,15 +71,14 @@ struct LinuxMediaTests {
 
         print("Verified fitted pixels, crop draft, Apply, Undo, Redo, Undo and the immutable original.")
 
-        ui.click(90, 108) // Back to Project
-        Thread.sleep(forTimeInterval: 0.5)
-        ui.click(382, 488) // New Media
-        Thread.sleep(forTimeInterval: 0.5)
+        try ui.backToProject()
+        try ui.click(382, 488, on: "New Media")
         ui.click(426, 490)
         try ui.type("dawn")
-        ui.click(833, 530) // Create
         let created = project.image.deletingLastPathComponent().appendingPathComponent("dawn.swift")
-        try ui.wait("a saved gradient") { (try? created.text().contains("source: .gradient(")) == true }
+        try ui.click(833, 530, on: "Create", expecting: "a saved gradient") {
+            (try? created.text().contains("source: .gradient(")) == true
+        }
         let recipe = try created.text()
         try ui.wait("the opened gradient") {
             let corner = try ui.pixel(840, 510)
@@ -111,13 +111,14 @@ struct LinuxMediaTests {
             ui.click(Int32(x), 151)
             try ui.wait("undo or redo of Freeze") { try created.text() == text }
         }
-        ui.click(171, 585) // Flatten
-        ui.click(80, 615) // Cancel
+        try ui.click(171, 585, on: "Flatten")
+        try ui.click(80, 615, on: "Cancel")
         try #require(try created.text() == frozen)
         try #require(try renders() == images)
-        ui.click(171, 585)
-        ui.click(150, 615) // Confirm
-        try ui.wait("the flattened source") { try created.text().contains("source: .resource(") }
+        try ui.click(171, 585, on: "Flatten")
+        try ui.click(150, 615, on: "Confirm", expecting: "the flattened source") {
+            try created.text().contains("source: .resource(")
+        }
         let flat = try created.text(), outputs = try renders()
         try #require(!flat.contains(".gradient(") && flat.contains("frozen: nil"))
         try #require(outputs.count == 2)

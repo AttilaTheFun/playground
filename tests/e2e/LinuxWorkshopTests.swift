@@ -9,13 +9,11 @@ extension LinuxMediaTests {
         let boardPath = "Sources/Designs/SignalIndicator.swift"
         let plate = root.appendingPathComponent(platePath), board = root.appendingPathComponent(boardPath)
         var expected = try ProjectTemplate.workshop.files(named: "bench")
-        ui.click(268, 110) // New Project
+        let workshop = try ui.click(268, 110, on: "New Project", shows: "Design Workshop", 316...484, 515...558)
         ui.click(366, 195)
         try ui.type("bench")
-        let workshop = try ui.label("Design Workshop", 316...484, 515...558)
-        ui.click(390, workshop)
-        _ = try ui.label("Design Workshop checkmark", 845...866, 515...578, action: true)
-        ui.click(831, 143) // Create
+        try ui.click(390, workshop, on: "Design Workshop", shows: "template checkmark", 845...866, 515...578, action: true)
+        try ui.click(831, 143, on: "Create", shows: "Refresh Files", 734...852, 313...359, action: true)
         try ui.wait("the new Design Workshop package") { FileManager.default.fileExists(atPath: board.path) }
         for (path, bytes) in expected {
             try #require(try Data(contentsOf: root.appendingPathComponent(path)) == bytes)
@@ -34,13 +32,16 @@ extension LinuxMediaTests {
             let start = try ui.pixel(402, 386), end = try ui.pixel(432, 344)
             return shifted ? start.red < 60 && end.red > 205 : start.red > 205 && end.red < 60
         }
-        // While the project sheet opens, a moving label briefly crosses the first file row.
-        _ = try ui.label("Refresh Files in the new project", 734...852, 313...359, action: true)
-        ui.click(390, try ui.label("Mounting Plate", 332...450, 412...445))
-        try ui.wait("the initial plate") { try plateVisible(false) }
+        try ui.click(390, ui.label("Mounting Plate", 332...450, 412...445),
+                     on: "Mounting Plate", expecting: "the initial plate") { try plateVisible(false) }
         ui.click(1070, 237) // Width in millimetres
         try ui.press("Control_L", "a")
-        try ui.type("160")
+        // This field recalculates the drawing and validates the draft on
+        // every key. Observe each change before typing the following digit.
+        for digit in ["1", "6", "0"] {
+            try ui.type(digit)
+            try ui.settled("width field")
+        }
         try #require(try plate.text() == plateSource)
         try ui.press("Return")
         try ui.wait("the committed 160 mm plate") { try plateVisible(true) && plate.text() == widened }
@@ -50,9 +51,9 @@ extension LinuxMediaTests {
         try ui.wait("the widened plate") { try plateVisible(true) && plate.text() == widened }
         try checkExport("Part", files: ["MountingPlate.dxf", "MountingPlate.stl"], from: platePath, in: root, on: ui)
 
-        ui.click(100, 109) // Back to Project
-        ui.click(393, try ui.label("Signal Indicator", 332...450, 472...509))
-        try ui.wait("the initial PCB") { try boardVisible(false) }
+        try ui.backToProject()
+        try ui.click(393, ui.label("Signal Indicator", 332...450, 472...509),
+                     on: "Signal Indicator", expecting: "the initial PCB") { try boardVisible(false) }
         ui.drag(423, 385, to: 451, 343) // R1 from (26, 10) to (28, 7) mm
         try ui.wait("the moved resistor") { try boardVisible(true) && board.text() == moved }
         ui.click(1024, 152)
@@ -60,8 +61,8 @@ extension LinuxMediaTests {
         ui.click(1097, 152)
         try ui.wait("the restored drag") { try boardVisible(true) && board.text() == moved }
         try checkExport("Circuit", files: ["Board.svg", "Netlist.json", "Parts.csv"], from: boardPath, in: root, on: ui)
-        ui.click(100, 109)
-        ui.click(343, 142) // Close
+        try ui.backToProject()
+        try ui.click(343, 142, on: "Close")
 
         // The desktop editors export design files. Round-trip the complete
         // Swift project separately using the same package ZIP APIs as Shaker.
@@ -72,11 +73,11 @@ extension LinuxMediaTests {
         try #require(files == expected)
         let copy = try ProjectBundle.create(at: ui.home.appendingPathComponent("copy.shaker"), files: files)
         try ui.open(copy)
-        ui.click(390, try ui.label("Exported Mounting Plate", 332...450, 412...445))
-        try ui.wait("the exported plate") { try plateVisible(true) }
-        ui.click(100, 109)
-        ui.click(393, try ui.label("Exported Signal Indicator", 332...450, 472...509))
-        try ui.wait("the exported PCB") { try boardVisible(true) }
+        try ui.click(390, ui.label("Exported Mounting Plate", 332...450, 412...445),
+                     on: "Exported Mounting Plate", expecting: "the exported plate") { try plateVisible(true) }
+        try ui.backToProject()
+        try ui.click(393, ui.label("Exported Signal Indicator", 332...450, 472...509),
+                     on: "Exported Signal Indicator", expecting: "the exported PCB") { try boardVisible(true) }
         print("Created a Workshop, saved both edits, verified Undo and Redo, exported five files and reopened the Swift project.")
     }
 }
@@ -91,8 +92,9 @@ private func checkExport(_ name: String, files: Set<String>, from source: String
         return (urls ?? []).filter { $0.lastPathComponent.hasPrefix(name + "-") && $0.pathExtension == "zip" }
     }
     let previous = Set(archives())
-    ui.click(1041, 789)
-    try ui.wait("a new \(name) ZIP") { archives().count > previous.count }
+    try ui.click(1041, 789, on: "Export \(name)", expecting: "a new \(name) ZIP") {
+        archives().count > previous.count
+    }
     let output = try #require(Set(archives()).subtracting(previous).first)
     let package = try #require(try SwiftPackageFolder(opening: root, includingResources: true))
     let content = try ProjectContent.read(package)

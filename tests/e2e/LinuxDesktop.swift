@@ -51,6 +51,7 @@ struct LinuxDesktop {
                 atPath: home.path + "/.local/share/shaker/Projects/Examples/Package.swift")
             return try installed && desktop.hasToolbar()
         }
+        try desktop.settled("first launch")
         try exercise(desktop)
     }
 
@@ -88,13 +89,54 @@ struct LinuxDesktop {
         }
     }
 
+    /// This display always has a single, centered 1100 x 720 app window.
+    /// XGetImage omits the X pointer. Ignore a blinking insertion caret,
+    /// but treat any wider or taller change as an unsettled window.
+    private func window() throws -> Data {
+        let image = try #require(XGetImage(display, XDefaultRootWindow(display), 40, 90, 1100, 720, UInt.max, ZPixmap))
+        defer { XDestroyImage(image) }
+        try #require(image.pointee.bits_per_pixel == 32 && image.pointee.bytes_per_line == 4400)
+        return Data(bytes: image.pointee.data, count: 4400 * 720)
+    }
+
+    private func unchanged(_ a: Data, _ b: Data) -> Bool {
+        if a == b { return true }
+        return a.withUnsafeBytes { first in
+            b.withUnsafeBytes { second in
+                let x = first.bindMemory(to: UInt32.self), y = second.bindMemory(to: UInt32.self)
+                var left = 1100, right = -1, top = 720
+                for row in 0..<720 {
+                    let start = 1100 * row
+                    if memcmp(x.baseAddress! + start, y.baseAddress! + start, 4400) == 0 { continue }
+                    top = min(top, row)
+                    if row - top >= 40 { return false }
+                    for col in 0..<1100 where x[start + col] != y[start + col] {
+                        left = min(left, col)
+                        right = max(right, col)
+                        if right - left >= 3 { return false }
+                    }
+                }
+                return true
+            }
+        }
+    }
+
+    func settled(_ page: String) throws {
+        var previous: Data?
+        try wait("a settled \(page)", seconds: 6) {
+            let frame = try window()
+            defer { previous = frame }
+            return previous.map { unchanged($0, frame) } ?? false
+        }
+    }
+
     /// Locate the rendered label in its own band. The template list and the
     /// editor use system fonts, so row heights differ across Linux images.
     /// Avoid brittle top-edge clicks and don't type into a sheet still opening.
     func label(_ name: String, _ xs: ClosedRange<Int32>, _ ys: ClosedRange<Int32>,
-               action: Bool = false) throws -> Int32 {
-        var centre: Int32 = 0
-        try wait(name) {
+               action: Bool = false, ink: Int = 100, seconds: Double = 10) throws -> Int32 {
+        var centre: Int32 = 0, samples = 0
+        try wait(name, seconds: seconds) {
             let frame = try #require(XGetImage(display, XDefaultRootWindow(display), xs.lowerBound, ys.lowerBound,
                                                UInt32(xs.count), UInt32(ys.count), UInt.max, ZPixmap))
             defer { XDestroyImage(frame) }
@@ -104,13 +146,18 @@ struct LinuxDesktop {
                 for x in xs {
                     let rgb = XGetPixel(frame, x - xs.lowerBound, y - ys.lowerBound)
                     let r = Int(rgb >> 16 & 255), g = Int(rgb >> 8 & 255), b = Int(rgb & 255)
-                    if action ? b > 190 && b > r + 95 && g > 70 : max(r, g, b) < 100 { count += 1 }
+                    if action ? b > 190 && b > r + 95 && g > 70 : max(r, g, b) < ink { count += 1 }
                 }
                 if count >= 2 { rows.append(y) }
             }
-            guard rows.count >= 4, let first = rows.first, let last = rows.last else { return false }
-            centre = (first + last) / 2
-            return true
+            guard rows.count >= 4, let first = rows.first, let last = rows.last else {
+                samples = 0
+                return false
+            }
+            let current = (first + last) / 2
+            samples = current == centre ? samples + 1 : 1
+            centre = current
+            return samples >= 3
         }
         return centre
     }
@@ -121,6 +168,33 @@ struct LinuxDesktop {
         XTestFakeButtonEvent(display, 1, 0, 45)
         XSync(display, 0)
         Thread.sleep(forTimeInterval: 0.3)
+    }
+
+    /// Send exactly one click. Only the observation is retried.
+    func click(_ x: Int32, _ y: Int32, on control: String, expecting effect: String,
+               _ visible: () throws -> Bool) throws {
+        click(x, y)
+        try wait("\(effect) (the click on \(control) had no effect)", seconds: 6, until: visible)
+        try settled(effect)
+    }
+
+    @discardableResult
+    func click(_ x: Int32, _ y: Int32, on control: String, shows name: String,
+               _ xs: ClosedRange<Int32>, _ ys: ClosedRange<Int32>, action: Bool = false) throws -> Int32 {
+        click(x, y)
+        let row = try label("\(name) (the click on \(control) had no effect)", xs, ys, action: action, seconds: 6)
+        try settled(name)
+        return row
+    }
+
+    /// For transitions without a unique label, require the window to change.
+    func click(_ x: Int32, _ y: Int32, on control: String) throws {
+        let before = try window()
+        try click(x, y, on: control, expecting: "a change after \(control)") { !unchanged(before, try window()) }
+    }
+
+    func backToProject() throws {
+        try click(90, 109, on: "Back to Project", shows: "Refresh Files", 734...852, 313...359, action: true)
     }
 
     func scrollDown(_ x: Int32, _ y: Int32, steps: Int) {
@@ -166,11 +240,11 @@ struct LinuxDesktop {
     }
 
     func open(_ project: URL) throws {
-        click(318, 111) // Open Swift Project
+        try click(318, 111, on: "Open Swift Project")
         click(420, 249)
         try type(project.path)
-        click(339, 283)
-        Thread.sleep(forTimeInterval: 0.85)
+        try click(339, 283, on: "Open \(project.lastPathComponent)",
+                  shows: "Refresh Files", 734...852, 313...359, action: true)
     }
 
     /// Read only the requested point from this test's 24-bit Xvfb display.
