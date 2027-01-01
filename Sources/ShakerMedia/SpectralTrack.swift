@@ -86,6 +86,9 @@ struct SpectralTrack {
                 ]
             }
             cycles = fit.phase + initial * (fit.slope + initial * fit.curvature)
+        } else if let trace = contour(rate: rate, hop: hop, start: start, end: end, frequency: frequency, limit: limit) {
+            cycles = trace.cycles
+            pitch = trace.pitch
         } else if peaks.count >= 2 {
             // Recover vibrato and bends from the local phase derivative.
             var values = [TracePoint]()
