@@ -27,7 +27,9 @@ For [recipes with relative resource paths](../../docs/media-recipes.md), the loc
 
 A file containing one literal `#Editor("Image")` or `#Editor("Audio")` recipe opens under **Content** by filename. Choose **Open With → Swift Source** to see the recipe. The browser reads and validates the entire declaration before editing it.
 
-- Import an uncompressed 24-bit BMP or 16-bit PCM WAV, or edit the existing gradient or tone. The browser reads the selected file once. It has no permission to change the original.
+- Import an uncompressed 24-bit BMP or a [supported PCM or float WAV](../../docs/media-recipes.md), or edit the existing gradient or tone. The browser reads the selected file once. It has no permission to change the original.
+- Choose **Analyze WAV…** to compare a sound with an editable synth without importing the file. **Analyze Current Input** works on the loaded sample or tone. A local Web Worker runs the Swift analysis. The browser fetches the Wasm processor on first use. The WAV stays on the device.
+- **Use Synth** keeps the effects and replaces the input in one edit. **Export Swift…** downloads a named function for a target that imports `ShakerMedia`.
 - **Crop…** opens a visual selection. Drag a corner or enter pixel coordinates, then choose **Apply Crop** to commit one edit.
 - **Add Effect** appends a change. Move effects up or down to change their order. **Download BMP** and **Download WAV** export the result.
 - **Freeze** stores the rendered output alongside the original input and effects. **Unfreeze** re-enables editing. **Flatten…** requires confirmation because it replaces the recipe’s input and effects with the rendered result.

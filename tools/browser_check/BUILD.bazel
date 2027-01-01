@@ -3,6 +3,7 @@ load("@rules_swift//swift:swift.bzl", "swift_test")
 swift_test(
     name = "editor_browser_test",
     srcs = [
+        "AudioBrowserTests.swift",
         "Chrome.swift",
         "Editor.swift",
         "EditorBrowserTests.swift",
@@ -12,6 +13,7 @@ swift_test(
     data = ["//web/shaker_web_application:shaker_web_application_site"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//Sources/ShakerMedia"],
 )
 
 swift_test(

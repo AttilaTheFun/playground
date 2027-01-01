@@ -11,6 +11,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import ShakerWorkspace
 import SwiftUI
 
 final class DesktopHost: ShakerHostService, @unchecked Sendable {
@@ -131,7 +132,7 @@ enum DesktopFiles {
     /// is packaged), else the version this source was committed at.
     static var version: String {
         resource("version.txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.76.0"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ProjectTemplate.buildVersion
     }
 }
 

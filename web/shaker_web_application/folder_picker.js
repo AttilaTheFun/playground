@@ -12,6 +12,30 @@ export function base64(file) {
 // ephemeral FileList, never a directory handle or write permission.
 export function createFolderPicker() {
     window.addEventListener("keydown", navigateProject, true);
+    const audioJobs = new Map();
+    // Compile lazily once per page. Jobs share the immutable code only.
+    // Terminating a worker drops its instance, sample bytes and scratch space.
+    let audioModule;
+    function processor() {
+        if (!audioModule) {
+            audioModule = fetch("./audio.wasm", {
+                mode: "same-origin", credentials: "omit", redirect: "error",
+            }).then(async response => {
+                if (!response.ok) throw Error();
+                return response.headers.get("Content-Type") === "application/wasm"
+                    ? WebAssembly.compileStreaming(response)
+                    : WebAssembly.compile(await response.arrayBuffer());
+            }).catch(error => {
+                audioModule = undefined;
+                throw error;
+            });
+        }
+        return audioModule;
+    }
+    window.addEventListener("pagehide", () => {
+        for (const stop of audioJobs.values()) stop();
+        stopMedia();
+    });
     let pending, files, stopWatching;
     let reveal = 0;
     let playing;
@@ -22,7 +46,9 @@ export function createFolderPicker() {
         playing = undefined;
     }
     function decoded(text, type) {
-        return new Blob([Uint8Array.from(atob(text), c => c.charCodeAt(0))], { type });
+        const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(text)
+            : Uint8Array.from(atob(text), c => c.charCodeAt(0));
+        return new Blob([bytes], { type });
     }
     function choose(archive, media = "") {
         if (pending || navigator.userActivation?.isActive === false) return false;
@@ -97,6 +123,31 @@ export function createFolderPicker() {
             }
         },
         stopMedia,
+        processAudio(id, input) {
+            return new Promise((resolve, reject) => {
+                if (audioJobs.has(id) || audioJobs.size >= 2 || input.length > 8 * 1024 * 1024) {
+                    reject(Error("Audio processing unavailable"));
+                    return;
+                }
+                const worker = new Worker("./audio_worker.js", { type: "module" });
+                function finish(result) {
+                    if (!audioJobs.delete(id)) return;
+                    input = "";
+                    clearTimeout(timer);
+                    worker.terminate();
+                    if (typeof result === "string") resolve(result);
+                    else reject(Error("Audio processing stopped"));
+                }
+                const timer = setTimeout(finish, 60_000);
+                audioJobs.set(id, finish);
+                worker.onmessage = ({ data }) => finish(data);
+                worker.onerror = worker.onmessageerror = () => finish();
+                processor().then(module => {
+                    if (audioJobs.has(id)) worker.postMessage({ module, input });
+                }).catch(() => finish());
+            });
+        },
+        cancelAudio(id) { audioJobs.get(id)?.(); },
         async listing() {
             files = await pending;
             if (!files) return "";

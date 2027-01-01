@@ -78,10 +78,15 @@ swift_test(
     name = "package_tests",
     srcs = [
         "PackageTests.swift",
+        "WAVSelectionTests.swift",
+        "//shared/app:LinuxWAVSelection.swift",
         "//shared/app:LocalPackages.swift",
     ],
     data = ["//shared/app:starter_package"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
-    deps = ["//:ShakerWorkspace"],
+    deps = [
+        "//:ShakerWorkspace",
+        "//Sources/ShakerMedia",
+    ],
 )

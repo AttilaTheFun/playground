@@ -123,6 +123,16 @@ struct LinuxDesktop {
         Thread.sleep(forTimeInterval: 0.3)
     }
 
+    func scrollDown(_ x: Int32, _ y: Int32, steps: Int) {
+        XTestFakeMotionEvent(display, 0, x, y, 0)
+        for _ in 0..<steps {
+            XTestFakeButtonEvent(display, 5, 1, 65)
+            XTestFakeButtonEvent(display, 5, 0, 65)
+        }
+        XSync(display, 0)
+        Thread.sleep(forTimeInterval: 0.3)
+    }
+
     func drag(_ x: Int32, _ y: Int32, to endX: Int32, _ endY: Int32) {
         XTestFakeMotionEvent(display, 0, x, y, 0)
         XTestFakeButtonEvent(display, 1, 1, 55)

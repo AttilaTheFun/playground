@@ -122,6 +122,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
 @MainActor struct MediaAudioEditor: Editor {
     let editing: EditorBinding<AudioRecipe>
     let saveAsset: MediaAssetHandler?
+    @State private var analysis: AudioAnalysisRequest?
 
     init(editing: EditorBinding<AudioRecipe>) {
         self.init(editing: editing, saveAsset: nil)
@@ -133,10 +134,25 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
     }
 
     var body: some View {
-        RecipePanel(editing: editing, saveAsset: saveAsset) { output in
+        let model = editing.wrappedValue
+        Group {
+            if let analysis, analysis.model == model {
+                AudioAnalysisView(request: analysis, editing: editing) { self.analysis = nil }
+            } else {
+                controls(model)
+            }
+        }
+        .onChange(of: model) { _, _ in analysis = nil }
+    }
+
+    private func controls(_ model: AudioRecipe) -> some View {
+        RecipePanel(editing: editing, saveAsset: saveAsset, renderer: audioPreview) { output in
             MediaAudioPreview(audio: output)
         } source: { input in
-            if case let .tone(frequency, duration, wave) = input.wrappedValue {
+            if case .synthesized(let sound) = input.wrappedValue {
+                SynthControls(sound: sound) { input.wrappedValue = .synthesized($0) }
+                SynthExport(recipe: model)
+            } else if case let .tone(frequency, duration, wave) = input.wrappedValue {
                 Picker("Wave", selection: Binding(get: { wave }, set: {
                     input.wrappedValue = .tone(frequency: frequency, duration: duration, wave: $0)
                 })) {
@@ -157,6 +173,10 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             MediaImportButton(label: saveAsset == nil ? "Embed WAV (up to 64 KiB)…" : "Import WAV…", image: false) { data in
                 if let saveAsset { saveAsset(.importSource(data)) }
                 else { input.wrappedValue = try .embeddingImport(data) }
+            }
+            AudioAnalysisButtons(model: model) { request in
+                guard editing.wrappedValue == model else { return }
+                analysis = request
             }
         } add: { effects in
             Button("Gain") { effects.wrappedValue.append(.gain(0.75)) }
@@ -180,7 +200,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
     }
 }
 
-private struct MediaSlider: View {
+struct MediaSlider: View {
     let label: String
     let value: Double
     let bounds: ClosedRange<Double>

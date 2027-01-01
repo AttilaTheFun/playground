@@ -14,6 +14,8 @@ public protocol BrowserProjectService {
     func chooseMedia(image: Bool) -> Bool
     func playMedia(base64: String) async throws
     func stopMedia()
+    func processAudio(id: String, input: String) async throws -> String
+    func cancelAudio(id: String)
     func downloadMedia(image: Bool, base64: String)
     func examplesZIP() async throws -> String
     func examples(index: String, text: String, restoring: Bool) async throws -> String

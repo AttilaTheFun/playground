@@ -37,8 +37,8 @@ def main():
         stamp(plist, r"(<key>CFBundleShortVersionString</key>\s*<string>)[^<]*(</string>)", rf"\g<1>{version}\g<2>")
     stamp("web/shaker_web_application/index.html",
           r'(<meta name="isomer-version" content=")[^"]*(")', rf"\g<1>{version}\g<2>")
-    stamp("shared/desktop_host/DesktopHost.swift",
-          r'(\.trimmingCharacters\(in: \.whitespacesAndNewlines\) \?\? ")[^"]*(")', rf"\g<1>{version}\g<2>")
+    stamp("Sources/ShakerWorkspace/ProjectTemplate.swift",
+          r'(public static let buildVersion = ")[^"]*(")', rf"\g<1>{version}\g<2>")
     print(f"stamped {version} (Android versionCode {code})")
 
 

@@ -27,6 +27,7 @@ public enum AudioInput: MediaInput {
     public typealias Output = PCMBuffer
     case tone(frequency: Double, duration: Double, wave: Waveform)
     case wav(base64: String)
+    case synthesized(SpectralSound)
 
     case resource(String)
 
@@ -43,6 +44,13 @@ public enum AudioInput: MediaInput {
         .storing(try PCMBuffer(wav: bytes))
     }
 
+    /// Validate before embedding, keeping the input precision and metadata.
+    public static func embeddingImport(_ data: Data) throws -> Self {
+        try checkEmbeddingSize(data)
+        _ = try PCMBuffer(wav: data)
+        return .wav(base64: data.base64EncodedString())
+    }
+
     public static let initial = Self.tone(frequency: 440, duration: 1, wave: .sine)
     public var embedded: Bool { if case .wav = self { true } else { false } }
 
@@ -50,11 +58,28 @@ public enum AudioInput: MediaInput {
         .wav(base64: output.wav().base64EncodedString())
     }
 
+    /// During package discovery validate a synth without playing every oscillator.
+    public func validateRecipe(_ effects: [AudioEffect]) throws {
+        guard case let .synthesized(sound) = self else { _ = try render(effects); return }
+        try sound.validate()
+        guard effects.count <= 24 else { throw MediaFailure.limit }
+        var count = sound.frames
+        for effect in effects {
+            try effect.check()
+            if case let .trim(start, end) = effect {
+                count = Int(end * Double(count)) - Int(start * Double(count))
+                guard count > 0 else { throw MediaFailure.invalidEffect }
+            }
+        }
+    }
+
     public func render(_ effects: [AudioEffect]) throws -> PCMBuffer {
         guard effects.count <= 24 else { throw MediaFailure.limit }
         var buffer: PCMBuffer
         switch self {
         case .resource: throw MediaFailure.missingResource
+        case .synthesized(let patch):
+            buffer = try patch.render()
         case let .tone(frequency, duration, wave):
             guard (20...12_000).contains(frequency), (0.01...20).contains(duration)
             else { throw MediaFailure.invalidAudio }
@@ -86,6 +111,7 @@ public enum AudioInput: MediaInput {
 
 /// Interleaved mono or stereo PCM. Edits always address complete frames.
 public struct PCMBuffer: Sendable, Equatable {
+    private static let sampleLimit = 1_200_000
     public let sampleRate: Int
     public let channels: Int
     public private(set) var samples: [Int16]
@@ -93,7 +119,7 @@ public struct PCMBuffer: Sendable, Equatable {
     public var duration: Double { Double(frameCount) / Double(sampleRate) }
 
     public init(sampleRate: Int, channels: Int, samples: [Int16]) throws {
-        guard samples.count <= 1_200_000 else { throw MediaFailure.limit }
+        guard samples.count <= Self.sampleLimit else { throw MediaFailure.limit }
         guard (8_000...96_000).contains(sampleRate), (1...2).contains(channels),
               !samples.isEmpty, samples.count % channels == 0 else { throw MediaFailure.invalidAudio }
         self.sampleRate = sampleRate
@@ -101,13 +127,16 @@ public struct PCMBuffer: Sendable, Equatable {
         self.samples = samples
     }
 
+    /// Decode little-endian RIFF/WAVE to interleaved Int16. Integer samples
+    /// retain their most significant bits. Finite floats clip at full scale.
     public init(wav data: Data) throws {
-        guard (44...MediaDocument.resourceByteLimit).contains(data.count) else { throw MediaFailure.invalidAudio }
+        guard data.count <= MediaDocument.resourceByteLimit else { throw MediaFailure.limit }
+        guard data.count >= 44 else { throw MediaFailure.invalidAudio }
         let b = Array(data)
         guard b.starts(with: "RIFF".utf8), b.u32(4) == b.count - 8, b[8..<12].elementsEqual("WAVE".utf8)
         else { throw MediaFailure.invalidAudio }
         var cursor = 12
-        var format: Int?, payload: Range<Int>?
+        var format: Range<Int>?, payload: Range<Int>?
         while cursor < b.count {
             guard cursor <= b.count - 8 else { throw MediaFailure.invalidAudio }
             let size = b.u32(cursor + 4)
@@ -116,25 +145,72 @@ public struct PCMBuffer: Sendable, Equatable {
             let id = b[cursor..<cursor + 4]
             if id.elementsEqual("fmt ".utf8) {
                 guard size >= 16, format == nil else { throw MediaFailure.invalidAudio }
-                format = start
+                format = start..<start + size
             } else if id.elementsEqual("data".utf8) {
-                guard payload == nil, size.isMultiple(of: 2) else { throw MediaFailure.invalidAudio }
+                guard payload == nil else { throw MediaFailure.invalidAudio }
                 payload = start..<start + size
             }
             cursor = start + size + (size & 1)
         }
-        guard cursor == b.count, let format, let payload,
-              b.u16(format) == 1, b.u16(format + 14) == 16 else { throw MediaFailure.invalidAudio }
-        let channels = b.u16(format + 2), rate = b.u32(format + 4)
-        guard (1...2).contains(channels), (8_000...96_000).contains(rate),
-              b.u16(format + 12) == channels * 2, b.u32(format + 8) == rate * channels * 2
+        guard cursor == b.count, let format, let payload, !payload.isEmpty
         else { throw MediaFailure.invalidAudio }
-        let samples = stride(from: payload.lowerBound, to: payload.upperBound, by: 2).map {
-            Int16(truncatingIfNeeded: b.u16($0))
+        let start = format.lowerBound
+        let channels = b.u16(start + 2), rate = b.u32(start + 4)
+        let bits = b.u16(start + 14), width = bits / 8
+        var tag = b.u16(start), valid = bits
+        if tag == 0xfffe {
+            // WAVE_FORMAT_EXTENSIBLE stores the format tag in the first
+            // DWORD of a subtype GUID. Only accept the PCM/IEEE family.
+            let tail: [UInt8] = [0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
+            guard format.count == 40, b.u16(start + 16) == 22,
+                  b[(start + 28)..<format.upperBound].elementsEqual(tail)
+            else { throw MediaFailure.invalidAudio }
+            tag = b.u32(start + 24)
+            valid = b.u16(start + 18)
+            let mask = b.u32(start + 20)
+            // Unspecified speakers, mono front center/left, or stereo L/R.
+            guard mask == 0 || (channels == 1 ? mask == 4 || mask == 1 : mask == 3)
+            else { throw MediaFailure.invalidAudio }
+        } else {
+            guard format.count == 16 || (format.count == 18 && b.u16(start + 16) == 0)
+            else { throw MediaFailure.invalidAudio }
+        }
+        guard (tag == 1 && [8, 16, 24, 32].contains(bits) && valid > 0 && valid <= bits)
+                || (tag == 3 && [32, 64].contains(bits) && valid == bits),
+              (1...2).contains(channels), (8_000...96_000).contains(rate),
+              b.u16(start + 12) == channels * width, b.u32(start + 8) == rate * channels * width,
+              payload.count.isMultiple(of: channels * width)
+        else { throw MediaFailure.invalidAudio }
+        guard payload.count / width <= Self.sampleLimit else { throw MediaFailure.limit }
+
+        // u32 returns a signed Int on wasm32. Preserve the high bit when
+        // reading sample words, even for a negative float or the low half
+        // of a 64-bit float.
+        func word(_ offset: Int) -> UInt32 { UInt32(truncatingIfNeeded: b.u32(offset)) }
+        var samples = [Int16]()
+        samples.reserveCapacity(payload.count / width)
+        for offset in stride(from: payload.lowerBound, to: payload.upperBound, by: width) {
+            if tag == 1 {
+                let raw: UInt32 = switch width {
+                case 1: UInt32(b[offset] ^ 0x80) // 8-bit WAV is unsigned.
+                case 2: UInt32(b.u16(offset))
+                case 3: UInt32(b.u16(offset)) | UInt32(b[offset + 2]) << 16
+                default: word(offset)
+                }
+                // Extensible PCM is left-aligned with zero padding below.
+                guard raw.trailingZeroBitCount >= bits - valid else { throw MediaFailure.invalidAudio }
+                samples.append(Int16(truncatingIfNeeded: (raw << (32 - bits)) >> 16))
+            } else {
+                let value = width == 4 ? Double(Float(bitPattern: word(offset)))
+                    : Double(bitPattern: UInt64(word(offset)) | UInt64(word(offset + 4)) << 32)
+                guard value.isFinite else { throw MediaFailure.invalidAudio }
+                samples.append(Int16(clamping: Int((min(1, max(-1, value)) * 32_768).rounded())))
+            }
         }
         try self.init(sampleRate: rate, channels: channels, samples: samples)
     }
 
+    /// Encode rendered audio as signed, interleaved 16-bit PCM.
     public func wav() -> Data {
         var b = Array("RIFF".utf8)
         b.reserveCapacity(44 + samples.count * 2)

@@ -65,6 +65,15 @@ private struct NavigationCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open Editor Workspace") { openWindow(id: "editor-test") }
+            // Like the command trial, deliver only a document owned by
+            // this disposable host through the app's normal open queue.
+            Button("Open Test Album") {
+                let runner = Bundle.main.bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
+                let project = runner.appendingPathComponent("Audio.shaker", isDirectory: true)
+                if project.resolvingSymlinksInPath().path == project.path {
+                    ShakerActions.shared.openDocument(project)
+                }
+            }
             ProjectNavigationButtons.quickOpen(panes)
         }
         SidebarCommands()

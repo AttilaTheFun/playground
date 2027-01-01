@@ -41,6 +41,7 @@ swift_library(
     name = "editor_tests",
     testonly = True,
     srcs = [
+        "AudioCheck.swift",
         "CommandCheck.swift",
         "EditorControlTests.swift",
         "KeyboardCheck.swift",
@@ -50,6 +51,7 @@ swift_library(
     tags = ["manual"],
     deps = [
         "//:ShakerWorkspace",
+        "//Sources/ShakerMedia",
         "@isomer//headless/isomer_headless",
     ],
 )

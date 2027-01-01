@@ -44,5 +44,5 @@ plate width gives you `MountingPlate(width: 160.0)` in the `#Editor` line.
 
 The package builds a library. With Swift 6.2 or later, run `swift test`
 from the folder containing `Package.swift` to check the default dimensions.
-The first build needs network access to resolve Shaker 0.75.1 and its
-dependencies.
+The first build needs network access to resolve uncached dependencies.
+New workshops use the Shaker release that created them.

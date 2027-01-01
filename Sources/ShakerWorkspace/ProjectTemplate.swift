@@ -12,7 +12,15 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
     case album = "Creative Album"
     case albumWithSource = "Creative Album with Swift Source"
 
-    static let shakerDependency = #".package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.75.1")"#
+    /// The app stamp and desktop host have one version. A release must
+    /// request that exact tag, even if an earlier draft was superseded.
+    /// Unstamped source checkouts have a .0 line, not a published tag.
+    public static let buildVersion = "0.76.0"
+
+    static var shakerDependency: String {
+        let rule = buildVersion.hasSuffix(".0") ? "from" : "exact"
+        return #".package(url: "https://github.com/AttilaTheFun/shaker.git", \#(rule): "\#(buildVersion)")"#
+    }
 
     public static let editor = """
     import ShakerEditorDescription

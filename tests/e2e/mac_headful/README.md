@@ -18,6 +18,11 @@ navigating files, folders, projects and dependency entries, including the
 first arrow key after confirming a Quick Open result. This pass never runs
 a project or requests a preview.
 
+The same test opens a disposable Creative Album in its own profile. It
+analyzes the bundled WAV, cancels, then accepts a new analysis. It verifies
+the generated Swift, effects, Undo and Redo on disk and checks that the
+original WAV and resource directory are unchanged. It never starts playback.
+
 ## Cross-built host and XCTest
 
 On a Linux builder with the project's Apple cross-toolchain available, build

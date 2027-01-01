@@ -371,8 +371,12 @@ struct CreativeEditor: View {
         } else if session.readingMedia {
             ProgressView("Opening media…")
         } else if let media = session.recipe {
-            MediaEditorView(editing: EditorBinding(get: { session.recipe ?? media }, set: { session.changeMedia($0) }),
-                            saveAsset: session.assetHandler)
+            let selection = session.selection
+            MediaEditorView(editing: EditorBinding(get: { session.recipe ?? media }, set: {
+                guard session.selection == selection, session.recipe == media else { return }
+                session.changeMedia($0)
+            }), saveAsset: session.assetHandler)
+                .id(selection)
                 .disabled(session.savingAsset)
                 .overlay { if session.savingAsset { ProgressView("Saving resource…").padding().background(.regularMaterial) } }
         } else if let content = session.content, let item = session.item, let site = session.site,

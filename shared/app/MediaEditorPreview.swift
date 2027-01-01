@@ -14,14 +14,17 @@ func mediaNumber(_ number: Double) -> String {
 }
 
 struct WaveformShape: Shape {
+    static let displayHeight: CGFloat = 156
     let peaks: [Double]
 
     func path(in rect: CGRect) -> Path {
         let step = rect.width / CGFloat(peaks.count)
         var path = Path()
         for (i, peak) in peaks.enumerated() {
-            let h = max(1, rect.height * CGFloat(peak))
-            path.addRect(CGRect(x: CGFloat(i) * step, y: (rect.height - h) / 2, width: step, height: h))
+            // Keep the minimum bar height proportional too. A one-point
+            // minimum makes every recording identical in a unit square.
+            let h = rect.height * max(1 / Self.displayHeight, CGFloat(peak))
+            path.addRect(CGRect(x: rect.minX + CGFloat(i) * step, y: rect.midY - h / 2, width: step, height: h))
         }
         return path
     }
@@ -35,7 +38,7 @@ struct MediaAudioPreview: View {
         VStack(alignment: .leading) {
             WaveformShape(peaks: peaks)
                 .fill(Color.accentColor)
-                .frame(height: 156)
+                .frame(height: WaveformShape.displayHeight)
                 .background(Color.secondary.opacity(0.08))
             Text("\(audio.sampleRate) Hz · \(audio.channels) ch · \(mediaNumber(audio.duration)) s")
                 .font(.caption)
@@ -167,8 +170,8 @@ private struct MediaImageExport: View {
     }
 }
 
-private struct MediaOutputFile: FileDocument {
-    static var readableContentTypes: [UTType] { [.bmp, .wav] }
+struct MediaOutputFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.bmp, .wav, .swiftSource] }
     let bytes: Data
 
     init(bytes: Data) { self.bytes = bytes }
@@ -210,26 +213,51 @@ struct MediaImportButton: View {
     let image: Bool
     let load: (Data) throws -> Void
     @State private var choosing = false
+    @State private var selection: URL?
     @State private var issue: String?
+
+    // A picked file can live in iCloud. Hold the grant only for the
+    // bounded read, off the main actor, including on cancellation.
+    private nonisolated static func read(_ url: URL, limit: Int) throws -> Data {
+        try Task.checkCancellation()
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard attributes.isRegularFile == true, attributes.isSymbolicLink != true
+        else { throw MediaFailure.invalidSource }
+        guard let size = attributes.fileSize, (0...limit).contains(size) else { throw MediaFailure.limit }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        try Task.checkCancellation()
+        let data = try file.read(upToCount: size + 1) ?? Data()
+        guard data.count == size else { throw MediaFailure.invalidSource }
+        return data
+    }
 
     var body: some View {
         Button(label) { choosing = true }
+            .disabled(selection != nil)
             .fileImporter(isPresented: $choosing, allowedContentTypes: [image ? .image : .wav]) { result in
                 do {
-                    let url = try result.get()
-                    let access = url.startAccessingSecurityScopedResource()
-                    defer { if access { url.stopAccessingSecurityScopedResource() } }
-                    let attributes = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-                    guard attributes.isRegularFile == true, attributes.isSymbolicLink != true
-                    else { throw MediaFailure.invalidSource }
-                    let file = try FileHandle(forReadingFrom: url)
-                    defer { try? file.close() }
-                    guard let data = try file.read(upToCount: 16_777_217), data.count <= 16_777_216
-                    else { throw MediaFailure.limit }
-                    try load(data)
+                    selection = try result.get()
                     issue = nil
                 } catch { issue = error.localizedDescription }
             }
+            .task(id: selection) {
+                guard let selection else { return }
+                let limit = image ? 16_777_216 : MediaDocument.resourceByteLimit
+                let read = Task.detached(priority: .userInitiated) { try Self.read(selection, limit: limit) }
+                do {
+                    let data = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
+                    try Task.checkCancellation()
+                    try load(data)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    issue = error.localizedDescription
+                }
+                self.selection = nil
+            }
+        if selection != nil { ProgressView("Opening…") }
         if image {
             Text("Supported BMP files keep their resolution. Other images convert to RGB on white, up to 864 px on the long side.")
                 .font(.caption)
@@ -273,7 +301,6 @@ private struct MediaPlayback: View {
     let audio: PCMBuffer
     var body: some View { EmptyView() }
 }
-#endif
 
 struct MediaImportButton: View {
     let label: String
@@ -281,6 +308,89 @@ struct MediaImportButton: View {
     let load: (Data) throws -> Void
     var body: some View { EmptyView() }
 }
+#else
+struct MediaImportButton: View {
+    let label: String
+    let image: Bool
+    let load: (Data) throws -> Void
+    @State private var choosing = false
+
+    var body: some View {
+        if !image {
+            if choosing {
+                WAVPanel(title: label.hasSuffix("…") ? String(label.dropLast()) : label, load: load) {
+                    choosing = false
+                }
+            } else {
+                Button(label) { choosing = true }
+            }
+        }
+    }
+}
+
+private struct WAVPanel: View {
+    let title: String
+    let load: (Data) throws -> Void
+    let dismiss: () -> Void
+    @State private var path = ""
+    @State private var opening: String?
+    @State private var selection: LinuxWAVSelection?
+    @State private var issue: String?
+
+    private func open() {
+        guard !path.isEmpty, opening == nil else { return }
+        issue = nil
+        opening = path
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let selection {
+                Text(verbatim: selection.name).font(.headline).lineLimit(1)
+                Text("\(selection.sampleRate) Hz · \(selection.channels) ch · \(mediaNumber(selection.duration)) s")
+                    .font(.caption)
+                Button("Choose WAV…") {
+                    self.selection = nil
+                    issue = nil
+                }
+            } else {
+                Text(title).font(.headline)
+                TextField("Full path to a WAV file", text: $path)
+                    .plainTextEntry()
+                    .onSubmit(open)
+                    .disabled(opening != nil)
+                    .accessibilityIdentifier("media-wav-path")
+                Text("Up to 4 MiB. The original file stays unchanged.").font(.caption)
+            }
+            if let issue { Text(issue).foregroundStyle(.red) }
+            HStack {
+                Button("Cancel", action: dismiss)
+                if let selection {
+                    Button(title) {
+                        do {
+                            try load(selection.data)
+                            dismiss()
+                        } catch { issue = error.localizedDescription }
+                    }
+                } else if opening != nil {
+                    ProgressView()
+                } else {
+                    Button("Open", action: open).disabled(path.isEmpty)
+                }
+            }
+        }
+        .task(id: opening) {
+            guard let opening else { return }
+            let result = await Task.detached { try LinuxWAVSelection(path: opening) }.result
+            guard !Task.isCancelled else { return }
+            self.opening = nil
+            guard path == opening else { return }
+            do { selection = try result.get() }
+            catch { issue = error.localizedDescription }
+        }
+    }
+}
+#endif
 
 func readMediaImage(_ data: Data) throws -> RGBImage { try RGBImage(bmp: data) }
 #endif
