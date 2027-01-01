@@ -35,8 +35,9 @@ struct BrowserPackage {
     }
 
     @MainActor
-    static func archive(_ folder: BrowserFolder) async throws -> Data {
+    static func archive(_ folder: BrowserFolder, omitting original: ProjectMediaImport? = nil) async throws -> Data {
         guard !folder.writingContent else { throw ProjectExportError.changed }
+        let reviewed = folder.revision
         try await folder.syncPaths()
         guard folder.saved, folder.paths.contains("Package.swift") else { throw ProjectExportError.changed }
         let revision = folder.revision
@@ -52,6 +53,16 @@ struct BrowserPackage {
             } else {
                 files[path] = Data(text.utf8)
             }
+        }
+        if let original {
+            // IndexedDB slots are shared across tabs and needed by Undo.
+            // Exclude the checked original from this exported copy only.
+            guard reviewed == revision, original == folder.unusedImport,
+                  let owner = folder.text, let bytes = files[original.path]
+            else { throw ProjectMediaImport.Issue.changed }
+            try original.check(sources: files.filter { $0.key.lowercased().hasSuffix(".swift") },
+                               resources: Set(files.keys.filter(BrowserSelection.isResource)), owner: owner, saved: bytes)
+            files.removeValue(forKey: original.path)
         }
         _ = try BrowserSelection(files.map { .init(path: "Project/" + $0.key, size: $0.value.count) }, archive: true)
         return try ProjectExport.zip(files)

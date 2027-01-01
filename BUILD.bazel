@@ -231,6 +231,7 @@ filegroup(
         "Sources/ShakerWorkspace/ProjectArchive.swift",
         "Sources/ShakerWorkspace/ProjectExport.swift",
         "Sources/ShakerWorkspace/ProjectExportPrivacy.swift",
+        "Sources/ShakerWorkspace/ProjectMediaImport.swift",
         "Sources/ShakerWorkspace/ProjectMediaOptions.swift",
         "Sources/ShakerWorkspace/ProjectPreview.swift",
         "Sources/ShakerWorkspace/ProjectQuickOpen.swift",
