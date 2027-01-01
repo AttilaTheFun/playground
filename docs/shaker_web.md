@@ -3,16 +3,27 @@
 `web/shaker_web_application` builds the Shaker shell from SwiftUI
 sources compiled to WebAssembly. The shell uses the DOM by default and
 can draw through MetalRenderer on WebGPU. Select a project in the sidebar,
-edit its code and choose Run to compile `App.swift`
-and open the result full screen on the same page.
+edit its code and choose **Run Product** to compile the selected executable
+and open the result in its own view.
 
 ## Create or open a browser project
 
-Choose **+ > New Project…** to start from Blank or a sample. The browser
-opens Sources/MyApp/App.swift in a new package with one executable. Blank
-includes a #Preview. Sample projects can use modules provided by Shaker’s
-browser SDK. Existing standalone apps and their saved history stay in their
-original editor.
+The first launch unpacks `Examples.zip` into an editable browser copy.
+Select **2048**, run it, then try changing the score header in
+`Sources/Game2048/Game2048.swift`. Deleting Examples keeps it removed
+until you choose **Project Options → Open Examples**. Existing edits
+survive updates.
+
+Choose **Project Options → New Project…** to start with one executable
+and a `#Preview` in `Sources/MyApp/App.swift`. Existing standalone apps
+and their saved history stay in their original editor.
+
+**Download Swift ZIP** saves a package you can unpack and review in Xcode.
+**Project Options → Open Swift ZIP…** imports another copy of a Shaker
+archive with a root manifest. The browser can edit Swift sources,
+`README.md` and `Package.resolved`. It keeps other files, including binary
+resources, read-only and includes their original bytes in the next ZIP.
+See [browser package limits](../web/shaker_web_application/README.md).
 
 Choose **+ > Open…** to select a folder of Swift sources. Shaker copies
 the Swift files, including Package.swift, into this browser's project
@@ -38,7 +49,8 @@ tree over your editor. Expand Package.swift to see declared dependencies
 and the products referenced from them. Click its name to edit the manifest.
 
 The product menu lists libraries and executables in declaration order. It
-remembers your choice and starts with the first product when none is saved.
+remembers your choice. The starter opens on a self-contained executable.
+Imported packages start with their first declared product.
 **No Product** means the folder has no products the literal manifest reader
 can identify. The browser never runs the manifest or fetches dependencies.
 
@@ -67,23 +79,18 @@ bazel test -c opt //tools/browser_check:editor_browser_test
 
 With Chromium and `playwright-core` installed, check the actual picker,
 two-tab conflicts, downloads, reload, compiler errors and development-server
-boundary. The optional second test builds a trusted file-writing SwiftUI
-fixture with the local host SDK and loads it through the browser's template
-cache to verify that the app and editor have independent storage.
-The third test requires a staged browser toolchain. It builds an interactive
-two-file app and a named preview, exercises the phone and desktop controls,
-checks that a stale build cannot launch and runs both a new package and an
-existing standalone template. Pass a final output directory
-to save screenshots.
+boundary. The second and third tests use a staged browser toolchain.
+The second builds a file-writing guest and checks storage isolation.
+The third runs a two-file app, a named preview, a new package and an
+edited copy of 2048. It checks phone and desktop controls and ensures
+stale builds cannot launch. Pass a final directory to save screenshots.
 
 ```sh
 bazel build -c opt //web/shaker_web_application:shaker_web_application_site
 node web/shaker_web_application/browser_folder_test.cjs \
   bazel-bin/web/shaker_web_application/shaker_web_application_site
-bazel build -c opt //apple/shaker_ios_application:shaker_sdk
 node web/shaker_web_application/browser_folder_run_test.cjs \
-  bazel-bin/web/shaker_web_application/shaker_web_application_site \
-  bazel-bin/apple/shaker_ios_application/shaker_sdk "$(bazel info output_base)"
+  bazel-bin/web/shaker_web_application/shaker_web_application_site /path/to/toolchain
 node web/shaker_web_application/browser_product_test.cjs \
   bazel-bin/web/shaker_web_application/shaker_web_application_site /path/to/toolchain
 ```
@@ -103,8 +110,8 @@ node tests/e2e/project_migration.cjs "$(bazel info -c opt bazel-bin)/web/splash_
 
 The standard site uses its usual compiler. A separate local build adds
 [FTLS](https://github.com/AttilaTheFun/ftls) and a prelinked SwiftUI
-reactor. Open that build with `?compiler=ftls` and run Counter. The
-browser loads the adapter and compiler from `./ftls/` on the first
+reactor. The test below opens that build with `?compiler=ftls` and
+supplies a tap counter directly to the compiler. The browser loads the adapter and compiler from `./ftls/` on the first
 compile and the host on the first run. The default path requests no
 FTLS files, even when you run a project. If the adapter is missing or
 the source is unsupported, the page shows a diagnostic. Remove
@@ -115,7 +122,7 @@ The Worker compiles the original project text in memory, including
 the @main wrapper, the screen and the button action. This path supports
 a single screen with one private `@State` Int, Text, stacks, buttons
 and a limited set of modifiers. It uses a versioned interface over
-Isomer's public SwiftUI APIs. Other templates will generally need the
+Isomer's public SwiftUI APIs. Larger apps generally need the
 standard compiler. The adapter follows the pinned SDK's behavior for
 string titles. There is no translation support in this version.
 
@@ -159,7 +166,8 @@ from the local checkout with `git archive`. It creates six files under
 Serve `$work/site` locally for manual use. Nothing is published and
 no compiler service is needed.
 
-The Chromium check exercises Counter in the actual web shell, rapid
+The Chromium check uses [the TapState fixture](../tests/fixtures/swiftui/TapState.swift)
+from the checkout. It exercises the web shell, rapid
 taps, compatible and incompatible edits, a bad edit and recovery,
 an absent bundle and stock selection. It checks that stock requests
 no FTLS assets and FTLS requests no prebuilt template, stock Worker,
@@ -168,7 +176,7 @@ toolchain or compile service.
 To check stock compilation as well, copy the matching packaged
 `toolchain/` into the staged app beside `index.html`. Leave out prebuilt
 templates. Run `node tools/shaker/ftls/check.cjs "$work/site" --stock-counter`
-with gzip on PATH. A separate Chromium context runs the same Counter
+with gzip on PATH. A separate Chromium context runs the same Swift source
 through the stock browser compiler, linker and host. The check requires
 the compiler and linker requests and a working button in both runs.
 It sums the unique compiler assets requested, counting existing gzip
@@ -180,8 +188,8 @@ stock manifest and fetches the full compiler only on demand.
 
 ## Living Typography
 
-Open **Living Typography** in the sidebar. If you already have projects,
-choose **New Project** and select the template. Press **Run** and watch the
+Open **Examples** in the sidebar and choose **LivingTypography** from
+**Choose Product**. Choose **Run Product** and watch the
 sphere drift through the text. Drag and release it to give it a push.
 Choose **Pause** to read or place it by hand, then **Resume** to start
 it moving again. **Edit text** holds the sphere still while you type in
@@ -252,7 +260,7 @@ source file, and reopen that project under the other renderer. Use a
 synthetic project without credentials. Confirm the web preview opens and
 dismisses and that the project renderer setting survives this round trip.
 
-Run the Counter project with SwiftUI, then choose MetalRenderer and run
+Run the 2048 project with SwiftUI, then choose MetalRenderer and run
 again with the same engine. The selection applies at the start of each run.
 Check the project renderer in the host log. The process environment variable
 `ISO_SHAKER_PROJECT_RENDERER=component` or `metal` overrides the
@@ -281,7 +289,7 @@ a shake does nothing there. Stop reports
 `"stopped"` through the surface to dismiss the cover. Without a mounted
 cover the runner uses a separate overlay that always shows the bar.
 
-To check either shell, run Counter in a touch browser. Tap the counter
+To check either shell, run 2048 in a touch browser. Swipe the board
 (iOS's Safari must not ask for motion access), then Stop. Verify that the
 editor returns. Run it again
 and check that exactly one Stop button is visible and still dismisses the
@@ -394,11 +402,10 @@ the searchable API reference from Shaker’s public symbols. The showcase
 uses Shaker renders and screenshots from `images/` and the shared app icon.
 
 **Open Shaker** goes to `app/`. The native download guide points to the
-latest published GitHub release. The links to Counter, Living Typography,
-2048 and the original landing page open existing projects by name or create
-a project from the template. Keep `Splash.swift` self-contained so the
-“This website” project still runs in the bundled SDK. The live counter
-on the examples page uses the same SwiftUI screen as the template.
+latest published GitHub release. The home page shows Meridian, a living
+room and ceramics. The **Examples** guides link to the source files for
+the eleven products in the editable package. **Quick Start** walks
+through changing the caption in 2048 and running the saved files.
 
 Release proof includes the homepage at phone and desktop widths in light
 and dark mode. Run `node tests/e2e/homepage.cjs <site>` with Chromium and
@@ -461,7 +468,7 @@ site routes, including Isomer's scripts under `runtime/`, stay in place.
 The packaging command below copies this whole tree. Other hosts still
 build the original routes. The player reads the pinned
 [FTLS revision](../web/remix/ftls.json) and compiles Swift locally in a
-sandboxed browser worker. It supports Slalom and a subset of SwiftUI.
+sandboxed browser worker. It supports [single-file games and SwiftUI views](remix.md).
 The existing app at `app/` still ships its own full compiler.
 
 Bazel builds the pinned FTLS sources with the Swift WASI SDK. It checks
@@ -470,19 +477,40 @@ all player paths and file hashes against
 the sites. A conflict with either player directory fails the build.
 Review the exact changes to those files before updating the manifest.
 
-Orbit has its own game at `orbit/` and a guide at `examples/orbit/`.
-The release job checks the finished archive and writes the paths, byte
-counts and SHA-256 hashes of the game and guide to the job summary and
-`shaker-site.tar.gz.orbit.tsv`. The inventory stays outside the website.
-Packaging fails if a player or compiler differs from the reviewed list,
-the Orbit file list changes, or a capture or saved flight is included.
-Run the same check on a downloaded draft on Linux with this command.
+The release job checks the finished archive and writes a full inventory
+of paths, byte counts and SHA-256 hashes to `shaker-site.tar.gz.site.tsv`.
+The changes since the previous release go into
+`shaker-site.tar.gz.changes.tsv`. Both stay outside the website.
+The check verifies the shared player files, the pinned compilers,
+the guide and app entry points, the reviewed images and the exact
+Examples ZIP from the build. It rejects captures and saved replays.
+
+Site packaging preserves the published `/shaker/orbit/` address so players
+can return to the same page with their local saves. The Swift staging tool
+downloads the [v0.74.1 site archive](https://github.com/AttilaTheFun/shaker/releases/download/v0.74.1/shaker-site.tar.gz),
+checks the archive size and SHA-256, and copies only the 42 files under
+`orbit/`. It verifies each file against the [reviewed inventory](../tools/shaker_game/site-0.74.1.tsv)
+before staging it and again inside the finished archive. A missing, changed
+or extra file in that directory stops packaging. The app and its Examples
+ZIP remain independent of this archived page.
+
+For an offline proof or local package, set `SHAKER_SITE_0741_ARCHIVE` to
+the absolute path of the original `shaker-site.tar.gz`. The same checks apply.
+The archive must be 195,314,040 bytes with SHA-256
+`e2dae851b29277cc580a49ba19918de0dded9c57d614ffe224c0c7503b3d5c9d`.
+
+To check a draft archive on Linux, build the site from its revision
+and run the following commands.
 
 ```sh
+bazel build -c opt //web/splash_web_application:site
+site="$(bazel info -c opt bazel-bin)/web/splash_web_application/site"
 bazel run -c opt //tools/shaker_game:release_inventory -- \
     --archive "$PWD/shaker-site.tar.gz" \
     --manifest "$PWD/tools/shaker_game/pages.sha256" \
-    --output "$PWD/orbit.tsv"
+    --examples "$site/app/assets/Examples.zip" \
+    --baseline "$PWD/tools/shaker_game/site-0.74.1.tsv" \
+    --report-prefix "$PWD/shaker-site.tar.gz"
 ```
 
 To test the final layout in Chromium without publishing, install Playwright
@@ -560,8 +588,8 @@ from any static host; the Shaker takes its URL in the hot reloader.
 `bazel test //web/shaker_web_application:smoke --test_output=streamed`
 (manual, local: needs Chrome + the host toolchain) serves the site
 with the dev compile server and drives the page's dev hook
-(`window.__shakerHost`): compile the Counter sample, run it, tap
-"Tap me", and read "Tapped 1 times" back from the tree.
+(`window.__shakerHost`). It builds the Living Typography source in the
+bundled Examples archive and exercises its animation and editing controls.
 `tools/browser_toolchain/test_wasi_shim.mjs` checks the driver's WASI shim
 with a C probe; `test_driver.mjs` runs the whole compile under Node against
 a staged toolchain directory once swift-frontend.wasm exists.

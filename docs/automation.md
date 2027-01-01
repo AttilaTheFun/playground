@@ -2,7 +2,7 @@
 
 Build `//:shaker` with Bazel or use `swift build -c release --product shaker`. The commands below use the resulting executable on PATH. Run `shaker --help` to see the commands and `shaker render --help` for image controls. Standard output carries JSON. Command errors go to standard error with a nonzero exit status. No command executes a document's source files.
 
-To generate a project from a standalone Swift package, try [ReadingRoom](../Examples/ReadingRoom). It imports Furniture, accepts named inputs as JSON and can merge a Swift revision with an existing project.
+To generate a project from a standalone Swift package, try [ReadingRoom](../tests/fixtures/ReadingRoom). It imports Furniture, accepts named inputs as JSON and can merge a Swift revision with an existing project.
 
 ## Reproduce the falling vase
 
@@ -91,8 +91,8 @@ local files for one product with `shaker project Examples --product Slalom`.
 An unknown product returns an error so an agent cannot silently select the
 entire package.
 
-See [Slalom](../Examples/Slalom/Package.swift) and
-[Reading Room](../Examples/ReadingRoom/Package.swift) for supported forms.
+See [Examples](../Examples/Package.swift) and
+[Reading Room](../tests/fixtures/ReadingRoom/Package.swift) for supported forms.
 Use a single `import PackageDescription` and a literal
 `let package = Package(...)` of up to 64 KiB. Names use ASCII letters,
 digits, underscores or hyphens. The reader recognizes iOS and macOS
@@ -201,7 +201,7 @@ Run buttons. Choose **File → Export…** on Mac to
 [export the project or a build](project-export.md).
 
 On Mac, choose **File → New Project…** and select the **SwiftUI App**
-template. Open `Sources/MyApp/main.swift` and click **Resume**. Add a
+template. Open `Sources/MyApp/App.swift` and click **Resume**. Add a
 second preview at file scope and choose it in the preview picker.
 
 ```swift
@@ -218,21 +218,18 @@ Run uses the app’s `@main` entry and omits preview blocks.
 The bundled compiler builds supported SwiftUI source as WebAssembly,
 either from a standalone file or from one executable target with up to
 256 files and 4 MiB of Swift source. It never fetches dependencies.
-The bundled package requires the exact Shaker GitHub URL. New templates
-pin 0.74.1. Existing projects pinned to 0.73.1 or the original template
-revision can also run offline. Use SwiftPM in a trusted checkout for other
-dependencies, multiple local targets, resources or unsupported APIs.
+The [Examples package](../Examples/README.md) pins the exact Shaker
+GitHub URL at 0.74.1 for the bundled compiler. Existing projects pinned
+to 0.73.1 or the original template revision can also run offline. For
+other dependencies, multiple local targets, resources or unsupported APIs,
+use SwiftPM in a trusted checkout. For example, [Design Workshop](design-workshop.md)
+pins Shaker 0.75.1 for building its library with SwiftPM.
 
-On Mac, choose **File → Examples → Show Examples** to try Slalom or
-Reading Room. Pick **Slalom** or **ReadingRoom** in the toolbar and press
-⌘R. Drag the skier between the gates or choose **Push vase** to see the
-impact. The original examples use native builds included in Shaker.
-**Run** recompiles Slalom’s edited Swift files as WebAssembly. A notice
-in the preview identifies changes that require Run. On Mac you can
-[change Orbit’s jump impulse live](mac-agent.md). The preview and Run
-window name changes to Orbit or Reading Room that require an external
-build with SwiftPM or Xcode. See [the example
-packages](../Examples/README.md).
+For a multi-file app, choose **2048** in the [Examples
+package](../Examples/README.md) and press ⌘R. Try changing the text in
+`Sources/Game2048/Game2048.swift`, wait for the edit to save and run
+the product again. You can also [edit one file with a local
+agent](mac-agent.md).
 
 ## Edit together in a desktop window
 
@@ -278,25 +275,52 @@ a new address and token. Restart the client connection.
   must fit the 8 MiB undo budget. Use the returned revision for the
   next operation.
 - With preview access, `run` takes the revision and builds one
-  self-contained SwiftUI screen of at most 64 KiB. Try **FTLS Preview**
-  on Counter. This preview shows labels and buttons with simplified
+  self-contained SwiftUI screen of at most 64 KiB. Try the [tap counter](mac-agent.md). This preview shows labels and buttons with simplified
   layout and styling. Pass `reset: true` to start over. A build failure
   leaves the previous screen interactive.
 - `tap` takes the latest preview token and button ID. If someone presses
   a button in Shaker, get the updated token from `inspect` under `active`.
   Check the screen’s revision before assuming it reflects the draft.
 
-For Orbit, select `Orbit/Abilities/Gravity.swift` and click **Start Live
-Preview**. With preview access, `inspect` now includes `liveFunction`.
-Compare `installedRevision` with the document’s `revision`. If they differ,
-the samples can belong to the previous working function. Linux reports
-the Ground and Air samples. Mac also plays the game. Neither `run` nor
-`tap` controls Orbit.
-
-An editing-only change can be saved without running. Review it before
-choosing **Apply** in a running Orbit preview, **Start Live Preview**
-in a stopped one, or **Resume** for a SwiftUI `#Preview`. Changing files,
+An editing-only change can be saved without running. Review the source
+before choosing **Resume** for a SwiftUI `#Preview`. Changing files,
 disconnecting or relaunching Shaker leaves a pending review in place.
+
+### Edit one visual field over desktop MCP
+
+Pass `{"view":"editors"}` to `inspect` without a cursor. The result contains
+the active basename, revision and an `editors` array. Each entry includes
+an instance ID, name, line, Swift model type and its editable fields.
+For example, the desktop client might see this field on `site-1`.
+
+```json
+{"name":"radius","type":"Double","value":"0.6","minimum":0.3,"maximum":1.4,"overridden":false}
+```
+
+Use the exact site ID and revision from that response. To set the radius
+of this instance alone, pass the following arguments to `replace_source`.
+
+```json
+{"revision":"<current revision>","site":"site-1","field":"radius","value":"0.75"}
+```
+
+Send values as JSON strings, including numbers and Booleans such as
+`"true"`. For a Swift string field, send the plain text and let Shaker
+escape it. To keep the current value even when the model default changes,
+replace `value` with `"pin":true`. To restore inheritance, use `"clear":true`.
+Supply just one of `value`, `pin` or `clear`.
+Omit both `source` and `match` for a field edit. Setting the current value
+or clearing an inherited field returns `changed: false` without a write.
+After a change, inspect again before addressing another field.
+
+This view only includes supported `#Editor` instances whose `@Editable`
+model is in the active file. It reads the current draft, including unsaved
+changes, and never loads another file or runs the editor. The view accepts
+up to 1 MiB of Swift, 128 fields and 32 KiB of names, labels and effective
+values. Use ordinary paged inspection for other files and larger views.
+An edit updates the instance in Swift, preserves the shared default and
+follows the same revision, Undo, autosave and preview review rules as a
+source edit.
 
 ## Connect an agent in a local checkout
 
@@ -351,7 +375,7 @@ still offers scene tools and Swift editing only. Neither build falls back
 to LLVM to run a game.
 
 ```sh
-shaker run Examples/Slalom/Main.swift --start --frames 90 --x 180 -o gate.png
+shaker run tests/remix/fixtures/Slalom/Main.swift --start --frames 90 --x 180 -o gate.png
 ```
 
 The command prints JSON with eight state values, the final drawing commands,
@@ -447,8 +471,8 @@ player. For example, if you serve the bundled player on loopback at
 `http://127.0.0.1:8080/play/`, try these commands.
 
 ```sh
-shaker link Examples/Slalom/Main.swift --player-url http://127.0.0.1:8080/play/
-shaker mcp Examples/Slalom/Main.swift --player-url http://127.0.0.1:8080/play/
+shaker link tests/remix/fixtures/Slalom/Main.swift --player-url http://127.0.0.1:8080/play/
+shaker mcp tests/remix/fixtures/Slalom/Main.swift --player-url http://127.0.0.1:8080/play/
 ```
 
 The first command checks a fresh launch and prints JSON. The `url` contains
@@ -471,11 +495,11 @@ project owner before sending the link anywhere.
 ## Run a SwiftUI screen without a window
 
 The Bazel-built Linux CLI recognizes an explicit `import SwiftUI` line.
-It uses the pinned FTLS snapshot compiler and WasmKit. Try the existing
-Counter template with a pair of taps.
+It uses the pinned FTLS snapshot compiler and WasmKit. Try the tap fixture from the
+checkout with two button presses.
 
 ```sh
-shaker run shared/sample_sources/Counter.swift --tap "Tap me" --tap "Tap me"
+shaker run tests/fixtures/swiftui/TapState.swift --tap "Tap me" --tap "Tap me"
 ```
 
 The JSON includes the screen name, title, state, visible labels, and

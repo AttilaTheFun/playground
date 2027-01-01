@@ -1,23 +1,30 @@
-# Try a live edit in Shaker
+# Edit a Swift file with a desktop agent
 
-Give the courier in [Orbit](orbit.md) an extra push in midair. You can
-try this on macOS 15 or later with Shaker and a local desktop MCP client.
-Shaker includes the compiler and game. You don't need Xcode or a Shaker
-account for this walkthrough.
+Try one edit with the FTLS preview on a Mac. You need Shaker and a local
+desktop MCP client. The preview can run a self-contained SwiftUI view.
 
-## Open the game
+## Open a small SwiftUI view
 
-1. Drag **Shaker** to **Applications** and open it. Select **Orbit** in
-   the sidebar. If it’s hidden, choose **File → Examples → Show Orbit**.
-   If the package commands are missing, set the Shaker renderer to
-   **SwiftUI** in **Settings → Rendering** and reopen Shaker.
-2. Choose **File → Open Quickly…** (⇧⌘O) and open `Gravity.swift`. In a
-   fresh copy, `gravityV1` ends with `return 0`. If you want to keep earlier
-   edits, Control-click **Orbit** and choose **Save Fresh Copy of Orbit…**.
-   Select the new copy in the sidebar.
-3. Choose **View → Show Preview** (⌥⌘Return) if needed. Click **Start Live
-   Preview**. Wait for **Live**, **Ground 0.0** and **Air 0.0**. Opening a
-   project alone leaves the live function stopped.
+Save this text in a new plain text file called `Taps.swift`.
+
+```swift
+import SwiftUI
+
+struct CounterScreen: View {
+    @State private var count = 0
+
+    var body: some View {
+        VStack {
+            Text("Tapped \(count) times")
+            Button("Tap me") { count += 1 }
+        }
+    }
+}
+```
+
+Choose **File → Open Swift File…** in Shaker and select `Taps.swift`.
+If the command is missing, choose the **SwiftUI** renderer in
+**Settings → Rendering** and reopen Shaker.
 
 ## Connect a local agent
 
@@ -35,34 +42,26 @@ files and projects and stays on across launches until you turn it off.
    **Copy Argument** for its only argument, `--mcp`. Save and restart the
    client connection. See [OpenAI’s desktop setup guide](https://learn.chatgpt.com/docs/extend/mcp#configure-in-the-chatgpt-desktop-app)
    for ChatGPT on the Mac.
-3. Check that **Active file** in MCP Setup is `Gravity.swift`.
+3. Check that **Active file** in MCP Setup is `Taps.swift`.
    **Desktop** shows **Connected** when your client connects.
    Leave this file selected and ask your agent to make one edit.
 
-   > Inspect the active file in Shaker. If it’s Gravity.swift and gravityV1
-   > still returns zero, replace only `return 0` with `return airborne * 4.0`.
-   > Inspect again and tell me the Ground and Air results once the new
-   > revision is live.
+   > Inspect the active file in Shaker. If it is Taps.swift and the
+   > button still adds one, replace just `count += 1` with `count += 3`.
+   > Run the updated revision with reset enabled. Tap the button once
+   > and tell me what the screen says.
 
-4. Look for **Ground 0.0** and **Air 4.0**. Choose **Begin flight**. Press
-   **Jump**, release it, then press **Jump** again while airborne. The
-   second press adds 4 m/s of forward speed. Use **Edit → Undo** (⌘Z)
-   to return to zero or **Edit → Redo** (⇧⌘Z) to restore the boost.
+4. Check that the saved file now uses `count += 3` and that the
+   preview reports “Tapped 3 times”. Choose **Edit → Undo** (⌘Z) to
+   return to adding one or **Edit → Redo** (⇧⌘Z) to restore the edit.
    Shaker autosaves both.
 5. Choose **Disconnect and Turn Off** in MCP Setup when you’re done.
    Closing a file only pauses access. If you quit with access enabled,
    restart the client connection after reopening Shaker.
 
 **Allow Editing** lets the agent save changes without preview access.
-Review the source yourself. For a running Orbit preview, click **Apply**
-to try a pending change. For a stopped preview, click **Start Live
-Preview**. Disconnecting or reopening the project doesn't apply it.
-
-Only `gravityV1` changes live. It returns an impulse from −12 to 12 m/s.
-If an edit fails to compile, the previous working function stays in
-the game while the edited text remains on disk. Correct it or use Undo.
-The agent’s `run` and `tap` tools are for [supported SwiftUI screens](automation.md#edit-together-in-a-desktop-window).
-You control the game.
+Review the source yourself before you run it. Read more about the
+[editor tools and permissions](automation.md#edit-together-in-a-desktop-window).
 
 ## Work in your own package
 

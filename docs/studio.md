@@ -1,6 +1,6 @@
-# Shaker Studio
+# Standalone Studio development app
 
-Studio is a development app for editing 3D scenes. Shaker keeps its own targets, saved projects, settings and release packages.
+For the editor in Shaker, see [3D Studio in a Swift package](studio-source.md). This page describes the separate Studio development target and its scene files.
 
 ## Run locally
 
@@ -36,6 +36,8 @@ bin="$(bazel info bazel-bin)"
 
 
 ## Play Snowshift
+
+The standalone Studio build contains the [game sources](../studio/Snowshift). To test device recovery and the in-game source viewer with Playwright Core, set `CHROMIUM` to the browser executable and run `node tests/e2e/snowshift.cjs "$(bazel info bazel-bin)/studio/web_site"` after building the site.
 
 Choose **Open Scene → Snowshift** on Mac, iPhone or iPad, or **Open → Play Snowshift** in a WebGPU browser. Studio saves pending edits as a local version first. Choose **Drop in** to ride the 1.62 km Afterglow course with Astra.
 
@@ -193,7 +195,7 @@ import Physics
 import Destruction
 
 func makeScene(_ inputs: SceneInputs) -> Scene {
-    @Editable("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
+    @SceneInput("weight", "Weight", 0.1...3, unit: "kg", in: inputs) var weight: Float = 0.65
     return Scene("Stoneware") {
         Vase().identified("pot").physical(mass: weight).destructible(health: 60)
     }

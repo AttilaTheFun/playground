@@ -1,12 +1,17 @@
 # Shaker
 
-[Shaker](https://attilathefun.github.io/shaker/) is a Swift editor and 3D studio.
+[Shaker](https://attilathefun.github.io/shaker/) is a creative environment for Swift packages.
 
 [Open the web app](https://attilathefun.github.io/shaker/app/) · [Quick Start](https://attilathefun.github.io/shaker/quick-start/) · [Documentation](https://attilathefun.github.io/shaker/documentation/) · [Examples](https://attilathefun.github.io/shaker/examples/) · [Native apps](https://github.com/AttilaTheFun/shaker/releases/latest)
 
-On iPhone, iPad, Mac or in a desktop browser, choose [3D Studio](docs/studio.md) in the project sidebar to edit a scene.
-[Headless tools](docs/automation.md) can inspect, edit, simulate, render and export these scenes.
-Try [import Furniture](docs/furniture.md) to build a living room in Swift, or explore the gears in [Meridian](docs/meridian.md), an animated pocket watch.
+Open **Examples → Content → Falling Vase** to edit an object in
+[3D Studio](docs/studio-source.md). Use **Show Source** to see the Swift
+behind it. Changing a value in either representation edits the same project.
+Start a [Creative Album](docs/creative-projects.md) to combine 3D models
+with [images and sounds](docs/media-recipes.md). A project can offer
+[custom editors](docs/wasm-editor.md) and omit the Swift source editor.
+Try [Design Workshop](docs/design-workshop.md) to size a mounting plate
+and lay out an LED indicator board.
 
 Shaker runs on iOS, macOS, Android, the web, Linux and Windows with
 [Isomer](https://github.com/AttilaTheFun/isomer). Write and run SwiftUI
@@ -21,23 +26,30 @@ work on the active Swift file. Shaker autosaves both your edits and the
 agent’s. Use Undo to reverse a change. You can also use the
 [CLI](docs/automation.md) in a separate checkout.
 
-Start with a bundled app such as Counter,
-[Living Typography](docs/shaker_web.md#living-typography), 2048,
-Hacker News, Meme Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and
-"This website".
+Open the [Examples package](Examples/README.md) to edit any of eleven
+apps. In 2048, try changing the directions under the board. In
+[Living Typography](docs/shaker_web.md#living-typography), drag the sphere
+through the text. To explore a 3D project, start with Living Room or
+Pocket Watch.
+
+For a complete game, clone [Orbit](https://github.com/AttilaTheFun/orbit).
+Open the checkout in Shaker on a Mac and select **OrbitCLI**. Run the
+guided flight and verify that it finishes with six voices. The game and
+the command share one Swift library.
 
 | | Target | Renderer | Projects (compiler) | A run |
 | --- | --- | --- | --- | --- |
-| iOS | `//apple/shaker_ios_application` | SwiftUI or Metal | swift-frontend and lld linked into the app | Package products open in a sheet. SwiftUI builds and edits to Slalom run as Wasm. The original examples run natively. |
-| macOS | `//apple/shaker_macos_application` | SwiftUI or Metal | swift-frontend and wasm-ld in the app, run as processes | Package products open in a separate window. SwiftUI builds and edits to Slalom run as Wasm. The original examples run natively. |
+| iOS | `//apple/shaker_ios_application` | SwiftUI or Metal | swift-frontend and lld linked into the app | Package products open in a sheet. Supported SwiftUI builds run as Wasm. |
+| macOS | `//apple/shaker_macos_application` | SwiftUI or Metal | swift-frontend and wasm-ld in the app, run as processes | Package products open in a separate window. Supported SwiftUI builds run as Wasm. |
 | Android | `//android/shaker_android_application` | Compose, OpenGL | swift-frontend and wasm-ld in the APK | its own window (WasmKit), or a web page in the app |
-| Web | `//web/shaker_web_application` | React, WebGPU | the compiler as WebAssembly, in a Worker | in the page |
+| Web | `//web/shaker_web_application` | DOM, WebGPU | the compiler as WebAssembly, in a Worker | in the page |
 | Linux | `//linux/shaker_linux_application` | OpenGL | swift-frontend and wasm-ld beside the app, run as processes | its own window (WasmKit) |
 | Windows | `//windows/shaker_windows_application` | Direct3D | swift-frontend and wasm-ld beside the app (the build machine's Swift's), run as processes | its own window (WasmKit) |
 
-The six apps share one shell (`shared/app`) and the canned examples
-(`shared/sample_sources`). Isomer's SwiftUI API is shown and proven by the
-Storybook (isomer's `examples/`).
+The [headless tools](docs/automation.md) support editing, simulation, rendering and export.
+
+The six apps share one shell in `shared/app`. Isomer’s Storybook
+shows how to use its SwiftUI API.
 
 The transcript stress apps use AgentUI on Isomer. Their targets are `//web/transcript_stress_web_application` and
 `//android/transcript_stress_android_application` (source in
@@ -45,12 +57,6 @@ The transcript stress apps use AgentUI on Isomer. Their targets are `//web/trans
 how a large transcript scrolls and streams. The web app is published with a
 front page beside it (`//web/splash_web_application`, the whole site is its
 `:site`).
-
-[Orbit](docs/orbit.md) is a miniature solar system you can fly through,
-rewind and replay. On Mac, select **Orbit** in Shaker’s sidebar and choose
-**Project → Run** (⌘R). Try [adding a midair boost](docs/orbit.md#add-a-midair-boost-on-mac)
-in the editor or [make the edit with a local agent](docs/mac-agent.md).
-From a trusted checkout, run `swift run --package-path Examples Orbit`.
 
 ## Build
 

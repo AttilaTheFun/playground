@@ -1,11 +1,14 @@
-# Slalom, a Swift source player experiment
+# Share a Swift source file
 
-Opening a link runs its Swift immediately in the sandbox, without a prompt. Start a run and steer between the
-flags by dragging over the slope or holding an arrow key. Clear the first
-gate, tap **Remix**, change the return value of `gateWidth()` from 92 to
-240 and tap **Run**. The second gate is now wide enough to clear without
-steering. The score survives. A syntax error leaves the last working build
-available through **Play**.
+[The player](https://attilathefun.github.io/shaker/play/) compiles a single
+Swift file in your browser. A shared link runs the included Swift immediately
+in the sandbox. Opening the player without a link starts
+[Applause](../web/remix/Main.swift), a small SwiftUI view.
+
+Tap **Clap** once, then **Remix**. Change `claps += 1` to `claps += 5`
+and tap **Run**. The label still shows one clap. Tap **Clap** again to
+see six. A syntax error leaves the last working build available through
+**Play**.
 
 **View Source** opens a read-only copy. **Save** downloads Main.swift and
 **Open** lets you load a local file for review. Opening a file starts a
@@ -44,9 +47,9 @@ Test both forms on the live site before changing the native share sheet.
 
 ## Scope
 
-This standalone prototype supports one game interface and a small SwiftUI subset. It compiles Swift
+This player supports one game interface and a small SwiftUI subset. It compiles Swift
 with FTLS in the browser. It does not load swift-frontend, LLVM or a
-compilation service. The game in [Main.swift](../Examples/Slalom/Main.swift)
+compilation service. The game in [Main.swift](../tests/remix/fixtures/Slalom/Main.swift)
 defines the physics, controls, collision rules, score and drawing commands.
 The web shell paints those commands on Canvas 2D. The title and controls
 belong to this example. Full SwiftUI projects, local package dependencies
@@ -68,13 +71,12 @@ eight Wasm values. Keep field order stable across edits.
 
 ## Try a SwiftUI screen
 
-Build `//apple/shaker_ios_application:counter_sample` with Bazel. This
-generates Shaker’s existing Counter project without building the iOS app.
-In the browser select **Remix → Open**, choose that Counter.swift file,
+In the browser select **Remix → Open**, choose
+[the TapState test fixture](../tests/fixtures/swiftui/TapState.swift) from a checkout,
 review it and tap **Run**. Tap the button, change `count += 1` to
 `count += 3`, then run again. The next tap adds three to the existing
 count. A new link shares the source, so recipients start at the initial
-value. Set `COUNTER` to the generated file path for the Chromium test.
+value. The Chromium check reads the fixture directly from the checkout.
 
 If you press **Run** while a tap or Slalom frame is still being processed,
 the old Swift finishes that action while the edit compiles. The replacement
@@ -96,7 +98,7 @@ white or black. A default scroll anchor has no visual effect until
 ScrollView support arrives.
 A host-owned DOM tree renders the checked records. This is a browser
 preview, with approximate SwiftUI styling. Full Isomer rendering, gestures,
-mutable collections and the other project templates still need work. Unsupported
+mutable collections and multi-file Swift packages still need work. Unsupported
 source produces a diagnostic. There is no second compiler attempt.
 
 Each redraw starts with a fresh instance of the compiled module, no
@@ -134,16 +136,22 @@ SITE="$(mktemp -d)"
 cp "$PAGES"/play/* "$SITE/"
 digest="$(node -p 'require("./web/remix/ftls.json").reactorSHA256')"
 cp web/remix/index.html "$PAGES/runtime/ftls/$digest/ftls.wasm" "$SITE/"
-COUNTER=shared/sample_sources/Counter.swift node tests/remix/Player.cjs "$SITE"
+node tests/remix/Player.cjs "$SITE"
+bazel build -c opt //tests/fixtures/swiftui:examples //:shaker
+BIN="$(bazel info -c opt bazel-bin)"
+SHAKER_CLI="$BIN/shaker" node tests/remix/Projects.cjs "$PAGES" "$BIN/tests/fixtures/swiftui/apps"
 node tests/remix/Pages.cjs "$PAGES"
 ```
 
+The Projects check compares FTLS diagnostics for the eight self-contained
+apps from the bundled Examples ZIP and checks that rejected builds preserve
+state. It also exercises handoff through a temporary local Git repository.
 The local copy uses the original index.html to load FTLS from the same
 folder. The Pages test mocks the intended public URL and serves only the
-verified files. A second origin simulates an older hosted export using
-the compiler pin from 0.68. Bazel rebuilds that compiler from its original
-sources and checks both runtimes against the reviewed inventory. Keep
-the old address available for sites that still refer to it. Neither test
+verified files. A second origin simulates older hosted exports using
+each of two earlier compiler pins. Bazel rebuilds these compilers from
+their original sources and checks all three runtimes against the reviewed
+inventory. Keep the old addresses available for earlier exports. Neither test
 publishes or needs a GitHub account.
 
 The site needs HTTPS or loopback
@@ -189,7 +197,7 @@ recall files already downloaded or still in a browser cache.
 Run the timing pass separately against the same staged site.
 
 ```sh
-COUNTER=shared/sample_sources/Counter.swift SHAKER_TIMING=5 \
+SHAKER_TIMING=5 \
   node tests/remix/Player.cjs "$SITE" > timings.json
 ```
 
@@ -254,7 +262,7 @@ A Linux agent can also package a game without a browser. Supply a trusted
 staged player directory from the previous section and a new output path.
 
 ```sh
-shaker game-site Examples/Slalom/Main.swift --player "$SITE" -o Slalom
+shaker game-site tests/remix/fixtures/Slalom/Main.swift --player "$SITE" -o Slalom
 ```
 
 The new directory name becomes the project name unless you pass `--name`.

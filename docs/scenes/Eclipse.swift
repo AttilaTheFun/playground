@@ -5,10 +5,10 @@ import ShakerScene
 
 // All distances are in metres. The vessels are set dressing, with no physics.
 func makeScene(_ inputs: SceneInputs) -> Scene {
-    @Editable("height", "Bottle", 0.4...0.73, in: inputs) var height: Float = 0.56
-    @Editable("glaze", "Glaze", 0...1, unit: "", in: inputs) var glaze: Float = 0.68
-    @Editable("moon", "Eclipse", -0.65...0.65, in: inputs) var moon: Float = -0.285
-    @Editable("light", "Halo", 0...4, unit: "", in: inputs) var light: Float = 1.08
+    @SceneInput("height", "Bottle", 0.4...0.73, in: inputs) var height: Float = 0.56
+    @SceneInput("glaze", "Glaze", 0...1, unit: "", in: inputs) var glaze: Float = 0.68
+    @SceneInput("moon", "Eclipse", -0.65...0.65, in: inputs) var moon: Float = -0.285
+    @SceneInput("light", "Halo", 0...4, unit: "", in: inputs) var light: Float = 1.08
 
     let ink = Material("Basalt", [0.013, 0.022, 0.029], roughness: 0.28, pattern: .marble)
     let wall = Material("Midnight", [0.018, 0.031, 0.047], roughness: 0.89)

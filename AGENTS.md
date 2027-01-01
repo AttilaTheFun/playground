@@ -10,11 +10,10 @@ code and update this file.
 Shaker (com.LoganShire.Shaker): one SwiftUI
 shell on six platforms for writing SwiftUI on the device (an agent writes
 it, or you do), building it there with a Swift compiler the app carries,
-and running it on Isomer. New projects start from its canned examples, the
-templates (`shared/sample_sources`: Counter, Living Typography, 2048, Hacker News, Meme
-Creator, Pokédex, Date Planner, Map Explorer, Floating Menu, and "This
-website"), which live only here. Isomer's SwiftUI API is proven by the
-Storybook (isomer's `examples/`), not here.
+and running it on Isomer. The starter is one ordinary, editable Swift package.
+`//shared/app:starter_package` archives `Examples/` as `Examples.zip`.
+Keep its source files usable in SwiftPM outside Shaker. Isomer's
+Storybook lives in isomer's `examples/`.
 
 The shell is `shared/app` (App.swift: the projects in a sidebar and the
 project open, Visor's two-column shape; a phone opens on the sidebar),
@@ -59,9 +58,9 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 | `android/` | the Android app (Kotlin host: compile, run, the web-run site), `platform_services` (the services a run gets), the transcript stress app |
 | `web/` | the web app, the Isomer site with guides, examples and API reference (the whole site is `//web/splash_web_application:site`), the transcript stress app |
 | `linux/`, `windows/` | the desktop apps (built in a Linux container on a Mac, and on Windows) |
-| `shared/` | `app` (the shell), `compiler` (what every Shaker that carries its compiler shares: the build's arguments, the SDK, the build with a compiler carried as files, and that compiler assembled for the app, toolchain.bzl), `desktop_host` (Linux and Windows), `sample_sources` (the templates' sources), `transcript_stress_application` |
+| `shared/` | `app` (the shell), `compiler` (what every Shaker that carries its compiler shares: the build's arguments, the SDK, the build with a compiler carried as files, and that compiler assembled for the app, toolchain.bzl), `desktop_host` (Linux and Windows), `transcript_stress_application` |
 | `tools/` | `shaker_toolchain` (the iOS and Android compilers), `browser_toolchain` (the compiler as WebAssembly), `shaker` (dev compile server, headless Chrome drivers, the site's packaging and the hot-reload publish scripts, template history), `ci` (CI's scripts), `proof` (the release's proof), `testing` (cdp.py, isomer's headless Chrome driver), `signing`, `variant`, `ci_device` |
-| `tests/` | `templates` (every template compiles), `project_runs` (the web page's runs, under Node), `e2e` (what a reader does, on an emulator and a simulator), `ios_ui_probe` (a manual XCUITest); the release's proof is `tools/proof/proof.py` |
+| `tests/` | `fixtures/swiftui` (single-file compiler inputs), `project_runs` (the web page's runs, under Node), `e2e` (what a reader does, on an emulator and a simulator), `ios_ui_probe` (a manual XCUITest); the release's proof is `tools/proof/proof.py` |
 | `.github/` | CI (`workflows/build.yml`: its release job also deploys the site and its main and release jobs check the pins), CODEOWNERS |
 | `docs/` | `shaker.md` (the iOS app), `shaker_web.md` (the web app, the site, publishing), `platforms.md` (every `#if` left in Shaker's Swift, and why it stays: keep it current) |
 
@@ -121,22 +120,13 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   Swift's (tools/proof/proof.py does), with the wasm SDK's data
   and the Shaker SDK from the Mac. Linux's lld wants Ubuntu 24.04's
   libxml2 and ICU 74, which its package.sh carries in lib/.
-- **Copies of isomer's examples' files**: `shared/sample_sources` began as
-  isomer's `examples/shared/example_application`'s (the template sources;
-  they live only here now), `apple/platform_services_host` is
-  `examples/isomer/apple/platform_services_host`, `android/platform_services`
-  is `examples/isomer/android/platform_services_wasm` (`examples/<platform>/…`
-  before isomer 0.69). Another repository's files cannot be labels
-  here, so they are copied: when isomer's examples change (or isomer's
-  platform services change shape), these follow by hand. `samples.bzl` drops `import` lines
-  (and the Linux/Windows `FoundationNetworking` block) when it assembles a
-  template.
-- **Templates out of the box**: a project made from a template and never
-  edited takes the current template at launch (`TemplateHistory`, the
-  fingerprint of every version ever shipped). After a template changes (a
-  sample source, `samples.bzl`, `Splash.swift`) and the change is committed,
-  run `tools/shaker/template_history.py` (with an isomer checkout beside
-  this one, for the history before 0.35) and commit what it writes.
+- **Platform services** follow isomer's implementations in
+  `examples/isomer/apple/platform_services_host` and
+  `examples/isomer/android/platform_services_wasm`. Keep
+  `apple/platform_services_host` and `android/platform_services` in sync.
+- **Saved projects** must retain their source and remain removable. Keep
+  the historical fingerprints in `TemplateHistory.swift`. Test-only
+  compiler fixtures never become starter projects or fingerprint entries.
 - **The web-run site** of the iOS and Android apps takes its bridge from the
   web app's compiled bindings (`//web/shaker_web_application:app_bridge_js_files`):
   a platform service the page injects must exist there.
@@ -186,29 +176,23 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
 
 - `bazel test //...`: the site-import tests (a page with a missing module
   is silently blank; CI runs them), `project_runs_test` (the web page's
-  runs keep apart; CI too) and `templates_compile_test` (every
-  template compiles and links against the Shaker SDK with the host
-  toolchain: a Mac's, so not in CI's container). On every change of isomer
-  or a dependency.
+  runs keep apart; CI too) and `//tests/fixtures/swiftui:compile_test`.
+  The latter compiles and links the eight self-contained Examples products
+  and the tap fixture against the Shaker SDK. The test-only tool reads the
+  bundled ZIP and masks Xcode previews for single-file compilers. Run these
+  checks on each update of isomer or a dependency.
 - `bazel build //...`, and the apps as they ship:
   `--ios_multi_cpus=sim_arm64 //apple/shaker_ios_application`,
   `-c opt //web/splash_web_application:site`,
   `-c opt //android/shaker_android_application`.
-- **`tests/e2e/run.py [android] [ios]`** before a build goes to anyone's
-  phone or a release: what a reader does, against the builds that get
-  installed. Android (the hermetic emulator, `emulator-5554` only, booted
-  if none is up and killed after; the app's data cleared first, so the
-  projects are the templates'): the app compiles 2048 on the emulator, then
-  every other template (the Pokédex's `@Observable` needs the staged macro
-  plugins); "Run on the web" must serve a page that loads in headless Chrome
-  with no failed request or script error (`page_check.js`), and "Run" must
-  start the build in its own window and survive a swipe. iOS (its own
-  simulator, `shaker-e2e`): "Run on the web" must show the project
-  inside the app's web-run sheet, read through Isomer's XCUITest driver
-  (`examples/tests/safari_probe` in an isomer checkout: `ISOMER`, default
-  isomer beside this one). It exists because
-  "Run on the web" reached phones blank twice: the site's file list missing
-  a module, then a stale APK.
+- **`bazel run //tests/e2e:mobile -- [android] [ios]`** before a build goes to
+  a phone or a release. See [mobile checks](tests/e2e/Mobile.md). Android
+  requires `PROOF_ANDROID_SERIAL` for a disposable Waydroid instance or
+  emulator. It resets Shaker in that instance, runs 2048 locally, checks
+  all eight self-contained products on the web, and verifies a real Swift
+  edit after relaunch. The compact iOS test uses a new iPhone simulator,
+  exercises Studio edits and Undo, runs 2048 and Pokédex, and creates a
+  multi-product project.
 - **A release's proof** is CI's (the Build workflow run by hand,
   `tools/ci/proof.sh`, `tools/proof/proof.py`): Shaker on every
   tier-1 platform, each with its one renderer (`review-<platform>-shaker`,
@@ -230,8 +214,6 @@ paths rewritten to the root; commits before 0.35 are isomer's alone).
   working tree first (`tools/shaker/stamp.py 0.47.N`) and check the
   files out after; the web Shaker's compiler is the in-browser one an
   earlier site staged (`--web-toolchain <its app/toolchain>`).
-  `tests/e2e/run.py` still drives what a reader does on an emulator and a
-  simulator before a build goes to a phone.
 - iOS: on a simulator. `bazel run //apple/shaker_ios_application:run`
   builds, installs and launches there with the host toolchain; with the
   embedded compiler staged for the simulator the app compiles in-process, and

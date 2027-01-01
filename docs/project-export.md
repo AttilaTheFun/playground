@@ -2,23 +2,21 @@
 
 Open a project, choose **File > Export…**, then choose a format. The list depends on the selected product and the files in the open folder. The Mac save panel asks before replacing an existing file. If the destination changes during a build, choose it again.
 
-To try a direct build, open **Counter**, change its greeting and choose **Static website (.zip)** or **Mac disk image (.dmg)**. Check the **App source** row and select **Build and Export…**.
+To try a direct build, open a self-contained SwiftUI app, change a label and choose **Static website (.zip)** or **Mac disk image (.dmg)**. Check the **App source** row and select **Build and Export…**.
 
 If the package has more than one executable, choose one in the toolbar. App exports use the product name. Android builds and generated Xcode projects give each product its own identifier based on the package and product names. A direct DMG or IPA build gets a fresh bundle identifier each time. The **Swift package (.zip)** keeps the package name and includes all products.
-
-For **Orbit**, choose **3D model** and **Built-in Orbit courier**, or choose **Built-in Orbit soundtrack (.wav)**. To share your edits, choose **Swift package (.zip)**. Orbit’s **Static website**, **Unsigned Android app** and **Android Studio project** exports all require a website you’ve built separately.
 
 ## Choose an input
 
 - **Source ZIP** includes the saved Swift file or the saved package’s manifests, Swift files, supported source files and assets. Save all changes first. Open the extracted folder in Shaker or Xcode. Sibling checkouts and external dependencies stay separate. Supply them to the recipient if the package requires them.
 - **Single-file app** builds use the current editor text when the selected product’s entry is open. Otherwise Shaker reads the saved entry.
 - **Multi-file app** builds use the saved Swift files of one self-contained executable target. For example, select **Slalom**, edit `Course.swift`, let the changes save and choose **Static website (.zip)**. Expand the file list, review it and choose **Build and Export…**. Shaker compiles the files separately in one module, preserving file-private declarations. If the manifest, file list or sources change during the build, review the changes and export again.
-- **Packages** need a selected product if there are multiple executables. Shaker reads literal package declarations without executing the manifest or resolving dependencies. Multi-file builds accept up to 256 Swift files and 4 MiB total. The containing package may declare the exact bundled Shaker dependency for another product. You can add Swift files to a **New Project** app and export it directly while its declared ShakerScene dependency stays unused. For targets that use package dependencies or resources, including Reading Room and Orbit, export a **Source ZIP** and build the package with SwiftPM.
+- **Packages** need a selected product if there are multiple executables. Shaker reads literal package declarations without executing the manifest or resolving dependencies. Multi-file builds accept up to 256 Swift files and 4 MiB total. The containing package may declare the exact bundled Shaker dependency for another product. You can add Swift files to a **New Project** app and export it directly while its declared ShakerScene dependency stays unused. For targets that use package dependencies or resources, such as LivingRoom and PocketWatch, export a **Source ZIP** and build the package with SwiftPM.
 - **Previews** stay editable in source ZIPs and Xcode projects. Direct app builds and website builds use the authored `@main` entry and omit supported `#Preview` blocks, even when a preview is visible in the editor.
 - **Built website folder** lets you package a site you have already built. Choose a dedicated output folder with a nonempty `index.html` at its root. Include all the resources the page needs. Shaker copies supported web assets and preserves their relative paths. Hidden files, links, SDKs, dependency caches and unsupported extensions are omitted. An unbuilt package folder is ineligible.
-- **Model** accepts supported `.shaker`, `.glb` and `.stl` resources in an indexed package. Orbit also offers its built-in courier. The courier and soundtrack use the versions bundled with Shaker. Editing Orbit’s source changes the source ZIP.
+- **Model** accepts supported `.shaker`, `.glb` and `.stl` resources in an indexed package.
 
-For a standalone `.shaker` document, open **3D Studio** in the sidebar. Choose **Scene Actions (…) > Import Project, GLB or STL…**, select the document, then choose **File > Export Scene…**.
+A [`.shaker` document package](creative-projects.md) is a directory. Open it as a project before exporting. The [headless scene tools](automation.md#reproduce-the-falling-vase) also use `.shaker` for single-file scene data. They accept that file as an input to `shaker export`.
 
 ## Use an export
 
@@ -32,7 +30,6 @@ For a standalone `.shaker` document, open **3D Studio** in the sidebar. Choose *
 | Android Studio project | Unzip and open the directory containing `settings.gradle`. Follow `BUILDING.md` to install tools and build an APK. Choose an application ID and configure your own signing. The site is in `app/src/main/assets/site`. |
 | GLB | Import one glTF binary with materials. Shaker document animations are included. Imported models are limited to Shaker’s supported geometry. |
 | OBJ or STL | Both use the first frame and include parent transforms. OBJ uses metres and vertex normals. Binary STL uses millimetres. Check printability in a slicer. |
-| Orbit soundtrack | A 44-second stereo WAV of the guided flight, including the six bells. The recording uses 16-bit PCM at 24 kHz. |
 
 ## Build tools and limits
 
