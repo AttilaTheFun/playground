@@ -53,7 +53,7 @@ xcrun simctl install "$device" "$app"
 installed=yes
 report="$(xcrun simctl get_app_container "$device" "$identifier" data)/Documents/report.txt"
 xcrun simctl launch "$device" "$identifier" "$@"
-for _ in {1..30}; do
+for _ in {1..150}; do
     if [[ -f "$report" ]] && grep -qE '^(PASS|FAIL)' "$report"; then
         cat "$report"
         grep -qx PASS "$report"

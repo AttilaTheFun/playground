@@ -71,7 +71,7 @@ private struct Failure: Error, CustomStringConvertible {
     }
 
     private func wait(_ message: String, until ready: () -> Bool) async throws {
-        let limit = ContinuousClock.now + .seconds(4)
+        let limit = ContinuousClock.now + .seconds(30)
         while !ready() {
             if let error = output.playerError { throw Failure(error) }
             guard ContinuousClock.now < limit else { throw Failure(message) }

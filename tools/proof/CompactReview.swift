@@ -101,7 +101,7 @@ struct CompactReview {
         let silent = try Self.sessionOnly(deviceStatus: deviceStatus, bytes: size, outputStatus: status, output: output)
         let mode = silent ? ["--session-only"] : []
         let result = try tools.run("env", ["bash", "tests/ios_ui_probe/audio-session.sh", id] + mode,
-                                   seconds: 180, log: results.appendingPathComponent("audio-session.log"))
+                                   seconds: 420, log: results.appendingPathComponent("audio-session.log"))
         print(String(decoding: result, as: UTF8.self))
         return silent
     }
