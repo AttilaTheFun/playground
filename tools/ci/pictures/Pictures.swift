@@ -1,0 +1,83 @@
+import Foundation
+
+enum Pictures {
+    enum Failure: Error { case arguments, stopped, task(String, Int32), archive(String) }
+
+    static func report(_ label: String) {
+        let values = ["current", "peak", "max"].compactMap { key -> String? in
+            guard let bytes = try? String(contentsOfFile: "/sys/fs/cgroup/memory." + key, encoding: .utf8),
+                  let n = Int(bytes.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+            return "\(key)=\(n / 1_048_576) MiB"
+        }
+        FileHandle.standardError.write(Data(("Pictures \(label) " + values.joined(separator: " ") + "\n").utf8))
+    }
+
+    static func stage(in directory: URL) throws {
+        let files = FileManager.default
+        for (source, name, target) in [
+            ("apple-packages", "shaker_macos_application.zip", "macos/shaker.zip"),
+            ("simulator", "shaker_ios_sim_application.ipa", "ios/shaker.ipa"),
+        ] {
+            let archive = directory.appendingPathComponent(source + "/" + name)
+            let destination = directory.appendingPathComponent("proof-apps/" + target)
+            let attributes = try files.attributesOfItem(atPath: archive.path)
+            guard (attributes[.type] as? FileAttributeType) == .typeRegular,
+                  let bytes = attributes[.size] as? NSNumber, bytes.intValue > 0 else {
+                throw Failure.archive(name)
+            }
+            let folder = destination.deletingLastPathComponent()
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard try files.contentsOfDirectory(atPath: folder.path).isEmpty else { throw Failure.archive(name) }
+            try files.copyItem(at: archive, to: destination)
+            print("Picturing \(source)/\(name) (\(bytes) bytes)")
+        }
+    }
+
+    static func child(_ arguments: [String]) -> Process {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        child.arguments = arguments
+        child.standardInput = FileHandle.nullDevice
+        return child
+    }
+
+    /// Each child has its own process group on Linux. Never signal the runner's group.
+    private static func stop(_ child: Process) {
+        guard child.isRunning else { return }
+        let pid = child.processIdentifier
+        guard pid > 1 else { return }
+        let target = getpgid(pid) == pid ? -pid : pid
+        kill(target, SIGTERM)
+        let timer = DispatchWorkItem {
+            if child.isRunning { kill(target, SIGKILL) }
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timer)
+        child.waitUntilExit()
+        timer.cancel()
+    }
+
+    /// Chrome only reads the unpacked site while juicebox owns Bazel.
+    /// Both must finish before the device packages or signing can proceed.
+    static func join(_ jobs: [(String, Process)], wake: DispatchSemaphore) throws {
+        let start = ContinuousClock.now
+        defer { report("overlap ended after \(start.duration(to: .now))") }
+        var running = [(String, Process)]()
+        defer { for (_, task) in running { stop(task) } }
+        for (label, task) in jobs {
+            task.terminationHandler = { _ in wake.signal() }
+            report("starting " + label)
+            try task.run()
+            running.append((label, task))
+        }
+        while !running.isEmpty {
+            wake.wait()
+            guard let index = running.firstIndex(where: { !$0.1.isRunning }) else { throw Failure.stopped }
+            let (label, task) = running.remove(at: index)
+            task.waitUntilExit()
+            report("\(label) after \(start.duration(to: .now)), exit \(task.terminationStatus)")
+            guard task.terminationReason == .exit, task.terminationStatus == 0 else {
+                throw Failure.task(label, task.terminationStatus)
+            }
+        }
+    }
+}
