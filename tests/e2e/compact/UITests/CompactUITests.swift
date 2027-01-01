@@ -412,6 +412,49 @@ extension CompactUITests {
 
         try open("Chime")
         try require(button("audio-play-keyboard"), "Rendered Chime")
+        #if !SHAKER_NO_AUDIO_HARDWARE
+        // Use the installed player's very first Play, before any other audio
+        // has primed the route. A changed button label alone isn't playback.
+        let play = button("audition-play")
+        try require(play, "Play Chime")
+        XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 30))
+        let position = app.staticTexts["audition-position"].firstMatch
+        try require(position, "Chime playhead")
+        let movement = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label != %@", position.label), object: position
+        )
+        try tap(play, "First Play", scroll: true)
+        XCTAssertEqual(XCTWaiter.wait(for: [movement], timeout: 30), .completed)
+        XCTAssertFalse(app.staticTexts["audition-error"].firstMatch.exists)
+        #endif
+
+        try tap(button("audio-play-keyboard"), "Open Chime keyboard", scroll: true)
+        let record = button("take-record")
+        try require(record, "Record control")
+        #if SHAKER_NO_AUDIO_HARDWARE
+        // The host checked both Core Audio answers before building this test.
+        // Never switch to this branch in response to a failed playback check.
+        let issue = app.staticTexts["piano-error"].firstMatch
+        try require(issue, "Keyboard output guidance", seconds: 45)
+        XCTAssertTrue(issue.label.contains("audio output"), issue.label)
+        XCTAssertFalse(record.isEnabled)
+        #else
+        XCTAssertTrue(record.wait(for: \.isEnabled, toEqual: true, timeout: 45))
+        try tap(record, "Record first key", scroll: true)
+        let firstKey = button("piano-key-KeyA")
+        try require(firstKey, "First white key")
+        // Strike the lower part of the key, below the overlapping black keys.
+        firstKey.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.18)
+        try tap(record, "Stop recording")
+        let count = app.staticTexts["take-time"].firstMatch
+        try require(count, "Recorded note count")
+        XCTAssertTrue(count.label.hasPrefix("1 note "), count.label)
+        XCTAssertTrue(button("take-play").isEnabled)
+        XCTAssertFalse(app.staticTexts["piano-error"].firstMatch.exists)
+        #endif
+        let done = button("audio-keyboard-done")
+        if !done.isHittable { app.swipeDown() }
+        try tap(done, "Close Chime keyboard")
         try tap(button("audio-analyze-input"), "Analyze Current Input", scroll: true)
         let match = app.staticTexts["audio-waveform-match"].firstMatch
         if !match.waitForExistence(timeout: 8) { app.swipeUp() }

@@ -35,8 +35,15 @@ input and opens its app. Both the command and app read a library resource.
 
 A third test creates a Creative Album in the same simulator. It opens
 Daybreak, waits for Live Trace to report paths and commands, then cancels.
-It opens Chime, analyzes the current input, checks the visible waveform
-percentage and cancels. Both previews use the template's own resources.
+It opens Chime and checks the keyboard. On a host with audio output the first
+Play must move the playhead and the first white key must record a single note.
+If Core Audio reports both zero devices and no default output, the test checks
+the keyboard's explanation and disabled Record button. On those hosts the
+probe checks the session and mixer offline. Playback remains unverified.
+An error reading either host property fails the check.
+
+It then analyzes Chime, checks the visible waveform percentage and cancels.
+Both previews use the template's own resources.
 
 The previous `E2E_2048_ONLY` and `E2E_WEBVIEW_BENCH` modes required the
 retired single-file projects in the sidebar. The new checks verify package
