@@ -8,6 +8,7 @@ import SwiftUI
 /// selection and formula draft stay local to this editor window.
 @MainActor struct SpreadsheetEditor: Editor {
     let editing: EditorBinding<Spreadsheet>
+    let pendingInput: PendingEditorInput?
 
     struct Draft {
         let original: Spreadsheet
@@ -34,6 +35,8 @@ import SwiftUI
     @State var pasteText = ""
     @State var pasteTarget: Spreadsheet?
     @State var copyText: String?
+    @State var copied: Spreadsheet.CopiedCells?
+    @State var converted: Int?
     @State var rename = ""
     @State var filter = ""
     @State var ordering = SheetOrdering()
@@ -41,11 +44,17 @@ import SwiftUI
     @State var pending: Task<Void, Never>?
     @State var exact = false
     @State var needsProtection = true
+    @State var exportReview: ExportReview?
     @FocusState var gridFocused: Bool
     @FocusState var formulaFocused: Bool
     @State var entrySelection: TextSelection?
+    @State private var overGrid = false
 
-    init(editing: EditorBinding<Spreadsheet>) { self.editing = editing }
+    init(editing: EditorBinding<Spreadsheet>) { self.init(editing: editing, pendingInput: nil) }
+    init(editing: EditorBinding<Spreadsheet>, pendingInput: PendingEditorInput?) {
+        self.editing = editing
+        self.pendingInput = pendingInput
+    }
 
     var book: Spreadsheet { editing.wrappedValue }
     var display: Spreadsheet { review?.incoming.model ?? book }
@@ -79,7 +88,12 @@ import SwiftUI
                                     .accessibilityIdentifier("spreadsheet-import-cancel")
                             }.frame(minHeight: 36)
                         }
-                        if let issue {
+                        if pendingInput?.asking == true {
+                            Text(pasteTarget == nil ? "Apply this cell or cancel the edit before closing."
+                                 : "Apply the paste or cancel it before closing.")
+                                .font(.callout).foregroundColor(.orange)
+                                .accessibilityIdentifier("spreadsheet-finish-edit")
+                        } else if let issue {
                             Text(verbatim: issue).font(.callout).foregroundColor(.red)
                                 .lineLimit(3).accessibilityIdentifier("spreadsheet-issue")
                         }
@@ -116,7 +130,8 @@ import SwiftUI
             exact = false
             needsProtection = true
         }
-        .onDisappear { pending?.cancel(); pending = nil }
+        .onChange(of: draft != nil || pasteTarget != nil) { _, active in pendingInput?.update(active) }
+        .onDisappear { pending?.cancel(); pending = nil; pendingInput?.update(false) }
     }
 
     private func toolbar(compact: Bool) -> some View {
@@ -142,6 +157,7 @@ import SwiftUI
         Button {
             issue = nil
             copyText = nil
+            converted = nil
             exact = false
             editingAddress = false
             if target == .range {
@@ -223,6 +239,9 @@ import SwiftUI
                     .onSubmit { _ = advance(1, 0) }
                     .accessibilityLabel("Cell value or formula")
                     .accessibilityIdentifier("spreadsheet-formula")
+                    // Selection offsets belong to this cell. A focus report
+                    // from the previous field must not move its new caret.
+                    .id(address)
                 if draft != nil {
                     Button("Cancel", action: cancelInput)
                         .accessibilityIdentifier("spreadsheet-cancel")
@@ -264,6 +283,7 @@ import SwiftUI
                 #endif
                 .focused($gridFocused)
                 .onKeyPress { key in gridKey(key, rows) }
+                .onHover { overGrid = $0 }
         }
     }
 
@@ -337,7 +357,16 @@ import SwiftUI
         if address == viewport && anchor == nil && draft == nil && !editingAddress
             && review == nil && pasteTarget == nil {
             editValue(input)
-        } else { select(address) }
+        } else {
+            // On renderers where only fields can receive key presses, a
+            // mouse selection also prepares the formula field for typing.
+            // A finger still selects without raising a software keyboard.
+            #if canImport(AppKit) || canImport(UIKit)
+            select(address)
+            #else
+            select(address, editingNext: overGrid && anchor == nil && review == nil && pasteTarget == nil)
+            #endif
+        }
     }
 
     private func editValue(_ text: String) {
@@ -363,6 +392,11 @@ import SwiftUI
             return .handled
         case .tab: return advance(0, shift ? -1 : 1)
         case .return: return advance(shift ? -1 : 1, 0)
+        case .delete, .deleteForward:
+            guard draft == nil, let selection = entrySelection else { return .ignored }
+            let text = input
+            guard selection == TextSelection(range: text.startIndex..<text.endIndex) else { return .ignored }
+            return clearSelection()
         case .upArrow where !shift: return advance(-1, 0)
         case .downArrow where !shift: return advance(1, 0)
         case .leftArrow, .rightArrow:
@@ -376,6 +410,12 @@ import SwiftUI
         }
     }
 
+    private func clearSelection() -> KeyPress.Result {
+        guard let snapshot, snapshot.model == book, review == nil, draft == nil else { return .ignored }
+        update(book, snapshot.grid) { $0.content = .blank }
+        return .handled
+    }
+
     private func gridKey(_ key: KeyPress, _ rows: [Int]) -> KeyPress.Result {
         guard !formulaFocused, !editingAddress, pasteTarget == nil,
               key.modifiers.intersection([.command, .option, .control]).isEmpty else { return .ignored }
@@ -383,6 +423,8 @@ import SwiftUI
         case .return where review == nil:
             editValue(input)
             return .handled
+        case .delete, .deleteForward:
+            return clearSelection()
         case .escape where anchor != nil:
             anchor = nil
             panel = nil
@@ -392,7 +434,16 @@ import SwiftUI
             let dr = key.key == .upArrow ? -1 : key.key == .downArrow ? 1 : 0
             let dc = key.key == .leftArrow ? -1 : key.key == .rightArrow ? 1 : 0
             return move(rows, dr, dc)
-        default: return .ignored
+        default:
+            guard review == nil, draft == nil, !key.characters.isEmpty,
+                  !key.characters.unicodeScalars.contains(where: {
+                      $0.properties.generalCategory == .control || $0.properties.generalCategory == .privateUse
+                  }) else { return .ignored }
+            draft = Draft(original: book, sheet: index, address: current, input: key.characters)
+            gridFocused = false
+            formulaFocused = true
+            entrySelection = TextSelection(insertionPoint: key.characters.endIndex)
+            return .handled
         }
     }
 
@@ -422,6 +473,7 @@ import SwiftUI
     func select(_ address: SheetAddress, editingNext: Bool = false) {
         guard pasteTarget == nil, applyInput() else { return }
         copyText = nil
+        converted = nil
         viewport = address
         editingAddress = false
         if editingNext { editValue(input) }

@@ -1,23 +1,43 @@
 #if canImport(ShakerMedia) && canImport(ShakerEditor)
 import Foundation
+import Observation
 import ShakerEditor
 import ShakerMedia
 import SwiftUI
 
 typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
 
+/// The visual editor owns its draft. Let the enclosing window or sheet
+/// ask for a decision before dismissing the view that holds it.
+@MainActor @Observable final class PendingEditorInput {
+    var pending = false
+    var asking = false
+
+    func canLeave() -> Bool {
+        asking = pending
+        return !pending
+    }
+
+    func update(_ active: Bool) {
+        pending = active
+        asking = false
+    }
+}
+
 /// The host owns revisions, undo and persistence. Each committed action replaces one recipe.
 @MainActor struct MediaEditorView: Editor {
     let editing: EditorBinding<MediaDocument>
     let saveAsset: MediaAssetHandler?
+    let input: PendingEditorInput?
 
     init(editing: EditorBinding<MediaDocument>) {
         self.init(editing: editing, saveAsset: nil)
     }
 
-    init(editing: EditorBinding<MediaDocument>, saveAsset: MediaAssetHandler?) {
+    init(editing: EditorBinding<MediaDocument>, saveAsset: MediaAssetHandler?, input: PendingEditorInput? = nil) {
         self.editing = editing
         self.saveAsset = saveAsset
+        self.input = input
     }
 
     @ViewBuilder var body: some View {
@@ -33,7 +53,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
                 if case .spreadsheet(let current) = editing.wrappedValue { current } else { sheet }
             }, set: { next in
                 if case .spreadsheet = editing.wrappedValue { editing.wrappedValue = .spreadsheet(next) }
-            }))
+            }), pendingInput: input)
         case .deck(let deck):
             DeckEditor(editing: .init(get: {
                 if case .deck(let current) = editing.wrappedValue { current } else { deck }

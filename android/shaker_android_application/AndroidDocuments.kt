@@ -76,7 +76,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
         "pptx" -> choose(arrayOf(pptx), 32 * 1024 * 1024)
         "docx" -> choose(arrayOf(docx), 32 * 1024 * 1024)
         "xlsx" -> choose(arrayOf(xlsx), 32 * 1024 * 1024)
-        "csv" -> choose(arrayOf("text/csv", "text/plain"), 8 * 1024 * 1024)
+        "csv" -> choose(arrayOf("text/csv", "text/comma-separated-values", "text/plain"), 8 * 1024 * 1024)
         "tsv" -> choose(arrayOf("text/tab-separated-values", "text/plain"), 8 * 1024 * 1024)
         else -> ""
     }

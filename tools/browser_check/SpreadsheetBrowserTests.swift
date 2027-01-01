@@ -23,6 +23,7 @@ extension EditorBrowserTests {
             try app.checkWorkbook(file, expected: book)
             #expect(try Data(contentsOf: file) == data)
             try app.checkDelimited()
+            try app.checkTypedCells()
         }
     }
 }
@@ -139,7 +140,7 @@ private extension OfficeBrowser {
     func checkDelimited() throws {
         try observeSaves()
         for suffix in ["csv", "tsv"] {
-            let bytes = Data((suffix == "csv" ? "=3+4,0007\r\n" : "=3+4\t0007\r\n").utf8)
+            let bytes = Data((suffix == "csv" ? "=3+4,0007\r\n" : "=3+4\t0007\r\n12.25\t+44 20\t3.5\r\n").utf8)
             let file = work.appendingPathComponent("Labels." + suffix)
             try bytes.write(to: file)
             try choose(file)
@@ -158,5 +159,55 @@ private extension OfficeBrowser {
             }
             #expect(try Data(contentsOf: file) == bytes)
         }
+    }
+
+    func checkTypedCells() throws {
+        try cell("A2", "12.25")
+        try hit("range")
+        try hit("cell-C2")
+        try hit("convert")
+        try editor.wait("\(node("converted"))?.innerText.includes('2 cells')", for: "two converted numbers")
+        let converted = try Spreadsheet(swiftSource: saved(2))
+        let data = converted.sheets[0]
+        #expect(data.cell(at: "A1")?.content == .text("=3+4"))
+        #expect(data.cell(at: "B1")?.content == .text("0007"))
+        #expect(data.cell(at: "A2")?.content == .number(12.25))
+        #expect(data.cell(at: "C2")?.content == .number(3.5))
+        try undo()
+        let original = try Spreadsheet(swiftSource: saved(3))
+        #expect(original.sheets[0].cell(at: "A2")?.content == .text("12.25"))
+        #expect(original.sheets[0].cell(at: "C2")?.content == .text("3.5"))
+        try redo()
+        #expect(try Spreadsheet(swiftSource: saved(4)) == converted)
+        try hit("range")
+        try hit("cell-A2")
+        try hit("range")
+        try hit("cell-B2")
+        try hit("copy-range")
+        try hit("range")
+        try hit("cell-A3")
+        try hit("paste")
+        try hit("apply-paste")
+        let pasted = try Spreadsheet(swiftSource: saved(5))
+        #expect(pasted.sheets[0].cell(at: "A3")?.content == .number(12.25))
+        #expect(pasted.sheets[0].cell(at: "B3")?.content == .text("+44 20"))
+        try cell("B3", "+44 20")
+        try hit("cell-A4")
+        try hit("formula")
+        try page.send("Input.insertText", ["text": "=SUM(A2:C3)"])
+        try editor.wait(node("cancel"), for: "unapplied formula")
+        try editor.click(#"[data-testid="close-editor"]"#)
+        try editor.wait(node("finish-edit"), for: "decision before closing")
+        try hit("apply")
+        try cell("A4", "28")
+        #expect(try Spreadsheet(swiftSource: saved(6)).sheets[0].cell(at: "A4")?.input == "=SUM(A2:C3)")
+        try hit("cell-A5")
+        try hit("formula")
+        try page.send("Input.insertText", ["text": "=1+"])
+        try editor.wait(node("cancel"), for: "incomplete formula")
+        try hit("apply")
+        _ = try saved(7)
+        try files("xlsx")
+        try editor.wait("\(node("excel-warning"))?.innerText.includes('Sheet1!A5')", for: "Excel formula notice")
     }
 }

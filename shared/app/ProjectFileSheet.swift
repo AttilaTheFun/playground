@@ -1129,11 +1129,13 @@ struct ProjectFileSheet: View {
         .sheet(isPresented: Binding(get: { creative.presented }, set: { creative.presented = $0 })) {
             CreativeEditor(session: creative)
                 .presentationDetents([.large])
+                .interactiveDismissDisabled(creative.mediaInput.pending)
         }
         #elseif os(Linux) || os(Windows)
         .fullScreenCover(isPresented: Binding(get: { creative.presented }, set: { if !$0 { creative.dismiss() } })) {
             VStack(alignment: .leading, spacing: 0) {
                 Button("Back to Project") {
+                    guard creative.mediaInput.canLeave() else { return }
                     creative.dismiss()
                     returnToFiles()
                 }

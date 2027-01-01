@@ -778,6 +778,11 @@ final class BrowserFolder: Equatable {
             return
         }
         do {
+            if case .spreadsheet(let book) = edited {
+                let sheet = try WorkbookEdit(book)
+                try await replaceContent(content, slot: selected, value: sheet.source, redo: false, sheet: sheet)
+                return
+            }
             let source = try edited.swiftSource()
             guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
             try await replaceContent(content, slot: selected, value: source, redo: false)
@@ -839,9 +844,23 @@ final class BrowserFolder: Equatable {
         catch { contentError = error.localizedDescription }
     }
 
+    /// A workbook contains no file references. When saving an edit, the
+    /// validated model and its exact Swift source are already available.
+    /// Opening, Undo and external changes still parse the stored source.
+    private struct WorkbookEdit {
+        let source: String
+        let book: Spreadsheet
+
+        init(_ book: Spreadsheet) throws {
+            source = try book.swiftSource()
+            guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
+            self.book = book
+        }
+    }
+
     @MainActor
     private func replaceContent(_ snapshot: BrowserContent, slot: Int, value: String, redo: Bool,
-                                asset: MediaPublication? = nil) async throws {
+                                asset: MediaPublication? = nil, sheet: WorkbookEdit? = nil) async throws {
         guard !writingContent, saved, let previous = snapshot.files[slot], snapshot.members.contains(paths[slot])
         else { throw EditableSource.Failure.stale }
         if previous.utf8.elementsEqual(value.utf8) { return }
@@ -865,7 +884,13 @@ final class BrowserFolder: Equatable {
             }
         }
         let entry = next.entries.first(where: { $0.id == inspecting })
-        let updatedMedia = try entry.flatMap { media == nil ? nil : try next.resolve(next.recipe($0)) }
+        let updatedMedia: MediaDocument?
+        if let sheet, asset == nil, slot == selected, case .spreadsheet = media,
+           entry?.media == .spreadsheet, entry?.path == paths[slot], sheet.source.utf8.elementsEqual(value.utf8) {
+            updatedMedia = .spreadsheet(sheet.book)
+        } else {
+            updatedMedia = try entry.flatMap { media == nil ? nil : try next.resolve(next.recipe($0)) }
+        }
         var checked = snapshot.files
         for resource in snapshot.resources { checked[resource.slot] = resource.encoded }
         if let asset {

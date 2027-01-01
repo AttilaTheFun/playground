@@ -73,6 +73,7 @@ struct BrowserFolderPage: View {
     let active: () -> Bool
     let reveal: () -> Void
     @State private var creatingMedia = false
+    @State private var mediaInput = PendingEditorInput()
     @State private var createdPath: String?
     @State private var searching = false
     @State private var showingFiles = false
@@ -204,9 +205,10 @@ struct BrowserFolderPage: View {
         #endif
         .fullScreenCoverOrSheet(isPresented: Binding(
             get: { folder.inspecting != nil },
-            set: { if !$0 { folder.inspecting = nil } }
+            set: { if !$0, !folder.writingContent, mediaInput.canLeave() { folder.inspecting = nil } }
         )) {
             inspector
+                .interactiveDismissDisabled(mediaInput.pending || folder.writingContent)
         }
         .fullScreenCoverOrSheet(isPresented: Binding(
             get: { terminal != nil }, set: { if !$0 { closeTerminal() } }
@@ -299,8 +301,8 @@ struct BrowserFolderPage: View {
                     }
                 }
                 Spacer()
-                editorOptions
-                Button("Done") { folder.inspecting = nil }
+                editorOptions.disabled(mediaInput.pending)
+                Button("Done") { if mediaInput.canLeave() { folder.inspecting = nil } }
                     .accessibilityIdentifier("close-editor")
                     .disabled(folder.writingContent)
             }
@@ -325,7 +327,7 @@ struct BrowserFolderPage: View {
             MediaEditorView(editing: Binding(get: { folder.media ?? media }, set: { next in
                 guard active() else { return }
                 Task { @MainActor in await folder.editMedia(next, original: media) }
-            }), saveAsset: saveAsset(media))
+            }), saveAsset: saveAsset(media), input: mediaInput)
             .id(folder.selected)
             .disabled(folder.writingContent)
         } else if let document = folder.design {

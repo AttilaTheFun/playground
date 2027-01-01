@@ -5,6 +5,11 @@ import ShakerMedia
 import SwiftUI
 
 extension SpreadsheetEditor {
+    struct ExportReview {
+        let model: Spreadsheet
+        let warning: String?
+    }
+
     struct ImportPreview {
         let original: Spreadsheet
         let savedTab: Int
@@ -33,15 +38,23 @@ extension SpreadsheetEditor {
                 }
                 OfficeImportButton(label: "Import CSV…", format: .csv) { data in open(data, format: "CSV", original: model) }
                 OfficeImportButton(label: "Import TSV…", format: .tsv) { data in open(data, format: "TSV", original: model) }
-                Text("Review before replacing the workbook. CSV and TSV import every value as text, including formulas and numbers.")
+                Text("Review before replacing the workbook. CSV and TSV import as text. Select a range and choose Convert to Numbers for calculations.")
                     .font(.caption).foregroundColor(.secondary)
                 Divider()
-                OfficeExportButton(label: "Export Excel", filename: "Workbook.xlsx") { try model.xlsx() }
-                Text("Includes all sheets, cell links and formulas. Other apps may run formulas that Shaker can only display. Export formulas you trust.")
+                if let exportReview, exportReview.model == model {
+                    if let warning = exportReview.warning {
+                        Text(verbatim: warning).font(.callout).foregroundColor(.orange)
+                            .accessibilityIdentifier("spreadsheet-excel-warning")
+                    }
+                    OfficeExportButton(label: "Export Excel", filename: "Workbook.xlsx") { try model.xlsx() }
+                } else {
+                    ProgressView("Checking formulas…")
+                }
+                Text("Includes all sheets and cell links. Other apps may run formulas that Shaker can only display. Export formulas you trust.")
                     .font(.caption).foregroundColor(.secondary)
                 Divider()
                 Text(verbatim: "Values from " + page.name).font(.headline)
-                Text("One sheet in source order. Includes filtered rows. Formats, links and formulas are left out.")
+                Text("One sheet in source order, including filtered rows. Dates and times use ISO text. Formatting, links and formulas are left out.")
                     .font(.caption).foregroundColor(.secondary)
                 if needsProtection {
                     Text(protect ? "An apostrophe will protect text that could run as a formula." :
@@ -58,13 +71,26 @@ extension SpreadsheetEditor {
                     try model.delimited(sheet: sheet, delimiter: "\t", protectText: protect)
                 }
             }
-            .task(id: sheet) {
+            .task(id: model) {
+                do {
+                    let warning = try await officeFileWork { model.excelExportWarning }
+                    if !Task.isCancelled { exportReview = ExportReview(model: model, warning: warning) }
+                } catch {
+                    if !Task.isCancelled { issue = error.localizedDescription }
+                }
+            }
+            .task(id: ProtectionCheck(model: model, sheet: sheet)) {
                 do {
                     let needed = try await officeFileWork { model.needsTextProtection(sheet: sheet) }
                     if !Task.isCancelled { needsProtection = needed }
                 } catch { needsProtection = true }
             }
         }
+    }
+
+    private struct ProtectionCheck: Equatable {
+        let model: Spreadsheet
+        let sheet: Int
     }
 
     private func notices(_ messages: [String]) -> some View {

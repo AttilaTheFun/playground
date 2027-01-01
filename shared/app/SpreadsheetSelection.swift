@@ -58,11 +58,12 @@ extension SpreadsheetEditor {
 
     /// Build the changed sparse cells once, preserving unselected cells and
     /// their order. Every selected style or clear operation is one undo step.
+    @discardableResult
     func update(_ original: Spreadsheet, _ grid: Spreadsheet.Calculation,
-                change: (inout SheetCell) -> Void) {
+                change: (inout SheetCell) -> Void) -> Bool {
         let area = selection(grid)
         let i = index
-        commit(original) { model in
+        return commit(original) { model in
             guard area.count <= Spreadsheet.cellLimit else { throw SpreadsheetFailure.cellCount }
             var cells = model.sheets[i].cells
             var positions = [String: Int]()
@@ -87,15 +88,26 @@ extension SpreadsheetEditor {
         }
     }
 
+    private func convert(_ original: Spreadsheet, _ grid: Spreadsheet.Calculation) {
+        var count = 0
+        let applied = update(original, grid) { cell in
+            guard let number = cell.content.convertibleNumber else { return }
+            cell.content = .number(number)
+            count += 1
+        }
+        converted = applied ? count : nil
+    }
+
     func copySelection(_ grid: Spreadsheet.Calculation) {
         let area = selection(grid)
         do {
-            let tsv = try grid.tsv(sheet: index, rows: area.rows, columns: area.columns)
+            let values = try grid.copied(sheet: index, rows: area.rows, columns: area.columns)
+            copied = values
             #if canImport(Isomer)
-            Clipboard.string = tsv
+            Clipboard.string = values.text
             #endif
             issue = nil
-            copyText = tsv
+            copyText = values.text
             panel = .range
         } catch { issue = error.localizedDescription }
     }
@@ -108,8 +120,12 @@ extension SpreadsheetEditor {
         issue = nil
         copyText = nil
         pasteTarget = book
-        #if canImport(Isomer)
+        // A browser cannot read the system clipboard synchronously. Offer
+        // the last local copy explicitly and let the user paste over it.
+        #if canImport(Isomer) && !os(WASI)
         pasteText = Clipboard.string ?? ""
+        #else
+        pasteText = copied?.text ?? ""
         #endif
         panel = .range
     }
@@ -121,9 +137,12 @@ extension SpreadsheetEditor {
         let address = current
         return VStack(alignment: .leading, spacing: 12) {
             if let original = pasteTarget {
-                Text("Paste text from \(current)").font(.headline)
-                Text("Tabs separate columns. Formulas and numbers stay literal. Existing values in the pasted area will be replaced.")
+                Text("Paste at \(current)").font(.headline)
+                Text(copied?.matches(pasteText) == true
+                    ? "Last copied cells. Values keep their types. Paste new text below to replace this selection."
+                    : "Tabs separate columns. Formulas and numbers stay literal. Use Convert to Numbers after pasting.")
                     .font(.caption).foregroundColor(.secondary)
+                Text("Pasting replaces existing values in the destination.").font(.caption)
                 TextEditor(text: $pasteText)
                     .frame(height: 96)
                     .overlay {
@@ -134,7 +153,7 @@ extension SpreadsheetEditor {
                     .accessibilityIdentifier("spreadsheet-paste-text")
                 HStack {
                     Button("Apply Paste") {
-                        if commit(original, { try $0.pasting(pasteText, at: address, in: i) }) { finishPaste() }
+                        if commit(original, { try $0.pasting(pasteText, at: address, in: i, matching: copied) }) { finishPaste() }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(pasteText.isEmpty)
@@ -158,6 +177,15 @@ extension SpreadsheetEditor {
                         .accessibilityLabel("Tab-separated values to copy")
                         .accessibilityIdentifier("spreadsheet-copy-text")
                 }
+                Divider()
+                Button("Convert to Numbers") { convert(model, grid) }
+                    .accessibilityIdentifier("spreadsheet-convert")
+                if let converted {
+                    Text(converted == 1 ? "Converted 1 cell." : "Converted \(converted) cells.")
+                        .font(.callout).accessibilityIdentifier("spreadsheet-converted")
+                }
+                Text("Only decimal text changes. Leading zeros, formulas and more than 15 digits stay as written.")
+                    .font(.caption).foregroundColor(.secondary)
                 Divider()
                 if page.mergedRange(at: address) != nil {
                     Button("Unmerge") { commit(model) { try $0.unmerging(address, in: i) } }

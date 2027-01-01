@@ -27,7 +27,18 @@ func excelKeepsEachCacheWhenSharedReferencesCannotShift(expression: String) thro
     #expect(book.sheets[0].cell(at: "C1")?.content == .text("Pending"))
     #expect(book.sheets[0].cell(at: "D1")?.content == .number(9))
     #expect(book.reported("shared formula", at: "Sales!C1"))
-    #expect(try Spreadsheet.importingExcel(book.xlsx()) == book)
+    // The original formula is retained in Swift. Excel exports cannot
+    // carry the table, defined name or unsupported whole-column lookup.
+    #expect(try Spreadsheet(swiftSource: book.swiftSource()) == book)
+    let exported = try Spreadsheet.importingExcel(book.xlsx())
+    if expression == "IV1+7" {
+        #expect(book.excelExportWarning == nil)
+        #expect(exported == book)
+    } else {
+        #expect(book.excelExportWarning?.contains("Sales!B1") == true)
+        #expect(exported.sheets[0].cells.map(\.content) == [.number(7), .text("Pending"), .number(9)])
+        #expect(exported.warnings == book.warnings)
+    }
 }
 
 @Test(arguments: ["FILTER", "UNIQUE", "SORT"])
