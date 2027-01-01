@@ -10,12 +10,14 @@ const require = condition => { if (!condition) invalid(); };
 // Restrict types to numeric functions so a guest can't allocate a second
 // object heap using Wasm GC. Check ABI signatures before JS coerces arguments.
 // The WebAssembly engine independently validates the entire binary.
-function preflight(bytes) {
+function preflight(bytes, tool = false) {
     require(bytes instanceof Uint8Array && bytes.length <= 32 * 1024 * 1024);
     require([0, 97, 115, 109, 1, 0, 0, 0].every((value, i) => bytes[i] === value));
-    let offset = 8, end = bytes.length, memory = false;
+    let offset = 8, end = bytes.length, memory = false, sectionCount = 0;
     const types = [], functions = [];
-    const required = new Map([
+    const required = new Map(tool ? [
+        ["_initialize", ">"], ["shaker_tool_alloc", "i>i"], ["shaker_tool_call", "iii>i"],
+    ] : [
         ["_initialize", ">"], ["iso_hot_render", ">"], ["iso_hot_start", "dd>"],
         ["iso_hot_alloc", "i>i"], ["iso_hot_free", "i>"], ["iso_hot_event", "iiii>"],
         ["shaker_editor_load", "ii>i"], ["shaker_editor_change", "ii>i"],
@@ -55,6 +57,7 @@ function preflight(bytes) {
         return result;
     }
     while (offset < bytes.length) {
+        require(!tool || ++sectionCount <= 4096);
         const section = bytes[offset++];
         end = bytes.length;
         const size = word();
@@ -71,12 +74,19 @@ function preflight(bytes) {
             const count = word();
             require(count + functions.length <= 64);
             for (let i = 0; i < count; i++) {
-                name();
+                const namespace = name();
                 const key = name();
                 require(bytes[offset++] === 0);
                 const type = types[word()];
                 if (key === "render_tree") require(type === "iiii>");
                 if (["random_get", "args_sizes_get", "environ_sizes_get"].includes(key)) require(type === "ii>i");
+                if (tool) {
+                    const result = type.slice(type.indexOf(">") + 1);
+                    if (namespace === "wasi_snapshot_preview1" && key !== "proc_exit") require(result === "i");
+                    if (namespace === "swift_ffi" && key === "dependency_get") require(result === "I");
+                    if (namespace === "iso_hot" && key === "host_value") require(result === "i");
+                    if (key === "foreign_release" || key === "log") require(result === "");
+                }
                 functions.push(type);
             }
         } else if (section === 3) {
@@ -100,7 +110,7 @@ function preflight(bytes) {
                 required.delete(key);
             }
         } else {
-            if ([6, 9, 11].includes(section)) require(word() <= 32_768);
+            if ([6, 9, 11].includes(section) || (tool && section === 12)) require(word() <= 32_768);
             offset = end;
         }
         require(offset === end);
@@ -116,7 +126,7 @@ function region(pointer, length) {
     return new Uint8Array(buffer, offset, length);
 }
 
-function bindings(module) {
+function bindings(module, tool = false) {
     const none = () => {};
     function sizes(count, size) {
         region(count, 4).fill(0);
@@ -160,6 +170,13 @@ function bindings(module) {
             },
         },
     };
+    if (tool) {
+        imports.swift_ffi.async_complete = invalid;
+        imports.iso_hot.epoch_millis = invalid;
+        imports.iso_hot.schedule_render = invalid;
+        imports.iso_hot.render_tree = invalid;
+        imports.iso_hot.render_tree_for = invalid;
+    }
     for (const item of WebAssembly.Module.imports(module)) {
         require(item.kind === "function" && Object.hasOwn(imports, item.module) &&
                 Object.hasOwn(imports[item.module], item.name));
@@ -210,13 +227,40 @@ function activate({id, value}) {
     });
 }
 
+function decoded(text) {
+    if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(text);
+    const binary = atob(text);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+}
+
+async function transform(data) {
+    const limit = 4 + 65_536 + 4_194_304;
+    const bytes = decoded(data.module), input = decoded(data.input);
+    require(!exports && input.byteLength > 0 && input.byteLength <= limit);
+    preflight(bytes, true);
+    const module = await WebAssembly.compile(bytes);
+    const instance = await WebAssembly.instantiate(module, bindings(module, true));
+    exports = instance.exports;
+    require(exports.memory instanceof WebAssembly.Memory);
+    exports._initialize();
+    const pointer = exports.shaker_tool_alloc(limit) >>> 0;
+    require(pointer > 0);
+    region(pointer, limit).set(input);
+    const count = exports.shaker_tool_call(pointer, input.length, limit);
+    require(Number.isInteger(count) && count > 0 && count <= limit);
+    return region(pointer, count).slice();
+}
+
 let phase = "open";
 self.onmessage = async ({data}) => {
     try {
-        require(phase !== "busy" && data.phase === phase);
+        const tool = data.phase === "tool";
+        require(phase !== "busy" && (data.phase === phase || (tool && phase === "open")));
         phase = "busy";
         const opening = data.phase === "open";
-        const response = opening ? await start(data) : activate(data);
+        const response = tool ? await transform(data) : opening ? await start(data) : activate(data);
         self.postMessage(response, [response.buffer]);
         if (opening) phase = "event";
         else self.close();

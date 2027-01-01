@@ -10,13 +10,19 @@ function encoded(bytes) {
 
 export function createGuestEditor() {
     let review, active;
+    const tools = new Map();
 
-    function close(job) {
-        if (!job || active !== job) return;
-        active = null;
+    function owns(job) {
+        return job.tool ? tools.get(job.token) === job : active === job;
+    }
+
+    function close(job, result = "") {
+        if (!job || !owns(job)) return;
+        if (job.tool) tools.delete(job.token);
+        else active = null;
         clearTimeout(job.timer);
         job.worker.terminate();
-        job.finish?.("");
+        job.finish?.(result);
     }
 
     function release(id) {
@@ -79,11 +85,11 @@ export function createGuestEditor() {
         return new Promise(resolve => {
             job.finish = resolve;
             clearTimeout(job.timer);
-            job.timer = setTimeout(() => close(job), Math.max(0, end - performance.now()));
+            job.timer = setTimeout(() => close(job, job.tool ? "!timeout" : ""), Math.max(0, end - performance.now()));
             job.worker.onerror = event => { event.preventDefault(); close(job); };
             job.worker.onmessageerror = () => close(job);
             job.worker.onmessage = ({data}) => {
-                if (active !== job || performance.now() >= end ||
+                if (!owns(job) || performance.now() >= end ||
                     !(data instanceof Uint8Array) || data.length > limit) return close(job);
                 job.finish = null;
                 clearTimeout(job.timer);
@@ -98,9 +104,24 @@ export function createGuestEditor() {
         });
     }
 
-    window.addEventListener("pagehide", () => { if (review) release(review.id); });
+    window.addEventListener("pagehide", () => {
+        if (review) release(review.id);
+        for (const tool of tools.values()) close(tool);
+    });
     return {
         choose, receipt, release,
+        cancelTool(token) { close(tools.get(token)); },
+        async tool(token, module, input, milliseconds) {
+            const limit = 4 + 65_536 + 4_194_304;
+            if (!token || tools.has(token) || tools.size >= 4 ||
+                !Number.isInteger(milliseconds) || milliseconds <= 0 || milliseconds > 10_000 ||
+                typeof module !== "string" || module.length > 4 * Math.ceil(32 * 1024 * 1024 / 3) ||
+                typeof input !== "string" || input.length > 4 * Math.ceil(limit / 3)) return "";
+            const worker = new Worker("./guest_editor_worker.js", {type: "module"});
+            const job = {tool: true, token, worker, deadline: performance.now() + milliseconds};
+            tools.set(token, job);
+            return invoke(job, {phase: "tool", module, input}, limit);
+        },
         cancel(id) { if (review?.id === id) close(active); },
         async open(id, token, snapshot, milliseconds) {
             if (review?.id !== id || !review.bytes || !token || snapshot.length > 87384 ||

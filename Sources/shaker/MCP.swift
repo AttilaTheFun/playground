@@ -6,6 +6,10 @@ struct MCP: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "mcp", abstract: "Serve a selected project over MCP stdio.")
   @Argument(help: "Project file or directory.") var path: String = "."
+  @Flag(help: "Open one WAV, BMP or text file as a read-only tool input.") var asset = false
+  @Option(help: "Package declaring this asset's tools in Editor.swift.") var toolPackage: String?
+  @Option(help: "Approve one named Wasm provider for this asset, such as PhotoTools.Tint.") var allowTool: String?
+  @Option(help: "Choose a local Wasm file for the approved provider.") var moduleFile: String?
 
   @Flag(name: .shortAndLong, help: "Serve MCP at /mcp on IPv4 loopback. Requires SHAKER_MCP_TOKEN.")
   var daemon = false
@@ -24,9 +28,21 @@ struct MCP: AsyncParsableCommand {
       // An inherited SIG_IGN would let the kernel reap our workers early.
       signal(SIGCHLD, SIG_DFL)
     #endif
-    let session = try AgentSession(
-      url: URL(fileURLWithPath: path), executable: executable, games: GameWorker.available,
-      linkPlayer: try playerURL.map(LinkPlayer.init))
+    let session: AgentSession
+    if asset {
+      guard playerURL == nil else { throw ValidationError("A tool input has no player URL.") }
+      let selected = try AssetTools(selected: URL(fileURLWithPath: path),
+                                    package: toolPackage.map { URL(fileURLWithPath: $0) },
+                                    allowing: allowTool, module: moduleFile.map { URL(fileURLWithPath: $0) })
+      session = AgentSession(asset: selected)
+    } else {
+      guard toolPackage == nil, allowTool == nil, moduleFile == nil else {
+        throw ValidationError("Choose --asset before selecting a tool package or provider.")
+      }
+      session = try AgentSession(
+        url: URL(fileURLWithPath: path), executable: executable, games: GameWorker.available,
+        linkPlayer: try playerURL.map(LinkPlayer.init))
+    }
     if daemon {
       #if os(Linux) || os(macOS)
         guard let token = ProcessInfo.processInfo.environment["SHAKER_MCP_TOKEN"] else {
