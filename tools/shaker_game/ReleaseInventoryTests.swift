@@ -144,7 +144,7 @@ private func inventory(options: [String] = [], image: ReleaseInventory.File = .i
 }
 
 @Test func retainedInventoryIsPinnedIndependentlyOfOtherPages() throws {
-    let baseline = try String(contentsOfFile: "tools/shaker_game/site-0.74.1.tsv", encoding: .utf8)
+    let baseline = try String(contentsOfFile: "tools/shaker_game/site-0.75.1.tsv", encoding: .utf8)
     let pins = try PublishedPage.pins(baseline)
     #expect(pins.count == 42)
     #expect(pins["orbit/index.html"]?.size == 2417)
@@ -201,8 +201,8 @@ private func inventory(options: [String] = [], image: ReleaseInventory.File = .i
     #expect(throws: ValidationError.self) { try stage() }
 }
 
-@Test func releaseRequiresExactlyFourReviewedPlayerChanges() throws {
-    let baseline = try String(contentsOfFile: "tools/shaker_game/site-0.74.1.tsv", encoding: .utf8)
+@Test func releasePreservesEveryPublishedPlayerFile() throws {
+    let baseline = try String(contentsOfFile: "tools/shaker_game/site-0.75.1.tsv", encoding: .utf8)
     let before = try ReleaseInventory.parse(baseline).mapValues(\.digest)
     var actual = before
     let manifest = try String(contentsOfFile: "tools/shaker_game/pages.sha256", encoding: .utf8)

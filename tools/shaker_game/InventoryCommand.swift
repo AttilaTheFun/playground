@@ -13,13 +13,13 @@ struct Stage: ParsableCommand {
     @Option(help: "Published site's path, byte count and SHA-256 TSV.") var baseline: String
 
     func run() throws {
-        let local = ProcessInfo.processInfo.environment["SHAKER_SITE_0741_ARCHIVE"]
+        let local = ProcessInfo.processInfo.environment["SHAKER_SITE_0751_ARCHIVE"]
         try PublishedPage.stage(
             in: URL(fileURLWithPath: site, isDirectory: true),
             baseline: String(contentsOfFile: baseline, encoding: .utf8),
             local: local.map { URL(fileURLWithPath: $0) }
         )
-        print("Staged 42 verified files from the published v0.74.1 orbit/ directory.")
+        print("Staged 42 verified files from the published v0.75.1 orbit/ directory.")
     }
 }
 

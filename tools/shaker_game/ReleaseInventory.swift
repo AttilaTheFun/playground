@@ -47,12 +47,11 @@ struct ReleaseInventory {
         let old = try parse(baseline).filter { player($0.key) }
         let bytes = old.map { "\($0.key)\t\($0.value.fields)\n" }.sorted().joined()
         guard old.count == 16,
-              try sha256(Data(bytes.utf8)) == "ec596917f5950df71dc9402e1f0c834061f45226e356c884ced16bd5ca537951"
-        else { throw ValidationError("Expected the reviewed v0.74.1 player and compiler inventory.") }
+              try sha256(Data(bytes.utf8)) == "439bf68d521644a8ddf13be3413bff8da54a84614924e7c22d1121b04882f07b"
+        else { throw ValidationError("Expected the reviewed v0.75.1 player and compiler inventory.") }
         let paths = Set(current.keys.filter(player))
-        let allowed: Set<String> = ["play/Main.swift", "play/index.html", "play/player.js", "play/project.json"]
-        guard paths == Set(old.keys), paths.filter({ current[$0] != old[$0]?.digest }) == allowed else {
-            throw ValidationError("Unexpected player changes since v0.74.1. Review the player and compiler files.")
+        guard paths == Set(old.keys), paths.allSatisfy({ current[$0] == old[$0]?.digest }) else {
+            throw ValidationError("Unexpected player changes since v0.75.1. Review the player and compiler files.")
         }
     }
 
