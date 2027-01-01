@@ -47,6 +47,36 @@ extension EditorBrowserTests {
             #expect(try image.saved(5) == live)
             try image.redo()
             #expect(try image.saved(6) == flat)
+
+            // Cancel at the top left, then drag the opposite corner. Only
+            // that second touch may move a handle or create an Undo step.
+            try image.hit("edit-paths")
+            let page = editor.page
+            let canvas = "[...document.images].find(i => i.naturalWidth === 32 && i.naturalHeight === 16)"
+            try editor.wait(canvas, for: "editable drawing")
+            let points = try #require(try page.evaluate("""
+                (() => {
+                    const image = \(canvas);
+                    image.scrollIntoView({block: "center"});
+                    const r = image.getBoundingClientRect();
+                    return [[4,2], [6,4], [28,14], [26,12]].map(([x,y]) =>
+                        ({x: r.x + x * r.width / 32, y: r.y + y * r.height / 16, id: 1}));
+                })()
+                """) as? [Object])
+            try #require(points.count == 4)
+            try page.send("Emulation.setTouchEmulationEnabled", ["enabled": true])
+            for (i, end) in [(0, "touchCancel"), (2, "touchEnd")] {
+                try page.send("Input.dispatchTouchEvent", ["type": "touchStart", "touchPoints": [points[i]]])
+                try page.send("Input.dispatchTouchEvent", ["type": "touchMove", "touchPoints": [points[i + 1]]])
+                try page.send("Input.dispatchTouchEvent", ["type": end, "touchPoints": [Object]()])
+            }
+            try page.send("Emulation.setTouchEmulationEnabled", ["enabled": false])
+            let handle = try #require(drawing.nearestHandle(to: [28, 14]))
+            let expected = try drawing.moving(handle, to: [26, 12])
+            let moved = try MediaDocument(swiftSource: image.saved(7))
+            #expect(moved == .image(ImageRecipe(source: .vector(expected))))
+            try image.undo()
+            #expect(try image.saved(8) == flat)
         }
     }
 }

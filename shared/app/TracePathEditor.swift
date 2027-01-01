@@ -126,9 +126,10 @@ private struct TracePathCanvas: View {
     let move: (VectorHandle, SIMD2<Double>) -> Void
     @State private var picture: SwiftUI.Image?
     @State private var issue: String?
-    @State private var drag: Drag?
+    @GestureState private var drag: Drag?
 
     private struct Drag {
+        let drawing: VectorImage
         let handle: VectorHandle
         let origin: SIMD2<Double>
         let movable: Bool
@@ -146,44 +147,42 @@ private struct TracePathCanvas: View {
                         .allowsHitTesting(false)
                 }
                 else if issue == nil { ProgressView() }
-                if drawing.paths.indices.contains(selected.path) {
-                    let path = provisionalPath(drawing.paths[selected.path])
+                let preview = drag.flatMap { $0.drawing == drawing ? $0 : nil }
+                let active = preview?.handle ?? selected
+                if drawing.paths.indices.contains(active.path) {
+                    let path = provisionalPath(drawing.paths[active.path], drag: preview)
                     let outline = TraceOutline(width: drawing.width, height: drawing.height, paths: [path])
                     outline.stroke(Color.white, lineWidth: 3)
                     outline.stroke(Color.blue, lineWidth: 1.5)
-                    TraceMarkers(path: path, selected: selected, size: size, scale: scale, active: false)
+                    TraceMarkers(path: path, selected: active, size: size, scale: scale, active: false)
                         .fill(Color.blue)
-                    TraceMarkers(path: path, selected: selected, size: size, scale: scale, active: true)
+                    TraceMarkers(path: path, selected: active, size: size, scale: scale, active: true)
                         .fill(Color.orange)
                 }
             }
             .frame(width: size.width, height: size.height)
             .background(Color.white)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
-                if drag == nil {
-                    let start = SIMD2(Double(event.startLocation.x / scale), Double(event.startLocation.y / scale))
-                    if let handle = drawing.nearestHandle(to: start, preferring: selected),
-                       let origin = handle.position(in: drawing) {
-                        let d = (origin - start) * Double(scale)
-                        selected = handle
-                        drag = Drag(handle: handle, origin: origin, movable: d.x * d.x + d.y * d.y <= 22 * 22,
-                                    point: origin)
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($drag) { event, state, _ in
+                    if state == nil { state = begin(event, scale: scale) }
+                    if let current = state, current.movable {
+                        state?.point = point(for: current, event: event, scale: scale)
                     }
                 }
-                if let current = drag, current.movable { drag?.point = point(for: current, event: event, scale: scale) }
-            }.onEnded { event in
-                if let drag, drag.movable {
-                    let position = point(for: drag, event: event, scale: scale)
-                    if position != drag.origin { move(drag.handle, position) }
-                }
-                drag = nil
-            })
+                .onEnded { event in
+                    // A cancelled touch resets the preview without committing
+                    // either the provisional selection or a source edit.
+                    guard let current = drag ?? begin(event, scale: scale), current.drawing == drawing else { return }
+                    selected = current.handle
+                    guard current.movable else { return }
+                    let position = point(for: current, event: event, scale: scale)
+                    if position != current.origin { move(current.handle, position) }
+                })
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .frame(height: 320)
         .background(Color.secondary.opacity(0.08))
-        .onChange(of: drawing) { _, _ in drag = nil }
         .task(id: drawing) {
             do {
                 let image = try await TraceResult.render(ImageRecipe(source: .vector(drawing))).image
@@ -198,6 +197,15 @@ private struct TracePathCanvas: View {
         if let issue { Text(verbatim: issue).foregroundStyle(.red) }
     }
 
+    private func begin(_ event: DragGesture.Value, scale: CGFloat) -> Drag? {
+        let start = SIMD2(Double(event.startLocation.x / scale), Double(event.startLocation.y / scale))
+        guard let handle = drawing.nearestHandle(to: start, preferring: selected),
+              let origin = handle.position(in: drawing) else { return nil }
+        let d = (origin - start) * Double(scale)
+        return Drag(drawing: drawing, handle: handle, origin: origin, movable: d.x * d.x + d.y * d.y <= 22 * 22,
+                    point: origin)
+    }
+
     private func point(for drag: Drag, event: DragGesture.Value, scale: CGFloat) -> SIMD2<Double> {
         func bounded(_ value: Double, _ limit: Int) -> Double {
             min(Double(limit), max(0, (value * 64).rounded() / 64))
@@ -208,10 +216,10 @@ private struct TracePathCanvas: View {
                 bounded(drag.origin.y + Double(delta.height / scale), drawing.height)]
     }
 
-    private func provisionalPath(_ path: VectorPath) -> VectorPath {
-        guard let drag, drag.movable, selected == drag.handle else { return path }
+    private func provisionalPath(_ path: VectorPath, drag: Drag?) -> VectorPath {
+        guard let drag, drag.movable else { return path }
         let slice = VectorImage(width: drawing.width, height: drawing.height, paths: [path])
-        let handle = VectorHandle(path: 0, command: selected.command, control: selected.control)
+        let handle = VectorHandle(path: 0, command: drag.handle.command, control: drag.handle.control)
         return (try? slice.moving(handle, to: drag.point).paths.first) ?? path
     }
 }
