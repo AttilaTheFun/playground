@@ -13,6 +13,9 @@ public struct ProjectMediaSave: Sendable {
     public let snapshot: ProjectMedia
     public let path: String
     public let source: String
+    /// Keep this receipt only after the source edit succeeds. No subsequent
+    /// save, flatten, undo or project opening ever discards files by itself.
+    public let imported: ProjectMediaRecovery?
 
     /// The directory must already exist in a complete, granted inventory.
     /// This query does no I/O and does not create a file or grant permission.
@@ -78,6 +81,11 @@ public struct ProjectMediaSave: Sendable {
         try previous?.check(in: package)
         try Task.checkCancellation()
         source = proposed
+        if let receipt = ProjectMediaImport(publication, action: action, sourcePath: sourcePath) {
+            imported = try? ProjectMediaRecovery(receipt, in: original.directory)
+        } else {
+            imported = nil
+        }
     }
 }
 
@@ -85,7 +93,7 @@ public struct ProjectMediaSave: Sendable {
 /// Editable sources and immutable media use the same no-replacement operation.
 enum ProjectPublication {
     #if canImport(Darwin) || canImport(Glibc)
-    private static func openDirectory(_ path: String, root: PackageDirectory) throws -> Int32 {
+    static func openDirectory(_ path: String, root: PackageDirectory) throws -> Int32 {
         let parts = path == "." ? [] : try ProjectExport.components(path)
         var fd = try root.duplicateDescriptor()
         for name in parts {

@@ -82,6 +82,7 @@ public struct ProjectMediaImport: Equatable, Sendable {
             if file != sourcePath, CreativeTemplate.support[file] == data { continue }
             guard let media = try? MediaDocument(swiftSource: text) else { throw Issue.unknown(file) }
             guard !media.resourcePaths.contains(where: { $0.lowercased() == path.lowercased() }) else { throw Issue.inUse }
+            guard resources.isSuperset(of: media.resourcePaths) else { throw Issue.unknown(file) }
             guard file != sourcePath || unused(by: media, at: file) else { throw Issue.changed }
         }
     }
