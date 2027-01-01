@@ -31,10 +31,8 @@ public nonisolated struct ReconstructSound: Tool, EditableModel, Sendable {
 
     public func process(input: PCMBuffer) async throws -> SpectralSound {
         try Task.checkCancellation()
-        ToolProgress.report(0)
-        let sound = try SpectralSound.reconstructing(input, detail: detail)
+        let sound = try SpectralSound.reconstructing(input, detail: detail, progress: ToolProgress.report)
         try Task.checkCancellation()
-        ToolProgress.report(1)
         return sound
     }
 }

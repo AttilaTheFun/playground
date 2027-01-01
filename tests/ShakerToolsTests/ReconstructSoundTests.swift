@@ -4,6 +4,26 @@ import ShakerMedia
 import ShakerTools
 import Testing
 
+@Test func aRecordedAttackReportsWorkBeforeCompletion() async throws {
+    var samples: [Int16] = []
+    for index in 0..<4_000 {
+        let envelope = 4_000 - index
+        samples.append(Int16((index % 23 - 11) * envelope / 2))
+    }
+    let input = try PCMBuffer(sampleRate: 16_000, channels: 1, samples: samples)
+    let (updates, sink) = AsyncStream<Double>.makeStream()
+    let sound = try await ReconstructSound().preview(input: input) { sink.yield($0) }
+    sink.finish()
+    var values: [Double] = []
+    for await value in updates { values.append(value) }
+    #expect(values.first == 0 && values.last == 1)
+    #expect(values.contains { $0 > 0 && $0 < 1 })
+    #expect(values == values.sorted())
+    var warm = [Double]()
+    let again = try SpectralSound.reconstructing(input, detail: .balanced) { warm.append($0) }
+    #expect(sound == again && warm.last == 1)
+}
+
 @Test func publicToolAndLiveRecipeUseTheSameSound() async throws {
     let input = AudioInput.tone(frequency: 440, duration: 0.08, wave: .sine)
     let pcm = try input.render([])

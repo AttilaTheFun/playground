@@ -31,12 +31,21 @@ public extension SpectralSound {
     /// The original PCM is only used during this call. Analyze the channels
     /// independently so opposite-polarity stereo recordings do not disappear.
     init(analyzing input: PCMBuffer, detail: Detail = .balanced) throws {
+        try self.init(analyzing: input, detail: detail, progress: { _ in })
+    }
+
+    /// Fractions mark completed analysis stages, never elapsed wall time.
+    /// The caller decides how often to update its controls.
+    init(analyzing input: PCMBuffer, detail: Detail, progress: (Double) -> Void) throws {
         self.init(sampleRate: input.sampleRate, frames: input.frameCount, channels: input.channels, partials: [])
         guard frames >= 16 else { throw MediaFailure.shortAudio }
+        progress(0)
         if let exact = try Self.simpleWave(input) ?? Self.steadyTones(input, detail: detail) {
             self = exact
+            progress(1)
             return
         }
+        let step = 0.44 / Double(channels)
         var residuals = [SpectralChannel]()
         for channel in 0..<channels {
             try Task.checkCancellation()
@@ -45,27 +54,39 @@ public extension SpectralSound {
             }
             removeRecordingOffset(&samples, rate: sampleRate)
             var analysis = SpectralChannel(samples, rate: sampleRate, channel: channel, detail: detail)
-            try analysis.extractTones(into: &self)
+            let base = 0.03 + step * Double(channel)
+            progress(base)
+            try analysis.extractTones(into: &self) { progress(base + step * $0) }
             residuals.append(analysis)
         }
         if channels == 2 { noiseCorrelation = residuals[0].correlation(with: residuals[1]) }
-        for residual in residuals { try residual.texture(into: &self) }
+        for (i, residual) in residuals.enumerated() {
+            progress(0.47 + 0.08 * Double(i) / Double(channels))
+            try residual.texture(into: &self)
+        }
         if noise.isEmpty { noiseCorrelation = 0 }
         guard !partials.isEmpty || !noise.isEmpty else { throw MediaFailure.silentAudio }
         try validate()
         if let exact = try Self.refineSweep(input, approximation: self) {
             self = exact
+            progress(1)
             return
         }
+        progress(0.55)
         if detail == .compact { self = try compacted() }
         self = try resolvingResonances(input, residuals: residuals, detail: detail)
+        progress(0.64)
         self = try polishing(input, detail: detail)
+        progress(0.73)
         self = try compactRinging(input, detail: detail)
         self = try restoringStrike(input, detail: detail)
+        progress(0.83)
         self = try restoringPresence(input, detail: detail)
+        progress(0.91)
         self = try addingBreath(input, detail: detail)
         self = try smoothingBoundaries(input)
         self = try extendingRelease(input, detail: detail)
+        progress(1)
     }
 }
 
@@ -117,7 +138,7 @@ struct SpectralChannel {
         hop = window / 8
     }
 
-    mutating func extractTones(into sound: inout SpectralSound) throws {
+    mutating func extractTones(into sound: inout SpectralSound, progress: (Double) -> Void) throws {
         guard peak > 0 else { return }
         // A maximum-length channel plus nine full-length noise bands
         // can fit 31 tones within the renderer's work budget.
@@ -135,7 +156,9 @@ struct SpectralChannel {
         let weights = candidates.map { pow($0.power, 0.33) }
         let pooled = weights.reduce(0, +)
         let surplus = total - 18 * candidates.count
-        for (track, budget) in zip(candidates, weights) {
+        for (index, item) in zip(candidates, weights).enumerated() {
+            let (track, budget) = item
+            progress(0.25 + 0.75 * Double(index) / Double(candidates.count))
             try Task.checkCancellation()
             let points = detail != .compact && Double(signal.count) <= rate * 3 && pooled > 0
                 ? min(224, 18 + Int(Double(surplus) * budget / pooled))

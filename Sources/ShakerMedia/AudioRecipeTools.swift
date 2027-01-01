@@ -81,14 +81,21 @@ public extension SpectralSound {
     /// Same analysis as init(analyzing:detail:), with bounded reuse between
     /// audition, editing and freezing. Nothing is written to the project.
     static func reconstructing(_ input: PCMBuffer, detail: Detail = .balanced) throws -> Self {
+        try reconstructing(input, detail: detail, progress: { _ in })
+    }
+
+    static func reconstructing(_ input: PCMBuffer, detail: Detail, progress: (Double) -> Void) throws -> Self {
         try Task.checkCancellation()
         guard #available(macOS 15, iOS 18, tvOS 18, watchOS 11, visionOS 2, *) else {
-            return try Self(analyzing: input, detail: detail)
+            return try Self(analyzing: input, detail: detail, progress: progress)
         }
         if let result = AnalysisCache.recent.withLock({ entries in
             entries.last { $0.detail == detail && $0.input == input }?.sound
-        }) { return result }
-        let sound = try Self(analyzing: input, detail: detail)
+        }) {
+            progress(1)
+            return result
+        }
+        let sound = try Self(analyzing: input, detail: detail, progress: progress)
         try rememberAnalysis(sound, for: input, detail: detail)
         return sound
     }
