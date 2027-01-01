@@ -134,15 +134,12 @@ fi
 logs="${ISOMER_EXECUTION_LOGS:-}"
 [ -z "$logs" ] || mkdir -p "$logs"
 log_of() { [ -z "$logs" ] || printf -- "--execution_log_compact_file=%s/%s.zst" "$logs" "$1"; }
-built=0
 targets=0
 for argument in "$@"; do case "$argument" in -*) ;; *) targets=1 ;; esac; done
 if [ $targets -eq 1 ]; then
-    bazel build --keep_going $(log_of build) "$@"
-    built=$?
+    bazel build $(log_of build) "$@" || exit $?
 fi
 if [ "$mode" = package ]; then
-    [ $built -eq 0 ] || exit $built
     options=()
     query=""
     # cquery takes one expression: the targets as a union of them.
@@ -160,28 +157,24 @@ if [ "$mode" = package ]; then
     ls -l "$out"
     exit 0
 fi
-[ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || exit $built
-tested=0
+[ "$mode" = checks ] || [ "$mode" = all ] || [ "$mode" = pr ] || exit 0
 if [ ${#tests[@]} -gt 0 ]; then
     # all: the tests built, not run (main builds alone, to fill the cache).
     if [ "$mode" = all ]; then
-        bazel build --keep_going $(log_of tests) "${tests[@]}"
+        bazel build $(log_of tests) "${tests[@]}" || exit $?
     else
-        bazel test --keep_going $(log_of tests) --test_output=errors "${tests[@]}"
+        # Bazel keeps running tests after a failure by default.
+        bazel test --notest_keep_going $(log_of tests) --test_output=errors "${tests[@]}" || exit $?
     fi
-    tested=$?
 fi
-if [ "$mode" = pr ] && has web && [ $built -eq 0 ] && [ $tested -eq 0 ]; then
+if [ "$mode" = pr ] && has web; then
     bin="$(bazel info --ios_multi_cpus=sim_arm64 bazel-bin)" || exit
-    python3 tests/e2e/project_search.py "$bin/web/splash_web_application/site"
-    tested=$?
+    python3 tests/e2e/project_search.py "$bin/web/splash_web_application/site" || exit $?
 fi
 df -h / /mnt 2> /dev/null || df -h /
 # What the repository cache holds, and what main saving it would trim
 # (tools/ci/ci_bazel.sh trim): its size against the 10 GB GitHub keeps.
 "$root/tools/ci/ci_bazel.sh" repository-report "${ISOMER_BAZEL_CACHE:-$HOME/.cache/shaker-bazel}" || true
-[ $built -ne 0 ] || built=$tested
-exit $built
 '
 
 cd "$ROOT"
