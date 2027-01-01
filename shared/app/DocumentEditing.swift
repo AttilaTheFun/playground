@@ -1,4 +1,4 @@
-#if canImport(ShakerEditor) && canImport(ShakerMedia)
+#if canImport(ShakerMedia)
 import Foundation
 import ShakerMedia
 
@@ -135,7 +135,9 @@ struct DocumentMatch {
     init?(_ query: String, in paragraph: ShakerMedia.Document.Paragraph, startingAt start: Int) {
         guard let found = TextRun.select(query, in: paragraph.runs, startingAt: start) else { return nil }
         before = paragraph
-        after = .init(found.runs, kind: paragraph.kind, alignment: paragraph.alignment)
+        var selected = paragraph
+        selected.runs = found.runs
+        after = selected
         range = found.range
         end = found.end
         self.query = query

@@ -118,20 +118,86 @@ private struct WordReader {
     /// numbers. Read only their saved content, never bindings or metadata.
     /// OfficeXML has already bounded the number of nodes and nesting depth.
     mutating func content(of parent: OfficeXML) -> [OfficeXML] {
-        guard parent.children.contains(where: { $0.name == "sdt" }) else { return parent.children }
-        issues.insert("Word content controls became ordinary editable content.")
+        guard parent.children.contains(where: {
+            switch $0.name {
+            case "sdt", "ins", "moveTo", "del", "moveFrom": true
+            default: false
+            }
+        }) else { return parent.children }
         var result = [OfficeXML]()
         func append(_ node: OfficeXML) {
             for item in node.children {
-                if item.name != "sdt" {
-                    result.append(item)
-                } else if let saved = item.child("sdtContent") {
-                    append(saved)
+                switch item.name {
+                case "sdt":
+                    issues.insert("Word content controls became ordinary editable content.")
+                    if let saved = item.child("sdtContent") { append(saved) }
+                case "ins", "moveTo", "del", "moveFrom":
+                    issues.insert("Tracked changes were flattened to their final text.")
+                    if item.name == "ins" || item.name == "moveTo" { append(item) }
+                default: result.append(item)
                 }
             }
         }
         append(parent)
         return result
+    }
+
+    /// Walk the displayed results of fields and links, including revisions
+    /// around or inside them. A link ends with its own subtree.
+    mutating func inlineContent(of paragraph: OfficeXML, pageLabel: Bool = false) -> [(OfficeXML, String?)] {
+        var result = [(OfficeXML, String?)]()
+        func append(_ parent: OfficeXML, link: String?) {
+            for item in content(of: parent) {
+                switch item.name {
+                case "pPr", "proofErr", "bookmarkEnd": continue
+                case "bookmarkStart":
+                    if pageLabel { issues.insert("Bookmarks in headers and footers were omitted.") }
+                    else { result.append((item, nil)) }
+                case "r": result.append((item, link))
+                case "hyperlink":
+                    if pageLabel {
+                        issues.insert("Links in headers and footers became plain text.")
+                        append(item, link: nil)
+                    } else {
+                        append(item, link: destination(of: item))
+                    }
+                case "fldSimple":
+                    let code = item.attr("instr") ?? ""
+                    if pageLabel && isPageNumber(code) {
+                        result.append((item, nil))
+                    } else {
+                        issues.insert("Fields were replaced with their saved text.")
+                        if code.uppercased().contains("HYPERLINK") {
+                            issues.insert("Hyperlink field destinations were omitted.")
+                        }
+                        append(item, link: link)
+                    }
+                default:
+                    issues.insert(pageLabel ? "Unsupported objects in headers and footers were left out."
+                                            : "Unsupported inline objects were left out.")
+                }
+            }
+        }
+        append(paragraph, link: nil)
+        return result
+    }
+
+    mutating func destination(of item: OfficeXML) -> String? {
+        if item.attr("docLocation") == nil {
+            let id = item.attributes["r:id"]
+            let anchor = item.attr("anchor")
+            if let id, anchor == nil, let rel = relations[id], rel.kind == "hyperlink" {
+                return rel.target
+            } else if id == nil, let anchor, OfficeLink.validBookmark(anchor) {
+                return "#bookmark:" + anchor
+            }
+        }
+        issues.insert("Unsupported link destinations were removed but their text was retained.")
+        return nil
+    }
+
+    func isPageNumber(_ code: String) -> Bool {
+        code.split(whereSeparator: \.isWhitespace).first?.uppercased() == "PAGE"
     }
 
     mutating func read() throws -> Document {
@@ -323,12 +389,7 @@ private struct WordReader {
                 let id = p.child("pPr")?.child("pStyle")?.val ?? defaultParagraph
                 let base = styleNodes[id] == nil ? defaults : try style(id)
                 separator = !label.isEmpty
-                let items = content(of: p).flatMap { node -> [OfficeXML] in
-                    guard node.name == "hyperlink" else { return [node] }
-                    issues.insert("Links in headers and footers became plain text.")
-                    return node.children
-                }
-                for item in items {
+                for (item, _) in inlineContent(of: p, pageLabel: true) {
                     if item.name == "fldSimple" {
                         pageField(item.attr("instr") ?? "", into: &doc)
                     } else if item.name == "r" {
@@ -356,17 +417,27 @@ private struct WordReader {
                     }
                 }
             }
-            if label.utf8.count > 1024 {
-                issues.insert("An oversized page label was omitted.")
-                continue
-            }
             label = label.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
             if kind == "header" { doc.header = label } else { doc.footer = label }
+        }
+        // A number discovered in either part takes space in the footer.
+        // Reserve that space only if the margin can accommodate the number.
+        if doc.pageNumbers && doc.margin < Document.labelHeight {
+            doc.pageNumbers = false
+            issues.insert("Page numbers were omitted because the margin is less than 12 pt.")
+        }
+        if !doc.fitsLabel(doc.header, footer: false) {
+            doc.header = ""
+            issues.insert("The header was omitted because it did not fit on one line in the margin.")
+        }
+        if !doc.fitsLabel(doc.footer, footer: true) {
+            doc.footer = ""
+            issues.insert("The footer was omitted because it did not fit on one line in the margin.")
         }
     }
 
     mutating func pageField(_ code: String, into doc: inout Document) {
-        if code.split(whereSeparator: \.isWhitespace).first?.uppercased() == "PAGE" {
+        if isPageNumber(code) {
             doc.pageNumbers = true
         } else { issues.insert("Only automatic page numbers are supported in page labels.") }
     }
@@ -409,90 +480,61 @@ private struct WordReader {
             para.runs.removeAll()
         }
         if props?.child("pageBreakBefore")?.enabled ?? base.pageBreak { result.append(.pageBreak) }
-        for child in content(of: p) {
-            var link: String?
-            switch child.name {
-            case "pPr", "bookmarkEnd", "proofErr": continue
-            case "bookmarkStart":
-                if let name = child.attr("name"), OfficeLink.validBookmark(name), para.bookmark == nil {
+        for (run, link) in inlineContent(of: p) {
+            if run.name == "bookmarkStart" {
+                if let name = run.attr("name"), OfficeLink.validBookmark(name), para.bookmark == nil {
                     para.bookmark = name
                     if !para.runs.isEmpty { issues.insert("Inline bookmarks were moved to the start of their paragraph.") }
                 } else { issues.insert("Additional or unsupported bookmarks were omitted.") }
                 continue
-            case "hyperlink":
-                if child.attr("docLocation") == nil {
-                    let id = child.attributes["r:id"]
-                    let anchor = child.attr("anchor")
-                    if let id, anchor == nil, let rel = relations[id], rel.kind == "hyperlink" {
-                        link = rel.target
-                    } else if id == nil, let anchor, OfficeLink.validBookmark(anchor) {
-                        link = "#bookmark:" + anchor
-                    }
-                }
-                if link == nil { issues.insert("Unsupported link destinations were removed but their text was retained.") }
-            case "r": break
-            case "fldSimple":
-                issues.insert("Fields were replaced with their saved text.")
-                if child.attr("instr")?.uppercased().contains("HYPERLINK") == true {
-                    issues.insert("Hyperlink field destinations were omitted.")
-                }
-            case "ins", "moveTo": issues.insert("Tracked changes were flattened to their final text.")
-            case "del", "moveFrom":
-                issues.insert("Tracked changes were flattened to their final text.")
-                continue
-            default:
-                issues.insert("Unsupported inline objects were left out.")
-                continue
             }
-            for run in child.name == "r" ? [child] : content(of: child) where run.name == "r" {
-                let properties = run.child("rPr")
-                guard let character = try visibleStyle(properties, in: base) else { continue }
-                var span = base.attributes
-                span.apply(character.attributes)
-                span.inheritDefaults(kind, header: name == "TableHeading", link: link)
-                span.apply(formatted(properties))
-                span.link = link
-                var wrote = false
-                func emit() throws {
-                    textLeft -= span.text.utf8.count + (span.font?.utf8.count ?? 0) + (link?.utf8.count ?? 0)
-                    runsLeft -= 1
-                    guard textLeft >= 0, runsLeft >= 0 else { throw DocumentFailure.limit }
-                    para.runs.append(span)
-                    span.text = ""
+            let properties = run.child("rPr")
+            guard let character = try visibleStyle(properties, in: base) else { continue }
+            var span = base.attributes
+            span.apply(character.attributes)
+            span.inheritDefaults(kind, header: name == "TableHeading", link: link)
+            span.apply(formatted(properties))
+            span.link = link
+            var wrote = false
+            func emit() throws {
+                textLeft -= span.text.utf8.count + (span.font?.utf8.count ?? 0) + (link?.utf8.count ?? 0)
+                runsLeft -= 1
+                guard textLeft >= 0, runsLeft >= 0 else { throw DocumentFailure.limit }
+                para.runs.append(span)
+                span.text = ""
+                wrote = true
+            }
+            for item in run.children {
+                guard result.count < Document.blockLimit else { throw DocumentFailure.limit }
+                switch item.name {
+                case "rPr", "lastRenderedPageBreak": continue
+                case "t": span.text += item.text
+                case "tab": span.text += "\t"
+                case "noBreakHyphen": span.text += "‑"
+                case "br" where item.attr("type") == "page":
+                    if !span.text.isEmpty { try emit() }
+                    flush(beforeObject: true)
+                    result.append(.pageBreak)
                     wrote = true
-                }
-                for item in run.children {
-                    guard result.count < Document.blockLimit else { throw DocumentFailure.limit }
-                    switch item.name {
-                    case "rPr", "lastRenderedPageBreak": continue
-                    case "t": span.text += item.text
-                    case "tab": span.text += "\t"
-                    case "noBreakHyphen": span.text += "‑"
-                    case "br" where item.attr("type") == "page":
-                        if !span.text.isEmpty { try emit() }
-                        flush(beforeObject: true)
-                        result.append(.pageBreak)
-                        wrote = true
-                    case "br", "cr": span.text += "\n"
-                    case "drawing":
-                        if !span.text.isEmpty { try emit() }
-                        flush(beforeObject: true)
-                        if link != nil || item.descendant("hlinkClick") != nil {
-                            issues.insert("Links on pictures were omitted.")
-                        }
-                        if let image = try picture(item, alignment: alignment) { result.append(.image(image)) }
-                        wrote = true
-                    case "fldChar", "instrText":
-                        if item.text.uppercased().contains("HYPERLINK") {
-                            issues.insert("Hyperlink field destinations were omitted.")
-                        }
-                        issues.insert("Fields were replaced with their saved text.")
-                        wrote = true
-                    default: issues.insert("Unsupported inline objects were left out.")
+                case "br", "cr": span.text += "\n"
+                case "drawing":
+                    if !span.text.isEmpty { try emit() }
+                    flush(beforeObject: true)
+                    if link != nil || item.descendant("hlinkClick") != nil {
+                        issues.insert("Links on pictures were omitted.")
                     }
+                    if let image = try picture(item, alignment: alignment) { result.append(.image(image)) }
+                    wrote = true
+                case "fldChar", "instrText":
+                    if item.text.uppercased().contains("HYPERLINK") {
+                        issues.insert("Hyperlink field destinations were omitted.")
+                    }
+                    issues.insert("Fields were replaced with their saved text.")
+                    wrote = true
+                default: issues.insert("Unsupported inline objects were left out.")
                 }
-                if !wrote || !span.text.isEmpty { try emit() }
             }
+            if !wrote || !span.text.isEmpty { try emit() }
         }
         flush()
         if result.isEmpty { result.append(.paragraph(para)) }

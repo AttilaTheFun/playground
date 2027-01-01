@@ -60,6 +60,25 @@ public extension Document {
     }
 }
 
+extension Document {
+    static let labelHeight = 12.0
+    static let pageNumberWidth = 24.0
+
+    static func labelBox(_ text: String, width: Double) -> SlideElement {
+        SlideElement(kind: .text, x: 0, y: 0, width: width, height: labelHeight,
+                     text: text, fontSize: 10, alignment: .left, color: 0x526173)
+    }
+
+    /// The importer and Page setup use the same line width and glyphs as the pager.
+    func fitsLabel(_ text: String, footer: Bool) -> Bool {
+        guard !text.isEmpty else { return true }
+        guard margin >= Self.labelHeight, text.utf8.count <= 1024, TextRun(text).isValid,
+              !text.contains(where: \.isNewline) else { return false }
+        let available = width - 2 * margin - (footer && pageNumbers ? Self.pageNumberWidth : 0)
+        return !OfficeTextLayout(Self.labelBox(text, width: available)).clipped
+    }
+}
+
 extension Document.Paragraph.Kind {
     var pointSize: Double {
         switch self {
@@ -105,11 +124,11 @@ private struct DocumentPager {
 
     mutating func finishPage() throws {
         guard pages.count < Document.pageLimit else { throw DocumentFailure.layout }
-        let gutter = pageNumbers ? 24.0 : 0.0
-        try label(header, y: margin / 2, width: width)
-        try label(footer, y: height + margin * 1.5, width: width - gutter)
+        let gutter = pageNumbers ? Document.pageNumberWidth : 0.0
+        label(header, y: margin / 2, width: width)
+        label(footer, y: height + margin * 1.5, width: width - gutter)
         if pageNumbers {
-            try label(String(pages.count + 1), y: height + margin * 1.5, width: width, right: true)
+            label(String(pages.count + 1), y: height + margin * 1.5, width: width, right: true)
         }
         pages.append(Document.Page(slide: slide, blockIndices: owners))
         slide = Slide()
@@ -117,11 +136,12 @@ private struct DocumentPager {
         y = 0
     }
 
-    mutating func label(_ text: String, y: Double, width: Double, right: Bool = false) throws {
+    mutating func label(_ text: String, y: Double, width: Double, right: Bool = false) {
         guard !text.isEmpty else { return }
-        let label = SlideElement(kind: .text, x: margin, y: y - 6, width: width, height: 12,
-                                 text: text, fontSize: 10, alignment: right ? .right : .left, color: 0x526173)
-        guard margin >= 12, !OfficeTextLayout(label).clipped else { throw DocumentFailure.layout }
+        var label = Document.labelBox(text, width: width)
+        label.x = margin
+        label.y = y - label.height / 2
+        if right { label.alignment = .right }
         add(label, owner: -1)
     }
 

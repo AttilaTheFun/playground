@@ -107,12 +107,11 @@ public struct Document: Equatable, Sendable {
         guard (1...Self.blockLimit).contains(blocks.count), warnings.count <= 256 else {
             throw DocumentFailure.limit
         }
-        var bytes = Self.textLimit, runs = Self.runLimit, cells = 2048, images = Self.pictureBudget
-        for label in [header, footer] {
-            guard label.utf8.count <= 1024, TextRun(label).isValid,
-                  !label.contains(where: \.isNewline) else { throw DocumentFailure.style }
-            bytes -= label.utf8.count
-        }
+        guard !pageNumbers || margin >= Self.labelHeight else { throw DocumentFailure.pageNumbers }
+        guard fitsLabel(header, footer: false) else { throw DocumentFailure.header }
+        guard fitsLabel(footer, footer: true) else { throw DocumentFailure.footer }
+        var bytes = Self.textLimit - header.utf8.count - footer.utf8.count
+        var runs = Self.runLimit, cells = 2048, images = Self.pictureBudget
         for warning in warnings {
             guard warning.utf8.count <= bytes, TextRun(warning).isValid else { throw DocumentFailure.limit }
             bytes -= warning.utf8.count
@@ -173,10 +172,14 @@ public struct Document: Equatable, Sendable {
 
 public enum DocumentFailure: LocalizedError, Equatable {
     case page, limit, style, image, table, layout, invalidWord, wordMacros, bookmark, missingBookmark
+    case header, footer, pageNumbers
 
     public var errorDescription: String? {
         switch self {
         case .page: "Choose a page size between 1 and 22 inches with room inside the margins."
+        case .header: "Keep the header on one line that fits the page. Use a margin of at least 12 pt."
+        case .footer: "Keep the footer on one line with room for any page number. Use a margin of at least 12 pt."
+        case .pageNumbers: "Use a margin of at least 12 pt for page numbers."
         case .limit: "Keep the document within 512 KiB of text, 2,048 blocks and 8,192 formatted runs."
         case .style: "Check the text, font, size, colors and links. Use a web link, mailto address or #bookmark:Name."
         case .bookmark: "Use a unique bookmark name up to 40 characters with letters, numbers and underscores. Start with a letter or underscore."
