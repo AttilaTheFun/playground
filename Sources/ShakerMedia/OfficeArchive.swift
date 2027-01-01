@@ -1,5 +1,17 @@
 import Foundation
 
+// Foundation number formatting isn't available in the browser. Keep the
+// exact counts readable even when just one byte puts a file over budget.
+func officeCount(_ count: some BinaryInteger) -> String {
+    let digits = String(count)
+    var result = ""
+    for (i, digit) in digits.enumerated() {
+        if i > 0, (digits.count - i).isMultiple(of: 3) { result += "," }
+        result.append(digit)
+    }
+    return result
+}
+
 /// A bounded, in-memory ZIP for Office parts. No extraction to the filesystem.
 /// Read single-disk ZIP32 with stored or deflated entries. Write deterministic
 /// stored entries, which any ordinary ZIP or Office reader can open.
@@ -9,12 +21,18 @@ import Foundation
     private static let entryLimit = 4096
 
     private enum Failure: LocalizedError {
-        case invalid, path, limit
+        case invalid, path, limit, file(Int64), expanded(Int64), entries(Int)
         var errorDescription: String? {
             switch self {
             case .invalid: "The Office archive is damaged or uses an unsupported ZIP format."
             case .path: "An Office part has an unsafe or ambiguous path."
-            case .limit: "The Office archive exceeds the size or part count limit."
+            case .limit: "The Office archive has too many nested folders or very long paths."
+            case .file(let bytes):
+                "The Office file is \(officeCount(bytes)) bytes. Choose a file up to 32 MiB."
+            case .expanded(let bytes):
+                "The Office file expands to \(officeCount(bytes)) bytes. Keep all parts together within 64 MiB after decompression."
+            case .entries(let count):
+                "The Office file contains \(officeCount(count)) entries. Keep up to \(officeCount(entryLimit))."
             }
         }
     }
@@ -144,7 +162,7 @@ import Foundation
     }
 
     public static func read(_ data: Data) throws -> [String: Data] {
-        guard data.count <= archiveLimit else { throw Failure.limit }
+        guard data.count <= archiveLimit else { throw Failure.file(Int64(data.count)) }
         guard data.count >= 22 else { throw Failure.invalid }
         let bytes = Array(data)
         let search = stride(from: bytes.count - 22, through: max(0, bytes.count - 22 - 65_535), by: -1)
@@ -153,10 +171,12 @@ import Foundation
         }), bytes.word(end + 4) == 0, bytes.short(end + 8) == bytes.short(end + 10)
         else { throw Failure.invalid }
         let count = bytes.short(end + 10), central = bytes.size(end + 16)
-        guard count <= entryLimit else { throw Failure.limit }
+        guard count <= entryLimit else { throw Failure.entries(count) }
         guard bytes.size(end + 12) == end - central else { throw Failure.invalid }
 
-        var cursor = central, remaining = expandedLimit
+        // At most 4,096 ZIP32 counts fit in Int64 even on wasm32. Check
+        // their exact total before reading or inflating any payload.
+        var cursor = central, expandedBytes: Int64 = 0
         var paths = Paths(), entries = [Entry]()
         for _ in 0..<count {
             guard cursor <= end - 46, bytes.word(cursor) == 0x0201_4b50, bytes.short(cursor + 34) == 0
@@ -173,13 +193,13 @@ import Foundation
             let kind = bytes.short(cursor + 40) >> 12
             guard kind == 0 || kind == (directory ? 4 : 8), !directory || expanded == 0,
                   method != 0 || compressed == expanded else { throw Failure.invalid }
-            guard expanded <= remaining else { throw Failure.limit }
-            remaining -= expanded
+            expandedBytes += Int64(bytes.word(cursor + 24))
             entries.append(Entry(offset: bytes.size(cursor + 42), name: name, flags: flags, method: method,
                                  crc: bytes.word(cursor + 16), compressed: compressed, expanded: expanded))
             cursor = next
         }
         guard cursor == end else { throw Failure.invalid }
+        guard expandedBytes <= expandedLimit else { throw Failure.expanded(expandedBytes) }
         entries.sort { $0.offset < $1.offset }
         guard (entries.first?.offset ?? central) == 0 else { throw Failure.invalid }
 
@@ -200,16 +220,16 @@ import Foundation
     }
 
     public static func write(_ parts: [String: Data]) throws -> Data {
-        guard parts.count <= entryLimit else { throw Failure.limit }
-        var paths = Paths(), size = 22
+        guard parts.count <= entryLimit else { throw Failure.entries(parts.count) }
+        var paths = Paths(), size: Int64 = 22
         for (name, data) in parts {
             try paths.add(name)
-            size += 76 + 2 * name.utf8.count
-            guard data.count <= archiveLimit - size else { throw Failure.limit }
-            size += data.count
+            guard data.count <= archiveLimit else { throw Failure.file(Int64(data.count)) }
+            size += Int64(76 + 2 * name.utf8.count) + Int64(data.count)
         }
+        guard size <= archiveLimit else { throw Failure.file(size) }
         var output = Data(), directory = Data()
-        output.reserveCapacity(size)
+        output.reserveCapacity(Int(size))
         for (name, data) in parts.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
             let offset = output.count
             var header = Data()

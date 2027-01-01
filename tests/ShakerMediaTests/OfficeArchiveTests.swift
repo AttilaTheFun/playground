@@ -37,6 +37,42 @@ private func streamingArchive(signature: Bool) -> Data {
     #expect(try OfficeArchive.read((Data([1]) + output).dropFirst()) == parts)
 }
 
+@Test func officeArchiveLimitsTheTotalBeforeInflatingManySmallParts() throws {
+    // A zlib raw DEFLATE stream of one MiB of zeroes, with CRC32 a738ea1c.
+    var payload = Data([0xed, 0xc1, 0x31, 1, 0, 0, 0, 0xc2, 0xa0, 0xf5, 0x4f, 0x6d, 8, 0x5f, 0xa0])
+    payload.append(Data(repeating: 0, count: 1016))
+    payload.append(contentsOf: [0x3e, 3])
+
+    func archive(_ count: Int) throws -> Data {
+        // Reuse the normal ZIP writer for offsets and names. Change both
+        // headers of each three-character entry to describe deflated data.
+        let parts = Dictionary(uniqueKeysWithValues: (100..<100 + count).map { (String($0), payload) })
+        var zip = try OfficeArchive.write(parts)
+        let stride = 30 + 3 + payload.count
+        for i in 0..<count {
+            let local = i * stride, central = count * stride + i * (46 + 3)
+            for method in [local + 8, central + 10] {
+                zip[method] = 8
+                zip.replaceSubrange(method + 6..<method + 10, with: [0x1c, 0xea, 0x38, 0xa7])
+                zip.replaceSubrange(method + 14..<method + 18, with: [0, 0, 16, 0])
+            }
+        }
+        return zip
+    }
+
+    let single = try OfficeArchive.read(archive(1))
+    #expect(single["100"] == Data(repeating: 0, count: 1 << 20))
+    let many = try archive(65)
+    #expect(many.count < 100_000)
+    do {
+        _ = try OfficeArchive.read(many)
+        Issue.record("The 65 MiB archive exceeded the combined budget.")
+    } catch {
+        #expect(error.localizedDescription.contains("68,157,440 bytes"))
+        #expect(error.localizedDescription.contains("64 MiB"))
+    }
+}
+
 @Test(arguments: [true, false])
 func officeArchiveReadsStreamingDescriptors(_ signature: Bool) throws {
     let input = streamingArchive(signature: signature)
