@@ -3,6 +3,9 @@ import Foundation
 import ShakerEditor
 import ShakerMedia
 import SwiftUI
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// Edits are authored on the original row addresses. The visible order,
 /// selection and formula draft stay local to this editor window.
@@ -221,6 +224,10 @@ import SwiftUI
                 // A native TextField can write its current value back while
                 // moving focus or selection. Only edits start a draft.
                 guard value != (draft?.input ?? text) else { return }
+                #if canImport(AppKit)
+                // A subsequent keystroke supersedes the initial placement.
+                formulaRequest = nil
+                #endif
                 if draft == nil { draft = Draft(original: original, sheet: sheet, address: address, input: value) }
                 else { draft?.input = value }
             })
@@ -253,6 +260,7 @@ import SwiftUI
                         await Task.yield()
                         guard !Task.isCancelled, formulaRequest == token, current == address, index == sheet else { return }
                         formulaFocused = true
+                        #if !canImport(AppKit)
                         await Task.yield()
                         guard !Task.isCancelled, formulaRequest == token else { return }
                         formulaRequest = nil
@@ -261,7 +269,30 @@ import SwiftUI
                         entrySelection = draft == nil
                             ? TextSelection(range: value.startIndex..<value.endIndex)
                             : TextSelection(insertionPoint: value.endIndex)
+                        #endif
                     }
+                    #if canImport(AppKit)
+                    .background {
+                        if let token = formulaRequest, formulaFocused {
+                            FormulaSelection { field in
+                                let value = draft?.input ?? text
+                                guard formulaRequest == token, current == address, index == sheet, formulaFocused,
+                                      field.string.utf8.elementsEqual(value.utf8) else { return }
+                                formulaRequest = nil
+                                guard !field.hasMarkedText() else { return }
+                                let start = draft == nil ? value.startIndex : value.endIndex
+                                let range = start..<value.endIndex
+                                entrySelection = draft == nil
+                                    ? TextSelection(range: range)
+                                    : TextSelection(insertionPoint: start)
+                                let target = NSRange(range, in: value)
+                                if field.selectedRange() != target { field.setSelectedRange(target) }
+                            }
+                            .allowsHitTesting(false)
+                            .onDisappear { if formulaRequest == token { formulaRequest = nil } }
+                        }
+                    }
+                    #endif
                     #else
                     // An Isomer selection report can still refer to the old cell.
                     .id(address)
@@ -549,4 +580,52 @@ import SwiftUI
         }
     }
 }
+
+#if canImport(AppKit)
+/// SwiftUI can report focus before AppKit has attached the field editor
+/// and installed its default selection. Only the formula field in this
+/// window may consume a request. The marker leaves after one placement.
+@MainActor private struct FormulaSelection: NSViewRepresentable {
+    let place: @MainActor (NSTextView) -> Void
+
+    final class Marker: NSView {
+        var place: (@MainActor (NSTextView) -> Void)?
+        private var scheduled = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didUpdateNotification, object: nil)
+            guard let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(updated(_:)),
+                                                   name: NSWindow.didUpdateNotification, object: window)
+            schedule()
+        }
+
+        @objc private func updated(_ notification: Notification) { schedule() }
+
+        func schedule() {
+            guard !scheduled else { return }
+            scheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.scheduled = false
+                guard let window = self.window, window.isKeyWindow,
+                      let editor = window.firstResponder as? NSTextView, editor.isFieldEditor, editor.isEditable,
+                      editor.convert(editor.visibleRect, to: self).intersects(self.bounds) else { return }
+                self.place?(editor)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Marker, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func updateNSView(_ marker: Marker, context: Context) {
+        marker.place = place
+        marker.schedule()
+    }
+}
+#endif
 #endif

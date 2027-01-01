@@ -38,7 +38,7 @@ import XCTest
 
     /// Distinguish an unattached field from a mounted one that lost focus.
     /// Include the responder's type and comparisons only, never its text.
-    private func focusReport(_ expected: String) -> String {
+    private func focusReport(_ expected: String, selection: NSRange?, step: String) -> String {
         let responder = window.firstResponder
         let kind = responder.map { String(describing: type(of: $0)) } ?? "none"
         let input = responder as? NSTextView
@@ -49,8 +49,11 @@ import XCTest
             return view.subviews.contains { containsField($0) }
         }
         let mounted = window.contentView.map { containsField($0) } ?? false
-        return "key=\(window.isKeyWindow) responder=\(kind) editable=\(input?.isEditable == true) "
-            + "textMatches=\(input?.string == expected) mountedWithExpectedText=\(mounted)"
+        let requested = selection.map(NSStringFromRange) ?? "any"
+        let actual = input.map { NSStringFromRange($0.selectedRange()) } ?? "none"
+        return "step=\(step) key=\(window.isKeyWindow) responder=\(kind) editable=\(input?.isEditable == true) "
+            + "textMatches=\(input?.string == expected) mountedWithExpectedText=\(mounted) "
+            + "requestedRange=\(requested) observedRange=\(actual)"
     }
 
     /// Exercise the actual focused TextEditor or TextField, including its
@@ -60,13 +63,13 @@ import XCTest
         input.insertText(replacement, replacementRange: NSRange(location: 0, length: text.utf16.count))
     }
 
-    private func focusedInput(_ text: String, selection: NSRange? = nil) async throws -> NSTextView {
+    private func focusedInput(_ text: String, selection: NSRange? = nil, step: String = "input") async throws -> NSTextView {
         let start = ContinuousClock.now
         let deadline = start + .seconds(12)
         var reported = false
         repeat {
             if !reported, ContinuousClock.now >= start + .seconds(6) {
-                print("Editor focus after six seconds, \(focusReport(text))")
+                print("Editor focus after six seconds, \(focusReport(text, selection: selection, step: step))")
                 reported = true
             }
             if window.isKeyWindow, let input = window.firstResponder as? NSTextView,
@@ -75,7 +78,7 @@ import XCTest
             }
             try await Task.sleep(for: .milliseconds(60))
         } while ContinuousClock.now < deadline
-        throw Failure.missingFocus(focusReport(text))
+        throw Failure.missingFocus(focusReport(text, selection: selection, step: step))
     }
 
     /// Read B2's live frame from this app's accessibility tree. Send the two
@@ -199,18 +202,24 @@ import XCTest
         try await check.selected("B2", value: "60")
         XCTAssertFalse(check.window.firstResponder is NSTextView)
         try KeyboardCheck.press(.four, in: check.window)
-        _ = try await check.focusedInput("4", selection: NSRange(location: 1, length: 0))
+        _ = try await check.focusedInput("4", selection: NSRange(location: 1, length: 0), step: "B2 first key")
         try KeyboardCheck.press(.five, in: check.window)
-        _ = try await check.focusedInput("45")
+        _ = try await check.focusedInput("45", selection: NSRange(location: 2, length: 0), step: "B2 second key")
+        // The initial placement must not fight a subsequent native cursor move.
+        try KeyboardCheck.press(.left, in: check.window)
+        _ = try await check.focusedInput("45", selection: NSRange(location: 1, length: 0), step: "B2 left")
+        try KeyboardCheck.press(.right, in: check.window)
+        _ = try await check.focusedInput("45", selection: NSRange(location: 2, length: 0), step: "B2 right")
         try KeyboardCheck.press(.enter, in: check.window)
         try await check.selected("B3", value: "3")
-        _ = try await check.focusedInput("3", selection: NSRange(location: 0, length: 1))
+        _ = try await check.focusedInput("3", selection: NSRange(location: 0, length: 1), step: "B3 after Return")
         try KeyboardCheck.press(.seven, in: check.window)
         _ = try await check.focusedInput("7")
         try KeyboardCheck.press(.tab, in: check.window)
         try await check.selected("C3", value: "=B3*Prices!B3")
         let expression = "=B3*Prices!B3"
-        _ = try await check.focusedInput(expression, selection: NSRange(location: 0, length: expression.utf16.count))
+        _ = try await check.focusedInput(expression, selection: NSRange(location: 0, length: expression.utf16.count),
+                                         step: "C3 after Tab")
         try KeyboardCheck.press(.five, in: check.window)
         _ = try await check.focusedInput("5")
 
