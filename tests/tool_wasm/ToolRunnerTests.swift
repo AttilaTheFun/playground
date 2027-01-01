@@ -1,7 +1,9 @@
+import Dispatch
 import Foundation
 import ShakerEditorDescription
-import ShakerToolRunner
+@_spi(ToolScheduling) import ShakerToolRunner
 import ShakerWorkspace
+import Synchronization
 import Testing
 
 /// A tiny untrusted value module. The three function exports match the
@@ -76,4 +78,67 @@ private enum Provider: CaseIterable, Sendable {
     let job = Task { try await runner.inspect(module: module, entry: original) }
     job.cancel()
     await #expect(throws: CancellationError.self) { try await job.value }
+}
+
+@Test private func workerAndWatchdogRunOutsideSwiftTasks() async throws {
+    let worker = ToolWorker()
+    let events = Mutex<[String]>([])
+    let interrupted = DispatchSemaphore(value: 0)
+    await #expect(throws: ToolModule.Failure.timedOut) {
+        try await worker.run(milliseconds: 250) { call in
+            let inTask = withUnsafeCurrentTask { $0 != nil }
+            events.withLock { $0.append(inTask ? "blocked task" : "started") }
+            try call.onInterrupt {
+                let inTask = withUnsafeCurrentTask { $0 != nil }
+                events.withLock { $0.append(inTask ? "timer task" : "deadline") }
+                interrupted.signal()
+            }
+            // Simulate an ongoing synchronous guest. Bound the wait so a
+            // regression cannot hang the test process.
+            if interrupted.wait(timeout: .now() + 3) == .timedOut {
+                events.withLock { $0.append("missed interrupt") }
+            }
+            events.withLock { $0.append("exited") }
+            return Data([1])
+        }
+    }
+    let fresh = try await worker.run { _ in Data([2]) }
+    #expect(fresh == Data([2]))
+    #expect(events.withLock { $0 } == ["started", "deadline", "exited"])
+}
+
+@Test private func expirationSkipsQueuedWorkAndCancellationInterruptsTheCurrentGuest() async throws {
+    let worker = ToolWorker()
+    let events = Mutex<[String]>([])
+    let interrupted = DispatchSemaphore(value: 0)
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let first = Task {
+        defer { signal.finish() }
+        return try await worker.run { call in
+            try call.onInterrupt {
+                events.withLock { $0.append("cancelled") }
+                interrupted.signal()
+            }
+            signal.yield()
+            if interrupted.wait(timeout: .now() + 3) == .timedOut {
+                events.withLock { $0.append("missed cancellation") }
+            }
+            events.withLock { $0.append("exited") }
+            return Data([1])
+        }
+    }
+    defer { first.cancel() }
+    var listener = started.makeAsyncIterator()
+    try #require(await listener.next() != nil)
+    await #expect(throws: ToolModule.Failure.timedOut) {
+        try await worker.run(milliseconds: 50) { _ in
+            events.withLock { $0.append("expired call entered the guest") }
+            return Data([2])
+        }
+    }
+    first.cancel()
+    await #expect(throws: CancellationError.self) { try await first.value }
+    let fresh = try await worker.run { _ in Data([3]) }
+    #expect(fresh == Data([3]))
+    #expect(events.withLock { $0 } == ["cancelled", "exited"])
 }
