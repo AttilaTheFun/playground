@@ -89,6 +89,16 @@ jobs:
       ISOMER_PLATFORMS: web linux android
     steps:
       - uses: actions/checkout@v5
+      - name: Record the checkout before building
+        id: checkout_tree
+        run: |
+          if timeout -k 3s 35s swiftc -parse-as-library -j1 tools/ci/evidence/{CheckedTree,PullRequest,ReceiptMain}.swift -o "$RUNNER_TEMP/check-pr" &&
+             name="$(timeout 10s "$RUNNER_TEMP/check-pr" record)"; then
+            printf '%s\n' "$name" > "$RUNNER_TEMP/tree.txt"
+            echo "name=$name" >> "$GITHUB_OUTPUT"
+          else
+            echo "No receipt. A release will run both checks."
+          fi
       - name: The job's tools
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
@@ -145,6 +155,13 @@ jobs:
           juicebox-ci run --timeout 560 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             SHAKER_EDITOR_DIAGNOSTICS=.ci/controls swift tests/e2e/mac_headful/run_prebuilt.swift .ci/controls/EditorControlHost.zip .ci/controls/editor_controls.zip \
             --check-local-command
+      - name: Keep the tested tree
+        if: steps.checkout_tree.outputs.name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.checkout_tree.outputs.name }}
+          path: ${{ runner.temp }}/tree.txt
+          retention-days: 7
       - name: Keep the editor’s test timings and result on failure
         if: ${{ failure() }}
         run: |
@@ -184,6 +201,8 @@ jobs:
       group: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'pages' || format('release-{0}', github.run_id) }}
       cancel-in-progress: false
     permissions:
+      actions: read
+      pull-requests: read
       contents: write
       # Nimbus' cache and keys (OIDC), and Pages' deployment.
       id-token: write
@@ -212,6 +231,20 @@ jobs:
           fetch-depth: 0
           # No token kept in .git: the builds and macOS see it.
           persist-credentials: false
+      - name: Check the PR result before stamping
+        if: inputs.run == 'release'
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if timeout -k 3s 35s swiftc -parse-as-library -j1 tools/ci/evidence/{CheckedTree,PullRequest,ReceiptMain}.swift -o "$RUNNER_TEMP/check-pr" &&
+             number="$(timeout -k 2s 30s "$RUNNER_TEMP/check-pr" check)" &&
+             [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Same tested tree, workflow and CI image in PR run $number."
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Running the platform builds and tests here."
+          fi
       - name: The job's tools
         if: env.PAGES != 'true'
         run: tools/ci/job_tools.sh
@@ -250,13 +283,13 @@ jobs:
 
       # verify: every build and the tests without a GUI.
       - name: The web, Linux and Android built and tested
-        if: env.TESTS == 'true'
+        if: env.TESTS == 'true' && steps.evidence.outputs.reuse != 'true'
         env:
           ISOMER_PLATFORMS: web linux android
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
         run: tools/ci/container_build.sh
       - name: The iPhone and Mac apps built and tested, on Linux
-        if: env.TESTS == 'true'
+        if: env.TESTS == 'true' && steps.evidence.outputs.reuse != 'true'
         env:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh
