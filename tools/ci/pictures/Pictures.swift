@@ -36,7 +36,13 @@ enum Pictures {
     static func child(_ arguments: [String]) -> Process {
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        #if os(Linux)
+        // The coordinator handles cancellation with Dispatch sources. Give
+        // both children normal signal dispositions and an unblocked mask.
+        child.arguments = ["--default-signal=INT,TERM"] + arguments
+        #else
         child.arguments = arguments
+        #endif
         child.standardInput = FileHandle.nullDevice
         return child
     }
