@@ -77,6 +77,82 @@ extension EditorBrowserTests {
             #expect(moved == .image(ImageRecipe(source: .vector(expected))))
             try image.undo()
             #expect(try image.saved(8) == flat)
+            try editor.checkReviewedToolBytes()
+            try editor.checkBinaryToolWorker()
         }
+    }
+}
+
+private extension Editor {
+    // Reuse the open editor and its IndexedDB. Compare text, resources and
+    // canonical module spelling, including browsers without toBase64().
+    func checkReviewedToolBytes() throws {
+        let checks = try #require(page.evaluate(#"""
+            (async () => {
+                const picker = (await import("./folder_picker.js")).createFolderPicker();
+                const id = "folder-reviewed-tool", encoded = "AGFzbQEAAAA=";
+                const module = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+                const verify = (text = "Café", asset = "AP8=") =>
+                    picker.verifyTool(id, 2, JSON.stringify({0: text, 1: asset}), module);
+                await picker.createSources(id, JSON.stringify(["Café", "AP8=", encoded]));
+                const checks = [];
+                try {
+                    for (const fallback of [false, true]) {
+                        if (fallback) Object.defineProperty(module, "toBase64", {value: undefined});
+                        checks.push(await verify(), await verify("Cafe\u0301"), await verify("Café", "AAI="));
+                        // Changed byte, nonzero padding bits, invalid symbol and missing padding.
+                        for (const changed of ["AGFzbQEAAAE=", "AGFzbQEAAAB=", "AGFzbQEAAA*=", "AGFzbQEAAAA"]) {
+                            if (!await picker.replaceSource(id, 2, encoded, changed)) throw Error("Module missing");
+                            checks.push(await verify());
+                            if (!await picker.replaceSource(id, 2, changed, encoded)) throw Error("Module changed");
+                        }
+                        checks.push(await verify());
+                    }
+                } finally { await picker.removeSources(id); }
+                return checks;
+            })()
+            """#) as? [Bool])
+        let expected = [true, false, false, false, false, false, false, true]
+        #expect(checks == expected + expected)
+    }
+
+    func checkBinaryToolWorker() throws {
+        let result = try #require(page.evaluate("""
+            (async () => {
+                const guest = (await import("./guest_editor.js")).createGuestEditor();
+                // An import-free Wasm tool echoes the input by returning its
+                // length. Both byte views share memory with unrelated data.
+                const list = bytes => [bytes.length, ...bytes];
+                const name = text => list(new TextEncoder().encode(text));
+                const module = new Uint8Array([
+                    42, 0, 97, 115, 109, 1, 0, 0, 0,
+                    1, ...list([3, 96, 0, 0, 96, 1, 127, 1, 127, 96, 3, 127, 127, 127, 1, 127]),
+                    3, ...list([3, 0, 1, 2]),
+                    5, ...list([1, 1, 66, 66]),
+                    7, ...list([4, ...name("memory"), 2, 0, ...name("_initialize"), 0, 0,
+                        ...name("shaker_tool_alloc"), 0, 1, ...name("shaker_tool_call"), 0, 2]),
+                    10, ...list([3, 2, 0, 11, 4, 0, 65, 1, 11, 4, 0, 32, 1, 11]), 42
+                ]).subarray(1, -1);
+                const input = new Uint8Array([42, 0, 1, 2, 255, 42]).subarray(1, -1);
+                const post = Worker.prototype.postMessage;
+                let isolated = false;
+                Worker.prototype.postMessage = function(message) {
+                    if (message.phase === "tool") {
+                        isolated = message.module instanceof Uint8Array && message.input instanceof Uint8Array &&
+                            message.module.buffer.byteLength === module.length &&
+                            message.input.buffer.byteLength === input.length;
+                    }
+                    return post.apply(this, arguments);
+                };
+                try {
+                    const reply = await guest.tool("views", module, input, 3000);
+                    const rejected = await guest.tool("bad", "AGFzbQEAAAA=", input, 3000);
+                    return {isolated, reply, rejected};
+                } finally { Worker.prototype.postMessage = post; }
+            })()
+            """) as? Object)
+        #expect(result["isolated"] as? Bool == true)
+        #expect(result["reply"] as? String == "AAEC/w==")
+        #expect(result["rejected"] as? String == "")
     }
 }
