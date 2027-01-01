@@ -79,6 +79,7 @@ swift_test(
     name = "package_tests",
     srcs = [
         "AuditionKeyboardTests.swift",
+        "AuditionLevelsTests.swift",
         "DocumentEditingTests.swift",
         "OfficeFileTests.swift",
         "PackageTests.swift",
@@ -88,6 +89,7 @@ swift_test(
         "WAVSelectionTests.swift",
         "//shared/app:AuditionKeyboardEvent.swift",
         "//shared/app:AuditionStream.swift",
+        "//shared/app:AuditionViewLevels.swift",
         "//shared/app:DeckCommit.swift",
         "//shared/app:DocumentEditing.swift",
         "//shared/app:OfficeFiles.swift",
