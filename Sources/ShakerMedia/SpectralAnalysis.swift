@@ -109,7 +109,9 @@ struct SpectralChannel {
         // A maximum-length channel plus nine full-length noise bands
         // can fit 31 tones within the renderer's work budget.
         let count = SpectralSound.renderLimit / sound.channels / signal.count - 9
-        let candidates = try tracks().prefix(max(0, count))
+        let initial = sound.partials.count
+        let slots = max(0, min(count, detail.voices))
+        let candidates = try tracks().prefix(slots)
         // Budget editable controls rather than growing the source in
         // proportion to the number of Fourier windows or the sample rate.
         let total = sound.channels == 2 ? 1_664 : 3_328
@@ -125,6 +127,9 @@ struct SpectralChannel {
             let tone = track.oscillator(rate: rate, hop: hop, start: start, end: end, channel: channel,
                                         limit: points / 2)
             try extract(tone, range: start...end, sound: &sound, limit: points - tone.pitch.count)
+        }
+        if detail != .compact {
+            try attacks(into: &sound, available: slots - (sound.partials.count - initial))
         }
     }
 
