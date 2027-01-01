@@ -373,6 +373,13 @@ extension CompactUITests {
         }
 
         func button(_ id: String) -> XCUIElement { app.buttons[id].firstMatch }
+        // These sheets contain sliders and a waveform that takes drags
+        // immediately. Start in the trailing padding to scroll the sheet.
+        func scrollSheet(up: Bool) {
+            let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: 0.4))
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.975, dy: 0.77))
+            (up ? low : high).press(forDuration: 0.05, thenDragTo: up ? high : low)
+        }
         func open(_ name: String) throws {
             let item = app.buttons.matching(NSPredicate(
                 format: "(identifier BEGINSWITH 'content-' OR identifier BEGINSWITH 'open-document-') AND label CONTAINS %@",
@@ -402,10 +409,12 @@ extension CompactUITests {
         let paths = app.staticTexts.matching(NSPredicate(
             format: "label CONTAINS 'path' AND label CONTAINS 'commands'"
         )).firstMatch
-        if !paths.waitForExistence(timeout: 8) { app.swipeUp() }
+        if !paths.waitForExistence(timeout: 8) { scrollSheet(up: true) }
         try require(paths, "Traced paths", seconds: 45)
-        if !button("Cancel").isHittable { app.swipeDown() }
+        if !paths.isHittable { scrollSheet(up: true) }
+        XCTAssertTrue(paths.wait(for: \.isHittable, toEqual: true, timeout: 8))
         capture("20-live-trace")
+        if !button("Cancel").isHittable { scrollSheet(up: false) }
         try tap(button("Cancel"), "Cancel trace")
         try require(button("image-live-trace"), "Return to Daybreak")
         try tap(button("Close"), "Close Daybreak")
@@ -436,7 +445,7 @@ extension CompactUITests {
         // Never switch to this branch in response to a failed playback check.
         let issue = app.staticTexts["piano-error"].firstMatch
         try require(issue, "Keyboard output guidance", seconds: 45)
-        XCTAssertTrue(issue.label.contains("audio output"), issue.label)
+        XCTAssertTrue(issue.label.hasPrefix("No audio output is available."), issue.label)
         XCTAssertFalse(record.isEnabled)
         #else
         XCTAssertTrue(record.wait(for: \.isEnabled, toEqual: true, timeout: 45))
@@ -453,18 +462,18 @@ extension CompactUITests {
         XCTAssertFalse(app.staticTexts["piano-error"].firstMatch.exists)
         #endif
         let done = button("audio-keyboard-done")
-        if !done.isHittable { app.swipeDown() }
+        if !done.isHittable { scrollSheet(up: false) }
         try tap(done, "Close Chime keyboard")
         try tap(button("audio-analyze-input"), "Analyze Current Input", scroll: true)
         let match = app.staticTexts["audio-waveform-match"].firstMatch
-        if !match.waitForExistence(timeout: 8) { app.swipeUp() }
+        if !match.waitForExistence(timeout: 8) { scrollSheet(up: true) }
         try require(match, "Waveform comparison", seconds: 45)
         XCTAssertTrue(match.label.contains("%"), match.label)
-        if !match.isHittable { app.swipeUp() }
+        if !match.isHittable { scrollSheet(up: true) }
         XCTAssertTrue(match.wait(for: \.isHittable, toEqual: true, timeout: 8))
         capture("21-reconstruction")
         let cancel = button("audio-cancel-analysis")
-        if !cancel.isHittable { app.swipeDown() }
+        if !cancel.isHittable { scrollSheet(up: false) }
         try tap(cancel, "Cancel reconstruction")
         try require(button("audio-play-keyboard"), "Return to Chime")
         try tap(button("Close"), "Close Chime")
