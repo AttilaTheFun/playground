@@ -797,14 +797,14 @@ final class BrowserFolder: Equatable {
         }
     }
 
-    @MainActor
+    @discardableResult @MainActor
     func publishMedia(_ source: String, revision expected: UUID, asset: MediaPublication? = nil,
-                      sheet: WorkbookEdit? = nil) async throws {
+                      sheet: WorkbookEdit? = nil) async throws -> (UUID, MediaDocument?) {
         guard revision == expected, let content else { throw EditableSource.Failure.stale }
         guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
         let editor = inspecting
         do {
-            try await replaceContent(content, slot: selected, value: source, redo: false, asset: asset, sheet: sheet)
+            return try await replaceContent(content, slot: selected, value: source, redo: false, asset: asset, sheet: sheet)
         } catch EditableSource.Failure.stale {
             // A second tab saved during review. Keep the review and put
             // Refresh beside it until the user chooses the saved version.
@@ -918,12 +918,12 @@ final class BrowserFolder: Equatable {
         }
     }
 
-    @MainActor
+    @discardableResult @MainActor
     private func replaceContent(_ snapshot: BrowserContent, slot: Int, value: String, redo: Bool,
-                                asset: MediaPublication? = nil, sheet: WorkbookEdit? = nil) async throws {
+                                asset: MediaPublication? = nil, sheet: WorkbookEdit? = nil) async throws -> (UUID, MediaDocument?) {
         guard !writingContent, saved, let previous = snapshot.files[slot], snapshot.members.contains(paths[slot])
         else { throw EditableSource.Failure.stale }
-        if previous.utf8.elementsEqual(value.utf8) { return }
+        if previous.utf8.elementsEqual(value.utf8) { return (revision, media) }
         opening = nil
         indexing?.cancel()
         writingContent = true
@@ -975,6 +975,7 @@ final class BrowserFolder: Equatable {
         }
         revision = UUID()
         contentError = nil
+        return (revision, media)
     }
 }
 

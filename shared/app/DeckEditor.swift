@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor struct DeckEditor: Editor {
     let editing: EditorBinding<Deck>
     let host: DeckCommit.Host?
+    private let input: PendingEditorInput
 
     enum Panel: Equatable { case format, layouts, insert, layers, files }
     struct Draft {
@@ -37,7 +38,8 @@ import SwiftUI
 
     init(editing: EditorBinding<Deck>) { self.init(editing: editing, host: nil) }
 
-    init(editing: EditorBinding<Deck>, host: DeckCommit.Host?) {
+    init(editing: EditorBinding<Deck>, host: DeckCommit.Host?, input: PendingEditorInput? = nil) {
+        self.input = input ?? PendingEditorInput()
         self.editing = editing
         self.host = host
     }
@@ -95,12 +97,7 @@ import SwiftUI
         .onChange(of: deck) { _, newValue in
             selection = selection.clamped(to: newValue)
         }
-        .onDisappear {
-            committing?.cancel()
-            queue = DeckCommit()
-            committing = nil
-            cancelOpening()
-        }
+        .onDisappear { cancelOpening() }
     }
 
     private func bar(compact: Bool) -> some View {
@@ -273,8 +270,8 @@ import SwiftUI
         let target = focus
         let revision = host?.revision()
         let finishing = busy
-        committing = Task { @MainActor in
-            defer { if !Task.isCancelled { committing = nil } }
+        committing = input.submit {
+            defer { committing = nil }
             do {
                 try await edits.drain(from: snapshot, at: target, revision: revision, host: host,
                                       current: { deck }, write: { editing.wrappedValue = $0 }) { position in

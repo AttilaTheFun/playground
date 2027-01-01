@@ -1,6 +1,37 @@
 #if canImport(ShakerMedia)
 import Foundation
 import ShakerMedia
+import Observation
+
+/// The editor has two reasons to stay open. Draft text may be discarded
+/// with consent. An accepted slide edit must reach publication first.
+@MainActor @Observable final class PendingEditorInput {
+    private var draft = false
+    private var writes = 0
+    var asking = false
+    var committing: Bool { writes != 0 }
+    var pending: Bool { draft || committing }
+
+    func canLeave() -> Bool {
+        asking = draft
+        return !pending
+    }
+
+    func update(_ active: Bool) {
+        draft = active
+        asking = false
+    }
+
+    /// Mark the edit before scheduling its task. Even a close action in
+    /// the same turn sees it. A view disappearing never cancels a write.
+    func submit(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        writes += 1
+        return Task { @MainActor in
+            defer { writes -= 1 }
+            await work()
+        }
+    }
+}
 
 /// One editor owns a sequence of undoable edits. Only immutable values go
 /// to a worker. A host checks the source revision again at publication.
@@ -15,9 +46,14 @@ import ShakerMedia
         }
     }
 
+    struct Publication: Sendable {
+        let revision: String
+        let deck: Deck
+    }
+
     struct Host {
         let revision: @MainActor () -> String?
-        let publish: @MainActor (Deck) async throws -> Void
+        let publish: @MainActor (Deck) async throws -> Publication
     }
 
     private struct Request {
@@ -81,11 +117,18 @@ import ShakerMedia
             try Task.checkCancellation()
             guard current() == original, host?.revision() == expected else { throw Failure.changed }
             if next.deck != original {
-                if let host { try await host.publish(next.deck) }
-                else { write(next.deck) }
+                if let host {
+                    // An agent may edit after publication but before we resume.
+                    // Continue only from the exact result installed by the host.
+                    let published = try await host.publish(next.deck)
+                    expected = published.revision
+                    original = published.deck
+                    guard host.revision() == expected, current() == original else { throw Failure.changed }
+                } else {
+                    write(next.deck)
+                    original = next.deck
+                }
                 try Task.checkCancellation()
-                expected = host?.revision()
-                original = current()
             }
             position = next.selection
             didCommit(position)
