@@ -55,6 +55,11 @@ swift_library(
     name = "app_lib",
     srcs = [
         "AudioJob.swift",
+        # Other hosts generate bindings from every shared source, including
+        # protocols behind a WASI guard. Keep browser audio services here.
+        "AuditionEngineWeb.swift",
+        "AuditionKeyboard.swift",
+        "AuditionPianoWeb.swift",
         "BrowserAudio.swift",
         "BrowserGuest.swift",
         "BrowserPackage.swift",
