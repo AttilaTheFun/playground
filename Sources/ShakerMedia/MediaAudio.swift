@@ -56,6 +56,10 @@ public enum AudioInput: MediaInput {
     public static let initial = Self.tone(frequency: 440, duration: 1, wave: .sine)
     public var embedded: Bool { if case .wav = self { true } else { false } }
 
+    public static func containsAnalysis(_ effects: [AudioEffect]) -> Bool {
+        effects.contains { if case .reconstruct = $0 { true } else { false } }
+    }
+
     public static func storing(_ output: PCMBuffer) -> Self {
         .wav(base64: output.wav().base64EncodedString())
     }

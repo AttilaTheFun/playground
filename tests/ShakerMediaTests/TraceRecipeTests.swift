@@ -83,6 +83,42 @@ struct TraceRecipeTests {
         #expect(try toned.flatten().source.embedded)
     }
 
+    @Test func frozenDrawingOpensAsWrittenWithoutTracingItsInput() throws {
+        let source = ImageInput.gradient(width: 9, height: 8, first: 0, last: 0xFFFFFF)
+        let live = ImageRecipe(source: source, effects: [.trace(ink)])
+        let frozen = try live.freeze()
+        let bitmap = try live.renderInput()
+        let swift = try MediaDocument.image(frozen).swiftSource()
+        // Monochrome trace never generates a blue fill.
+        let edited = swift.replacingOccurrences(of: "fill: 0x000000", with: "fill: 0x1632DA")
+        #expect(edited != swift)
+        TraceSettings.clearTraceCache()
+        let first = try MediaDocument(swiftSource: edited)
+        let again = try MediaDocument(swiftSource: first.swiftSource())
+        guard case .image(let saved) = again else { Issue.record("Expected image"); return }
+        let vector = try #require(try saved.vectorImage())
+        #expect(vector.paths.contains { $0.fill == 0x1632DA })
+        #expect(try saved.render() == vector.render())
+        #expect(try saved.render() != frozen.render())
+        #expect(saved.unfreeze() == live)
+        // Palette construction is skipped on a cache hit.
+        var events = [Double]()
+        _ = try ink.trace(bitmap) { events.append($0) }
+        #expect(events.contains { $0 > 0 && $0 < 1 })
+        #expect(try saved.unfreeze().render() == frozen.render())
+    }
+
+    @Test func traceThenInvertKeepsItsOwnValidatedPixels() throws {
+        let effects: [ImageEffect] = [.trace(ink), .invert]
+        let other = try patch.render()
+        let recipe = ImageRecipe(source: .vector(patch), effects: effects, frozen: .storing(other))
+        let code = try MediaDocument.image(recipe).swiftSource()
+        #expect(try MediaDocument(swiftSource: code) == .image(recipe))
+        #expect(try recipe.render() == other)
+        let bad = ImageRecipe(source: .vector(patch), effects: effects, frozen: .rgb(width: 2, height: 2, base64: ""))
+        #expect(throws: MediaFailure.invalidImage) { try MediaDocument.image(bad).swiftSource() }
+    }
+
     @Test func flattenedControlPointsAndColorsSurviveSwiftEdits() throws {
         let original = MediaDocument.image(ImageRecipe(source: .vector(patch)))
         let source = try original.swiftSource()

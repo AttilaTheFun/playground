@@ -7,6 +7,9 @@ public protocol MediaInput: Equatable, Sendable {
     var embedded: Bool { get }
     /// A self-contained render, including a vector drawing or an oscillator bank.
     var isSnapshot: Bool { get }
+    /// Tool output may vary across hosts and algorithm revisions. Validate
+    /// the saved value independently, including after downstream effects.
+    static func containsAnalysis(_ effects: [Effect]) -> Bool
     /// Prefer an editable Swift value to a raster or recording for this chain.
     func keepsModel(after effects: [Effect]) -> Bool
     func materializing(_ effects: [Effect]) throws -> Self
@@ -21,6 +24,7 @@ public protocol MediaInput: Equatable, Sendable {
 
 public extension MediaInput {
     var isSnapshot: Bool { embedded }
+    static func containsAnalysis(_ effects: [Effect]) -> Bool { false }
     func keepsModel(after effects: [Effect]) -> Bool { false }
     func materializing(_ effects: [Effect]) throws -> Self { .storing(try render(effects)) }
     func validateRecipe(_ effects: [Effect]) throws { _ = try render(effects) }
@@ -157,8 +161,7 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
         } else if frozen?.isSnapshot == false { throw MediaFailure.invalidSource }
     }
 
-    /// Verify imported results once. Re-opening with different resource bytes
-    /// always constructs another value and performs the comparison again.
+    /// Verify imported results once per immutable value and resource resolution.
     func checked() throws -> Self {
         try validate()
         var copy = self
@@ -182,6 +185,16 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
             return
         }
         let original = resolved ?? source
+        if Input.containsAnalysis(effects) {
+            try original.validateRecipe(effects)
+            // Indexing may precede a separate grant for the saved output.
+            if frozen?.resourcePath != nil, resolvedFrozen == nil { return }
+            guard let snapshot = resolvedFrozen ?? frozen, snapshot.isSnapshot else {
+                throw MediaFailure.invalidSource
+            }
+            try snapshot.validateRecipe([])
+            return
+        }
         if frozen?.resourcePath != nil, resolvedFrozen == nil { return }
         if let snapshot = resolvedFrozen ?? frozen {
             let expected = snapshot.embedded

@@ -51,6 +51,10 @@ public enum ImageInput: MediaInput {
     public var embedded: Bool { if case .rgb = self { true } else { false } }
     public var isSnapshot: Bool { if case .vector = self { true } else { embedded } }
 
+    public static func containsAnalysis(_ effects: [ImageEffect]) -> Bool {
+        effects.contains { if case .trace = $0 { true } else { false } }
+    }
+
     public func keepsModel(after effects: [ImageEffect]) -> Bool {
         if case .trace = effects.last { return true }
         if case .vector = self { return effects.isEmpty }

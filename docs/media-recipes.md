@@ -32,6 +32,8 @@ import ShakerMedia
 
 Choose the recipe in **Content** to render the result. **Freeze** locks editing and saves the rendered result alongside the original path and effects. **Unfreeze** restores the editing controls. **Flatten…** asks for confirmation before replacing the recipe’s input with the rendered result and removing the effects. The original file stays in the package.
 
+For Sound Reconstruction and Live Trace, reopening a frozen recipe uses the saved sound or drawing. This also applies if a later effect turned it into samples or pixels. Shaker checks the saved data and the recipe separately, without running the tool. If the original changes, the frozen result stays the same. This version does not store a fingerprint of the original or warn about changes. Choose **Unfreeze** to use the current input, then **Freeze** again to keep the new result.
+
 ## Turn a WAV into editable Swift
 
 1. Open **Chime** in a Creative Album or create a sound with **New Media…**. Unfreeze it first if it is locked.

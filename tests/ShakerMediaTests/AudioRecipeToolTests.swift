@@ -77,9 +77,47 @@ import Testing
         #expect(try flat.render() == live.render())
         #expect(try live.selfContained().render() == flat.render())
         #expect(throws: MediaFailure.missingResource) { try linked.selfContained() }
-        #expect(throws: MediaFailure.invalidSource) {
-            try MediaDocument(swiftSource: swift, resolving: { _ in try input(220).render([]).wav() })
-        }
+        let replacement = try input(220).render([]).wav()
+        let changed = try MediaDocument(swiftSource: swift, resolving: { _ in replacement })
+        guard case .audio(let saved) = changed else { Issue.record("Expected audio"); return }
+        #expect(try saved.render() == frozen.render())
+        #expect(try saved.unfreeze().render() == linked.resolving { _ in replacement }.render())
+        #expect(try saved.unfreeze().render() != saved.render())
+    }
+
+    @Test func frozenInstrumentOpensAsWrittenWithoutAnalyzingItsInput() throws {
+        let live = AudioRecipe(source: input(373), effects: [.reconstruct(.detailed)])
+        let pcm = try live.renderInput()
+        let frozen = try live.freeze()
+        guard case .synthesized(var sound) = frozen.frozen else { Issue.record("Expected synth"); return }
+        sound.semitones = 7
+        let source = try MediaDocument.audio(frozen).swiftSource()
+        let edited = source.replacingOccurrences(of: "semitones: 0.0,", with: "semitones: 7.0,")
+        #expect(edited != source)
+        SpectralSound.clearReconstructionCache()
+        let first = try MediaDocument(swiftSource: edited)
+        let again = try MediaDocument(swiftSource: first.swiftSource())
+        guard case .audio(let saved) = again else { Issue.record("Expected audio"); return }
+        #expect(saved.frozen == .synthesized(sound))
+        #expect(try saved.render() == sound.render())
+        #expect(try saved.render() != frozen.render())
+        #expect(saved.unfreeze() == live)
+        // A cache hit emits only the final 1. A fresh analysis starts at 0.
+        var events = [Double]()
+        _ = try SpectralSound.reconstructing(pcm, detail: .detailed) { events.append($0) }
+        #expect(events.first == 0)
+        #expect(try saved.unfreeze().render() == frozen.render())
+    }
+
+    @Test func reconstructionThenGainKeepsItsOwnValidatedSamples() throws {
+        let effects: [AudioEffect] = [.reconstruct(.compact), .gain(0.5)]
+        let other = try input(747).render([])
+        let recipe = AudioRecipe(source: input(), effects: effects, frozen: .storing(other))
+        let code = try MediaDocument.audio(recipe).swiftSource()
+        #expect(try MediaDocument(swiftSource: code) == .audio(recipe))
+        #expect(try recipe.render() == other)
+        let bad = AudioRecipe(source: input(), effects: effects, frozen: .wav(base64: "AAAA"))
+        #expect(throws: (any Error).self) { try MediaDocument.audio(bad).swiftSource() }
     }
 
     @Test func cancellationWinsEvenIfTheAnswerIsAlreadyCached() async throws {
