@@ -208,5 +208,10 @@ final class EditorControlTests: XCTestCase {
             guard let menu = NSApp.mainMenu, perform("Open Test Album", in: menu)
             else { throw MissingControl(description: "No test album command") }
         }
+        steps.begin("slide editing")
+        try await DeckCheck.exercise(app) {
+            guard let menu = NSApp.mainMenu, perform("Open Test Deck", in: menu)
+            else { throw MissingControl(description: "No test deck command") }
+        }
     }
 }

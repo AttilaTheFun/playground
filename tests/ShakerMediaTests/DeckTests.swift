@@ -21,6 +21,10 @@ import Testing
     let restored = try Deck(swiftSource: source)
     #expect(restored == deck)
     #expect(try restored.swiftSource().utf8.elementsEqual(source.utf8))
+    let document = try MediaDocument(swiftSource: source) { _ in throw MediaFailure.missingResource }
+    #expect(document.resourcePaths.isEmpty && document.resourcePath == nil)
+    #expect(document == .deck(deck))
+    #expect(try document.swiftSource() == source)
 }
 
 @Test func deckLiteralGrammarProtectsUnrelatedSwift() throws {

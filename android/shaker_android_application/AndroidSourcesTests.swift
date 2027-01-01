@@ -194,3 +194,34 @@ import Testing
     for (name, data) in files { #expect(exported[name] == data) }
     #expect(exported[path] == Data(try MediaDocument.image(ImageRecipe(source: .resource(resource))).swiftSource().utf8))
 }
+
+@MainActor
+@Test func deckPicturesSurviveUndoAndReopeningTheProject() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let sources = AndroidSources(root: root).sources
+    let folder = try await BrowserFolder.create(named: "Talk", template: .deck, in: root, sources: sources)
+    try folder.register(named: "Talk")
+    #expect(await folder.select(folder.selected, waitForIndex: true))
+    let entry = try #require(folder.content?.entries.first { $0.media == .deck })
+    await folder.inspect(entry)
+    let a = try #require(Data(base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVR4nAXBAQEAAACCIJ433UAkQ8EBOtIFezr++0YAAAAASUVORK5CYII="))
+    let b = try #require(Data(base64Encoded:
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DA8J8BSgAAGfQC/vIq8iEAAAAASUVORK5CYII="))
+    let deck = try Deck(slides: [Slide(elements: [Deck().picture(a), Deck().picture(b), Deck().picture(a)])])
+    await folder.editMedia(.deck(deck), original: .deck(.starter))
+    let edited = try #require(folder.media)
+    try #require(edited.resourcePaths.count == 2)
+    await folder.undoContent()
+    #expect(folder.media == .deck(.starter))
+    await folder.undoContent()
+    let reopened = try #require(BrowserFolder.restore(id: folder.id, in: root, sources: sources))
+    #expect(await reopened.select(reopened.selected, waitForIndex: true))
+    await reopened.inspect(entry)
+    #expect(reopened.media == edited)
+    let files = try ProjectArchive.files(in: await BrowserPackage.archive(reopened))
+    #expect(files[edited.resourcePaths[0]] == a)
+    #expect(files[edited.resourcePaths[1]] == b)
+}

@@ -23,6 +23,11 @@ analyzes the bundled WAV, cancels, then accepts a new analysis. It verifies
 the generated Swift, effects, Undo and Redo on disk and checks that the
 original WAV and resource directory are unchanged. It never starts playback.
 
+It opens a fresh Slide Deck project from Content and duplicates
+the second slide in the Presentation window. It checks the picture
+picker control without opening a system dialog, presents the slides and
+checks that Undo and Redo restore the exact Swift source on disk.
+
 ## Cross-built host and XCTest
 
 On a Linux builder with the project's Apple cross-toolchain available, build

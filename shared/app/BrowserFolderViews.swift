@@ -290,8 +290,7 @@ struct BrowserFolderPage: View {
     private var inspector: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                if folder.content?.configuration.allowsSource == true,
-                   let current = markers.first(where: { $0.id == folder.inspecting }) {
+                if let current = markers.first(where: { $0.id == folder.inspecting }) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: current.name).font(.headline).lineLimit(1)
                         Text(folder.guestEditor?.registration.name ??
@@ -447,7 +446,14 @@ struct BrowserFolderPage: View {
                             Task { @MainActor in await folder.inspect(entry) }
                         } label: {
                             HStack {
-                                Image(systemName: entry.symbol)
+                                if entry.media == .deck, case .deck(let deck) = try? content.recipe(entry),
+                                   let first = deck.slides.first {
+                                    SlidePreview(deck: deck, slide: first)
+                                        .frame(width: 112, height: 66)
+                                        .allowsHitTesting(false)
+                                } else {
+                                    Image(systemName: entry.symbol)
+                                }
                                 VStack(alignment: .leading) {
                                     Text(verbatim: entry.name).font(.headline)
                                     Text(entry.editor).font(.caption).foregroundColor(.secondary)

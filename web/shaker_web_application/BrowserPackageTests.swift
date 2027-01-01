@@ -1,4 +1,5 @@
 import Foundation
+import ShakerMedia
 import Testing
 
 private let browserFiles = [
@@ -38,7 +39,8 @@ private let browserFiles = [
             #expect(folder.product == first.name)
             #expect(package.sourceTarget(containing: folder.path) == first.targets.first)
             let album = template == .album || template == .albumWithSource
-            #expect(folder.content?.configuration.navigator == (template == .workshop || album ? .content : .files))
+            let creative = album || [.workshop, .deck].contains(template)
+            #expect(folder.content?.configuration.navigator == (creative ? .content : .files))
             if album {
                 #expect(folder.content?.configuration.allowsSource == (template == .albumWithSource))
                 #expect(folder.content?.entries.contains { $0.name == "Sun Ring" } == true)
@@ -49,10 +51,15 @@ private let browserFiles = [
             #expect(try ProjectArchive.files(in: await BrowserPackage.archive(folder)) == files)
             for product in package.products {
                 #expect(folder.chooseProduct(product.name))
-                if template == .workshop || album {
+                if creative {
                     // The browser edits these declarations and resources directly.
                     // SwiftPM resolves the authoring libraries for a native build.
-                    #expect(product.name == (album ? "CreativeAlbum" : "Designs") && product.kind == .library)
+                    let library = switch template {
+                    case .deck: "Slides"
+                    case .workshop: "Designs"
+                    default: "CreativeAlbum"
+                    }
+                    #expect(product.name == library && product.kind == .library)
                     await #expect(throws: BrowserProgram.Issue.self) {
                         try await BrowserProgram(.product(product.name), in: folder)
                     }
@@ -72,6 +79,31 @@ private let browserFiles = [
                 }
             }
         }
+    }
+}
+
+@MainActor @Test func deckSavesAsOneSwiftEditAndKeepsItsOwnUndoAcrossAStaleUpdate() async throws {
+    try await withFolder { root, storage in
+        let folder = try await BrowserFolder.create(named: "Talk", template: .deck, in: root, sources: storage)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        let entry = try #require(folder.content?.entries.first { $0.media == .deck })
+        await folder.inspect(entry)
+        let original = try #require(folder.media)
+        #expect(original == .deck(.starter))
+        let before = try #require(folder.text)
+        let slides = Deck(slides: [Slide(notes: "Speaker only")])
+        let updated = try Deck(swiftSource: slides.swiftSource())
+        await folder.editMedia(.deck(updated), original: original)
+        let source = try #require(folder.text)
+        #expect(try Deck(swiftSource: source) == slides)
+        await folder.editMedia(.deck(Deck()), original: original)
+        #expect(folder.text == source)
+        await folder.undoContent()
+        #expect(folder.text == before && folder.isRedo)
+        await folder.undoContent()
+        #expect(folder.text == source && folder.media == .deck(slides))
+        let archive = try await BrowserPackage.archive(folder)
+        #expect(try ProjectArchive.files(in: archive)[entry.path] == Data(source.utf8))
     }
 }
 

@@ -2,17 +2,19 @@ import Foundation
 import ShakerMedia
 import Testing
 
-@Test func resynthesizeAWAVWithoutImportingOrChangingIt() throws {
-    try withBrowserEditor { editor, work in
-        let file = work.appendingPathComponent("Diagnostic.wav")
-        // A steady off-bin tone, over the 64 KiB Swift embedding limit.
-        let values = (0..<37_001).map { frame in
-            Int16(17_000 * sin(2 * Double.pi * 436.29 * Double(frame) / 44_100))
+extension EditorBrowserTests {
+    @Test func resynthesizeAWAVWithoutImportingOrChangingIt() throws {
+        try withBrowserEditor { editor, work in
+            let file = work.appendingPathComponent("Diagnostic.wav")
+            // A steady off-bin tone, over the 64 KiB Swift embedding limit.
+            let values = (0..<37_001).map { frame in
+                Int16(17_000 * sin(2 * Double.pi * 436.29 * Double(frame) / 44_100))
+            }
+            let data = try PCMBuffer(sampleRate: 44_100, channels: 1, samples: values).wav()
+            try data.write(to: file)
+            try editor.checkAnalysis(file)
+            #expect(try Data(contentsOf: file) == data)
         }
-        let data = try PCMBuffer(sampleRate: 44_100, channels: 1, samples: values).wav()
-        try data.write(to: file)
-        try editor.checkAnalysis(file)
-        #expect(try Data(contentsOf: file) == data)
     }
 }
 
@@ -119,7 +121,6 @@ private extension Editor {
     func checkAnalysis(_ file: URL) throws {
         let code = #"document.querySelector('textarea[aria-label="Code"]')?.value"#
         let chime = #"[data-testid^="content-"] span, [data-testid^="content-"] div"#
-        try wait(#"document.querySelector('[aria-label="Choose Product"]')"#, for: "Examples package")
         try click(#"[aria-label="Project Options"]"#)
         try click("span,button", text: "New Project…")
         try click(#"input[placeholder="Untitled"]"#)

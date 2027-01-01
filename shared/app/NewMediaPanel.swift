@@ -154,6 +154,7 @@ import SwiftUI
         switch choice {
         case .gradient: "Image · Gradient"
         case .tone: "Audio · Tone"
+        case .deck: "Deck · Presentation"
         case .resource(let path):
             (path.lowercased().hasSuffix(".bmp") ? "Image · " : "Audio · ") + String(path.split(separator: "/").last ?? "")
         }

@@ -43,6 +43,7 @@ swift_library(
     srcs = [
         "AudioCheck.swift",
         "CommandCheck.swift",
+        "DeckCheck.swift",
         "EditorControlTests.swift",
         "KeyboardCheck.swift",
     ],

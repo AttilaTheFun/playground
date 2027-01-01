@@ -34,7 +34,7 @@ import Testing
     #expect(result.files.count == 1 && file.bytes == png && file.path.hasSuffix(".png"))
     let source = try result.deck.swiftSource()
     #expect(!source.contains(png.base64EncodedString()))
-    let unresolved = try Deck(swiftSource: source)
+    let unresolved = try MediaDocument(swiftSource: source)
     #expect(unresolved.resourcePaths == [file.path])
     var requests = [String]()
     let resolved = try unresolved.resolving { path in
@@ -42,12 +42,12 @@ import Testing
         return file.bytes
     }
     #expect(requests == [file.path])
-    #expect(resolved == result.deck)
+    #expect(resolved == .deck(result.deck))
     #expect(try result.deck.storingPictures(in: "Resources/Slides").files.isEmpty)
     #expect(throws: (any Error).self) { try unresolved.resolving { _ in Data() } }
     for path in ["Resources/../logo.png", "logo.png", "Resources/Logo.swift", "/foo.jpg", "Resources//logo.jpg"] {
         #expect(throws: (any Error).self) {
-            try Deck(swiftSource: source.replacingOccurrences(of: file.path, with: path))
+            try MediaDocument(swiftSource: source.replacingOccurrences(of: file.path, with: path))
         }
     }
 }

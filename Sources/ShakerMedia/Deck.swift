@@ -101,7 +101,7 @@ public struct SlideElement: Equatable, Sendable {
 }
 
 public enum DeckFailure: LocalizedError, Equatable {
-    case size, slideCount, elements, text, color, image, imageBudget, source, tooLarge, selection
+    case size, slideCount, elements, warningCount, text, color, image, imageBudget, source, tooLarge, selection
 
     public var errorDescription: String? {
         switch self {
@@ -109,6 +109,7 @@ public enum DeckFailure: LocalizedError, Equatable {
         case .size: "Check the slide size, font size and object positions."
         case .slideCount: "Keep between 1 and 200 slides in the presentation."
         case .elements: "Use at most 256 objects per slide and 2,048 in the presentation."
+        case .warningCount: "A deck can keep up to 256 import warnings. Try opening the slides in a separate deck."
         case .text: "Use up to 512 KiB of text and speaker notes without control characters."
         case .color: "Use six-digit RGB colors."
         case .image: "Choose a PNG or JPEG up to 4 MiB and 16 megapixels."
@@ -142,7 +143,7 @@ public extension Deck {
                   }) else { throw DeckFailure.text }
             text -= value.utf8.count
         }
-        guard warnings.count <= 256 else { throw DeckFailure.text }
+        guard warnings.count <= 256 else { throw DeckFailure.warningCount }
         for warning in warnings { try checkText(warning) }
         var runs = Self.runLimit
         for slide in slides {

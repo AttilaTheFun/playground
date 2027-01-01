@@ -15,6 +15,10 @@ struct LinuxMediaTests {
         try LinuxDesktop.run(checkAudioAnalysis)
     }
 
+    @Test func editAndRestoreSlides() throws {
+        try LinuxDesktop.run(checkPresentation)
+    }
+
     private func checkCropAndHistory(_ ui: LinuxDesktop) throws {
         let project = try ArtFixture(home: ui.home)
         let source = try project.image.text()

@@ -18,6 +18,7 @@ swift_test(
     size = "medium",
     srcs = [
         "LinuxAudioTests.swift",
+        "LinuxDeckTests.swift",
         "LinuxDesktop.swift",
         "LinuxMediaTests.swift",
         "LinuxWorkshopTests.swift",

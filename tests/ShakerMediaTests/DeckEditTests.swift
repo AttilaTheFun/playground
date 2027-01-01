@@ -69,3 +69,14 @@ import Testing
     #expect(painted.selection == .init(element: 0))
     #expect(try Deck(swiftSource: painted.deck.swiftSource()) == painted.deck)
 }
+
+@Test func insertingSlidesReportsTheWarningLimitSeparatelyFromText() throws {
+    let warnings = (1...256).map { "Warning \($0)" }
+    let full = Deck(warnings: warnings)
+    let repeated = Deck(warnings: ["Warning 1"])
+    let insertion = try full.applying(.insertSlides(repeated), at: .init())
+    #expect(insertion.deck.warnings == warnings)
+    let extra = Deck(warnings: ["Unrecognized shape"])
+    #expect(throws: DeckFailure.warningCount) { try full.applying(.insertSlides(extra), at: .init()) }
+    #expect(DeckFailure.warningCount.errorDescription?.contains("256 import warnings") == true)
+}

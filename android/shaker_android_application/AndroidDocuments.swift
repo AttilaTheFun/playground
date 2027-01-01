@@ -9,6 +9,7 @@ public protocol AndroidProjectService {
     func examplesZIP() -> String
     func chooseZIP() async throws -> String
     func chooseMedia(image: Bool) async throws -> String
+    func chooseOffice(format: String) async throws -> String
     func playMedia(base64: String) async throws
     func stopMedia()
     func downloadMedia(image: Bool, base64: String)
@@ -97,6 +98,18 @@ enum BrowserProjectHost {
             guard !text.isEmpty else { return nil }
             guard let data = Data(base64Encoded: text), data.count <= MediaDocument.resourceByteLimit
             else { throw MediaFailure.invalidSource }
+            return data
+        }
+    }
+
+    @MainActor
+    static func pickOffice(format: OfficeFormat) -> (@MainActor () async throws -> Data?)? {
+        guard let picker = service else { return nil }
+        return {
+            let text = try await picker.chooseOffice(format: format.rawValue)
+            guard !text.isEmpty else { return nil }
+            guard let data = Data(base64Encoded: text) else { throw OfficeFileIssue.unreadable }
+            try OfficeFileIssue.checkSize(data.count, format: format)
             return data
         }
     }

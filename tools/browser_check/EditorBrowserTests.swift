@@ -1,10 +1,15 @@
 import Foundation
 import Testing
 
-/// Run against the browser app before compiler staging. A project can be
-/// created, edited and reopened while the compiler is completely absent.
-@Test func quickOpenUsesNewTextBeforeTheNextFrame() throws {
-    try withBrowserEditor { editor, _ in try editor.check() }
+/// Each test owns a fresh profile and downloads directory. Keep one
+/// Chromium instance running at a time across all editor workflows.
+@Suite(.serialized)
+struct EditorBrowserTests {
+    /// Run against the browser app before compiler staging. A project can be
+    /// created, edited and reopened while the compiler is completely absent.
+    @Test func quickOpenUsesNewTextBeforeTheNextFrame() throws {
+        try withBrowserEditor { editor, _ in try editor.check() }
+    }
 }
 
 func withBrowserEditor(_ body: (Editor, URL) throws -> Void) throws {
@@ -28,15 +33,18 @@ func withBrowserEditor(_ body: (Editor, URL) throws -> Void) throws {
         "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false,
     ])
     try page.send("Page.navigate", ["url": Site.address])
-    try body(Editor(page: page), work)
+    // The first visit initializes the reactor and installs the bundled
+    // projects. Keep the usual shorter waits for all later actions.
+    let editor = Editor(page: page)
+    try editor.wait(#"document.querySelector('[aria-label="Choose Product"]')"#,
+                    for: "Examples package", timeout: 60)
+    try body(editor, work)
     #expect(!page.loaded.contains { $0.hasPrefix("toolchain/") })
 }
 
 private extension Editor {
     func check() throws {
-        // Let the initial Examples package load. Collapse its navigator
-        // so the new project's manifest is the only visible Package.swift.
-        try wait(#"document.querySelector('[aria-label="Choose Product"]')"#, for: "Examples package")
+        // Collapse Examples so the new project's manifest is the only visible Package.swift.
         try click("span", text: "Examples")
         try click(#"[aria-label="Project Options"]"#)
         try click("span", text: "New Project…")

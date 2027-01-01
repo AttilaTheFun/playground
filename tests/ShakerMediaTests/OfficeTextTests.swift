@@ -10,6 +10,40 @@ struct OfficeTextTests {
         }
     }
 
+    @Test func styleInheritanceAndSharedBaseline() {
+        let box = SlideElement(kind: .text, x: 30, y: 50, width: 200, height: 100,
+                               fontSize: 20, bold: true, alignment: .right, verticalAlignment: .bottom,
+                               color: 0x101425, font: "Arial", underline: true, runs: [
+                                TextRun("Big ", highlight: 0xFFAA00),
+                                TextRun("small", size: 10, bold: false, underline: false, strike: true),
+                               ])
+        let layout = OfficeTextLayout(box)
+        #expect(!layout.clipped)
+        #expect(layout.height == 24)
+        #expect(layout.spans.count == 2)
+        #expect(layout.spans.first?.run == TextRun("Big ", font: "Arial", size: 20, bold: true, italic: false,
+                                                 underline: true, strike: false, color: 0x101425, highlight: 0xFFAA00))
+        #expect(layout.spans.last?.run.bold == false)
+        #expect(layout.spans.last?.run.underline == false)
+        #expect(layout.spans.last?.run.strike == true)
+        #expect(layout.spans.first?.baseline == layout.spans.last?.baseline)
+        #expect(layout.spans.first?.y == 76)
+        if let small = layout.spans.last {
+            #expect(abs(small.x + small.width - box.width) < 0.001)
+            #expect(abs(small.y - 85.6) < 0.001)
+        }
+    }
+
+    @Test func wholeWordsCanCrossStyleBoundaries() {
+        let box = SlideElement(kind: .text, x: 0, y: 0, width: 36, height: 100, fontSize: 12,
+                               runs: [TextRun("a fly"), TextRun("ing", bold: true), TextRun("\n\nnest")])
+        let layout = OfficeTextLayout(box)
+        #expect(!layout.clipped)
+        #expect(layout.spans.map(\.run.text) == ["a", "fly", "ing", "nest"])
+        #expect(layout.spans.dropFirst().first?.baseline == layout.spans.dropFirst(2).first?.baseline)
+        #expect(abs(layout.height - 57.6) < 0.001)
+    }
+
     @Test func rejectsInvalidAttributes() {
         #expect(TextRun("Ready", size: 1, color: 0xFFFFFF).isValid)
         #expect(!TextRun("No", size: .infinity).isValid)

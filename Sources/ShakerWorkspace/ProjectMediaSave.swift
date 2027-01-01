@@ -52,27 +52,26 @@ public struct ProjectMediaSave: Sendable {
         let previous = document.resourcePaths.isEmpty ? nil : try ProjectMedia(document, in: original)
         guard previous == nil || previous?.document == document else { throw ProjectError.conflict }
 
-        let suffix: String
-        switch document {
-        case .image: suffix = ".bmp"
-        case .audio: suffix = ".wav"
-        }
-        let prefix: String
-        switch action {
-        case .importSource: prefix = "Import-"
-        case .freeze, .flatten: prefix = "Render-"
-        }
-        let leaf = prefix + UUID().uuidString.lowercased() + suffix
-        path = folder + "/" + leaf
-        let asset = try MediaAsset(action, document: document, path: path)
-        let proposed = try asset.document.swiftSource()
+        let publication = try MediaPublication(action, document: document, folder: folder)
+        guard let first = publication.files.first, let inventory = original.inventory,
+              inventory.directories.count + inventory.resourcePaths.count + publication.files.count <= PackageInventory.entryLimit
+        else { throw MediaFailure.limit }
+        path = first.path
+        let proposed = try publication.document.swiftSource()
         guard proposed.utf8.count <= 8 * 1024 * 1024 else { throw MediaFailure.limit }
-        try Task.checkCancellation()
         try previous?.check(in: original)
-        try ProjectPublication.publish(asset.bytes, named: leaf, in: folder, root: original.directory, readOnly: true)
+        for file in publication.files {
+            try Task.checkCancellation()
+            let leaf = String(file.path.dropFirst(folder.count + 1))
+            guard file.path == folder + "/" + leaf, !leaf.contains("/") else { throw MediaFailure.invalidResource }
+            try ProjectPublication.publish(file.bytes, named: leaf, in: folder, root: original.directory, readOnly: true)
+        }
         package = try original.refreshed(includingResources: true)
-        guard try ProjectExport.read(path, in: package.directory, limit: MediaDocument.resourceByteLimit) == asset.bytes,
-              try ProjectExport.read(sourcePath, in: package.directory, limit: 8 * 1024 * 1024) == baseline
+        for file in publication.files {
+            guard try ProjectExport.read(file.path, in: package.directory, limit: MediaDocument.resourceByteLimit) == file.bytes
+            else { throw ProjectError.conflict }
+        }
+        guard try ProjectExport.read(sourcePath, in: package.directory, limit: 8 * 1024 * 1024) == baseline
         else { throw ProjectError.conflict }
         let parsed = try MediaDocument(swiftSource: proposed)
         snapshot = try ProjectMedia(parsed, in: package)

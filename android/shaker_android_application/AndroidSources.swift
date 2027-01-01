@@ -36,7 +36,8 @@ struct AndroidSources: Sendable {
         let folder = try directory(id)
         let paths = try publishedPaths(id) ?? JSONDecoder().decode(
             [String].self, from: Data(contentsOf: folder.appendingPathComponent("paths.json")))
-        guard paths.count + 1 == change.paths.count, change.paths.starts(with: paths) else { return false }
+        guard !change.values.isEmpty, paths.count + change.values.count == change.paths.count,
+              change.paths.starts(with: paths) else { return false }
         if let slot = change.slot {
             guard paths.indices.contains(slot), change.expected[slot] != nil, change.source != nil else { return false }
         }
@@ -46,7 +47,9 @@ struct AndroidSources: Sendable {
         // An interrupted save can leave an unpublished slot or an unused
         // resource, never a recipe referencing a file that doesn't exist.
         // Only a slot beyond the authoritative index may be reused.
-        try Data(change.value.utf8).write(to: file(id, paths.count), options: .atomic)
+        for (offset, value) in change.values.enumerated() {
+            try Data(value.utf8).write(to: file(id, paths.count + offset), options: .atomic)
+        }
         try JSONEncoder().encode(change.paths).write(to: folder.appendingPathComponent("members.json"), options: .atomic)
         if let slot = change.slot, let source = change.source {
             try Data(source.utf8).write(to: file(id, slot), options: .atomic)
