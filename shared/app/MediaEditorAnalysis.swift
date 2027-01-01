@@ -100,6 +100,12 @@ struct AudioAnalysisButtons: View {
                         Text(level.rawValue.capitalized).tag(level)
                     }
                 }.pickerStyle(.segmented)
+                if let result {
+                    let pcmBytes = result.original.samples.count * MemoryLayout<Int16>.size
+                    let ratio = 100 * Double(result.sourceBytes) / Double(pcmBytes)
+                    Text("Swift patch · \(result.sourceBytes) bytes · \(mediaNumber(ratio))% of decoded PCM")
+                        .font(.caption).accessibilityIdentifier("audio-source-size")
+                }
                 Text(detail == .compact
                     ? "Compact keeps the strongest parts of the sound in a smaller Swift file."
                     : "Up to \(detail.voices) tones per channel. More detail can produce more Swift code.")
@@ -142,7 +148,6 @@ struct AudioAnalysisButtons: View {
         let measurement = review.comparison
         VStack(alignment: .leading, spacing: 6) {
             Text(waveformLabel(measurement.waveform)).bold().accessibilityIdentifier("audio-waveform-match")
-            Text("Swift patch · \(review.sourceBytes) bytes").font(.caption).foregroundStyle(.secondary)
             if !measurement.waveform.exact {
                 Text("The score compares each sample in time. Noise can sound similar even with a low score.")
                     .font(.caption).foregroundStyle(.secondary)

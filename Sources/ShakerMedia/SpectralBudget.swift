@@ -3,9 +3,8 @@ import Foundation
 extension SpectralSound {
     /// Budget against the actual UTF-8 spelling of an editable Swift file.
     /// A fixed minimum covers imports and the controls for very short hits.
-    var compactLimit: Int { min(48 * 1_024, max(4_096, frames * channels / 5)) }
-
-    func compacted() throws -> Self {
+    func compacted(maximum: Int = 48 * 1_024) throws -> Self {
+        let compactLimit = min(maximum, max(4_096, frames * channels / 5))
         let bytes = try MediaDocument.audio(AudioRecipe(source: .synthesized(self))).swiftSource().utf8.count
         guard bytes > compactLimit else { return self }
         var result = self

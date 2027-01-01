@@ -28,8 +28,9 @@ public struct SpectralSound: Equatable, Sendable {
         public var gain: Double
         public var phase: Double
         public var channel: Int
-        /// Normalized amplitude. Silent outside its time range. An empty
-        /// envelope plays at the specified gain throughout the sound.
+        /// Normalized amplitude from −1 to 1. Negative values invert phase.
+        /// Silent outside its time range. An empty envelope plays at the
+        /// specified gain throughout the sound.
         public var envelope: [Point]
         /// Ratio applied to the base frequency. End values extend in time.
         /// For example, 1 to 2 over one second glides up an octave.
@@ -121,17 +122,17 @@ public struct SpectralSound: Equatable, Sendable {
                 previous = frame
             }
         }
-        func checkLevel(_ envelope: [Point], channel: Int, gain: Double) throws {
+        func checkLevel(_ envelope: [Point], channel: Int, gain: Double, signed: Bool = false) throws {
             guard envelope.count != 1, (0..<channels).contains(channel), (0...4).contains(gain)
             else { throw MediaFailure.invalidSpectrum }
-            try check(envelope, in: 0...1)
+            try check(envelope, in: signed ? -1...1 : 0...1)
             work -= interval(envelope).count
             guard work >= 0 else { throw MediaFailure.limit }
         }
         for tone in partials {
             guard (1...nyquist).contains(tone.frequency), abs(tone.phase) <= 2 * .pi
             else { throw MediaFailure.invalidSpectrum }
-            try checkLevel(tone.envelope, channel: tone.channel, gain: tone.gain)
+            try checkLevel(tone.envelope, channel: tone.channel, gain: tone.gain, signed: true)
             try check(tone.pitch, in: 0.001...1_000)
         }
         for band in noise {

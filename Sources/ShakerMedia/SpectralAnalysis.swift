@@ -21,7 +21,7 @@ public extension SpectralSound {
             switch self { case .compact: 24; case .balanced: 24; case .detailed: 32 }
         }
         var tolerance: Double {
-            switch self { case .compact: 0.014; case .balanced: 0.016; case .detailed: 0.008 }
+            switch self { case .compact: 0.014; case .balanced: 0.012; case .detailed: 0.008 }
         }
     }
 
@@ -51,8 +51,12 @@ public extension SpectralSound {
         if noise.isEmpty { noiseCorrelation = 0 }
         guard !partials.isEmpty || !noise.isEmpty else { throw MediaFailure.silentAudio }
         try validate()
-        if let exact = try Self.refineSweep(input, approximation: self) { self = exact }
-        else if detail == .compact { self = try compacted() }
+        if let exact = try Self.refineSweep(input, approximation: self) {
+            self = exact
+            return
+        }
+        if detail == .compact { self = try compacted() }
+        self = try resolvingBass(input, residuals: residuals, detail: detail)
     }
 }
 
@@ -101,7 +105,7 @@ struct SpectralChannel {
         var window = 64
         while window * 2 <= samples.count && window * 30 < rate { window *= 2 }
         size = window
-        hop = window / (detail == .balanced ? 4 : 8)
+        hop = window / 8
     }
 
     mutating func extractTones(into sound: inout SpectralSound) throws {

@@ -18,9 +18,7 @@ extension SpectralChannel {
         guard residual > energy * 0.001 else { return }
         let strike = (fine.max() ?? 0) > residual / 8
         let block = strike ? fineStep : 2 * fineStep
-        let limit: Int
-        if detail == .balanced { limit = min(available, 5) }
-        else { limit = strike ? available : min(available, 12) }
+        let limit = strike ? available : min(available, 12)
         var powers = strike ? fine : stride(from: 0, to: fine.count, by: 2).map {
             fine[$0] + ($0 + 1 < fine.count ? fine[$0 + 1] : 0)
         }

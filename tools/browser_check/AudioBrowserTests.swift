@@ -145,8 +145,10 @@ private extension Editor {
         try wait("\(ready) && document.body.innerText.includes('1 tone')", for: "WAV review")
         try holdAudioWorker()
         try wait(#"document.body.innerText.includes("waveform match") || document.body.innerText.includes("Every sample matches")"#, for: "score")
+        let size = #"document.querySelector('[data-testid="audio-source-size"]')"#
+        try wait("\(size)?.innerText.includes('% of decoded PCM')", for: "standalone Swift size")
         try click("button,span", text: "Detailed")
-        try wait("window.audioProbe.held && !(\(ready))", for: "hiding the previous result")
+        try wait("window.audioProbe.held && !(\(ready)) && !(\(size))", for: "hiding the previous result")
         try click("button,span", text: "Balanced")
         try wait("window.audioProbe.terminated && \(ready)", for: "replacing the pending detail level")
         #expect(try page.evaluate(code) as? String == original)
