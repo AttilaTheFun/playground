@@ -1,10 +1,18 @@
 #!/bin/bash
-# bash tests/e2e/mac_project_exports.sh [--bundles | new-directory-to-keep-the-dmg-and-ipa]
+# bash tests/e2e/mac_project_exports.sh [--check-host | --bundles | new-directory-to-keep-the-dmg-and-ipa]
 # Requires Xcode selected with the macOS and device iOS SDKs. No app launch.
 set -euo pipefail
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 fail() { echo "Apple export check failed. $*" >&2; exit 1; }
 [[ $# -le 1 && $(uname -s) == Darwin ]] || fail "Run on macOS with an optional new output directory."
+if [[ ${1:-} == --check-host ]]; then
+    # Build the archive to exercise the Examples packer as a Mac execution
+    # tool. The normal PR cross-build compiles that tool for Linux.
+    cd "$(dirname "$0")/../.."
+    export ISOMER_PLATFORMS=apple
+    exec bazel build --config=prod --config=ci_device --compilation_mode=opt \
+        --define=iso_shaker_embedded=1 //shared/app:starter_package
+fi
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C
 output=${1:-}
 bundles=0
 if [[ $output == --bundles ]]; then

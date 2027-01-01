@@ -217,7 +217,15 @@ private final class NativeProductProcess: @unchecked Sendable {
         defer { posix_spawn_file_actions_destroy(&actions) }
         try check(posix_spawnattr_init(&attributes))
         defer { posix_spawnattr_destroy(&attributes) }
+        #if os(macOS)
+        if #available(macOS 26, *) {
+            try check(posix_spawn_file_actions_addchdir(&actions, directory.path))
+        } else {
+            try check(posix_spawn_file_actions_addchdir_np(&actions, directory.path))
+        }
+        #else
         try check(posix_spawn_file_actions_addchdir_np(&actions, directory.path))
+        #endif
         for fd: Int32 in 0...2 { try check(posix_spawn_file_actions_adddup2(&actions, writer, fd)) }
         try check(posix_spawnattr_setpgroup(&attributes, 0))
         var mask = sigset_t()
