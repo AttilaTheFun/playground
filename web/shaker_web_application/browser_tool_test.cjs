@@ -111,8 +111,9 @@ async function check() {
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message) {
       if (message.phase === "tool") {
-        const bytes = Uint8Array.from(atob(message.input), c => c.charCodeAt(0));
-        const length = new DataView(bytes.buffer).getUint32(0, true);
+        const bytes = message.input;
+        if (!(bytes instanceof Uint8Array) || !(message.module instanceof Uint8Array)) throw Error("Expected binary tool inputs");
+        const length = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true);
         const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
         window.grants.push({ header, size: bytes.length - 4 - length });
       }
@@ -135,6 +136,15 @@ async function check() {
       const store = tx.objectStore("sources");
       const current = store.get([folder, slot]);
       current.onsuccess = () => {
+        if (slot === 2) {
+          // Change one byte near the end of Tint.wasm without changing
+          // the size or header. A second call restores the same module.
+          const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+          before = current.result;
+          const index = alphabet.indexOf(before.at(-8));
+          if (index < 0) return tx.abort();
+          after = before.slice(0, -8) + alphabet[index ^ 1] + before.slice(-7);
+        }
         if (current.result !== before || before === after) return tx.abort();
         put.call(store, after, [folder, slot]);
       };
@@ -223,6 +233,22 @@ async function check() {
     await capture("undo");
     const flattened = await keepPreview({page, text, review, inspect, preview, grants, writes});
     const committed = await writes();
+
+    // Neither the reviewed image nor a project write is granted after a
+    // different tab changes even one byte of the selected module.
+    for (const operation of ["Preview", "Use Result"]) {
+      await review();
+      await inspect();
+      if (operation === "Use Result") await preview();
+      const sent = await grants();
+      await peerSave(2);
+      await text(operation).click();
+      await changed.waitFor();
+      assert.deepEqual(await grants(), sent, "a changed module cannot receive another input");
+      assert.deepEqual(await writes(), committed, "a changed module cannot contribute an edit");
+      await text("Close").click();
+      await peerSave(2);
+    }
 
     // Slot 0 holds Editor.swift and slot 3 holds Sunset.swift in this ZIP.
     await review();

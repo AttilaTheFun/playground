@@ -11,10 +11,14 @@ import ShakerWorkspace
 struct PackageToolAccess: Sendable {
     let revision: UUID
     let entries: [ToolCatalog.Entry]
-    let read: @MainActor @Sendable (ToolCatalog.Entry) async throws -> ToolModule
+    let load: @MainActor @Sendable (ToolCatalog.Entry, ToolModule?) async throws -> ToolModule
+
+    @MainActor func read(_ entry: ToolCatalog.Entry) async throws -> ToolModule {
+        try await load(entry, nil)
+    }
 
     @MainActor func approved(_ module: ToolModule) async throws {
-        let fresh = try await read(module.entry)
+        let fresh = try await load(module.entry, module)
         try Task.checkCancellation()
         guard fresh.data == module.data else { throw ToolModule.Failure.changed }
     }
@@ -43,22 +47,37 @@ extension BrowserFolder {
         // touching this folder's in-memory revision. Read all reviewed bytes
         // with the module in one transaction. Only the module leaves here.
         let expected = content.files.merging(content.resources.map { ($0.slot, $0.encoded) }) { first, _ in first }
-        return PackageToolAccess(revision: original, entries: entries) { [weak self] entry in
+        return PackageToolAccess(revision: original, entries: entries) { [weak self] entry, reviewed in
             guard let self, self.guestOpening == token, self.revision == original,
                   self.inspecting == target, self.saved, !self.writingContent,
                   entries.contains(entry), let path = entry.artifactPath,
                   let slot = self.paths.firstIndex(where: { $0.utf8.elementsEqual(path.utf8) })
             else { throw ToolModule.Failure.changed }
-            let slots = expected.keys.sorted()
-            let files = try await self.read([slot] + slots)
+            let module: ToolModule
+            if let reviewed {
+                // Compare in the picker so the full module does not travel
+                // back through a JSON string on every preview and apply.
+                let snapshot = try JSONEncoder().encode(expected)
+                guard let host = BrowserProjectHost.service, let index = Int32(exactly: slot),
+                      expected.keys.allSatisfy(self.paths.indices.contains),
+                      try await host.verifyTool(folder: self.id, slot: index,
+                                                snapshot: String(decoding: snapshot, as: UTF8.self),
+                                                module: Array(reviewed.data)) else { throw ToolModule.Failure.changed }
+                module = reviewed
+            } else {
+                let slots = expected.keys.sorted()
+                let files = try await self.read([slot] + slots)
+                try Task.checkCancellation()
+                guard zip(slots, files.dropFirst()).allSatisfy({ expected[$0.0]?.utf8.elementsEqual($0.1.utf8) == true }),
+                      let encoded = files.first, encoded.utf8.count <= ((ToolModule.limit + 2) / 3) * 4,
+                      let data = Data(base64Encoded: encoded) else { throw ToolModule.Failure.changed }
+                module = try ToolModule(entry: entry, data: data)
+            }
             try Task.checkCancellation()
             guard self.guestOpening == token, self.revision == original, self.saved,
                   self.inspecting == target, !self.writingContent, self.paths.indices.contains(slot),
-                  self.paths[slot].utf8.elementsEqual(path.utf8),
-                  zip(slots, files.dropFirst()).allSatisfy({ expected[$0.0]?.utf8.elementsEqual($0.1.utf8) == true }),
-                  let encoded = files.first, encoded.utf8.count <= ((ToolModule.limit + 2) / 3) * 4,
-                  let data = Data(base64Encoded: encoded) else { throw ToolModule.Failure.changed }
-            return try ToolModule(entry: entry, data: data)
+                  self.paths[slot].utf8.elementsEqual(path.utf8) else { throw ToolModule.Failure.changed }
+            return module
         }
     }
 }
@@ -73,7 +92,7 @@ extension CreativeSession {
         let entries = available.entries.filter(\.isPortable)
         guard !entries.isEmpty else { return nil }
         let token = guestReview, media = originalMedia
-        return PackageToolAccess(revision: token, entries: entries) { [weak self] entry in
+        return PackageToolAccess(revision: token, entries: entries) { [weak self] entry, _ in
             guard let self, self.guestReview == token, self.selection == selection, self.presented,
                   !self.savingAsset, entries.contains(entry) else { throw ToolModule.Failure.changed }
             let module = try await officeFileWork {
