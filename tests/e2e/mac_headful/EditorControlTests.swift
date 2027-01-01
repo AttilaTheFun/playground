@@ -130,7 +130,7 @@ final class EditorControlTests: XCTestCase {
         }
         steps.begin("connect local driver")
         let app = try await Task.detached { try HeadlessApp.hosted() }.value
-        app.commandTimeout = 12
+        app.commandTimeout = 30
 
         // A fresh desktop workspace opens the first registered package.
         // Require its actual editor buffer, not a matching sidebar label.

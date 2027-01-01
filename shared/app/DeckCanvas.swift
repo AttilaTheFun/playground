@@ -117,7 +117,7 @@ private struct SlideObjectView: View {
     private var height: CGFloat { max(0.1, CGFloat(element.height) * scale) }
 
     @ViewBuilder private var object: some View {
-        let fill = element.fill.map(Color.slide) ?? Color.clear
+        let fill = (element.fill.map(Color.slide) ?? Color.clear).opacity(element.fillOpacity)
         let stroke = element.stroke.map(Color.slide) ?? Color.clear
         let weight = CGFloat(element.strokeWidth) * scale
         switch element.kind {
@@ -142,10 +142,16 @@ private struct SlideObjectView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             object
-            if !element.text.isEmpty {
+            if !element.text.isEmpty, element.textWidth > 0, element.textHeight > 0 {
+                // Span positions use the object origin. Clip just the text
+                // rectangle before placing it back inside the painted frame.
+                let left = CGFloat(element.textInsets.left) * scale
+                let top = CGFloat(element.textInsets.top) * scale
                 SlideTextLayout(spans: OfficeTextLayout(element).spans, scale: scale)
-                    .frame(width: width, height: height)
+                    .offset(x: -left, y: -top)
+                    .frame(width: CGFloat(element.textWidth) * scale, height: CGFloat(element.textHeight) * scale)
                     .clipped()
+                    .offset(x: left, y: top)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(verbatim: element.text))
             }

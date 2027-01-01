@@ -1,5 +1,8 @@
 import Foundation
 import Isomer
+#if canImport(ShakerMedia)
+@_spi(Office) import ShakerMedia
+#endif
 import SwiftUI
 
 /// Settings: a sheet from the sidebar's gear, or the Mac's Settings window
@@ -203,6 +206,15 @@ public struct ShakerSettings: View {
         }
         Section("About") {
             LabeledContent("Version", value: AppInfo.version)
+            #if canImport(ShakerMedia)
+            DisclosureGroup("Shaker Folio Font License") {
+                Text(verbatim: OfficePDFTypeface.license)
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+            .accessibilityIdentifier("settings-folio-license")
+            #endif
         }
     }
 }

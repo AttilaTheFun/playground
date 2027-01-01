@@ -49,6 +49,12 @@ import XCTest
         try await app.click("deck-insert")
         try await app.visible("deck-import-image")
         try await app.click("deck-done")
+        try await app.click("deck-files")
+        for name in ["deck-import-pptx", "deck-export-pptx", "deck-export-pdf"] {
+            let panel = try await app.visible(name)
+            XCTAssertEqual(panel.element(name)?.disabled, false)
+        }
+        try await app.click("deck-done")
 
         try await app.click("deck-slide-1")
         try await app.visible("Slide 1 of \(edited.slides.count)")
@@ -69,6 +75,6 @@ import XCTest
         try await app.click("Redo")
         try await saved(updated, after: "Redo")
         try await app.visible("Slide 1 of \(edited.slides.count)")
-        print("Deck window, slide duplication, picture control, presentation, saved Swift, Undo and Redo passed.")
+        print("Deck window, slide duplication, file controls, presentation, saved Swift, Undo and Redo passed.")
     }
 }

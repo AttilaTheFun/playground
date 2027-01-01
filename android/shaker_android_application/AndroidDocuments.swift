@@ -13,6 +13,7 @@ public protocol AndroidProjectService {
     func playMedia(base64: String) async throws
     func stopMedia()
     func downloadMedia(image: Bool, base64: String)
+    func downloadOffice(name: String, base64: String) async throws -> Bool
     func downloadZIP(name: String, base64: String)
     func downloadSource(name: String, text: String)
     func compilerSetup() async throws -> String

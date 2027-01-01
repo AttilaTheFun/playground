@@ -12,6 +12,10 @@ export function base64(file) {
 // ephemeral FileList, never a directory handle or write permission.
 export function createFolderPicker() {
     window.addEventListener("keydown", navigateProject, true);
+    const types = {
+        pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        pdf: "application/pdf"
+    };
     const audioJobs = new Map();
     // Compile lazily once per page. Jobs share the immutable code only.
     // Terminating a worker drops its instance, sample bytes and scratch space.
@@ -109,7 +113,16 @@ export function createFolderPicker() {
         chooseMedia(image) { return choose(false, image ? ".bmp,image/bmp" : ".wav,audio/wav"); },
         chooseOffice(format) {
             if (format === "image") return choose(false, ".png,.jpg,.jpeg,image/png,image/jpeg");
-            return false;
+            if (!Object.hasOwn(types, format) || format === "pdf") return false;
+            return choose(false, "." + format + "," + types[format]);
+        },
+        downloadOffice(name, text) {
+            const match = name.match(/^[^./\\][^/\\]*\.(pdf|pptx)$/i);
+            if (!match) return false;
+            try {
+                download(name, decoded(text, types[match[1].toLowerCase()]));
+                return true;
+            } catch { return false; }
         },
         downloadMedia(image, text) {
             download(image ? "Image.bmp" : "Audio.wav", decoded(text, image ? "image/bmp" : "audio/wav"));

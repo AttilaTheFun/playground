@@ -13,7 +13,7 @@ public struct TextRun: Equatable, Sendable, Hashable {
     public var strike: Bool?
     public var color: UInt32?
     public var highlight: UInt32?
-    /// Passive metadata. Readers and renderers never request this URL.
+    /// Preserves the literal spelling, including percent-encoded mail subjects.
     public var link: String?
 
     public init(_ text: String, font: String? = nil, size: Double? = nil,
@@ -31,12 +31,15 @@ public struct TextRun: Equatable, Sendable, Hashable {
         self.link = link
     }
 
+    public var destination: OfficeLink? { link.flatMap(OfficeLink.init) }
+
     /// Containers must also check their total text and run counts.
     public var isValid: Bool {
-        if let link {
-            guard link.utf8.count <= 2048, !link.utf8.contains(where: { $0 <= 32 || $0 == 127 || $0 == 92 }),
-                  let url = URLComponents(string: link), ["http", "https"].contains(url.scheme?.lowercased()),
-                  let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return false }
+        if link != nil {
+            switch destination {
+            case .web, .email, .slide, .bookmark: break
+            case .cell, nil: return false
+            }
         }
         if let size, !(1...4000).contains(size) { return false }
         if let font, font.isEmpty || font.utf8.count > 256 ||

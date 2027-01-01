@@ -9,6 +9,7 @@ extension LinuxMediaTests {
         let boardPath = "Sources/Designs/SignalIndicator.swift"
         let plate = root.appendingPathComponent(platePath), board = root.appendingPathComponent(boardPath)
         var expected = try ProjectTemplate.workshop.files(named: "bench")
+        let toolbar = try ui.pixel(228, 109)
         let workshop = try ui.click(268, 110, on: "New Project", shows: "Design Workshop", 316...484, 515...558)
         ui.click(366, 195)
         try ui.type("bench")
@@ -62,7 +63,9 @@ extension LinuxMediaTests {
         try ui.wait("the restored drag") { try boardVisible(true) && board.text() == moved }
         try checkExport("Circuit", files: ["Board.svg", "Netlist.json", "Parts.csv"], from: boardPath, in: root, on: ui)
         try ui.backToProject()
-        try ui.click(343, 142, on: "Close")
+        try ui.click(343, 142, on: "Close", expecting: "the project toolbar to be undimmed") {
+            try ui.pixel(228, 109) == toolbar
+        }
 
         // The desktop editors export design files. Round-trip the complete
         // Swift project separately using the same package ZIP APIs as Shaker.

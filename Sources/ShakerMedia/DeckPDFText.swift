@@ -1,6 +1,7 @@
 import Foundation
 
-/// Widths and glyph mappings used to lay out styled runs in a slide.
+/// PDF standard fonts avoid any dependency on the machine doing the export.
+/// Greek and Cyrillic are embedded. CJK uses the reader’s character maps.
 enum PDFFont: String, CaseIterable {
     case regular = "Helvetica", bold = "Helvetica-Bold"
     case italic = "Helvetica-Oblique", both = "Helvetica-BoldOblique"
@@ -11,6 +12,28 @@ enum PDFFont: String, CaseIterable {
     case latin, latinBold, latinItalic, latinBoth
     case symbol = "Symbol", extended = "Extended", marks = "ZapfDingbats"
     case chinese = "STSong-Light", japanese = "HeiseiKakuGo-W5", korean = "HYGoThic-Medium"
+
+    func embed(in writer: inout PDFWriter) throws -> Int {
+        let map: String, ordering: String, supplement: Int
+        switch self {
+        case .latin, .latinBold, .latinItalic, .latinBoth: return writer.object(latinDefinition)
+        case .extended: return try OfficePDFScript.embed(in: &writer)
+        case .chinese: (map, ordering, supplement) = ("UniGB", "GB1", 4)
+        case .japanese: (map, ordering, supplement) = ("UniJIS", "Japan1", 5)
+        case .korean: (map, ordering, supplement) = ("UniKS", "Korea1", 2)
+        default:
+            let encoding = self == .symbol || self == .marks ? "" : " /Encoding /WinAnsiEncoding"
+            return writer.object("<< /Type /Font /Subtype /Type1 /BaseFont /\(rawValue)\(encoding) >>")
+        }
+        return writer.object("""
+            << /Type /Font /Subtype /Type0 /BaseFont /\(rawValue) /Encoding /\(map)-UCS2-H
+            /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /\(rawValue)
+            /CIDSystemInfo << /Registry (Adobe) /Ordering (\(ordering)) /Supplement \(supplement) >>
+            /DW 1000 /FontDescriptor << /Type /FontDescriptor /FontName /\(rawValue)
+            /Flags 4 /FontBBox [-100 -250 1100 1000] /Ascent 880 /Descent -120
+            /ItalicAngle 0 /CapHeight 700 /StemV 80 >> >>] >>
+            """)
+    }
 
     // Helvetica advances in 1/1000 em, in WinAnsi order starting at space.
     // Oblique and upright faces use the same advances.
@@ -126,5 +149,10 @@ struct PDFGlyph {
             advance = 1000
             original = scalar
         }
+    }
+
+    var hex: String {
+        let digits = String(code, radix: 16)
+        return String(repeating: "0", count: (font == .extended || code > 255 ? 4 : 2) - digits.count) + digits
     }
 }

@@ -33,6 +33,26 @@ public struct SlideElement: Equatable, Sendable {
     public enum Kind: String, Sendable, CaseIterable { case text, rectangle, ellipse, line, image }
     public enum Alignment: String, Sendable, CaseIterable { case left, center, right }
     public enum VerticalAlignment: String, Sendable, CaseIterable { case top, center, bottom }
+
+    /// Point distances from the edges of the object's unrotated frame.
+    public struct TextInsets: Equatable, Sendable {
+        public var left: Double
+        public var top: Double
+        public var right: Double
+        public var bottom: Double
+
+        public init(left: Double = 0, top: Double = 0, right: Double = 0, bottom: Double = 0) {
+            self.left = left
+            self.top = top
+            self.right = right
+            self.bottom = bottom
+        }
+
+        var isValid: Bool {
+            [left, top, right, bottom].allSatisfy { (0...65_536).contains($0) }
+        }
+    }
+
     public var kind: Kind
     public var x: Double
     public var y: Double
@@ -60,6 +80,13 @@ public struct SlideElement: Equatable, Sendable {
     public var verticalAlignment: VerticalAlignment
     public var color: UInt32
     public var fill: UInt32?
+    /// From transparent (0) to opaque (1). Text and stroke remain independent.
+    public var fillOpacity: Double
+    public var textInsets: TextInsets
+    /// Resizing can temporarily leave no space for text. Keep the margins
+    /// so growing the object restores the original layout.
+    public var textWidth: Double { max(0, width - textInsets.left - textInsets.right) }
+    public var textHeight: Double { max(0, height - textInsets.top - textInsets.bottom) }
     public var stroke: UInt32?
     public var strokeWidth: Double
     /// Original PNG or JPEG data. Kept intact through source edits.
@@ -74,7 +101,7 @@ public struct SlideElement: Equatable, Sendable {
                 color: UInt32 = 0x1D2535, fill: UInt32? = nil, stroke: UInt32? = nil,
                 strokeWidth: Double = 1, image: Data? = nil,
                 font: String? = nil, underline: Bool = false, strike: Bool = false, runs: [TextRun] = [],
-                resource: String? = nil) {
+                resource: String? = nil, fillOpacity: Double = 1, textInsets: TextInsets = .init()) {
         self.kind = kind
         self.x = x
         self.y = y
@@ -93,6 +120,8 @@ public struct SlideElement: Equatable, Sendable {
         self.verticalAlignment = verticalAlignment ?? (kind == .text ? .top : .center)
         self.color = color
         self.fill = fill
+        self.fillOpacity = fillOpacity
+        self.textInsets = textInsets
         self.stroke = stroke
         self.strokeWidth = strokeWidth
         self.image = image
@@ -106,12 +135,12 @@ public enum DeckFailure: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .selection: "The selection changed. Select the slide or object again."
-        case .size: "Check the slide size, font size and object positions."
+        case .size: "Check the slide size, font size, text margins and object positions."
         case .slideCount: "Keep between 1 and 200 slides in the presentation."
         case .elements: "Use at most 256 objects per slide and 2,048 in the presentation."
         case .warningCount: "A deck can keep up to 256 import warnings. Try opening the slides in a separate deck."
         case .text: "Use up to 512 KiB of text and speaker notes without control characters."
-        case .color: "Use six-digit RGB colors."
+        case .color: "Use six-digit RGB colors and fill opacity from 0 to 1."
         case .image: "Choose a PNG or JPEG up to 4 MiB and 16 megapixels."
         case .imageBudget: "Use up to 12 MiB of distinct pictures across the presentation."
         case .source: "Open a Deck expression containing only slide, text, shape and image values."
@@ -156,9 +185,9 @@ public extension Deck {
                       (0...65_536).contains(item.width), (0...65_536).contains(item.height),
                       item.kind == .line ? item.width + item.height > 0 : item.width > 0 && item.height > 0,
                       (1...4000).contains(item.fontSize), abs(item.rotation) <= 3600,
-                      (0...1584).contains(item.strokeWidth) else { throw DeckFailure.size }
-                guard item.color <= 0xFFFFFF, item.fill ?? 0 <= 0xFFFFFF, item.stroke ?? 0 <= 0xFFFFFF
-                else { throw DeckFailure.color }
+                      (0...1584).contains(item.strokeWidth), item.textInsets.isValid else { throw DeckFailure.size }
+                guard item.color <= 0xFFFFFF, item.fill ?? 0 <= 0xFFFFFF, item.stroke ?? 0 <= 0xFFFFFF,
+                      (0...1).contains(item.fillOpacity) else { throw DeckFailure.color }
                 guard item.runs.count <= runs, TextRun("", font: item.font).isValid else { throw DeckFailure.text }
                 runs -= item.runs.count
                 if let font = item.font { try checkText(font) }
@@ -169,7 +198,14 @@ public extension Deck {
                         guard run.isValid else { throw DeckFailure.text }
                         try checkText(run.text)
                         if let font = run.font { try checkText(font) }
-                        if let link = run.link { try checkText(link) }
+                        if let link = run.link {
+                            switch run.destination {
+                            case .web, .email: break
+                            case .slide(let number) where number <= slides.count: break
+                            default: throw DeckFailure.text
+                            }
+                            try checkText(link)
+                        }
                     }
                 }
                 if item.kind == .image {

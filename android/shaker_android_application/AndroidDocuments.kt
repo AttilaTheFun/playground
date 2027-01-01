@@ -25,6 +25,8 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     private var choosing: Continuation<String>? = null
     private var choosingLimit = 0
     private var saving: ByteArray? = null
+    private var officeResult: Continuation<Boolean>? = null
+    private val pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     private var playing: AudioTrack? = null
 
     override fun examplesZIP(): String = runCatching {
@@ -69,6 +71,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
 
     override suspend fun chooseOffice(format: String): String = when (format) {
         "image" -> choose(arrayOf("image/png", "image/jpeg"), 4 * 1024 * 1024)
+        "pptx" -> choose(arrayOf(pptx), 32 * 1024 * 1024)
         else -> ""
     }
 
@@ -93,14 +96,25 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
 
     private val bitmap = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("image/bmp")) { save(it) }
     private val sound = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { save(it) }
+    private val slides = activity.registerForActivityResult(ActivityResultContracts.CreateDocument(pptx)) { save(it) }
+    private val pdf = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { save(it) }
 
     private fun save(uri: android.net.Uri?) {
         val bytes = saving ?: return
+        val result = officeResult
         saving = null
-        if (uri == null) return
+        officeResult = null
+        if (uri == null) {
+            result?.resume(false)
+            return
+        }
         thread(name = "shaker-export") {
-            try { checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) } }
-            catch (error: Exception) { failed() }
+            try {
+                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+                result?.resume(true)
+            } catch (error: Exception) {
+                if (result != null) result.resumeWithException(error) else failed()
+            }
         }
     }
 
@@ -108,14 +122,21 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
         main.post { Toast.makeText(context, "Couldn’t save this copy. Your project is still in Shaker.", Toast.LENGTH_LONG).show() }
     }
 
-    private fun export(name: String, bytes: ByteArray, picker: androidx.activity.result.ActivityResultLauncher<String>) {
+    private fun export(name: String, bytes: ByteArray, picker: androidx.activity.result.ActivityResultLauncher<String>,
+                       result: Continuation<Boolean>? = null) {
         main.post {
             if (saving != null) {
-                failed()
+                if (result != null) result.resumeWithException(IllegalStateException("A save is already in progress."))
+                else failed()
             } else {
                 saving = bytes
+                officeResult = result
                 try { picker.launch(name) }
-                catch (error: Exception) { saving = null; failed() }
+                catch (error: Exception) {
+                    saving = null
+                    officeResult = null
+                    if (result != null) result.resumeWithException(error) else failed()
+                }
             }
         }
     }
@@ -124,6 +145,15 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     override fun downloadSource(name: String, text: String) = export(name, text.toByteArray(), swift)
     override fun downloadMedia(image: Boolean, base64: String) =
         export(if (image) "Image.bmp" else "Sound.wav", Base64.decode(base64, Base64.DEFAULT), if (image) bitmap else sound)
+
+    override suspend fun downloadOffice(name: String, base64: String): Boolean = suspendCoroutine { result ->
+        val picker = when (name.substringAfterLast('.').lowercase()) {
+            "pdf" -> pdf
+            "pptx" -> slides
+            else -> return@suspendCoroutine result.resume(false)
+        }
+        export(name, Base64.decode(base64, Base64.DEFAULT), picker, result)
+    }
 
     override fun stopMedia() {
         main.post { playing?.release(); playing = null }

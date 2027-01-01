@@ -11,13 +11,21 @@ extension DeckEditor {
 
     private var inspectorID: String {
         if draft != nil { return "writing" }
+        if words != nil { return "styling" }
+        if review != nil { return "review" }
+        if pending != nil { return "reading" }
         return "\(panel)-\(focus.element ?? -1)"
     }
 
     var inspectorContent: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let draft { writing(draft) }
-            else {
+            else if let words { wordControls(words) }
+            else if let review { reviewControls(review) }
+            else if pending != nil {
+                Text("Opening presentation…").font(.headline)
+                Button("Cancel") { cancelOpening() }
+            } else {
                 switch panel {
                 case .format:
                     if let index = focus.element {
@@ -26,6 +34,7 @@ extension DeckEditor {
                 case .layouts: layoutControls
                 case .insert: insertControls
                 case .layers: layerControls
+                case .files: fileControls
                 }
             }
         }
@@ -153,7 +162,7 @@ extension DeckEditor {
                     commit(.insert(picture), original: original, at: target)
                 } catch { issue = error.localizedDescription }
             }
-            Text("PNG or JPEG up to 4 MiB. Pictures are stored in your project’s Resources folder.")
+            Text("PNG or JPEG up to 4 MiB. Pictures are saved in the Resources folder.")
                 .font(.caption).foregroundColor(.secondary)
         }
     }
@@ -180,7 +189,10 @@ extension DeckEditor {
             heading(current.at.element == nil ? "Speaker Notes" : "Text", close: false)
             TextEditor(text: Binding(get: { draft?.text ?? "" }, set: { draft?.text = $0 }))
                 .frame(height: 142).padding(5)
-                .overlay { RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.5)) }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5).stroke(Color.secondary.opacity(0.5))
+                        .allowsHitTesting(false)
+                }
                 .accessibilityIdentifier("deck-text-input")
             HStack {
                 Button("Cancel") { draft = nil; issue = nil }
@@ -202,7 +214,7 @@ extension DeckEditor {
         let action: Deck.Edit
         if let i = current.at.element {
             var element = current.deck.slides[current.at.slide].elements[i]
-            element.text = current.text
+            element.replaceText(current.text)
             action = .replace(element)
         } else { action = .notes(current.text) }
         if commit(action, original: current.deck, at: current.at) { draft = nil }

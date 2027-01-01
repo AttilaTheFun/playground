@@ -24,12 +24,13 @@ public struct OfficeTextLayout: Equatable, Sendable {
     private(set) var lines = [Line]()
 
     public init(_ box: SlideElement) {
-        self.init(box, limit: box.height)
+        self.init(box, limit: box.textHeight)
     }
 
     /// The document paginator measures paragraphs before placing their lines.
     init(_ box: SlideElement, limit: Double) {
-        guard (1...4000).contains(box.fontSize), box.width > 0, box.width <= 65_536,
+        let width = box.textWidth
+        guard (1...4000).contains(box.fontSize), width > 0, box.width <= 65_536, box.textInsets.isValid,
               limit.isFinite, limit > 0, box.runs.count <= Deck.runLimit else {
             clipped = true
             return
@@ -41,15 +42,16 @@ public struct OfficeTextLayout: Equatable, Sendable {
             budget -= run.text.utf8.count
         }
         let styles = inputs.map { $0.resolved(in: box) }
-        var line = OfficeLine(width: box.width)
+        var line = OfficeLine(width: width)
         var pendingBreak = false
         var blankSize = box.fontSize
         func flush(_ items: [OfficeLine.Item]) {
             let first = spans.count
             let pointSize = items.map(\.size).max() ?? blankSize
-            let baseline = height + pointSize * 0.96
-            let remaining = max(0, box.width - items.reduce(0) { $0 + $1.width })
+            let baseline = box.textInsets.top + height + pointSize * 0.96
+            let remaining = max(0, width - items.reduce(0) { $0 + $1.width })
             var x = box.alignment == .left ? 0 : box.alignment == .right ? remaining : remaining / 2
+            x += box.textInsets.left
             var rest = items[...]
             while let item = rest.first {
                 let group = rest.prefix { $0.style == item.style }
@@ -86,7 +88,7 @@ public struct OfficeTextLayout: Equatable, Sendable {
                     let amount = Double(PDFGlyph(actual, face: face).advance) * size / 1000
                     let item = OfficeLine.Item(scalar: actual, style: index, size: size, width: amount)
                     for _ in 0..<(scalar == "\t" ? 4 : 1) {
-                        if amount > box.width + 0.00001 { clipped = true }
+                        if amount > width + 0.00001 { clipped = true }
                         line.append(item, flush: flush)
                         pendingBreak = false
                         if height >= limit && !line.items.isEmpty { clipped = true; break text }

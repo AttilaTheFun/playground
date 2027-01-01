@@ -42,19 +42,28 @@ public extension Deck {
         var focus = selection
         switch edit {
         case .insertSlide(let layout):
+            next.retarget { $0 > page ? $0 + 1 : $0 }
             next.slides.insert(slide(layout: layout), at: page + 1)
             focus = Selection(slide: page + 1)
         case .duplicateSlide:
             next.slides.insert(slides[page], at: page + 1)
+            next.retarget { $0 > page ? $0 + 1 : $0 }
             focus = Selection(slide: page + 1)
         case .deleteSlide:
             guard slides.count > 1 else { throw DeckFailure.slideCount }
             next.slides.remove(at: page)
+            next.retarget { $0 == page ? nil : $0 > page ? $0 - 1 : $0 }
             focus = Selection(slide: min(page, next.slides.count - 1))
         case .moveSlide(let index):
             guard slides.indices.contains(index) else { throw DeckFailure.selection }
             next.slides.remove(at: page)
             next.slides.insert(slides[page], at: index)
+            next.retarget {
+                if $0 == page { return index }
+                if $0 > page && $0 <= index { return $0 - 1 }
+                if $0 < page && $0 >= index { return $0 + 1 }
+                return $0
+            }
             focus.slide = index
         case .replaceSlides(let source):
             next = source
@@ -62,7 +71,10 @@ public extension Deck {
         case .insertSlides(let source):
             try source.validate()
             guard slides.count + source.slides.count <= Self.slideLimit else { throw DeckFailure.slideCount }
-            let inserted = source.slides.map { fit($0, fromWidth: source.width, height: source.height) }
+            next.retarget { $0 > page ? $0 + source.slides.count : $0 }
+            var copy = source
+            copy.retarget { $0 + page + 1 }
+            let inserted = copy.slides.map { fit($0, fromWidth: source.width, height: source.height) }
             next.slides.insert(contentsOf: inserted, at: page + 1)
             for warning in source.warnings where !next.warnings.contains(warning) {
                 next.warnings.append(warning)
@@ -102,6 +114,28 @@ public extension Deck {
         return (next, focus)
     }
 
+    /// Translate one-based source destinations through a zero-based edit.
+    /// Deleting the target unlinks the words rather than redirecting them.
+    private mutating func retarget(_ move: (Int) -> Int?) {
+        var removed = false
+        for page in slides.indices {
+            for item in slides[page].elements.indices {
+                var runs = slides[page].elements[item].runs
+                var changed = false
+                for index in runs.indices {
+                    guard case .slide(let target) = runs[index].destination, target <= Self.slideLimit else { continue }
+                    let mapped = move(target - 1)
+                    if mapped == nil { removed = true }
+                    runs[index].link = mapped.map { "#slide:\($0 + 1)" }
+                    changed = true
+                }
+                if changed { slides[page].elements[item].runs = runs }
+            }
+        }
+        let notice = "Links to a deleted slide were removed. Their text was kept."
+        if removed && !warnings.contains(notice) { warnings.append(notice) }
+    }
+
     /// Preserve the aspect ratio and center content when inserting a
     /// presentation with a different paper size.
     internal func fit(_ slide: Slide, fromWidth w: Double, height h: Double) -> Slide {
@@ -122,6 +156,10 @@ public extension Deck {
                 }
             }
             result.elements[i].strokeWidth *= scale
+            result.elements[i].textInsets.left *= scale
+            result.elements[i].textInsets.top *= scale
+            result.elements[i].textInsets.right *= scale
+            result.elements[i].textInsets.bottom *= scale
         }
         return result
     }

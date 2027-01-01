@@ -24,8 +24,8 @@ the generated Swift, effects, Undo and Redo on disk and checks that the
 original WAV and resource directory are unchanged. It never starts playback.
 
 It opens a fresh Slide Deck project from Content and duplicates
-the second slide in the Presentation window. It checks the picture
-picker control without opening a system dialog, presents the slides and
+the second slide in the Presentation window. It checks the image, PowerPoint
+and PDF controls without opening a system dialog, presents the slides and
 checks that Undo and Redo restore the exact Swift source on disk.
 
 ## Cross-built host and XCTest
