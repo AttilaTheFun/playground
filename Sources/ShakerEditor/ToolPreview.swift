@@ -30,12 +30,24 @@ import Foundation
             do {
                 if debounce > .zero { try await Task.sleep(for: debounce) }
                 try Task.checkCancellation()
-                let output = try await process(tool, input) { [weak self] progress in
-                    guard progress.isFinite else { return }
-                    Task { @MainActor in
-                        guard let self, self.generation == request, self.active != nil else { return }
-                        receive(.running(min(1, max(0, progress))))
+                // A provider may report every pixel. Keep one pending value
+                // and one reader, even when the main actor is busy drawing.
+                let (updates, sink) = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+                let reader = Task { @MainActor [weak self] in
+                    for await value in updates {
+                        guard !Task.isCancelled, let self, self.generation == request,
+                              self.active != nil else { return }
+                        receive(.running(value))
+                        do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
                     }
+                }
+                defer {
+                    sink.finish()
+                    reader.cancel()
+                }
+                let output = try await process(tool, input) { progress in
+                    guard progress.isFinite else { return }
+                    sink.yield(min(1, max(0, progress)))
                 }
                 try Task.checkCancellation()
                 guard let self, self.generation == request else { return }

@@ -30,23 +30,42 @@ private struct ToolFieldRow: View {
 
     private var value: String { values.wrappedValue[field.name] ?? field.defaultValue }
 
+    private var sliderBounds: ClosedRange<Double>? {
+        guard let low = field.minimum, let high = field.maximum, low < high else { return nil }
+        if field.kind == .integer {
+            // A fractional bound is legal. Offer only whole steps, and
+            // keep the text field when Double cannot address every value.
+            let limit = Double(1 << 53)
+            guard low > -limit, high < limit, low.rounded(.up) < high.rounded(.down) else { return nil }
+            return low.rounded(.up)...high.rounded(.down)
+        }
+        return low...high
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if field.kind == .bool {
                 Toggle(field.label, isOn: Binding(get: { value == "true" }, set: { update(String($0)) }))
-            } else if let low = field.minimum, let high = field.maximum, high > low {
+            } else if let bounds = sliderBounds {
                 HStack {
                     Text(verbatim: field.label)
                     Spacer()
                     Text(verbatim: value).monospacedDigit()
                 }
-                Slider(value: Binding(get: { Double(value) ?? low }, set: { number in
+                let binding = Binding(get: { Double(value) ?? bounds.lowerBound }, set: { number in
                     if field.kind == .integer {
                         if let integer = Int64(exactly: number.rounded()) { update(String(integer)) }
                     } else {
                         update(String(number))
                     }
-                }), in: low...high)
+                })
+                if field.kind == .integer {
+                    Slider(value: binding, in: bounds, step: 1)
+                        .accessibilityLabel(Text(verbatim: field.label))
+                } else {
+                    Slider(value: binding, in: bounds)
+                        .accessibilityLabel(Text(verbatim: field.label))
+                }
             } else {
                 Text(verbatim: field.label)
                 HStack {

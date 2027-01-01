@@ -14,6 +14,7 @@ Sources/ShakerWorkspace/ProjectArchive.swift
 Sources/ShakerWorkspace/ProjectExport.swift
 Sources/ShakerWorkspace/ProjectExportPrivacy.swift
 Sources/ShakerMedia/AddedNoise.swift
+Sources/ShakerMedia/AudioRecipeTools.swift
 Sources/ShakerMedia/CircuitDesign.swift
 Sources/ShakerMedia/CircuitLayout.swift
 Sources/ShakerMedia/Deck.swift
@@ -34,6 +35,8 @@ Sources/ShakerMedia/FabricationDesign.swift
 Sources/ShakerMedia/FabricationExport.swift
 Sources/ShakerMedia/MediaAsset.swift
 Sources/ShakerMedia/MediaAudio.swift
+Sources/ShakerMedia/MediaBuffers.swift
+Sources/ShakerMedia/MediaBytes.swift
 Sources/ShakerMedia/MediaDocument.swift
 Sources/ShakerMedia/MediaImage.swift
 Sources/ShakerMedia/MediaRecipe.swift
@@ -98,3 +101,11 @@ Sources/ShakerMedia/SpreadsheetRanges.swift
 Sources/ShakerMedia/SpreadsheetReferences.swift
 Sources/ShakerMedia/SpreadsheetSource.swift
 Sources/ShakerMedia/SpreadsheetStyle.swift
+Sources/ShakerMedia/TraceContours.swift
+Sources/ShakerMedia/TraceCurve.swift
+Sources/ShakerMedia/TraceExport.swift
+Sources/ShakerMedia/TraceHandles.swift
+Sources/ShakerMedia/TracePalette.swift
+Sources/ShakerMedia/TraceRender.swift
+Sources/ShakerMedia/TraceSettings.swift
+Sources/ShakerMedia/TraceSource.swift
