@@ -44,6 +44,10 @@ swift_library(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerEditorDescription",
+        "//Sources/ShakerEditor",
+        "//Sources/ShakerMedia",
+        "//:ShakerOffline",
         "//:ShakerProjectLibrary",
         "//:ShakerMCP",
         "//:ShakerPreviewWorker",
@@ -53,15 +57,13 @@ swift_library(
         "//:ShakerMaterials",
         "//:ShakerRendering",
         "//:ShakerScene",
-        "//Examples/Orbit:apple_preview",
-        "//Examples/ReadingRoom:apple_preview",
-        "//Examples/Slalom:apple_preview",
         "//apple/host:services",
         "//apple/platform_services_host",
         "@isomer//apple/libraries/swift_ui:isomer",
         "@isomer//apple/libraries/wasm_view",
         # AppleRun makes the WasmKit engine itself (TimedEngine wraps it).
         "@isomer//shared/wasm_host:wasmkit_runtime",
+        "@isomer//shared/wasm_host:wasmkit",
         "@isomer//shared/platform_services",
         "@isomer//swift_ffi/runtime/swift_wasm_host",
         "@swiftpkg_agent_ui//:AgentUI",
@@ -111,7 +113,7 @@ macos_application(
     ],
     minimum_os_version = "15.0",
     resources = [
-        "//Examples/Orbit:mac_project",
+        "//shared/app:starter_package",
         "//shared/compiler:toolchain",
         "//apple/shaker_ios_application:shaker_sdk",
         # Run on the web's page, and the web view engine's (WebRunServer).
@@ -126,4 +128,48 @@ macos_application(
         ],
     }),
     deps = [":shaker_macos_lib"],
+)
+
+# The native editor needs the Mac-only ShakerMCP dependency. Keep this
+# library here so no other package gains access to it. The test app has
+# no desktop worker, distribution kit, linked Metal feature or compiler
+# resources. Only the test app depends on Isomer's Apple driver.
+swift_library(
+    name = "editor_test_lib",
+    testonly = True,
+    srcs = [
+        "//apple/compiler:srcs",
+        "//apple/host:editor_test_sources",
+        "//shared/app:shell",
+        "//tests/e2e/mac_headful:host_sources",
+    ],
+    module_name = "EditorControlHost",
+    tags = ["manual"],
+    visibility = ["//tests/e2e/mac_headful:__pkg__"],
+    deps = [
+        "//:ShakerSourceLinks",
+        "//:ShakerWorkspace",
+        "//:ShakerEditorDescription",
+        "//Sources/ShakerEditor",
+        "//Sources/ShakerMedia",
+        "//:ShakerOffline",
+        "//:ShakerProjectLibrary",
+        "//:ShakerMCP",
+        "//:ShakerDocument",
+        "//:ShakerGeometry",
+        "//:ShakerGLTF",
+        "//:ShakerMaterials",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        "//apple/host:services",
+        "//apple/platform_services_host",
+        "@isomer//apple/libraries/swift_ui:isomer",
+        "@isomer//apple/libraries/wasm_view",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
+        "@isomer//shared/wasm_host:wasmkit",
+        "@isomer//shared/platform_services",
+        "@isomer//swift_ffi/runtime/swift_wasm_host",
+        "@swiftpkg_agent_ui//:AgentUI",
+        "@swiftpkg_agent_ui//:NavigationUI",
+    ],
 )

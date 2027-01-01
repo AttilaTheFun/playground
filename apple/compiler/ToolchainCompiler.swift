@@ -153,19 +153,24 @@ enum ToolchainCompiler {
     /// Compiles `files` (whole-module) and links the reactor; returns the
     /// wasm bytes. Runs the toolchain synchronously — call from a background
     /// task. Throws CompileError with diagnostics on failure.
-    static func compile(files: [URL]) throws -> Data {
-        try queue.sync { try compileSerialized(files: files) }
+    static func compile(files: [URL], libraries: [CompilerArguments.Library] = [],
+                        mode: CompilerArguments.Output = .reactor) throws -> Data {
+        try queue.sync { try compileSerialized(files: files, libraries: libraries, mode: mode) }
     }
 
-    private static func compileSerialized(files: [URL]) throws -> Data {
+    private static func compileSerialized(files: [URL], libraries: [CompilerArguments.Library],
+                                          mode: CompilerArguments.Output) throws -> Data {
         if let bundled = bundledToolchain {
-            return try bundled.compile(files: files, sdk: try SDK.bundled(), run: spawn)
+            return try bundled.compile(files: files, libraries: libraries, sdk: try SDK.bundled(), mode: mode, run: spawn)
         }
         #if ISO_SHAKER_EMBEDDED
             if EmbeddedCompiler.isAvailable {
-                return try EmbeddedCompiler.compile(files: files, sdk: try SDK.bundled())
+                return try EmbeddedCompiler.compile(files: files, libraries: libraries, sdk: try SDK.bundled(), mode: mode)
             }
         #endif
+        guard libraries.isEmpty, mode == .reactor else {
+            throw CompileError(diagnostics: "Use Shaker’s bundled Swift compiler for package builds and multi-target previews.")
+        }
         guard let toolchain = Toolchain.fromEnvironment() else {
             throw CompileError(diagnostics: availability ?? "no compile backend")
         }

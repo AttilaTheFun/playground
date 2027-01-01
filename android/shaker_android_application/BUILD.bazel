@@ -1,6 +1,6 @@
 load("@isomer_android//:defs.bzl", "flat_assets", "isomer_android_app")
 load("@rules_cc//cc:defs.bzl", "cc_library")
-load("@rules_swift//swift:swift.bzl", "swift_library")
+load("@rules_swift//swift:swift.bzl", "swift_library", "swift_test")
 
 # Shaker on Android: the web Shaker's Swift (projects, the agent
 # chat, the editor sheet, the run cover) built against Isomer's Android
@@ -20,7 +20,15 @@ load("@rules_swift//swift:swift.bzl", "swift_library")
 swift_library(
     name = "app_swift",
     srcs = [
+        "AndroidCommand.swift",
+        "AndroidCompiler.swift",
+        "AndroidDocuments.swift",
+        "AndroidSources.swift",
+        "//:browser_project_sources",
         "//shared/app:srcs",
+        "//shared/compiler:srcs",
+        "//web/shaker_web_application:BrowserPackage.swift",
+        "//web/shaker_web_application:BrowserTerminal.swift",
         "//web/shaker_web_application:WebApp.swift",
     ],
     alwayslink = True,
@@ -28,7 +36,18 @@ swift_library(
     module_name = "ShakerAndroid",
     tags = ["manual"],
     deps = [
+        "//:ShakerEditorDescription",
+        "//:ShakerGeometry",
+        "//:ShakerMaterials",
+        "//:ShakerOffline",
+        "//:ShakerRendering",
+        "//:ShakerScene",
+        "//Sources/ShakerEditor",
+        "//Sources/ShakerMedia",
+        "@isomer//android/libraries/swift_ui:image_io",
         "@isomer//shared/platform_services",
+        "@isomer//shared/wasm_host:wasmkit",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
         "@isomer//android/libraries/swift_ui",
         "@isomer//android/libraries/swift_ui:isomer",
         "@swiftpkg_agent_ui//:AgentUI",
@@ -36,7 +55,7 @@ swift_library(
     ],
 )
 
-# The sample apps (the New Project templates), the staged toolchain when
+# The editable Examples package, the staged toolchain when
 # stage_toolchain.sh has run (one zip: resource dir, sysroot, and the Isomer
 # modules it was staged with), and this build's own Isomer SDK (sdk.zip),
 # which the app unpacks over the staged one: a project builds against the
@@ -47,7 +66,7 @@ flat_assets(
     srcs = [
         ":sdk_zip",
         ":web_site_zip",
-        "//web/shaker_web_application:templates",
+        "//shared/app:starter_package",
     ] + glob(["toolchain/toolchain.zip"], allow_empty = True),
 )
 
@@ -115,7 +134,7 @@ isomer_android_app(
     url_scheme = "shaker",
     # A project may fetch over plain HTTP (a dev server on the LAN).
     uses_cleartext_traffic = True,
-    version_code = 74000,
+    version_code = 75000,
     version_name = "0.75.0",
 )
 
@@ -125,9 +144,56 @@ filegroup(
     name = "host_kotlin",
     srcs = [
         "ShakerServices.kt",
+        "AndroidDocuments.kt",
         "RunActivity.kt",
         "WebRunSite.kt",
         "//android/platform_services:wasm_srcs",
         "@isomer//android/libraries/wasm_view:runtime_kotlin",
+    ],
+)
+
+swift_test(
+    name = "package_tests",
+    srcs = [
+        "AndroidSources.swift",
+        "AndroidSourcesTests.swift",
+        "//:browser_project_sources",
+        "//shared/app:BrowserFolder.swift",
+        "//shared/app:BrowserProgram.swift",
+        "//web/shaker_web_application:BrowserPackage.swift",
+    ],
+    copts = ["-DSHAKER_BROWSER_FOLDER_TESTS"],
+    data = ["//shared/app:starter_package"],
+    deps = ["//:ShakerEditorDescription", "//Sources/ShakerMedia"],
+)
+
+# A host integration check using the same argument builder, SDK, package
+# reader and command interpreter as the APK. No device is needed.
+swift_test(
+    name = "product_tests",
+    srcs = [
+        "AndroidCommand.swift",
+        "AndroidCompiler.swift",
+        "AndroidProductTests.swift",
+        "AndroidSources.swift",
+        "//:browser_project_sources",
+        "//shared/app:BrowserFolder.swift",
+        "//shared/app:BrowserProgram.swift",
+        "//shared/app:CommandInterpreter.swift",
+        "//shared/compiler:srcs",
+        "//web/shaker_web_application:BrowserPackage.swift",
+    ],
+    copts = ["-DSHAKER_BROWSER_FOLDER_TESTS"],
+    data = [
+        "//apple/shaker_ios_application:shaker_sdk",
+        "//shared/compiler:toolchain",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["manual"],
+    deps = [
+        "//:ShakerEditorDescription",
+        "//Sources/ShakerMedia",
+        "@isomer//shared/wasm_host:wasmkit",
+        "@isomer//shared/wasm_host:wasmkit_runtime",
     ],
 )

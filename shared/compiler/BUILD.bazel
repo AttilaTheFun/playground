@@ -1,3 +1,4 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
 load(":toolchain.bzl", "shaker_toolchain", "wasm_swift_sdk_files")
 
 # What every Shaker that carries its compiler shares: the arguments of a
@@ -12,6 +13,15 @@ package(default_visibility = ["//visibility:public"])
 filegroup(
     name = "srcs",
     srcs = glob(["*.swift"]),
+)
+
+# Trusted, explicit CLI build only. Apps never load a developer's plugin.
+swift_library(
+    name = "ShakerEditorBuilder",
+    module_name = "ShakerEditorBuilder",
+    srcs = [":srcs", "editor/EditorBuild.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["//:ShakerWorkspace"],
 )
 
 # The compiler, assembled for the platform the app is built on; the Mac's a

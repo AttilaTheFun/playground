@@ -54,6 +54,7 @@ struct CodeTextView {
     @Binding var text: String
     var fileName: String
     @Binding var message: String?
+    @Environment(\.editorLaunches) var launches
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -75,6 +76,7 @@ struct CodeTextView {
     /// the syntax check after it stops, and indentation kept on Return.
     @MainActor
     final class Coordinator: NSObject {
+        let gutter = EditorGutter()
         var parent: CodeTextView
         var diagnostics: [SyntaxDiagnostic] = []
         private var rehighlight: Task<Void, Never>?
@@ -208,6 +210,7 @@ extension CodeTextView: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         show(text, in: view, coordinator: context.coordinator)
+        context.coordinator.gutter.install(launches, in: view)
     }
 }
 
@@ -341,6 +344,7 @@ extension CodeTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? NSTextView else { return }
         show(text, in: view, coordinator: context.coordinator)
+        context.coordinator.gutter.install(launches, in: view)
     }
 }
 

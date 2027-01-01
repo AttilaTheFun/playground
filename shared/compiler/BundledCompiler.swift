@@ -63,16 +63,20 @@ struct CompilerSDK {
 }
 
 enum CompilerDiagnostics {
-    /// Strips absolute temp paths down to file names, so diagnostics read
-    /// like an editor's, not a build log's.
-    static func prettify(_ raw: String) -> String {
-        let pattern = "/[^\\s:]+/([A-Za-z0-9_ .-]+\\.swift)"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let range = NSRange(raw.startIndex..., in: raw)
-        return regex.stringByReplacingMatches(in: raw, range: range, withTemplate: "$1")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Trim only a diagnostic's leading source location. In a package build
+    /// the caller supplies the exact snapshots, so an unrelated module with
+    /// the same base name can't be attributed to a user's source.
+    static func prettify(_ raw: String, staged: Set<String>? = nil) -> String {
+        let text = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        let paths = staged.map { Set($0.map { $0.replacingOccurrences(of: "\\", with: "/") }) }
+        return text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            // A drive letter may itself be followed by a colon.
+            let location = #"^(?:[A-Za-z]:)?[/\\][^:\r\n]*\.swift(?=:[0-9]+:)"#
+            guard let range = line.range(of: location, options: .regularExpression) else { return String(line) }
+            let path = line[range].replacingOccurrences(of: "\\", with: "/")
+            guard paths?.contains(path) ?? true, let name = path.split(separator: "/").last else { return String(line) }
+            return String(name) + line[range.upperBound...]
+        }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -132,37 +136,114 @@ struct BundledToolchain {
         run(frontend, CompilerArguments.parse(file: file.fileSystemPath), [:]).output
     }
 
-    /// Compiles `files` (whole-module) and links the reactor; its bytes.
-    func compile(files: [URL], sdk: CompilerSDK, temporaryRoot: URL? = nil, run: Run) throws -> Data {
+    /// Returns Wasm for runnable products or the final module for a library build.
+    func compile(files: [URL], libraries: [CompilerArguments.Library] = [], sdk: CompilerSDK,
+                 temporaryRoot: URL? = nil, mode: CompilerArguments.Output = .reactor, run: Run) throws -> Data {
+        try CompilerArguments.build(files: files, libraries: libraries, paths: paths, sdk: sdk,
+                                    temporaryRoot: temporaryRoot, mode: mode) { tool, args, home in
+            run(tool == .frontend ? frontend : linker, args, ["HOME": home])
+        }
+    }
+}
+
+extension CompilerArguments {
+    enum Tool { case frontend, linker }
+
+    /// Both the embedded and process-based compilers stage a closed set of
+    /// inputs. The only new import directory belongs to this invocation.
+    static func build(files: [URL], libraries: [Library], paths: Paths, sdk: CompilerSDK,
+                      temporaryRoot: URL? = nil, mode: Output = .reactor, swift6: Bool = false,
+                      invoke: (Tool, [String], String) -> (status: Int32, output: String)) throws -> Data {
         let work = (temporaryRoot ?? URL(fileURLWithPath: NSTemporaryDirectory()))
-            .appendingPathComponent("shaker-build-\(UUID().uuidString.prefix(8))")
-        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            .appendingPathComponent("shaker-build-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: work) }
         let object = work.appendingPathComponent("UserApp.o")
         let wasm = work.appendingPathComponent("UserApp.wasm")
-        // Snapshot the sources: the editor auto-saves while a build runs, and
-        // the frontend refuses an input whose mtime moves mid-build.
-        var snapshots: [String] = []
-        for file in files {
-            let copy = work.appendingPathComponent(file.lastPathComponent)
-            guard (try? FileManager.default.copyItem(at: file, to: copy)) != nil else {
-                throw CompileError(diagnostics: "could not stage \(file.lastPathComponent)")
+        let modules = work.appendingPathComponent("modules")
+        var reserved: Set<String> = ["userapp", "swift", "builtin", "swiftononesupport", "_concurrency"]
+        guard libraries.count <= 16 else { throw CompileError(diagnostics: "Build at most 16 local Swift libraries.") }
+        let entry: Library
+        let moduleCount: Int
+        if case let .library(name) = mode {
+            entry = Library(name: name, files: files)
+            moduleCount = libraries.count + 1
+        } else {
+            entry = Library(name: "UserApp", files: files)
+            moduleCount = libraries.count
+        }
+        let inputs = libraries + [entry]
+        guard inputs.allSatisfy({ !$0.files.isEmpty }) else {
+            throw CompileError(diagnostics: "Each Swift target needs at least one source file.")
+        }
+        for library in inputs.prefix(moduleCount) {
+            let name = library.name
+            guard name.utf8.count <= 128,
+                  name.range(of: #"\A[A-Za-z_][A-Za-z0-9_]*\z"#, options: .regularExpression) != nil,
+                  name != "_", reserved.insert(name.lowercased()).inserted,
+                  !FileManager.default.fileExists(atPath: sdk.moduleDirectory.appendingPathComponent(name + ".swiftmodule").path)
+            else { throw CompileError(diagnostics: "Choose unique local Swift module names that do not shadow SDK modules.") }
+        }
+        if moduleCount > 0 { try FileManager.default.createDirectory(at: modules, withIntermediateDirectories: false) }
+
+        var staged = Set<String>()
+        func check(_ tool: Tool, _ arguments: [String]) throws {
+            try Task.checkCancellation()
+            let result = invoke(tool, arguments, work.fileSystemPath)
+            guard result.status == 0 else {
+                throw CompileError(diagnostics: CompilerDiagnostics.prettify(result.output, staged: staged))
             }
-            snapshots.append(copy.fileSystemPath)
         }
-        let environment = ["HOME": work.fileSystemPath]
-        let compile = run(frontend, CompilerArguments.frontend(
-            files: snapshots, object: object.fileSystemPath,
-            moduleCache: work.appendingPathComponent("module-cache").fileSystemPath,
-            paths: paths, sdk: sdk), environment)
-        guard compile.status == 0 else {
-            throw CompileError(diagnostics: CompilerDiagnostics.prettify(compile.output))
+
+        // The editor can autosave during a build. Snapshot every input
+        // before the first frontend sees any source.
+        var commands = [[String]]()
+        var artifacts = [(object: URL, module: URL)]()
+        for (index, module) in inputs.enumerated() {
+            let directory = work.appendingPathComponent("sources-\(index)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+            let snapshots = try module.files.map { file in
+                let copy = directory.appendingPathComponent(file.lastPathComponent)
+                guard (try? FileManager.default.copyItem(at: file, to: copy)) != nil else {
+                    throw CompileError(diagnostics: "could not stage \(file.lastPathComponent)")
+                }
+                let path = copy.fileSystemPath
+                staged.insert(path)
+                return path
+            }
+            let isLibrary = index < moduleCount
+            let destination = isLibrary ? work.appendingPathComponent("library-\(index).o") : object
+            var args = frontend(files: snapshots, object: destination.fileSystemPath,
+                                moduleCache: work.appendingPathComponent("module-cache").fileSystemPath,
+                                paths: paths, sdk: sdk, module: module.name,
+                                mode: isLibrary ? .library(module.name) : mode, swift6: swift6)
+            if moduleCount > 0 { args += ["-I", modules.fileSystemPath] }
+            if isLibrary {
+                let swiftmodule = modules.appendingPathComponent(module.name + ".swiftmodule")
+                args += ["-emit-module-path", swiftmodule.fileSystemPath]
+                artifacts.append((destination, swiftmodule))
+            }
+            commands.append(args)
         }
-        let link = run(linker, CompilerArguments.link(
-            object: object.fileSystemPath, output: wasm.fileSystemPath, paths: paths, sdk: sdk), environment)
-        guard link.status == 0 else {
-            throw CompileError(diagnostics: CompilerDiagnostics.prettify(link.output))
+        for (index, arguments) in commands.enumerated() {
+            try check(.frontend, arguments)
+            guard index < artifacts.count else { continue }
+            let artifact = artifacts[index]
+            for url in [artifact.object, artifact.module] {
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.fileSystemPath),
+                      attributes[.type] as? FileAttributeType == .typeRegular,
+                      let size = attributes[.size] as? NSNumber, size.uint64Value > 0 else {
+                    throw CompileError(diagnostics: "Swift did not emit both an object and a module for " + inputs[index].name + ".")
+                }
+            }
         }
+        if case .library = mode, let last = artifacts.last {
+            try Task.checkCancellation()
+            return try Data(contentsOf: last.module)
+        }
+        try check(.linker, link(object: object.fileSystemPath, output: wasm.fileSystemPath,
+                                 paths: paths, sdk: sdk, libraries: artifacts.map { $0.object.fileSystemPath }, mode: mode))
         guard let bytes = try? Data(contentsOf: wasm), !bytes.isEmpty else {
             throw CompileError(diagnostics: "the link produced no reactor")
         }

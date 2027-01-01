@@ -5,12 +5,12 @@ import Foundation
 /// editor only registers directories outside Application Support, so
 /// there is no need to make a second copy of external checkouts.
 enum ProjectBackup {
-    private static let receipt = "Shaker 0.73\n"
+    private static let receipt = "Shaker 0.75\n"
 
     @discardableResult
     static func prepare(in support: URL, manager fm: FileManager = .default) throws -> URL? {
         let parent = support.appendingPathComponent("Shaker Backups", isDirectory: true)
-        let final = parent.appendingPathComponent("Before 0.73.0", isDirectory: true)
+        let final = parent.appendingPathComponent("Before 0.75.0", isDirectory: true)
         let attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         func exists(_ directory: URL) throws -> Bool {
             do {

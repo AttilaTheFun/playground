@@ -10,6 +10,7 @@ filegroup(
     srcs = [
         "DesktopApp.swift",
         "DesktopHost.swift",
+        "DesktopRun.swift",
         "DesktopRunLogins.swift",
     ],
 )
@@ -24,6 +25,7 @@ filegroup(
 )
 
 exports_files([
+    "DesktopRun.swift",
     "DesktopRunLogins.swift",
     "ShakerWasmLoader.swift",
 ])

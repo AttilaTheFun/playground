@@ -1,96 +1,33 @@
 #if os(macOS) && canImport(ShakerProjectLibrary)
 import Foundation
 import ShakerProjectLibrary
+import ShakerEditorDescription
 import ShakerWorkspace
 import SwiftUI
 
 /// Only the open package can have drafts. Closed packages supply a
 /// read-only outline of paths and are revalidated when opened.
 @MainActor struct MacPackageOutline {
+    let tag: String
     let folder: SwiftPackageFolder
     let items: [ProjectTreeItem]
     let selected: String?
-    let revealed: String?
-    let revealID: UUID
     let dirtyFile: String?
+    let creative: CreativeSession
+    let openEditor: (ProjectContent.Item) -> Void
+    let product: String
+    let chooseProduct: (String) -> Void
     let choose: (String) -> Void
     let refresh: () -> Void
 }
 
-private enum SidebarRow: Hashable {
-    case project(String)
-    case file(String, String)
-    case directory(String, String)
-}
-
-private struct MacSourceRow: View {
-    let item: ProjectTreeItem
-    let tag: String
-    let open: MacPackageOutline?
-    let reveal: (ProjectTreeItem) -> Void
-
-    private var symbol: String {
-        switch (item.name as NSString).pathExtension.lowercased() {
-        case "jpg", "jpeg", "png", "webp", "heic", "svg": "photo"
-        case "mp3", "wav", "aif", "aiff", "m4a", "mid", "midi": "waveform"
-        case "mp4", "mov", "webm": "film"
-        case "obj", "usdz", "glb", "stl": "cube"
-        case "json", "plist", "md", "txt": "doc.text"
-        default: "doc"
-        }
-    }
-
-    var body: some View {
-        if item.isDependency {
-            Label(item.name, systemImage: item.children == nil ? "books.vertical" : "shippingbox")
-                .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
-                .help(item.detail ?? item.name)
-                .accessibilityIdentifier("dependency-" + item.name)
-                .selectionDisabled()
-        } else if item.children != nil && !item.isSource {
-            Label(item.name, systemImage: "folder")
-                .lineLimit(1).help(item.path)
-                .tag(SidebarRow.directory(tag, item.path))
-        } else if item.isResource {
-            Label(item.name, systemImage: symbol)
-                .lineLimit(1).truncationMode(.middle)
-                .foregroundStyle(.secondary)
-                .help(item.path)
-                .accessibilityIdentifier("resource-" + item.path)
-                .selectionDisabled()
-                .contextMenu {
-                    Button("Show in Finder") { reveal(item) }
-                }
-        } else {
-            HStack {
-                Label(item.name, systemImage: item.isManifest ? "shippingbox" : "swift")
-                    .lineLimit(1).truncationMode(.middle)
-                    .fontWeight(open?.selected == item.path ? .semibold : .regular)
-                if let open {
-                    if open.folder.missingDrafts.contains(item.path) {
-                        Spacer()
-                        Image(systemName: "exclamationmark.triangle").accessibilityLabel("Missing")
-                    } else if open.folder.hasDraft(item.path) || open.dirtyFile == item.path {
-                        Spacer()
-                        Image(systemName: "circle.fill").font(.caption2).accessibilityLabel("Unsaved")
-                    }
-                }
-            }
-            .id(SidebarRow.file(tag, item.path))
-            .tag(SidebarRow.file(tag, item.path))
-            .help(item.path)
-            .accessibilityIdentifier("source-" + item.path)
-        }
-    }
-}
-
 struct MacProjectList: View {
+    private typealias ID = ProjectNavigator.ID
+    private typealias Row = ProjectNavigator.Row
     let store: WebProjectStore
     let shelf: MacShelf
     @Binding var selection: String?
-    @Binding var showExamples: Bool
     @Binding var search: String
-    let studio: Bool
     let outline: MacPackageOutline?
     let savedFile: String?
     let show: (String) -> Void
@@ -98,258 +35,334 @@ struct MacProjectList: View {
     let history: (WebProject) -> Void
     let forget: (WebProject) -> Void
 
-    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func matches(_ label: String) -> Bool {
-        query.isEmpty || label.localizedStandardContains(query)
-    }
-
-    @State private var highlighted: SidebarRow?
     @FocusState private var focused: Bool
-    @State private var focusRequest: UUID?
+    @State private var dependency: DependencyBrowser.Pin?
+    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private struct Destination: Equatable {
-        let row: SidebarRow?
-        let loaded: Bool
-        let reveal: UUID?
-        let filter: String
+    private var rows: [Row] {
+        let state = shelf.navigator
+        var result = [Row]()
+        for project in shelf.projects {
+            let tag = MacShelf.tag(project)
+            let items = (outline?.tag == tag ? outline?.items : nil) ?? shelf.index[tag] ?? []
+            result += state.rows(project: tag, title: project.name, tree: items, query: query)
+        }
+        for project in store.projects {
+            result += state.rows(project: project.id, title: project.name,
+                                 tree: ProjectTreeItem.tree(paths: ["App.swift"]), query: query)
+        }
+        return result
     }
 
-    private var destination: Destination {
-        Destination(row: displayed, loaded: outline?.items.isEmpty != true,
-                    reveal: shelf.revealID, filter: query)
-    }
-
-    private var displayed: SidebarRow? {
+    private var displayed: ID? {
         guard let selection else { return nil }
-        if let file = outline?.selected { return .file(selection, file) }
-        if savedFile == selection { return .file(selection, "App.swift") }
-        return .project(selection)
+        if let path = outline?.selected { return ID(selection, path) }
+        if savedFile == selection { return ID(selection, "App.swift") }
+        return ID(selection)
     }
 
-    private var choice: Binding<SidebarRow?> {
-        Binding(get: { highlighted }, set: { row in
-            guard let row else { return }
-            // Selection is a request. A canceled save prompt or an unavailable
-            // package must leave the highlight on the editor still in view.
-            switch row {
-            case .file(let tag, let path):
-                if let outline, selection == tag {
-                    outline.choose(path)
-                } else if store.projects.contains(where: { $0.id == tag }) {
-                    if savedFile == tag {
-                        highlighted = row
-                    } else {
-                        shelf.proceed {
-                            highlighted = row
-                            editSaved(tag)
-                        }
-                    }
-                } else {
-                    shelf.proceed {
-                        shelf.select(tag) { id in
-                            shelf.destination = (id, path)
-                            show(id)
-                        }
-                    }
-                }
-            case .project(let tag):
-                if store.projects.contains(where: { $0.id == tag }) {
-                    if savedFile == tag { highlighted = displayed }
-                    else { shelf.proceed { editSaved(tag) } }
-                } else if tag != selection || savedFile == tag {
-                    shelf.proceed {
-                        shelf.select(tag) { id in
-                            highlighted = row
-                            show(id)
-                        }
-                    }
-                } else { highlighted = displayed }
-            case .directory: break
-            }
-        })
-    }
-
-    private func expansion(_ tag: String, package: Bool) -> Binding<Bool> {
-        Binding(get: { shelf.expanded.contains(tag) || (!query.isEmpty && shelf.index[tag] != nil) },
-                set: { expand in
-            if expand {
-                shelf.expanded.insert(tag)
-                if package && tag != selection { shelf.browse(tag, store: store) }
-            } else {
-                shelf.collapse(tag, keepIndex: tag == selection && outline != nil)
-            }
-        })
-    }
-
-    private func removing(_ id: String, action: @escaping () -> Void) {
-        let affectsPrevious = (id == MacShelf.orbit && selection == MacShelf.previousOrbit)
-            || (id == MacShelf.examples && selection == MacShelf.previousExamples)
-        if selection == id || affectsPrevious { shelf.proceed(action) } else { action() }
-    }
-
-    private func resourceNotice(_ reason: PackageInventory.Omission) -> String {
-        switch reason {
-        case .tooLarge: "Showing Swift files only. This project has too many other items to list."
-        case .ambiguousName: "Showing Swift files only. Some resource names look identical."
-        }
-    }
-
-    @ViewBuilder private func package(_ tag: String, _ title: String, _ symbol: String) -> some View {
-        let active = selection == tag ? outline : nil
-        let items = active?.items ?? shelf.index[tag]
-        let byTitle = matches(title)
-        let nodes = byTitle ? items : items.map { ProjectTreeItem.filtered($0, filter: query) }
-        if byTitle || nodes?.isEmpty == false {
-            DisclosureGroup(isExpanded: expansion(tag, package: true)) {
-                if let message = shelf.indexError[tag], active == nil {
-                    Text(message).font(.caption).foregroundStyle(.secondary)
-                } else if let nodes {
-                    if query.isEmpty, let omission = shelf.omissions[tag] {
-                        Text(resourceNotice(omission)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    PackageBranches(items: nodes, revealed: active?.revealed, request: active?.revealID,
-                                    searching: !byTitle) { node in
-                        MacSourceRow(item: node, tag: tag, open: active) { item in
-                            shelf.revealResource(item, in: tag, store: store)
-                        }
-                    }
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            } label: {
-                Label(title, systemImage: symbol)
-                    .fontWeight(selection == tag ? .semibold : .regular)
-                    .lineLimit(1)
-            }
-            .tag(SidebarRow.project(tag))
-        }
-    }
-
-    @ViewBuilder private var builtIns: some View {
-        if let url = store.orbit {
-            package(MacShelf.orbit, "Orbit", "globe.americas")
-                .accessibilityIdentifier("open-orbit")
-                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .orbit) }
-                .contextMenu {
-                    Button("Show in Finder") { shelf.reveal(url) }
-                    Button("Save Fresh Copy of Orbit…") { shelf.saveOrbitCopy() }
-                        .disabled(shelf.savingOrbit)
-                    if selection == MacShelf.orbit, let outline {
-                        Button("Refresh Files", action: outline.refresh)
-                    }
-                    Button("Remove from Sidebar") {
-                        removing(MacShelf.orbit) {
-                            store.removeOrbit()
-                            if store.orbit == nil {
-                                shelf.collapse(MacShelf.orbit)
-                                shelf.collapse(MacShelf.previousOrbit)
-                                if selection == MacShelf.orbit || selection == MacShelf.previousOrbit { show("") }
-                            }
-                        }
-                    }
-                }
-        }
-        if showExamples, let url = store.examples {
-            package(MacShelf.examples, "Examples", "shippingbox")
-                .accessibilityIdentifier("open-examples")
-                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .examples) }
-                .contextMenu {
-                    Button("Show in Finder") { shelf.reveal(url) }
-                    if selection == MacShelf.examples, let outline {
-                        Button("Refresh Files", action: outline.refresh)
-                    }
-                    Button("Remove from Sidebar") {
-                        removing(MacShelf.examples) {
-                            showExamples = false
-                            shelf.collapse(MacShelf.examples)
-                            shelf.collapse(MacShelf.previousExamples)
-                            if selection == MacShelf.examples || selection == MacShelf.previousExamples { show("") }
-                        }
-                    }
-                }
-        }
-        if let previous = store.previousOrbit {
-            package(MacShelf.previousOrbit, "Orbit (Previous)", "clock.arrow.circlepath")
-                .contextMenu { Button("Show in Finder") { shelf.reveal(previous) } }
-        }
-        if showExamples, let previous = store.previousExamples {
-            package(MacShelf.previousExamples, "Examples (Previous)", "clock.arrow.circlepath")
-                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .previousExamples) }
-                .contextMenu { Button("Show in Finder") { shelf.reveal(previous) } }
-        }
-        if studio && matches("3D Studio") {
-            Label("3D Studio", systemImage: "cube.transparent")
-                .tag(SidebarRow.project("/studio")).accessibilityIdentifier("open-studio")
-        }
-    }
-
-    private func registered(_ project: ProjectLibrary.Project) -> some View {
-        let tag = MacShelf.tag(project)
-        return package(tag, project.name, "shippingbox")
-            .contextMenu {
-                if let directory = project.directory {
-                    Button("Show in Finder") { shelf.reveal(directory) }
-                }
-                if selection == tag, let outline { Button("Refresh Files", action: outline.refresh) }
-                Button("Choose Folder Again…") { shelf.open(relink: project, store: store, apply: show) }
-                Button("Remove from Sidebar") {
-                    removing(tag) {
-                        shelf.remove(project) { if selection == tag { show("") } }
-                    }
+    private func select(_ row: Row, opening: Bool = false) {
+        let key = row.id
+        let tag = key.project
+        shelf.navigator.select(key)
+        // Arrowing over a group never replaces the document or the list.
+        // Clicking a file opens it while the keyboard stays in the list.
+        if row.isBranch && !row.isSource && !opening { return }
+        if row.item?.isResource == true || row.item?.isDependency == true { return }
+        if let current = outline, tag == selection, let path = key.path {
+            current.choose(path)
+        } else if store.projects.contains(where: { $0.id == tag }) {
+            if savedFile != tag { shelf.proceed { editSaved(tag) } }
+        } else if row.item == nil || row.isSource {
+            shelf.proceed {
+                shelf.select(tag) { id in
+                    // Opening a file in a closed project is an explicit
+                    // Files selection, even if its default is Content.
+                    if key.path != nil { shelf.navigators[id] = .files }
+                    shelf.destination = key.path.map { (id, $0) }
+                    show(id)
                 }
             }
+        }
     }
 
-    private func legacy(_ project: WebProject) -> some View {
-        DisclosureGroup(isExpanded: expansion(project.id, package: false)) {
-            Label("App.swift", systemImage: "swift").id(SidebarRow.file(project.id, "App.swift")).tag(SidebarRow.file(project.id, "App.swift"))
-        } label: {
-            Label(project.name, systemImage: "folder")
+    private func setExpanded(_ open: Bool, _ row: Row) {
+        shelf.navigator.setExpanded(open, row: row)
+        guard row.item == nil else { return }
+        let tag = row.id.project
+        guard tag.hasPrefix("/package/") else { return }
+        if open, outline?.tag != tag { shelf.browse(tag, store: store) }
+        else if !open && !row.filtered { shelf.collapse(tag, keepIndex: tag == selection) }
+    }
+
+    private func move(_ arrow: ProjectNavigator.Arrow, _ rows: [Row], _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard !rows.isEmpty else { return .ignored }
+        let previous = shelf.navigator.focus
+        guard let next = shelf.navigator.move(arrow, in: rows),
+              let row = rows.first(where: { $0.id == next }) else { return .handled }
+        if previous != next { select(row) }
+        else if row.isBranch, row.expanded != shelf.navigator.isExpanded(row) {
+            setExpanded(!row.expanded, row)
         }
-        .tag(SidebarRow.project(project.id))
-        .contextMenu {
+        proxy.scrollTo(next)
+        return .handled
+    }
+
+    private func symbol(_ row: Row) -> String {
+        guard let item = row.item else { return "shippingbox" }
+        if item.isDependency { return item.children == nil ? "books.vertical" : "shippingbox" }
+        if item.isManifest { return "shippingbox" }
+        if item.isSource { return "swift" }
+        if item.children != nil { return "folder" }
+        switch (item.name as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg", "png", "webp", "heic", "svg": return "photo"
+        case "mp3", "wav", "aif", "aiff", "m4a", "mid", "midi": return "waveform"
+        case "mp4", "mov", "webm": return "film"
+        case "obj", "usdz", "glb", "stl": return "cube"
+        case "json", "plist", "md", "txt": return "doc.text"
+        default: return "doc"
+        }
+    }
+
+    @ViewBuilder private func menu(_ row: Row) -> some View {
+        let tag = row.id.project
+        if let item = row.item {
+            if item.isSource, let active = outline, active.tag == tag,
+               active.creative.content?.items(in: item.path).isEmpty == false {
+                Menu("Open With") {
+                    CreativeOptions(session: active.creative, path: item.path, open: active.openEditor)
+                }
+            }
+            if let pin = item.dependencyPin {
+                Button("Browse Dependency…") { dependency = pin }
+            }
+            if item.isResource {
+                Button("Show in Finder") { shelf.revealResource(item, in: tag, store: store) }
+            }
+        } else if let project = shelf.projects.first(where: { MacShelf.tag($0) == tag }) {
+            if let directory = project.directory { Button("Show in Finder") { shelf.reveal(directory) } }
+            if selection == tag, let outline { Button("Refresh Files", action: outline.refresh) }
+            Button("Choose Folder Again…") { shelf.open(relink: project, store: store, apply: show) }
+            Button("Remove from Sidebar") {
+                let remove = {
+                    shelf.remove(project) { if selection == tag { show("") } }
+                }
+                if selection == tag { shelf.proceed(remove) } else { remove() }
+            }
+        } else if let project = store.projects.first(where: { $0.id == tag }) {
             Button("Show Project History") { history(project) }
             Button("Show in Finder") { shelf.reveal(ShakerFiles.url(project.id)) }
             Button("Delete…", role: .destructive) { forget(project) }
         }
     }
 
+    private func label(_ row: Row) -> some View {
+        HStack(spacing: 5) {
+            if row.isBranch {
+                Button {
+                    setExpanded(!row.expanded, row)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(row.expanded ? 90 : 0))
+                        .frame(width: 14, height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel((row.expanded ? "Collapse " : "Expand ") + row.title)
+            } else {
+                Color.clear.frame(width: 14, height: 1)
+            }
+            Label(row.title, systemImage: symbol(row))
+                .fontWeight(row.id == displayed ? .semibold : .regular)
+                .lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(row.item?.isDependency == true ? .secondary : .primary)
+            if let pin = row.item?.dependencyPin {
+                Spacer()
+                Button { dependency = pin } label: { Image(systemName: "arrow.down.circle") }
+                    .buttonStyle(.borderless)
+                    .help("Browse " + pin.repository + " at " + pin.version)
+                    .accessibilityLabel("Browse \(pin.repository) \(pin.version)")
+                    .accessibilityIdentifier("browse-dependency-" + pin.id)
+            }
+            if let item = row.item, let outline, outline.tag == row.id.project {
+                if outline.folder.missingDrafts.contains(item.path) {
+                    Spacer()
+                    Image(systemName: "exclamationmark.triangle").accessibilityLabel("Missing")
+                } else if outline.folder.hasDraft(item.path) || outline.dirtyFile == item.path {
+                    Spacer()
+                    Image(systemName: "circle.fill").font(.caption2).accessibilityLabel("Unsaved")
+                }
+            }
+        }
+        .padding(.leading, CGFloat(row.depth * 13))
+        .contentShape(Rectangle())
+        .help(row.item?.detail ?? row.id.path ?? row.title)
+        .accessibilityIdentifier((row.item == nil ? "package-" : row.isSource ? "source-" : "item-") + (row.id.path ?? row.title))
+        .contextMenu { menu(row) }
+        .onAppear {
+            if row.item == nil, let examples = store.examples,
+               shelf.projects.contains(where: { $0.path == examples.path && MacShelf.tag($0) == row.id.project }) {
+                ProjectLaunchProbe.current?.appeared(store, row: .examples)
+            }
+        }
+    }
+
+    private func follow(_ key: ID?, in proxy: ScrollViewProxy) {
+        guard let key, query.isEmpty, shelf.revealID == nil else { return }
+        // A finishing scan must not steal focus after the arrow key has
+        // already taken the user to another row.
+        if focused, let current = shelf.navigator.focus, current != key { return }
+        shelf.navigator.reveal(key)
+        Task { @MainActor in
+            await Task.yield()
+            guard shelf.navigator.focus == key, shelf.revealID == nil else { return }
+            proxy.scrollTo(key)
+        }
+    }
+
+    private var navigator: Binding<EditorConfiguration.Navigator> {
+        Binding(get: {
+            if let selection, let saved = shelf.navigators[selection] { return saved }
+            return outline?.creative.content?.configuration.navigator ?? .files
+        }, set: { next in
+            guard let selection else { return }
+            shelf.navigators[selection] = next
+            if next == .files, let current = displayed {
+                shelf.navigator.reveal(current)
+                shelf.revealID = UUID()
+            }
+        })
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
+        VStack(spacing: 0) {
+            if outline != nil { ContentNavigationMode(value: navigator) }
+            if let outline, navigator.wrappedValue == .content {
+                contentList(outline)
+            } else { fileList }
+        }
+    }
+
+    private func selectProject(_ tag: String) {
+        guard tag != selection else { return }
+        shelf.proceed { shelf.select(tag, apply: show) }
+    }
+
+    private func contentList(_ active: MacPackageOutline) -> some View {
+        List {
+            Section("Projects") {
+                ForEach(shelf.projects, id: \.id) { project in
+                    let tag = MacShelf.tag(project)
+                    Button { selectProject(tag) } label: {
+                        HStack {
+                            Label(project.name, systemImage: "shippingbox")
+                                .fontWeight(tag == selection ? .semibold : .regular)
+                            Spacer()
+                            if tag == selection { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("package-" + project.name)
+                    .onAppear {
+                        if project.path == store.examples?.path { ProjectLaunchProbe.current?.appeared(store, row: .examples) }
+                    }
+                    .contextMenu {
+                        Button("Show Files") {
+                            shelf.navigators[tag] = .files
+                            selectProject(tag)
+                        }
+                        Button("Show in Finder") { if let url = project.directory { shelf.reveal(url) } }
+                        Button("Remove from Sidebar") {
+                            let remove = { shelf.remove(project) { if selection == tag { show("") } } }
+                            if selection == tag { shelf.proceed(remove) } else { remove() }
+                        }
+                    }
+                }
+                ForEach(store.projects, id: \.id) { project in
+                    Button { shelf.proceed { editSaved(project.id) } } label: {
+                        Label(project.name, systemImage: "doc")
+                    }.buttonStyle(.plain)
+                }
+            }
+            CreativeDocuments(session: active.creative, query: query, open: active.openEditor)
+            if let products = active.folder.summary?.products, !products.isEmpty, active.creative.showsSource {
+                Section("Products") {
+                    ForEach(products.filter { query.isEmpty || $0.name.localizedStandardContains(query) }) { product in
+                        Button { active.chooseProduct(product.name) } label: {
+                            HStack {
+                                Label(ProjectContent.displayName(product.name),
+                                      systemImage: product.kind == .executable ? "app" : "books.vertical")
+                                Spacer()
+                                if product.name == active.product { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("content-product-" + product.name)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+    }
+
+    private var fileList: some View {
+        let visible = rows
+        let choice = Binding<ID?>(get: { shelf.navigator.focus }, set: { id in
+            guard let id, let target = visible.first(where: { $0.id == id }) else { return }
+            select(target)
+        })
+        return ScrollViewReader { proxy in
             List(selection: choice) {
                 Section("Projects") {
-                    builtIns
-                    ForEach(shelf.projects) { project in registered(project) }
-                    ForEach(store.projects.filter { matches($0.name) }) { project in legacy(project) }
+                    ForEach(visible) { row in
+                        label(row).tag(row.id).id(row.id)
+                        if row.item == nil && row.expanded {
+                            if let error = shelf.indexError[row.id.project] {
+                                Text(error).font(.caption).foregroundStyle(.secondary).selectionDisabled()
+                            }
+                            if shelf.omissions[row.id.project] != nil {
+                                Text("Only Swift files could be listed. Check the number of files and their names.")
+                                    .font(.caption).foregroundStyle(.secondary).selectionDisabled()
+                            }
+                        }
+                    }
                 }
-                if let error = store.orbitError { Text("Orbit · " + error).font(.caption) }
                 if let error = store.examplesError { Text("Examples · " + error).font(.caption) }
             }
             .listStyle(.sidebar)
-            .onAppear { ProjectLaunchProbe.current?.appeared(store) }
-            .focused($focused)
-            .onChange(of: shelf.revealID) { _, request in
-                search = ""
-                focusRequest = request
+            .sheet(item: $dependency) { pin in
+                DependencyBrowserView(pin: pin).frame(minWidth: 730, minHeight: 510)
             }
-            .task(id: destination) { @MainActor in
-                let requested = destination
-                guard let row = requested.row else { highlighted = nil; return }
-                if case .file(let tag, _) = row, requested.filter.isEmpty {
-                    shelf.expanded.insert(tag)
-                }
-                guard requested.loaded else { return }
-                // Let List install the row before assigning the selection.
+            .focused($focused)
+            .onChange(of: query, initial: true) { _, _ in shelf.navigator.clearSearchDisclosure() }
+            .onKeyPress(.upArrow) { move(.up, visible, proxy) }
+            .onKeyPress(.downArrow) { move(.down, visible, proxy) }
+            .onKeyPress(.leftArrow) { move(.left, visible, proxy) }
+            .onKeyPress(.rightArrow) { move(.right, visible, proxy) }
+            .onKeyPress(.return) {
+                guard let row = visible.first(where: { $0.id == shelf.navigator.focus }) else { return .ignored }
+                if let pin = row.item?.dependencyPin { dependency = pin }
+                else if row.isBranch && !row.isSource { setExpanded(!row.expanded, row) }
+                else { select(row, opening: true) }
+                return .handled
+            }
+            .onAppear { ProjectLaunchProbe.current?.appeared(store) }
+            .onChange(of: displayed, initial: true) { _, item in follow(item, in: proxy) }
+            .onChange(of: shelf.revealID, initial: true) { _, request in
+                if request != nil { search = "" }
+            }
+            // Reveal can switch Content to Files, reopen a hidden sidebar
+            // or dismiss Quick Open. Wait for the unfiltered List to mount.
+            .task(id: query.isEmpty ? shelf.revealID : nil) { @MainActor in
+                guard let request = shelf.revealID, query.isEmpty else { return }
+                let target = shelf.navigator.focus
                 await Task.yield()
-                guard !Task.isCancelled, destination == requested else { return }
-                highlighted = row
-                guard case .file = row, requested.filter.isEmpty else { return }
-                let requestedFocus = focusRequest != nil && focusRequest == requested.reveal
-                if requestedFocus {
-                    focused = true
-                    focusRequest = nil
-                }
-                proxy.scrollTo(row, anchor: requestedFocus ? .center : nil)
+                guard !Task.isCancelled, shelf.revealID == request else { return }
+                shelf.revealID = nil
+                guard let target, target == shelf.navigator.focus, target.project == selection else { return }
+                focused = true
+                proxy.scrollTo(target, anchor: .center)
             }
         }
     }

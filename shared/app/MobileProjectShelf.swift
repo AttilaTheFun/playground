@@ -18,11 +18,13 @@ import UniformTypeIdentifiers
     var creating = false
     var error: String?
 
-    func start() {
+    func start(_ store: WebProjectStore) {
         guard library == nil else { return }
         do {
             let db = try ProjectLibrary(path: ShakerFiles.url("ProjectLibrary.sqlite").path)
             library = db
+            do { try ProjectRegistration.registerOnce(store.examples, in: db) }
+            catch { self.error = error.localizedDescription }
             try reload(db)
         } catch { self.error = error.localizedDescription }
     }
@@ -59,7 +61,7 @@ import UniformTypeIdentifiers
         // explicit Open can still use that handle without trusting a path.
         let bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil,
                                              relativeTo: nil)
-        let project = try library.open(url, bookmark: bookmark)
+        let project = try library.open(url, name: ProjectRegistration.title(url), bookmark: bookmark)
         try directory.check()
         guard project.path.utf8.elementsEqual(directory.url.path.utf8) else { throw ProjectLibrary.Failure.changedFolder }
         try reload(library)
@@ -77,7 +79,9 @@ import UniformTypeIdentifiers
             var stale = false
             let url = try URL(resolvingBookmarkData: bookmark, options: [.withoutUI],
                               relativeTo: nil, bookmarkDataIsStale: &stale)
-            guard !stale else { throw ProjectLibrary.Failure.changedFolder }
+            // A stale bookmark can resolve to exactly the original directory.
+            // Require the canonical path, volume, inode and creation time
+            // to match before using the grant, whether stale or fresh.
             let acquired = url.startAccessingSecurityScopedResource()
             var accepted = false
             defer { if acquired && !accepted { url.stopAccessingSecurityScopedResource() } }
@@ -105,16 +109,19 @@ struct MobileProjectMenu: View {
                 .accessibilityIdentifier("open-project-file")
             Button { shelf.creating = true } label: { Label("New Project…", systemImage: "plus") }
                 .accessibilityIdentifier("new-project")
-            if store.examples == nil || store.orbit == nil {
-                Divider()
-                if store.examples == nil { Button("Restore Examples") { store.restoreExamples() } }
-                if store.orbit == nil { Button("Restore Orbit") { store.restoreOrbit() } }
+            Divider()
+            Button("Open Examples") {
+                store.restoreExamples()
+                do {
+                    if let folder = store.examples { try shelf.open(folder, select: select) }
+                    else { shelf.error = store.examplesError }
+                } catch { shelf.error = error.localizedDescription }
             }
         } label: {
             Label("Projects", systemImage: "plus")
         }
         .accessibilityIdentifier("project-menu")
-        .fileImporter(isPresented: $shelf.choosing, allowedContentTypes: [.folder]) { result in
+        .fileImporter(isPresented: $shelf.choosing, allowedContentTypes: [.folder, .shakerPackage]) { result in
             do { try shelf.open(result.get(), select: select) }
             catch { shelf.error = error.localizedDescription }
         }
@@ -133,9 +140,13 @@ private struct MobileNewProject: View {
     let shelf: MobileProjectShelf
     let select: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var destination: URL?
-    @State private var name = "My App"
-    @State private var template = AppleProjectTemplate.app
+    // Start with the user's Shaker folder in Files. Choosing a different
+    // destination keeps its security scope only for creation and this visit.
+    private static let documents = FileManager.default.urls(for: .documentDirectory,
+                                                            in: .userDomainMask).first
+    @State private var destination: URL? = Self.documents
+    @State private var name = "My App.shaker"
+    @State private var template = ProjectTemplate.app
     @State private var picking = false
     @State private var message: String?
     @State private var writing = false
@@ -160,7 +171,7 @@ private struct MobileNewProject: View {
             }
             do {
                 let url = try await Task.detached(priority: .userInitiated) { [template] in
-                    try template.make(at: target)
+                    try template.create(at: target)
                 }.value
                 try shelf.open(url, using: parent) { url in
                     dismiss()
@@ -179,13 +190,18 @@ private struct MobileNewProject: View {
                     Button {
                         picking = true
                     } label: {
-                        Label(destination?.lastPathComponent ?? "Choose Folder…", systemImage: "folder")
+                        Label(destination != nil && destination == Self.documents
+                              ? "Shaker on This Device" : destination?.lastPathComponent ?? "Choose Folder…",
+                              systemImage: "folder")
                     }
+                    .accessibilityIdentifier("create-location")
                     TextField("Name", text: $name)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("create-package-name")
                 }
                 Section("Template") {
                     Picker("Template", selection: $template) {
-                        ForEach(AppleProjectTemplate.allCases) { choice in
+                        ForEach(ProjectTemplate.allCases, id: \.self) { choice in
                             Text(choice.rawValue).tag(choice)
                         }
                     }
@@ -203,14 +219,21 @@ private struct MobileNewProject: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if writing { ProgressView() }
-                    else { Button("Create", action: create).disabled(name.isEmpty || destination == nil) }
+                    else {
+                        Button("Create", action: create)
+                            .accessibilityIdentifier("create-package")
+                            .disabled(name.isEmpty || destination == nil)
+                    }
                 }
             }
         }
         .interactiveDismissDisabled(writing)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-            do { destination = try result.get(); message = nil }
-            catch { message = error.localizedDescription }
+            do {
+                let chosen = try result.get()
+                destination = chosen
+                message = nil
+            } catch { message = error.localizedDescription }
         }
     }
 }

@@ -52,40 +52,25 @@ public struct ShakerRoot: View {
     @State private var sessions: [String: ProjectSession] = [:]
     /// The project open.
     @State private var selection: String?
-    #if canImport(ShakerStudio)
-    @State private var studioProject = StudioProject { text, name in
-        AnyView(CodeEditorView(text: text, fileName: name))
-    }
-    #if os(iOS) || os(macOS)
-    // Project IDs are single path components. This navigation tag never enters the project store.
-    private static let sceneTag = "/studio"
-    @AppStorage("dev.isomer.shaker.lastStudio") private var lastStudio: Bool?
-    #else
-    @State private var showsStudio = false
-    #endif
-    #endif
     #if os(macOS) && canImport(ShakerProjectLibrary)
     @State private var shelf = MacShelf()
     @State private var requestedProject: (name: String, template: WebTemplate)?
     @AppStorage("dev.isomer.shaker.selectedItem") private var lastItem: String?
-    @AppStorage("dev.isomer.shaker.showExamples") private var showExamples = true
     #endif
     #if os(iOS) && canImport(ShakerProjectLibrary)
     @State private var mobileShelf = MobileProjectShelf()
     @State private var returnedToProjects = false
     #endif
     @State private var showNewProject = false
-    #if os(WASI)
+    #if os(WASI) || os(Android)
     @State private var creationError: String?
-    @State private var orbitLink = ""
-    @State private var reviewingOrbit = false
-    @State private var openingOrbit = false
+    @State private var openingExamples = false
+    @State private var installError: String?
     #endif
     #if canImport(ShakerWorkspace)
     @State private var showProjectFile = false
     @State private var initialFolder: URL?
     @State private var savedProjectID: String?
-    @State private var deletingExamples = false
     #endif
     @State private var showSettings = false
     // Keep the pending choice across sheet dismissals. Only an edit sends
@@ -152,13 +137,7 @@ public struct ShakerRoot: View {
         if store.migrationFailed {
             Text("Shaker could not copy your existing projects. The originals are safe. Check free space and file permissions, then restart Shaker.").padding()
         } else {
-            #if os(WASI) && canImport(ShakerStudio)
-            if showsStudio {
-                StudioRoot(project: studioProject) { showsStudio = false }
-            } else {
-                workspace
-            }
-            #elseif os(Linux)
+            #if os(Linux)
             if showSettings {
                 ShakerSettings(hasProjects: hasProjects, nextRenderer: $nextRenderer, onDone: { showSettings = false })
             } else {
@@ -174,15 +153,7 @@ public struct ShakerRoot: View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
             sidebar
         } detail: {
-            #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
-            if selection == Self.sceneTag {
-                StudioRoot(project: studioProject)
-            } else {
-                page
-            }
-            #else
             page
-            #endif
         }
         .navigationSplitViewStyle(.balanced)
     }
@@ -194,43 +165,46 @@ public struct ShakerRoot: View {
             return
         }
         pendingRun = nil
-        if tag == MacShelf.examples || tag == MacShelf.previousExamples { showExamples = true }
         if let id = savedProjectID { sessions[id]?.invalidate() }
         showProjectFile = false
         savedProjectID = nil
         selection = tag.isEmpty ? nil : tag
     }
 
-    @ViewBuilder private var macNavigation: some View {
-        let folder = shelf.url(for: selection, store: store)
-        let saved = showProjectFile ? savedProjectID : nil
-        if folder != nil || saved != nil {
-            ProjectFileSheet(store: store, initialFolder: folder, savedProjectID: saved,
-                             select: show, takeStartupRun: takeStartupRun,
-                             embedded: .init(shelf: shelf, tag: selection ?? "",
-                                 sidebar: { AnyView(macSidebar($0)) }))
-                .id((selection ?? "") + "|" + (folder?.path ?? saved ?? "") + "|" + shelf.openID.uuidString)
-        } else {
-            ordinaryNavigation
+    private func openRequestedDocuments() {
+        for url in actions.takeDocuments() {
+            shelf.openDocument(url, store: store, apply: show)
         }
+    }
+
+    private var macNavigation: some View {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+            macSidebar(shelf.activeOutline?.tag == selection ? shelf.activeOutline : nil)
+        } detail: {
+            let folder = shelf.url(for: selection, store: store)
+            let saved = showProjectFile ? savedProjectID : nil
+            if folder != nil || saved != nil {
+                ProjectFileSheet(store: store, initialFolder: folder, savedProjectID: saved,
+                                 select: show, takeStartupRun: takeStartupRun,
+                                 embedded: .init(shelf: shelf, tag: selection ?? "", reveal: { columns = .all }))
+                    .id((selection ?? "") + "|" + (folder?.path ?? saved ?? "") + "|" + shelf.openID.uuidString)
+            } else {
+                ContentUnavailableView("Open a Project", systemImage: "shippingbox",
+                    description: Text("Choose File → Open… or create a new project."))
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 
     private var navigation: some View {
         macNavigation
+            .onChange(of: actions.documentRequests) { _, _ in openRequestedDocuments() }
             .onChange(of: actions.libraryRequests) { _, _ in
                 switch actions.libraryRequest {
-                case .restoreOrbit:
-                    shelf.proceed {
-                        store.restoreOrbit()
-                        if store.orbit != nil { shelf.select(MacShelf.orbit, apply: show) }
-                        else { shelf.error = store.orbitError ?? "Orbit is missing. Create a project from the Orbit template." }
-                    }
                 case .restoreExamples:
-                    shelf.proceed {
-                        store.restoreExamples()
-                        if store.examples != nil { shelf.select(MacShelf.examples, apply: show) }
-                        else { shelf.error = store.examplesError ?? "Examples is missing. Create a project from the Examples template." }
-                    }
+                    store.restoreExamples()
+                    if let folder = store.examples { shelf.openDocument(folder, store: store, apply: show) }
+                    else { shelf.error = store.examplesError ?? "Couldn’t open Examples." }
                 case .revealBackups, .revealRecovery:
                     let directory = ShakerFiles.root.deletingLastPathComponent()
                         .appendingPathComponent("Shaker Backups", isDirectory: true)
@@ -290,11 +264,21 @@ public struct ShakerRoot: View {
         mobileShelf.close()
     }
 
-    @ViewBuilder private var navigation: some View {
+    private var navigation: some View {
+        mobileNavigation.onOpenURL { url in
+            guard url.isFileURL, url.pathExtension.lowercased() == "shaker" else { return }
+            mobileShelf.start(store)
+            do { try mobileShelf.open(url, select: openMobilePackage) }
+            catch { mobileShelf.error = error.localizedDescription }
+        }
+    }
+
+    @ViewBuilder private var mobileNavigation: some View {
         if showProjectFile {
             ProjectFileSheet(store: store, initialFolder: initialFolder, savedProjectID: savedProjectID,
                              select: { selection = $0 }, takeStartupRun: takeStartupRun,
                              mobileShelf: mobileShelf, backToProjects: closeMobileProject)
+                .id(initialFolder?.path ?? savedProjectID ?? "")
         } else {
             ordinaryNavigation
         }
@@ -305,34 +289,13 @@ public struct ShakerRoot: View {
         return query.isEmpty || name.localizedStandardContains(query)
     }
 
-    private var listedOrbit: URL? { matchesMobileProject("Orbit") ? store.orbit : nil }
-    private var listedPreviousOrbit: URL? { matchesMobileProject("Orbit (Previous)") ? store.previousOrbit : nil }
-    private var listedPreviousExamples: URL? { matchesMobileProject("Examples (Previous)") ? store.previousExamples : nil }
-
-    @ViewBuilder private var mobileOrbit: some View {
-        if let orbit = listedOrbit {
-            Button { openMobilePackage(orbit) } label: { Label("Orbit", systemImage: "globe.americas") }
-                .accessibilityIdentifier("open-orbit")
-                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .orbit) }
-                .contextMenu { Button("Remove from Sidebar") { store.removeOrbit() } }
-        }
-        if let error = store.orbitError { Text(error).font(.footnote) }
-    }
-
-    @ViewBuilder private var previousPackages: some View {
-        if let previous = listedPreviousOrbit {
-            Button { openMobilePackage(previous) } label: { Label("Orbit (Previous)", systemImage: "clock.arrow.circlepath") }
-        }
-        if let previous = listedPreviousExamples {
-            Button { openMobilePackage(previous) } label: { Label("Examples (Previous)", systemImage: "clock.arrow.circlepath") }
-                .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .previousExamples) }
-        }
-    }
-
     @ViewBuilder private var linkedPackages: some View {
         ForEach(mobileShelf.projects.filter { matchesMobileProject($0.name) }) { project in
             Button { mobileShelf.reopen(project, select: openMobilePackage) } label: {
                 Label(project.name, systemImage: "shippingbox")
+            }
+            .onAppear {
+                if project.path == store.examples?.path { ProjectLaunchProbe.current?.appeared(store, row: .examples) }
             }
             .contextMenu { Button("Remove from Sidebar") { mobileShelf.remove(project) } }
         }
@@ -341,40 +304,28 @@ public struct ShakerRoot: View {
     private var navigation: some View { ordinaryNavigation }
     #endif
 
-    #if os(WASI)
-    private var orbitStarter: WebProject? {
-        store.projects.last { $0.folder?.isOrbitStarter == true }
-    }
-
-    private var canReviewOrbit: Bool {
-        hasProjects && !reviewingOrbit && !openingOrbit && creationError == nil
-    }
-
-    private func reviewOrbitLink() {
-        guard canReviewOrbit, let link = BrowserProjectHost.service?.takeOrbitLink(), !link.isEmpty else { return }
-        orbitLink = link
-        reviewingOrbit = true
-    }
-
-    private func openOrbit(link: String? = nil) {
-        guard !openingOrbit else { return }
-        openingOrbit = true
+    #if os(WASI) || os(Android)
+    private func openExamples(restoring: Bool = false) {
+        guard hasProjects, !openingExamples else { return }
+        openingExamples = true
+        installError = nil
         Task { @MainActor in
-            defer { openingOrbit = false }
+            defer { openingExamples = false }
             do {
-                let copy: BrowserFolder
-                if let link {
-                    copy = try await BrowserProjectHost.copyOrbit(link: link)
-                    try store.register(copy, named: "Orbit")
-                } else {
-                    copy = try await BrowserProjectHost.openOrbit(reusing: orbitStarter?.folder)
-                    if copy.id != orbitStarter?.id { try store.register(copy, named: "Orbit (Example)") }
+                let current = store.projects.last { $0.folder?.isExamples == true }?.folder
+                guard let copy = try await BrowserProjectHost.examples(reusing: current, restoring: restoring) else { return }
+                if copy.id != current?.id {
+                    try store.register(copy, named: "Examples", select: restoring)
                 }
-                search = ""
-                selection = copy.id
-                if compact { compactColumn = .detail }
+                if restoring {
+                    search = ""
+                    selection = copy.id
+                    if compact { compactColumn = .detail }
+                } else {
+                    openFirstPageIfWide()
+                }
             } catch {
-                creationError = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+                installError = (error as? LocalizedError)?.errorDescription ?? "Choose Open Examples to retry."
             }
         }
     }
@@ -391,28 +342,49 @@ public struct ShakerRoot: View {
     }
 
     private var newProjectSheet: some View {
+        #if os(WASI) || os(Android) || ((os(Linux) || os(Windows)) && canImport(ShakerWorkspace))
+        #if os(WASI) || os(Android)
+        let footer = "Create an editable Swift package. Open Examples from Project Options to explore other apps."
+        #else
+        let footer = "Shaker saves your package in the Projects folder in Application Support."
+        #endif
+        return NewProjectSheet(templates: ProjectTemplate.allCases.map { kind in
+            ProjectTemplateChoice(id: kind.rawValue, name: kind.rawValue, subtitle: kind.subtitle, isBlank: true)
+        }, footer: footer) { name, choice in
+            guard let template = ProjectTemplate(rawValue: choice.id) else { return }
+            #if os(WASI) || os(Android)
+            Task { @MainActor in
+                do {
+                    let id = try await store.newBrowserProject(named: name, template: template)
+                    search = ""
+                    selection = id
+                    if compact { compactColumn = .detail }
+                } catch {
+                    creationError = (error as? LocalizedError)?.errorDescription
+                        ?? BrowserSelection.Failure.storage.errorDescription
+                }
+            }
+            #else
+            do {
+                initialFolder = try store.localPackages.create(named: name, from: template)
+                savedProjectID = nil
+                search = ""
+            } catch { store.localPackages.problem = error.localizedDescription }
+            #endif
+        }
+        #else
         NewProjectSheet(templates: WebTemplate.all.map { ProjectTemplateChoice(id: $0.id, name: $0.name, subtitle: $0.subtitle, isBlank: $0.asset == nil) }) { name, choice in
             if let template = WebTemplate.all.first(where: { $0.id == choice.id }) {
                 #if os(macOS) && canImport(ShakerProjectLibrary)
                 requestedProject = (name, template)
                 #elseif os(iOS) && canImport(ShakerProjectLibrary)
                 editMobileProject(store.create(named: name, template: template).id)
-                #elseif os(WASI)
-                Task { @MainActor in
-                    do {
-                        let id = try await store.newBrowserProject(named: name, template: template)
-                        search = ""
-                        selection = id
-                    } catch {
-                        creationError = (error as? BrowserSelection.Failure)?.errorDescription
-                            ?? BrowserSelection.Failure.storage.errorDescription
-                    }
-                }
                 #else
                 selection = store.create(named: name, template: template).id
                 #endif
             }
         }
+        #endif
     }
 
     private var workspace: some View {
@@ -446,24 +418,8 @@ public struct ShakerRoot: View {
         #endif
         .platformCommand("nextRenderer", nextRenderer ?? "")
         .platformCommand("projectRenderer", projectRenderer, on: .wasm)
-        #if os(WASI)
-        .overlay {
-            if openingOrbit { ProgressView("Opening Orbit…") }
-        }
-        .onOpenURL { _ in reviewOrbitLink() }
-        .onChange(of: canReviewOrbit) { ready in
-            if ready { reviewOrbitLink() }
-        }
-        .alert("Open Orbit in Shaker?", isPresented: $reviewingOrbit) {
-            Button("Create Copy") {
-                openOrbit(link: orbitLink)
-                orbitLink = ""
-            }
-            Button("Cancel", role: .cancel) { orbitLink = "" }
-        } message: {
-            Text("Create a project in this browser with the link’s Gravity.swift and inspector settings. Review the code before you run it.")
-        }
-        .alert("Couldn’t create the project", isPresented: Binding(
+        #if os(WASI) || os(Android)
+        .alert("Project unavailable", isPresented: Binding(
             get: { creationError != nil }, set: { if !$0 { creationError = nil } }
         )) { Button("OK") { creationError = nil } } message: {
             Text(creationError ?? "")
@@ -485,32 +441,41 @@ public struct ShakerRoot: View {
             }
             #endif
             #if os(macOS) && canImport(ShakerProjectLibrary)
-            shelf.start()
+            shelf.start(store)
             #elseif os(iOS) && canImport(ShakerProjectLibrary)
-            mobileShelf.start()
+            mobileShelf.start(store)
             #endif
             actions.canMakeProjects = hasProjects
             updateProjectCommands(selection)
             openFirstPageIfWide()
-            #if os(WASI)
-            reviewOrbitLink()
+            #if os(macOS) && canImport(ShakerProjectLibrary)
+            openRequestedDocuments()
+            #endif
+            #if os(WASI) || os(Android)
+            openExamples()
             #endif
             startLaunchRun()
         }
         .task { startLaunchRun() }
         // A window that widens past a phone's opens a page beside the sidebar.
-        .onChange(of: sizeClass) { _ in openFirstPageIfWide() }
+        .onChange(of: sizeClass) { _, _ in openFirstPageIfWide() }
         // File › New Project (⌘N).
-        .onChange(of: actions.newProjectRequests) { _ in
+        .onChange(of: actions.newProjectRequests) { _, _ in
             #if os(iOS) && canImport(ShakerProjectLibrary)
             if hasProjects { mobileShelf.creating = true }
             #else
             if hasProjects { showNewProject = true }
             #endif
         }
-        #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
-        .onChange(of: showNewProject) { showing in actions.creatingProject = showing }
-        .onChange(of: actions.editSourceRequests) { _ in
+        #if (os(macOS) || os(Linux) || os(Windows)) && canImport(ShakerWorkspace)
+        .onChange(of: showNewProject) { _, showing in
+            actions.creatingProject = showing
+            #if os(Linux) || os(Windows)
+            if showing { initialFolder = nil }
+            else if initialFolder != nil { showProjectFile = true }
+            #endif
+        }
+        .onChange(of: actions.editSourceRequests) { _, _ in
             guard hasProjects && actions.canEditSource else { return }
             if !showProjectFile {
                 initialFolder = nil
@@ -518,15 +483,19 @@ public struct ShakerRoot: View {
                 showProjectFile = true
             }
         }
-        .onChange(of: showProjectFile) { showing in
+        .onChange(of: showProjectFile) { _, showing in
             if !showing {
                 if let id = savedProjectID { sessions[id]?.invalidate() }
+                #if os(Linux) || os(Windows)
+                initialFolder = nil
+                store.localPackages.refresh()
+                #endif
                 savedProjectID = nil
             }
         }
         #endif
         #if os(macOS) && canImport(ShakerWorkspace)
-        .onChange(of: actions.openPackageRequests) { _ in
+        .onChange(of: actions.openPackageRequests) { _, _ in
             #if canImport(ShakerProjectLibrary)
             if hasProjects { shelf.open(store: store, apply: show) }
             #else
@@ -538,13 +507,10 @@ public struct ShakerRoot: View {
             #endif
         }
         #endif
-        .onChange(of: selection) { value in
+        .onChange(of: selection) { _, value in
             updateProjectCommands(value)
             #if os(macOS) && canImport(ShakerProjectLibrary)
             if value != MacShelf.file { lastItem = value }
-            #endif
-            #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
-            if let value { lastStudio = value == Self.sceneTag }
             #endif
             if let value, store.projects.contains(where: { $0.id == value }) { store.select(value) }
             if settingFirstSelection {
@@ -571,21 +537,17 @@ public struct ShakerRoot: View {
         #endif
         #if os(macOS) && canImport(ShakerProjectLibrary)
         if hasProjects, AppInfo.requestedTemplate.isEmpty {
-            if let item = lastItem, item == "/studio" || shelf.url(for: item, store: store) != nil
+            if let item = lastItem, shelf.url(for: item, store: store) != nil
                 || store.projects.contains(where: { $0.id == item }) || shelf.projects.contains(where: { MacShelf.tag($0) == item }) {
                 if store.projects.contains(where: { $0.id == item }) {
                     openSavedEditor(item)
                 } else { shelf.select(item, apply: show) }
                 if selection != nil { return }
             }
-            if store.orbit != nil { selection = MacShelf.orbit; return }
-        }
-        #endif
-        #if (os(iOS) || os(macOS)) && canImport(ShakerStudio)
-        if (lastStudio ?? !store.hasIndex) && AppInfo.requestedTemplate.isEmpty {
-            settingFirstSelection = true
-            selection = Self.sceneTag
-            return
+            if let first = shelf.projects.first {
+                shelf.select(MacShelf.tag(first), apply: show)
+                if selection != nil { return }
+            }
         }
         #endif
         guard hasProjects, let last = store.selection ?? store.projects.first?.id else { return }
@@ -628,7 +590,7 @@ public struct ShakerRoot: View {
     /// failed <name>: <diagnostics>"), then "[shaker] compiled all": what
     /// the e2e reads ("every project compiles").
     private func compileEveryProject() {
-        #if os(WASI)
+        #if os(WASI) || os(Android)
         let projects = store.projects.filter { $0.folder == nil }.map { ($0.name, store.source($0.id)) }
         #else
         let projects = store.projects.map { ($0.name, store.source($0.id)) }
@@ -636,7 +598,7 @@ public struct ShakerRoot: View {
         Task { @MainActor in
             for (name, source) in projects {
                 do {
-                    #if os(WASI)
+                    #if os(WASI) || os(Android)
                     let source = try ProjectPreview.application(source)
                     #endif
                     let diagnostics = try await ProjectBuilds.shared.check(source: source)
@@ -657,7 +619,7 @@ public struct ShakerRoot: View {
     @ViewBuilder private var searchableProjects: some View {
         #if (os(iOS) || os(macOS)) && !ISOMER_SWIFTUI
         projectList.searchable(text: $search, placement: .sidebar, prompt: "Search projects")
-        #elseif os(WASI)
+        #elseif os(WASI) || os(Android)
         ListSearchChrome(text: $search, prompt: "Search projects") { projectList }
         #else
         let compose: (() -> Void)? = hasProjects && compact ? { showNewProject = true } : nil
@@ -679,8 +641,8 @@ public struct ShakerRoot: View {
     }
 
     private func macSidebar(_ outline: MacPackageOutline?) -> some View {
-        MacProjectList(store: store, shelf: shelf, selection: $selection, showExamples: $showExamples, search: $search,
-                       studio: offersScenes, outline: outline, savedFile: savedProjectID, show: show,
+        MacProjectList(store: store, shelf: shelf, selection: $selection, search: $search,
+                       outline: outline, savedFile: savedProjectID, show: show,
                        editSaved: openSavedEditor, history: { history = $0 }, forget: { project in
             if shelf.confirmDeletion(project, selected: project.id == selection) {
                 delete(project: project.id)
@@ -710,11 +672,11 @@ public struct ShakerRoot: View {
                 }
             }
             #else
-            #if os(WASI)
+            #if os(WASI) || os(Android)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
                     BrowserProjectMenu(create: { showNewProject = true },
-                                       reopenOrbit: orbitStarter == nil ? nil : { openOrbit() }) { folder, name in
+                                       restoreExamples: { openExamples(restoring: true) }) { folder, name in
                         try store.register(folder, named: name)
                         search = ""
                         selection = folder.id
@@ -759,56 +721,18 @@ public struct ShakerRoot: View {
             #endif
             if hasProjects {
                 Section("Projects") {
-                    #if os(iOS) && canImport(ShakerProjectLibrary)
-                    mobileOrbit
-                    #endif
                     #if canImport(ShakerWorkspace)
-                    if let examples = listedExamples {
-                        Button {
-                            savedProjectID = nil
-                            initialFolder = examples
-                            showProjectFile = true
-                        } label: {
-                            Label("Examples", systemImage: "folder")
-                        }
-                        .accessibilityIdentifier("open-examples")
-                        #if os(iOS)
-                        .onAppear { ProjectLaunchProbe.current?.appeared(store, row: .examples) }
-                        #endif
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Delete", role: .destructive) { deletingExamples = true }
-                        }
-                        .contextMenu {
-                            Button("Delete", role: .destructive) { deletingExamples = true }
-                        }
-                        .confirmationDialog("Delete Examples?", isPresented: $deletingExamples,
-                                            titleVisibility: .visible) {
-                            Button("Delete", role: .destructive) { store.deleteExamples() }
-                            Button("Cancel", role: .cancel) {}
-                        } message: {
-                            Text("This deletes the entire Examples package, including your edits and any files you added. This can't be undone.")
-                        }
-                    }
-                    if let error = store.examplesError {
-                        Text("Examples: " + error).font(.footnote)
-                    }
+                    if let error = store.examplesError { Text(error).font(.footnote) }
+                    #if os(Linux) || os(Windows)
+                    localPackageRows
                     #endif
-                    #if os(iOS) && canImport(ShakerProjectLibrary)
-                    previousPackages
-                    #endif
-                    #if canImport(ShakerStudio)
-                    if matchesStudio { studioEntry }
                     #endif
                     #if os(iOS) && canImport(ShakerProjectLibrary)
                     linkedPackages
                     #endif
-                    #if os(WASI)
-                    if matchesExamples {
-                        Button { openOrbit() } label: { Label("Open Orbit", systemImage: "globe.americas") }
-                            .accessibilityLabel("Open Orbit")
-                            .accessibilityIdentifier("open-orbit")
-                            .disabled(openingOrbit)
-                    }
+                    #if os(WASI) || os(Android)
+                    if openingExamples && store.projects.isEmpty { ProgressView("Opening Examples…") }
+                    if let installError { Text(installError).font(.footnote) }
                     ForEach(searchedProjects) { project in
                         if let folder = project.folder {
                             BrowserFolderRow(folder: folder, name: project.name, selected: selection == project.id,
@@ -843,9 +767,6 @@ public struct ShakerRoot: View {
                     }
                 }
             }
-            #if canImport(ShakerStudio)
-            if !hasProjects && matchesStudio { studioEntry }
-            #endif
         }
         .confirmationDialog("Delete Project?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { project in
@@ -855,7 +776,7 @@ public struct ShakerRoot: View {
             Text("“\(project.name)”, its code and its chat are deleted. This can't be undone.")
         }
         .overlay(alignment: .center) {
-            if hasProjects, store.projects.isEmpty, !offersScenes, !matchesExamples {
+            if hasProjects, store.projects.isEmpty, !matchesExamples {
                 ContentUnavailableView {
                     Label("No Projects", systemImage: "folder")
                 } description: {
@@ -864,7 +785,7 @@ public struct ShakerRoot: View {
                     Button("New Project", action: makeProject)
                         .accessibilityIdentifier("empty-new-project")
                 }
-            } else if hasProjects, searchedProjects.isEmpty, !search.isEmpty, !matchesExamples, !matchesStudio {
+            } else if hasProjects, searchedProjects.isEmpty, !search.isEmpty, !matchesExamples {
                 ContentUnavailableView {
                     Label("No Results", systemImage: "magnifyingglass")
                 } description: {
@@ -878,33 +799,6 @@ public struct ShakerRoot: View {
         #endif
     }
 
-    #if canImport(ShakerStudio)
-    private var studioEntry: some View {
-        #if os(iOS) || os(macOS)
-        Label("3D Studio", systemImage: "cube.transparent")
-            .accessibilityIdentifier("open-studio")
-            .tag(Self.sceneTag)
-        #else
-        Button { showsStudio = true } label: {
-            Label("3D Studio", systemImage: "square.stack.3d.up")
-        }.accessibilityIdentifier("open-studio")
-        #endif
-    }
-    #endif
-
-    private var matchesStudio: Bool {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        return offersScenes && (query.isEmpty || "3D Studio".localizedCaseInsensitiveContains(query))
-    }
-
-    private var offersScenes: Bool {
-        #if canImport(ShakerStudio)
-        true
-        #else
-        false
-        #endif
-    }
-
     @ViewBuilder private func savedProjectRow(_ project: WebProject) -> some View {
         #if os(iOS) && canImport(ShakerProjectLibrary)
         Button { editMobileProject(project.id) } label: {
@@ -915,27 +809,40 @@ public struct ShakerRoot: View {
         #endif
     }
 
-    #if canImport(ShakerWorkspace)
-    private var listedExamples: URL? {
-        #if os(iOS) && canImport(ShakerProjectLibrary)
-        matchesMobileProject("Examples") ? store.examples : nil
-        #else
-        search.isEmpty || "Examples".localizedCaseInsensitiveContains(search) ? store.examples : nil
-        #endif
+    #if (os(Linux) || os(Windows)) && canImport(ShakerWorkspace)
+    private var localPackages: [URL] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        let packages = [store.examples].compactMap { $0 } + store.localPackages.projects
+        return packages.filter {
+            query.isEmpty || $0.deletingPathExtension().lastPathComponent.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    @ViewBuilder private var localPackageRows: some View {
+        if let problem = store.localPackages.problem { Text(problem).font(.footnote) }
+        if store.examples == nil {
+            Button("Restore Examples") { store.restoreExamples() }
+        }
+        ForEach(localPackages, id: \.path) { folder in
+            Button {
+                savedProjectID = nil
+                initialFolder = folder
+                showProjectFile = true
+            } label: {
+                Label(folder.deletingPathExtension().lastPathComponent, systemImage: "folder")
+            }
+        }
     }
     #endif
 
     private var matchesExamples: Bool {
         #if os(iOS) && canImport(ShakerProjectLibrary)
-        return listedOrbit != nil || listedPreviousOrbit != nil || listedExamples != nil || listedPreviousExamples != nil
-            || mobileShelf.projects.contains { matchesMobileProject($0.name) }
-        #elseif os(WASI)
-        let query = search.trimmingCharacters(in: .whitespaces)
-        return orbitStarter == nil && BrowserProjectHost.service?.hasOrbit() == true
-            && (query.isEmpty || "Open Orbit".localizedCaseInsensitiveContains(query))
+        return mobileShelf.projects.contains { matchesMobileProject($0.name) }
+        #elseif (os(Linux) || os(Windows)) && canImport(ShakerWorkspace)
+        return !localPackages.isEmpty || search.trimmingCharacters(in: .whitespaces).isEmpty
         #elseif canImport(ShakerWorkspace)
         let query = search.trimmingCharacters(in: .whitespaces)
-        return store.examples != nil && (query.isEmpty || "Examples (Previous)".localizedCaseInsensitiveContains(query))
+        return store.examples != nil && (query.isEmpty || "Examples".localizedCaseInsensitiveContains(query))
         #else
         false
         #endif
@@ -948,7 +855,7 @@ public struct ShakerRoot: View {
     }
 
     private var searchedApps: [WebProject] {
-        #if os(WASI)
+        #if os(WASI) || os(Android)
         searchedProjects.filter { $0.folder == nil }
         #else
         searchedProjects
@@ -956,6 +863,23 @@ public struct ShakerRoot: View {
     }
 
     private func delete(project id: String) {
+        #if os(WASI) || os(Android)
+        if let folder = store.projects.first(where: { $0.id == id })?.folder {
+            Task { @MainActor in
+                do {
+                    try await folder.removeSources()
+                    finishDeleting(id)
+                } catch {
+                    creationError = "Couldn’t remove the project. Check project storage and try again."
+                }
+            }
+            return
+        }
+        #endif
+        finishDeleting(id)
+    }
+
+    private func finishDeleting(_ id: String) {
         store.delete(id)
         sessions[id] = nil
         if selection == id {
@@ -973,7 +897,7 @@ public struct ShakerRoot: View {
 
     @ViewBuilder
     private var page: some View {
-        #if os(WASI)
+        #if os(WASI) || os(Android)
         if let project = store.projects.first(where: { $0.id == selection }), let folder = project.folder {
             BrowserFolderPage(folder: folder, active: { selection == folder.id }, reveal: {
                 search = ""
@@ -1096,7 +1020,7 @@ struct ProjectView: View {
         #if os(WASI)
         stopPreview()
         #endif
-        #if (os(macOS) || os(Linux)) && canImport(ShakerWorkspace) && canImport(ShakerMCP)
+        #if (os(macOS) || os(Linux) || os(Windows)) && canImport(ShakerWorkspace)
         ShakerActions.shared.editSource()
         #else
         showEditor = true
@@ -1217,7 +1141,7 @@ struct ProjectView: View {
         }
         #if os(WASI)
         .browserBuildError($buildFailure) { run(preview: retryPreview) }
-        .onChange(of: showHistory) { _ in stopPreview() }
+        .onChange(of: showHistory) { _, _ in stopPreview() }
         .onDisappear { stopPreview() }
         #else
         .sheet(isPresented: Binding(get: { buildFailure != nil }, set: { if !$0 { buildFailure = nil } })) {
@@ -1236,7 +1160,7 @@ struct ProjectView: View {
         #endif
         .onDisappear { request = nil }
         // Project › Run (⌘R): this project, the one open.
-        .onChange(of: ShakerActions.shared.runRequests) { _ in
+        .onChange(of: ShakerActions.shared.runRequests) { _, _ in
             guard !compiling, !running else { return }
             run()
         }

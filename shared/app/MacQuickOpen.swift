@@ -3,6 +3,21 @@ import Foundation
 import ShakerWorkspace
 import SwiftUI
 
+/// The same window-scoped commands appear in the app and its hosted editor.
+@MainActor enum ProjectNavigationButtons {
+    static func quickOpen(_ panes: ProjectPaneActions?) -> some View {
+        Button("Open Quickly…") { panes?.quickOpen() }
+            .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(panes?.canSearch != true)
+    }
+
+    static func reveal(_ panes: ProjectPaneActions?) -> some View {
+        Button("Reveal in Project Navigator") { panes?.reveal() }
+            .keyboardShortcut("j", modifiers: [.command, .shift])
+            .disabled(panes?.canReveal != true)
+    }
+}
+
 /// Search only the source names already indexed for the selected checkout.
 /// No file is opened until the user confirms a match.
 struct MacQuickOpen: View {

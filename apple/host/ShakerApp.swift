@@ -58,30 +58,41 @@ struct ShakerApp: App {
         }
     }
 
+    private var workspace: some View {
+        // Shireworks' kit: the build it is, written for Applications at
+        // each launch, its update sheet, crash reports, and a shake to
+        // file an issue for someone signed in to the shared GitHub
+        // sign-in, where the build carries its keys (CI's:
+        // ShireworksRepository and the rest, //tools/signing).
+        shell.shireworks()
+            #if os(iOS)
+            .onAppear(perform: Self.keepAwakeForTests)
+            #endif
+            #if os(macOS)
+            // The sidebar at its narrowest beside a project's source and
+            // its bar's three buttons.
+            .frame(minWidth: 720, minHeight: 480)
+            .onOpenURL { url in
+                ShakerActions.shared.openDocument(url)
+            }
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+            #endif
+    }
+
     var body: some Scene {
-        WindowGroup("Shaker") {
-            // Shireworks' kit: the build it is, written for Applications at
-            // each launch, its update sheet, crash reports, and a shake to
-            // file an issue for someone signed in to the shared GitHub
-            // sign-in, where the build carries its keys (CI's:
-            // ShireworksRepository and the rest, //tools/signing).
-            shell.shireworks()
-                #if os(iOS)
-                .onAppear(perform: Self.keepAwakeForTests)
-                #endif
-                #if os(macOS)
-                // The sidebar at its narrowest beside a project's source and
-                // its bar's three buttons.
-                .frame(minWidth: 720, minHeight: 480)
-                #endif
-        }
         #if os(macOS)
-            // The sidebar at its default width beside a source view as wide as
-            // Visor's.
-            .defaultSize(width: 1280, height: 820)
-            .windowResizability(.contentMinSize)
-        #endif
+        Window("Shaker", id: "workspace") {
+            workspace
+        }
+        .handlesExternalEvents(matching: ["*"])
+        .defaultLaunchBehavior(.presented)
+        .defaultSize(width: 1280, height: 820)
+        .windowResizability(.contentMinSize)
         .commands { ShakerMenuCommands() }
+        #else
+        WindowGroup("Shaker") { workspace }
+            .commands { ShakerMenuCommands() }
+        #endif
         #if os(macOS)
         // Shaker › Settings… (⌘,): the Mac's place for them; the iPhone
         // and iPad have the sidebar's gear.
@@ -111,6 +122,12 @@ private struct ShakerMenuCommands: Commands {
     private func editHistory(redo: Bool) {
         let window = NSApp.keyWindow
         let text = window?.firstResponder as? NSTextView
+        // A slider can leave an untouched inspector text field focused.
+        // Give an in-progress text edit priority only while it has work.
+        let field = text?.isFieldEditor == true ? text?.undoManager : nil
+        let fieldCanStep = redo ? field?.canRedo : field?.canUndo
+        if fieldCanStep != true, window?.attachedSheet == nil, window?.sheetParent == nil,
+           CreativeWindow.editHistory(in: window, redo: redo) { return }
         if let panes, text?.isFieldEditor != true, window?.attachedSheet == nil,
            window?.sheetParent == nil, text == nil || text?.identifier?.rawValue == "shaker-source" {
             if redo { panes.redo() } else { panes.undo() }
@@ -132,17 +149,14 @@ private struct ShakerMenuCommands: Commands {
                 Button("Open…") { actions.openPackage() }
                     .keyboardShortcut("o")
                     .disabled(!actions.canMakeProjects)
-                Button("Open Quickly…") { panes?.quickOpen() }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-                    .disabled(panes?.canSearch != true)
+                ProjectNavigationButtons.quickOpen(panes)
                 Button("Open Swift File…") { actions.request(.openFile) }
                     .disabled(!actions.canMakeProjects)
                 Divider()
                 Button("Export…") { panes?.export() }
                     .disabled(panes?.canExport != true)
-                Menu("Examples") {
-                    Button("Show Orbit") { actions.request(.restoreOrbit) }
-                    Button("Show Examples") { actions.request(.restoreExamples) }
+                Menu("Projects") {
+                    Button("Open Examples") { actions.request(.restoreExamples) }
                 }
                 Divider()
                 Button("Show Recovery Copies in Finder") { actions.request(.revealRecovery) }
@@ -202,9 +216,7 @@ private struct ShakerMenuCommands: Commands {
         // Find's, the code editor's find bar.
         CommandGroup(after: .sidebar) {
             #if canImport(ShakerProjectLibrary)
-            Button("Reveal in Project Navigator") { panes?.reveal() }
-                .keyboardShortcut("j", modifiers: [.command, .shift])
-                .disabled(panes?.canReveal != true)
+            ProjectNavigationButtons.reveal(panes)
             Button(panes?.previewVisible == true ? "Hide Preview" : "Show Preview") {
                 panes?.togglePreview()
             }

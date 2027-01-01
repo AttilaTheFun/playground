@@ -1,6 +1,5 @@
-#if (os(macOS) || os(Linux)) && canImport(Orbit) && canImport(ShakerGLTF) && canImport(ShakerDocument)
+#if (os(macOS) || os(Linux)) && canImport(ShakerGLTF) && canImport(ShakerDocument)
 import Foundation
-import Orbit
 import ShakerDocument
 import ShakerGeometry
 import ShakerGLTF
@@ -10,41 +9,6 @@ import ShakerScene
 
 enum ProjectExportModel {
     enum Format: String, CaseIterable, Sendable { case glb, obj, stl }
-
-    /// Preserve the suit's enamel colors as real materials in glTF.
-    static func courier() throws -> Document {
-        let source = OrbitExport.courier()
-        guard !source.isEmpty, source.count.isMultiple(of: 9) else { throw ModelReadError.invalid }
-        var palette: [SIMD4<Float>: Int] = [:]
-        var materials = [Material]()
-        var parts = [[Vertex]]()
-        func xyz(_ i: Int) -> Vector3 { [source[i].x, source[i].y, source[i].z] }
-        func linear(_ component: Float) -> Float {
-            component <= 0.04045 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
-        }
-        for start in stride(from: 0, to: source.count, by: 9) {
-            let tint = source[start + 2]
-            let index = palette[tint] ?? parts.count
-            if index == parts.count {
-                palette[tint] = index
-                let rgb = Vector3(linear(tint.x), linear(tint.y), linear(tint.z))
-                materials.append(Material("Enamel \(index + 1)", rgb, roughness: 0.46, emission: rgb * tint.w))
-                parts.append([])
-            }
-            let outward = cross(xyz(start + 3) - xyz(start), xyz(start + 6) - xyz(start))
-            let flip = dot(outward, xyz(start + 1) + xyz(start + 4) + xyz(start + 7)) < 0
-            for offset in flip ? [0, 6, 3] : [0, 3, 6] {
-                let i = start + offset
-                parts[index].append(Vertex(xyz(i), normal: xyz(i + 1).normalized()))
-            }
-        }
-        let nodes = try parts.indices.map { i in
-            let vertices = parts[i]
-            let mesh = try Mesh(vertices: vertices, indices: vertices.indices.map { UInt32($0) })
-            return try Node("enamel\(i)", geometry: .triangles(TriangleData(mesh)), material: materials[i])
-        }
-        return Document(Scene("Orbit Courier") { nodes })
-    }
 
     static func model(data: Data, extension ext: String) throws -> Document {
         switch ext.lowercased() {

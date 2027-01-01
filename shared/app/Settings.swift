@@ -114,7 +114,7 @@ public struct ShakerSettings: View {
         .onAppear {
             if sizeClass != .compact && pane.wrappedValue == nil { pane.wrappedValue = "general" }
         }
-        .onChange(of: selection) { chosen in
+        .onChange(of: selection) { _, chosen in
             if sizeClass == .compact { compactColumn = chosen == nil ? .sidebar : .detail }
         }
     }

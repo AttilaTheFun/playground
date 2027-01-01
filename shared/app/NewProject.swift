@@ -1,6 +1,4 @@
-// New Project: a name and a template (Blank, or one of the bundled example
-// apps). The template list comes from the app (the iOS bundle's samples,
-// the site's assets); creating is the app's store.
+// The shared editor supplies its package templates and owns persistence.
 
 import SwiftUI
 
@@ -27,7 +25,7 @@ public struct NewProjectSheet: View {
     @State private var selection: String
 
     public init(templates: [ProjectTemplateChoice],
-                footer: String = "The examples are the same apps the full example application ships; start from one and change it, or pick Blank for an empty App.",
+                footer: String = "Choose a template to start your project.",
                 onCreate: @escaping (String, ProjectTemplateChoice) -> Void) {
         self.templates = templates
         self.footer = footer
@@ -56,7 +54,10 @@ public struct NewProjectSheet: View {
                                 Spacer()
                                 if candidate.id == selection { Image(systemName: "checkmark").foregroundColor(.accentColor) }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .accessibilityIdentifier("project-template-" + candidate.id)
                     }
                 } header: {
                     Text("Template")

@@ -257,7 +257,11 @@ struct AppleRunSurface: View {
     /// don't carry numbers that change from run to run.
     @AppStorage("shaker.showTimings") private var showTimings = false
 
-    init(run: AppleRun = .shared, onStopped: @escaping () -> Void) {
+    @MainActor init(onStopped: @escaping () -> Void) {
+        self.init(run: .shared, onStopped: onStopped)
+    }
+
+    init(run: AppleRun, onStopped: @escaping () -> Void) {
         self.run = run
         self.onStopped = onStopped
     }
@@ -302,7 +306,7 @@ struct AppleRunSurface: View {
                 Color.clear
             }
         }
-        .onChange(of: run.current?.id) { id in
+        .onChange(of: run.current?.id) { _, id in
             if id == nil { onStopped() }
         }
     }

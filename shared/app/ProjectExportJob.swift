@@ -13,11 +13,11 @@ struct ProjectExportJob: Sendable {
     let source: String
 
     enum Kind: String, Sendable {
-        case sources, website, model, soundtrack, dmg, ipa, macProject, iosProject, apk, android
+        case sources, website, model, dmg, ipa, macProject, iosProject, apk, android
     }
 
     enum Model: Hashable, Sendable {
-        case courier, document, asset(String)
+        case document, asset(String)
     }
 
     var packageName: String {
@@ -63,15 +63,8 @@ struct ProjectExportJob: Sendable {
         try ProjectNative.apple(source: source, name: name, platform: platform, productID: productID)
     }
 
-    var orbit: Bool {
-        guard let package else { return false }
-        if hasUnsavedChanges, project?.file == package.root.appendingPathComponent("Package.swift") { return false }
-        let selected = product.isEmpty && package.summary?.executables == ["Orbit"] ? "Orbit" : product
-        return ProjectProgram.example(in: package, product: selected) == .orbit
-    }
-
     var models: [Model] {
-        var list: [Model] = orbit ? [.courier] : []
+        var list: [Model] = []
         if package == nil, project?.file.pathExtension.lowercased() == "shaker" { list.append(.document) }
         for path in package?.inventory?.resourcePaths.sorted() ?? []
         where ["shaker", "glb", "stl"].contains((path as NSString).pathExtension.lowercased()) {
@@ -90,7 +83,6 @@ struct ProjectExportJob: Sendable {
     var kinds: [Kind] {
         var list: [Kind] = [.sources]
         if !models.isEmpty { list.append(.model) }
-        if orbit { list.append(.soundtrack) }
         let files = appFiles
         if !files.isEmpty {
             list += [.website, .dmg, .ipa, .apk]
@@ -101,8 +93,7 @@ struct ProjectExportJob: Sendable {
     }
 }
 
-#if os(macOS) && canImport(Orbit) && canImport(ShakerGLTF) && canImport(ShakerDocument)
-import Orbit
+#if os(macOS) && canImport(ShakerGLTF) && canImport(ShakerDocument)
 
 extension ProjectExportJob {
     private func appSource() throws -> ProjectExportInput {
@@ -119,9 +110,6 @@ extension ProjectExportJob {
     private func model(_ choice: Model, format: ProjectExportModel.Format) throws -> Data {
         let data: Data
         switch choice {
-        case .courier:
-            guard orbit else { throw ProjectExportError.changed }
-            data = try ProjectExportModel.encode(ProjectExportModel.courier(), as: format)
         case .document:
             guard let project, !hasUnsavedChanges, !project.hasUnsavedChanges,
                   project.file.pathExtension.lowercased() == "shaker" else { throw ProjectExportError.changed }
@@ -154,8 +142,6 @@ extension ProjectExportJob {
         case .model:
             guard let choice else { throw ProjectExportError.empty }
             return try model(choice, format: format)
-        case .soundtrack:
-            return try ProjectExport.wave(stereo: OrbitExport.soundtrack(), sampleRate: OrbitExport.sampleRate)
         case .website, .apk, .android:
             let contents: [String: Data]
             var validate: (() throws -> Void)?
