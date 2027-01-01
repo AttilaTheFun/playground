@@ -75,6 +75,7 @@ Sources/ShakerMedia/SpectralBudget.swift
 Sources/ShakerMedia/SpectralComparison.swift
 Sources/ShakerMedia/SpectralContour.swift
 Sources/ShakerMedia/SpectralEnvelopeFit.swift
+Sources/ShakerMedia/SpectralModulation.swift
 Sources/ShakerMedia/SpectralPhaseFit.swift
 Sources/ShakerMedia/SpectralPresence.swift
 Sources/ShakerMedia/SpectralPresenceBudget.swift
