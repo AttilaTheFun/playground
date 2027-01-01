@@ -9,16 +9,26 @@ import SwiftUI
 @MainActor struct DeckEditor: Editor {
     let editing: EditorBinding<Deck>
 
-    enum Panel: Equatable { case format, layouts, insert, layers }
+    enum Panel: Equatable { case format, layouts, insert, layers, files }
     struct Draft {
         let deck: Deck
         let at: Deck.Selection
         var text: String
     }
+    struct Review {
+        let original: Deck
+        let at: Deck.Selection
+        let incoming: Deck
+        let warnings: [String]
+        var index = 0
+    }
 
     @State var selection = Deck.Selection()
     @State var panel = Panel.format
     @State var draft: Draft?
+    @State var words: WordDraft?
+    @State var review: Review?
+    @State var pending: Task<Void, Never>?
     @State var issue: String?
     @State var presenting = false
 
@@ -28,7 +38,7 @@ import SwiftUI
     var focus: Deck.Selection { selection.clamped(to: deck) }
     var page: Int { focus.slide }
     var slide: Slide { deck.slides[page] }
-    private var busy: Bool { draft != nil }
+    private var busy: Bool { draft != nil || words != nil || review != nil || pending != nil }
 
     var body: some View {
         Group {
@@ -48,7 +58,7 @@ import SwiftUI
                         }
                         if wide {
                             HStack(alignment: .top, spacing: 12) {
-                                strip(vertical: true).frame(width: 104).disabled(busy)
+                                strip(vertical: true).frame(width: 104).disabled(busy && review == nil)
                                 canvas
                                 inspector.frame(width: 236)
                             }
@@ -72,6 +82,7 @@ import SwiftUI
         .onChange(of: deck) { _, newValue in
             selection = selection.clamped(to: newValue)
         }
+        .onDisappear { cancelOpening() }
     }
 
     private func bar(compact: Bool) -> some View {
@@ -85,6 +96,8 @@ import SwiftUI
                     .font(.subheadline).foregroundColor(.secondary)
             }
             Spacer(minLength: 0)
+            Button(compact ? "Files" : "Import & Export") { show(.files) }
+                .accessibilityIdentifier("deck-files")
             Button("Present") { presenting = true }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("deck-present")
@@ -97,7 +110,7 @@ import SwiftUI
     private func compactStage(width: CGFloat) -> some View {
         VStack(spacing: 6) {
             canvas.frame(height: max(114, min(width * 0.55, 246)))
-            if !busy { strip(vertical: false).frame(height: 83) }
+            if !busy || review != nil { strip(vertical: false).frame(height: 83) }
         }
     }
 
@@ -106,7 +119,10 @@ import SwiftUI
         let current = page
         return ZStack {
             Color.secondary.opacity(0.10).cornerRadius(9)
-            if busy {
+            if let review {
+                SlidePreview(deck: review.incoming, slide: review.incoming.slides[review.index])
+                    .padding(12)
+            } else if busy {
                 SlidePreview(deck: model, slide: draftSlide)
                     .padding(12)
             } else {
@@ -126,14 +142,17 @@ import SwiftUI
     private var draftSlide: Slide {
         var preview = slide
         if let draft, draft.deck == deck, draft.at.slide == page, let index = draft.at.element {
-            preview.elements[index].text = draft.text
+            preview.elements[index].replaceText(draft.text)
+        }
+        if let words, words.deck == deck, words.at.slide == page, let index = words.at.element {
+            preview.elements[index] = words.value
         }
         return preview
     }
 
     private func strip(vertical: Bool) -> some View {
-        let index = page
-        let model = deck
+        let index = review?.index ?? page
+        let model = review?.incoming ?? deck
         return ScrollViewReader { reader in
             ScrollView(vertical ? .vertical : .horizontal) {
                 if vertical {
@@ -150,7 +169,8 @@ import SwiftUI
     private func thumbnails(_ model: Deck, current: Int) -> some View {
         ForEach(model.slides.indices, id: \.self) { i in
             Button {
-                jump(i)
+                if review != nil { review?.index = i }
+                else { jump(i) }
             } label: {
                 VStack(spacing: 3) {
                     SlidePreview(deck: model, slide: model.slides[i])

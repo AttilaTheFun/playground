@@ -16,17 +16,34 @@ extension DeckEditor {
         return Group {
             heading(item.label)
             if item.kind != .line && item.kind != .image {
-                Button(item.text.isEmpty ? "Add Text" : "Edit Text") {
-                    draft = Draft(deck: original, at: selected, text: item.text)
-                }
-                .accessibilityIdentifier("deck-edit-text")
-                if !item.text.isEmpty || item.kind == .text {
-                    DeckNumber(title: "Type size", value: item.fontSize, step: 2, range: 1...4000) { size in
-                        update { $0.fontSize = size }
+                HStack {
+                    Button(item.text.isEmpty ? "Add Text" : "Edit Text") {
+                        draft = Draft(deck: original, at: selected, text: item.text)
                     }
-                    HStack(spacing: 6) {
-                        choice("Bold", item.bold) { update { $0.bold.toggle() } }
-                        choice("Italic", item.italic) { update { $0.italic.toggle() } }
+                    .accessibilityIdentifier("deck-edit-text")
+                    if !item.text.isEmpty {
+                        Button("Style Words") {
+                            words = WordDraft(deck: original, at: selected, value: item)
+                        }
+                        .accessibilityIdentifier("deck-style-words")
+                    }
+                }
+                if !item.text.isEmpty && OfficeTextLayout(item).clipped {
+                    Text("Some text is outside this box. Enlarge the box or reduce the type size.")
+                        .font(.callout).foregroundColor(.orange)
+                        .accessibilityIdentifier("deck-text-overflow")
+                    Button("Fit Text") {
+                        if let smaller = item.fittingText() {
+                            commit(.replace(smaller), original: original, at: selected)
+                        } else {
+                            issue = "The text needs a larger box or smaller margins."
+                        }
+                    }
+                    .accessibilityIdentifier("deck-fit-text")
+                }
+                if !item.text.isEmpty || item.kind == .text {
+                    typeControls(item.textStyle()) { change in
+                        update { $0.styleText(change) }
                     }
                     HStack(spacing: 6) {
                         ForEach(SlideElement.Alignment.allCases, id: \.rawValue) { alignment in
@@ -43,13 +60,21 @@ extension DeckEditor {
                             }
                         }
                     }
-                    DeckColors(label: "Text", value: item.color) { value in
-                        if let value { update { $0.color = value } }
+                    SlideMargins(item: item) { margins in
+                        update { $0.textInsets = margins }
                     }
                 }
                 Divider()
                 DeckColors(label: "Fill", value: item.fill, optional: true) { value in
-                    update { $0.fill = value }
+                    update {
+                        $0.fill = value
+                        if value == nil { $0.fillOpacity = 1 }
+                    }
+                }
+                if item.fill != nil {
+                    DeckNumber(title: "Opacity %", value: item.fillOpacity * 100, step: 5, range: 0...100) { percent in
+                        update { $0.fillOpacity = percent / 100 }
+                    }
                 }
             }
             if item.kind != .image {
@@ -91,7 +116,7 @@ extension DeckEditor {
         }
     }
 
-    private func choice(_ title: String, _ active: Bool, action: @escaping () -> Void) -> some View {
+    func choice(_ title: String, _ active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(verbatim: title)
                 .font(.subheadline.bold())
@@ -180,7 +205,7 @@ struct DeckColors: View {
     }
 }
 
-private struct DeckNumber: View {
+struct DeckNumber: View {
     let title: String
     let value: Double
     let step: Double

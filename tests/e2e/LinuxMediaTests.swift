@@ -15,7 +15,7 @@ struct LinuxMediaTests {
         try LinuxDesktop.run(checkAudioAnalysis)
     }
 
-    @Test func editAndRestoreSlides() throws {
+    @Test func editExchangeAndRestoreSlides() throws {
         try LinuxDesktop.run(checkPresentation)
     }
 

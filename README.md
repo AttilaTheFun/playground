@@ -13,6 +13,12 @@ with [images and sounds](docs/media-recipes.md). A project can offer
 Try [Design Workshop](docs/design-workshop.md) to size a mounting plate
 and lay out an LED indicator board.
 
+Choose **New Project → Slide Deck** to edit and present slides. Under
+**Import & Export** (or **Files** on smaller screens), preview a PowerPoint
+file before inserting or replacing slides. Check the warnings for changes
+to formatting and unsupported objects. Export a new PowerPoint file with
+speaker notes or a PDF with one page per slide and no speaker notes.
+
 Shaker runs on iOS, macOS, Android, the web, Linux and Windows with
 [Isomer](https://github.com/AttilaTheFun/isomer). Write and run SwiftUI
 locally without signing in. On Mac, choose **File → New Project…** to
@@ -126,4 +132,6 @@ On desktop, Shaker can copy projects from the old Application Support folder bef
 
 ## License
 
-Apache License 2.0 (`LICENSE`), as Isomer's.
+Shaker uses the [Apache License 2.0](LICENSE). The Shaker Folio font
+subset and metrics use the [SIL Open Font License 1.1](THIRD_PARTY_NOTICES.md#shaker-folio).
+See [third-party notices](THIRD_PARTY_NOTICES.md) for the included components.

@@ -32,7 +32,7 @@ import Testing
             .init(kind: .text, x: 0, y: 10, width: 100, height: 50, text: "Hello", fontSize: 10, bold: true),
         ], notes: "Words"),
     ])
-    let source = try Deck(swiftSource: sample.swiftSource())
+    let source = try Deck.importingPowerPoint(sample.pptx()).deck
     let insertion = try original.applying(.insertSlides(source), at: .init())
     let item = insertion.deck.slides[1].elements[0]
     #expect(insertion.deck.slides[0] == original.slides[0])

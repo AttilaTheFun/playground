@@ -82,7 +82,7 @@ private let browserFiles = [
     }
 }
 
-@MainActor @Test func deckSavesAsOneSwiftEditAndKeepsItsOwnUndoAcrossAStaleUpdate() async throws {
+@MainActor @Test func deckImportsAsOneSwiftEditAndKeepsItsOwnUndoAcrossAStaleUpdate() async throws {
     try await withFolder { root, storage in
         let folder = try await BrowserFolder.create(named: "Talk", template: .deck, in: root, sources: storage)
         #expect(await folder.select(folder.selected, waitForIndex: true))
@@ -92,7 +92,7 @@ private let browserFiles = [
         #expect(original == .deck(.starter))
         let before = try #require(folder.text)
         let slides = Deck(slides: [Slide(notes: "Speaker only")])
-        let updated = try Deck(swiftSource: slides.swiftSource())
+        let updated = try Deck.importingPowerPoint(slides.pptx()).deck
         await folder.editMedia(.deck(updated), original: original)
         let source = try #require(folder.text)
         #expect(try Deck(swiftSource: source) == slides)

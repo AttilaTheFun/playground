@@ -24,7 +24,7 @@ struct OfficeBrowser {
 
     private func open() throws {
         try editor.click(#"[data-testid^="content-"] span, [data-testid^="content-"] div"#, text: entry)
-        try editor.wait(node("present"), for: "\(entry) toolbar")
+        try editor.wait(node("files"), for: "\(entry) toolbar")
     }
 
     func reopen() throws {
@@ -60,6 +60,39 @@ struct OfficeBrowser {
         let sources = try #require(try page.evaluate("window.savedSources") as? [String])
         try #require(sources.count == count)
         return try #require(sources.last)
+    }
+
+    func files(_ suffix: String) throws {
+        let button = node("import-" + suffix)
+        if try page.evaluate("!!\(button)") as? Bool != true { try hit("files") }
+        try editor.wait(button, for: "\(suffix) importer")
+    }
+
+    func choose(_ file: URL) throws {
+        let suffix = file.pathExtension
+        try files(suffix)
+        try page.send("Page.setInterceptFileChooserDialog", ["enabled": true])
+        defer { _ = try? page.send("Page.setInterceptFileChooserDialog", ["enabled": false]) }
+        try hit("import-" + suffix)
+        let document = try page.send("DOM.getDocument")
+        let root = try #require(document["root"] as? [String: Any])
+        let id = try #require(root["nodeId"] as? Int)
+        let field = try page.send("DOM.querySelector", ["nodeId": id, "selector": "input[type=file]"])
+        let input = try #require(field["nodeId"] as? Int)
+        try #require(input != 0)
+        try page.send("DOM.setFileInputFiles", ["nodeId": input, "files": [file.path]])
+        try editor.wait(node("review"), for: "\(suffix) import review")
+    }
+
+    func download(_ filename: String) throws -> Data {
+        let url = work.appendingPathComponent(filename)
+        try #require(!FileManager.default.fileExists(atPath: url.path))
+        try hit("export-" + url.pathExtension)
+        let deadline = Date(timeIntervalSinceNow: 15)
+        while !FileManager.default.fileExists(atPath: url.path) && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        return try Data(contentsOf: url)
     }
 
     func undo() throws { try editor.click(#"[aria-label="Undo"]"#) }

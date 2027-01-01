@@ -198,10 +198,18 @@ struct LinuxDesktop {
     }
 
     func scrollDown(_ x: Int32, _ y: Int32, steps: Int) {
+        scroll(x, y, button: 5, steps: steps)
+    }
+
+    func scrollUp(_ x: Int32, _ y: Int32, steps: Int) {
+        scroll(x, y, button: 4, steps: steps)
+    }
+
+    private func scroll(_ x: Int32, _ y: Int32, button: UInt32, steps: Int) {
         XTestFakeMotionEvent(display, 0, x, y, 0)
         for _ in 0..<steps {
-            XTestFakeButtonEvent(display, 5, 1, 65)
-            XTestFakeButtonEvent(display, 5, 0, 65)
+            XTestFakeButtonEvent(display, button, 1, 65)
+            XTestFakeButtonEvent(display, button, 0, 65)
         }
         XSync(display, 0)
         Thread.sleep(forTimeInterval: 0.3)
@@ -218,9 +226,13 @@ struct LinuxDesktop {
         Thread.sleep(forTimeInterval: 0.4)
     }
 
-    /// The fixture path and name contain only unshifted ASCII keys.
+    /// Fixture names use ASCII letters and unshifted punctuation.
     func type(_ text: String) throws {
         for byte in text.utf8 {
+            if (65...90).contains(byte) {
+                try press("Shift_L", String(UnicodeScalar(byte + 32)))
+                continue
+            }
             let key = XKeysymToKeycode(display, UInt(byte))
             try #require(key != 0)
             try #require(XTestFakeKeyEvent(display, UInt32(key), 1, 20) != 0)

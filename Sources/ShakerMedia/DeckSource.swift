@@ -63,6 +63,12 @@ extension SlideElement {
         if strike { arguments.append("strike: true") }
         if !runs.isEmpty { arguments.append("runs: [" + runs.map(\.swiftExpression).joined(separator: ", ") + "]") }
         if let resource { arguments.append("resource: \(quoted(resource))") }
+        if fillOpacity != 1 { arguments.append("fillOpacity: \(literal(fillOpacity))") }
+        if textInsets != .init() {
+            let inset = textInsets
+            arguments.append("textInsets: .init(left: \(literal(inset.left)), top: \(literal(inset.top)), "
+                + "right: \(literal(inset.right)), bottom: \(literal(inset.bottom)))")
+        }
         return "SlideElement(" + arguments.joined(separator: ", ") + ")"
     }
 }
@@ -136,7 +142,7 @@ extension RecipeReader {
         // Swift initializers accept each labeled argument once and in order.
         let fields = ["rotation:", "text:", "fontSize:", "bold:", "italic:", "alignment:",
                       "verticalAlignment:", "color:", "fill:", "stroke:", "strokeWidth:", "image:",
-                      "font:", "underline:", "strike:", "runs:", "resource:"]
+                      "font:", "underline:", "strike:", "runs:", "resource:", "fillOpacity:", "textInsets:"]
         var hasText = false
         var remaining = fields[...]
         while take(",") {
@@ -179,10 +185,33 @@ extension RecipeReader {
             case "resource:":
                 guard value.image == nil else { throw DeckFailure.source }
                 value.resource = try officeString(limit: 2048)
+            case "fillOpacity:": value.fillOpacity = try number()
+            case "textInsets:": value.textInsets = try deckInsets()
             default: throw DeckFailure.source
             }
         }
         try expect(")")
         return value
+    }
+
+    private mutating func deckInsets() throws -> SlideElement.TextInsets {
+        if !take(".init(") { try expect("SlideElement.TextInsets(") }
+        var insets = SlideElement.TextInsets()
+        if take(")") { return insets }
+        let fields = ["left:", "top:", "right:", "bottom:"]
+        var remaining = fields[...]
+        repeat {
+            guard let i = remaining.firstIndex(where: { take($0) }) else { throw DeckFailure.source }
+            remaining = remaining[(i + 1)...]
+            let value: Double = try number()
+            switch i {
+            case 0: insets.left = value
+            case 1: insets.top = value
+            case 2: insets.right = value
+            default: insets.bottom = value
+            }
+        } while take(",")
+        try expect(")")
+        return insets
     }
 }

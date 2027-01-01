@@ -11,6 +11,23 @@ extension PDFFont {
         }
     }
 
+    var latinDefinition: String {
+        let base: PDFFont = switch self {
+        case .latinBold: .bold
+        case .latinItalic: .italic
+        case .latinBoth: .both
+        default: .regular
+        }
+        let names = Self.latinNames.map { "/" + $0 }.joined()
+        let widths = Self.latinNames.indices.map { String(base.latinAdvance($0)) }.joined(separator: " ")
+        return """
+            << /Type /Font /Subtype /Type1 /BaseFont /\(base.rawValue)
+            /FirstChar 65 /LastChar \(64 + Self.latinNames.count) /Widths [\(widths)]
+            /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding
+            /Differences [65 \(names)] >> >>
+            """
+    }
+
     func latinAdvance(_ index: Int) -> Int {
         let name = Self.latinNames[index]
         let bold = self == .bold || self == .both

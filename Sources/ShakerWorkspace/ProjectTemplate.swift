@@ -39,7 +39,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
         case .library: "A library with a resource and a test."
         case .console: "An interactive program that reads a line of text."
         case .workshop: "Lay out an indicator board and model a mounting plate in millimetres."
-        case .deck: "Design and present slides with text, shapes, pictures and speaker notes."
+        case .deck: "Design and present slides, open PowerPoint files and export to PowerPoint or PDF."
         case .album: "Edit images, sounds and a 3D model in a visual workspace."
         case .albumWithSource: "Switch between visual tools and the Swift behind each document."
         case .toolkit: "An app and a command that share a library and its resources."
