@@ -79,14 +79,14 @@ import SwiftUI
                 #if canImport(ShakerToolRunner) || os(WASI)
                 if !model.isFrozen, let packageTools {
                     PackageToolMenu(access: packageTools, model: model) { bytes in
-                        guard editing.wrappedValue == model else { return }
+                        guard editing.wrappedValue == model else { return false }
                         if let saveAsset {
                             saveAsset(.importSource(bytes))
                         } else {
                             commit(model) { try model.replacing(source: Input.embeddingImport(bytes)) }
                         }
+                        return true
                     }
-                    .id(packageTools.revision)
                 }
                 #endif
                 if let pending = flattening, pending == model {

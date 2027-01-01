@@ -232,6 +232,23 @@ async function check() {
     assert.deepEqual(undone, [applied[0], { key: applied[0].key, value: source }]);
     await capture("undo");
     const flattened = await keepPreview({page, text, review, inspect, preview, grants, writes});
+
+    // A local edit can change the recipe while the result is still open.
+    // Keep the review visible and explain why that result cannot be used.
+    await review();
+    await inspect();
+    await preview();
+    const preceding = await grants();
+    await text("Add Effect").click();
+    await text("Invert").click();
+    await changed.waitFor();
+    assert.equal(await text("Use Result").count(), 0);
+    assert.match((await writes()).at(-1).value, /\.invert/);
+    assert.deepEqual(await grants(), preceding);
+    await text("Close").click();
+    await action("Undo").click();
+    await action("Redo").waitFor();
+    assert.equal((await writes()).at(-1).value, flattened);
     const committed = await writes();
 
     // Neither the reviewed image nor a project write is granted after a
