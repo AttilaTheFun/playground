@@ -15,7 +15,7 @@ swift_binary(
 swift_test(
     name = "release_inventory_test",
     srcs = ["PublishedPage.swift", "ReleaseInventory.swift", "ReleaseInventoryTests.swift"],
-    data = ["pages.sha256", "site-0.74.1.tsv"],
+    data = ["pages.sha256", "site-0.75.1.tsv"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],

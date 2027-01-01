@@ -41,8 +41,54 @@ private struct MissingControl: Error, CustomStringConvertible {
     let description: String
 }
 
+/// Keep a bounded trace of test-owned labels. Do not capture screen content,
+/// source text, arguments or user paths in the failure artifact.
+@MainActor private final class EditorSteps {
+    private let start = ContinuousClock.now
+    private var last = ContinuousClock.now
+    private var lines = ""
+    private(set) var step = "launch"
+
+    func begin(_ name: String) {
+        let now = ContinuousClock.now
+        func milliseconds(_ duration: Duration) -> Int64 {
+            let parts = duration.components
+            return parts.seconds * 1000 + parts.attoseconds / 1_000_000_000_000_000
+        }
+        let line = "[editor] \(milliseconds(now - start)) ms, \(step) \(milliseconds(now - last)) ms -> \(name)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+        lines += line
+        step = name
+        last = now
+        let root = Bundle.main.bundleURL.deletingLastPathComponent()
+        // Diagnostics cannot replace the actual failure if the disk is full.
+        try? Data(lines.utf8).write(to: root.appendingPathComponent("Steps.log"), options: .atomic)
+    }
+}
+
 final class EditorControlTests: XCTestCase {
-    @MainActor func testInstalledPackageNavigation() async throws {
+    @MainActor func testInstalledPackageNavigation() async {
+        let steps = EditorSteps()
+        do {
+            try await exercise(steps)
+            steps.begin("receipt")
+            guard let nonce = ProcessInfo.processInfo.environment["SHAKER_EDITOR_TEST_RUN"],
+                  UUID(uuidString: nonce) != nil else { throw MissingControl(description: "Missing test run identifier") }
+            let root = Bundle.main.bundleURL.deletingLastPathComponent()
+            try Data(nonce.utf8).write(to: root.appendingPathComponent("Completed"), options: .withoutOverwriting)
+            steps.begin("complete")
+        } catch {
+            let failed = steps.step
+            steps.begin("failed")
+            // Report every error here, before XCTest bridges it to NSError.
+            let message = "Editor step \(failed) threw \(String(reflecting: type(of: error))) — \(String(reflecting: error))"
+            FileHandle.standardError.write(Data((message + "\n").utf8))
+            XCTFail(message)
+        }
+    }
+
+    @MainActor private func exercise(_ steps: EditorSteps) async throws {
+        steps.begin("open workspace")
         // The hosted test may start before the first NSWindow is on screen.
         // Give SwiftUI time to mount the view before the driver's first read.
         // A macOS test-without-building launch starts in the background.
@@ -70,6 +116,7 @@ final class EditorControlTests: XCTestCase {
             }
             try await Task.sleep(for: .milliseconds(100))
         }
+        steps.begin("activate workspace")
         let windows = NSApp.windows.filter { $0.canBecomeMain && !$0.isMiniaturized }
         if let window = windows.first(where: { $0.isVisible }) {
             window.makeKeyAndOrderFront(nil)
@@ -81,12 +128,14 @@ final class EditorControlTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(80))
             }
         }
+        steps.begin("connect local driver")
         let app = try await Task.detached { try HeadlessApp.hosted() }.value
         app.commandTimeout = 12
 
         // A fresh desktop workspace opens the first registered package.
         // Require its actual editor buffer, not a matching sidebar label.
         func product(_ name: String, source: String) async throws {
+            steps.begin("source \(name)")
             let screen = try await app.visible(source, timeout: 30)
             XCTAssertTrue(screen.elements.contains {
                 $0.role == "textField" && $0.value?.contains(source) == true
@@ -98,6 +147,7 @@ final class EditorControlTests: XCTestCase {
         }
 
         func navigator(_ option: String) async throws {
+            steps.begin("sidebar \(option)")
             let screen = try await app.readControls()
             if let control = screen.elements.first(where: {
                 $0.role == "segmented" && $0.options.contains("Content") && $0.options.contains("Files")
@@ -110,6 +160,7 @@ final class EditorControlTests: XCTestCase {
         }
 
         if let nonce = ProcessInfo.processInfo.environment["SHAKER_EDITOR_TEST_COMMAND"] {
+            steps.begin("local command")
             let root = Bundle.main.bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
             let check = try JSONDecoder().decode(CommandCheck.self,
                 from: Data(contentsOf: root.appendingPathComponent("CommandCheck.json")))
@@ -117,30 +168,40 @@ final class EditorControlTests: XCTestCase {
             return
         }
 
+        steps.begin("open Examples")
         try await app.visible("Examples", timeout: 30)
         // First launch shows the document gallery. Even the initially
         // selected product opens its source only after a deliberate click.
+        steps.begin("open gallery")
         try await app.visible("Documents", timeout: 30)
+        steps.begin("select 2048")
         try await app.click("content-product-2048")
         try await product("2048", source: "struct Game2048App")
+        steps.begin("find Date Planner")
         try await app.visible("Date Planner", timeout: 30)
+        steps.begin("select Date Planner")
         try await app.click("content-product-DatePlanner")
         try await product("DatePlanner", source: "struct DatePlannerApp")
 
         try await navigator("Files")
+        steps.begin("find manifest")
         try await app.visible("Package.swift", timeout: 15)
         let files = try await app.visible("App.swift", timeout: 15)
         XCTAssertNil(files.element("content-product-DatePlanner"))
         XCTAssertTrue(files.shows("DatePlanner") || files.element("item-Sources/DatePlanner") != nil)
         try await product("DatePlanner", source: "struct DatePlannerApp")
         try await navigator("Content")
+        steps.begin("reopen gallery")
         let gallery = try await app.visible("Documents", timeout: 15)
         XCTAssertTrue(gallery.elements.contains { $0.role == "picker" && $0.value == "DatePlanner" })
+        steps.begin("select Date Planner")
         try await app.click("content-product-DatePlanner")
         try await product("DatePlanner", source: "struct DatePlannerApp")
+        steps.begin("select 2048")
         try await app.click("content-product-2048")
         try await product("2048", source: "struct Game2048App")
-        try await KeyboardCheck.exercise()
+        steps.begin("keyboard navigation")
+        try await KeyboardCheck.exercise { steps.begin($0) }
         try await product("2048", source: "struct Game2048App")
     }
 }
