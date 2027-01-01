@@ -1,8 +1,17 @@
 import Foundation
 import Testing
 
-@Test func imageCropAndMediaHistory() throws {
-    try LinuxDesktop.run { ui in
+@Suite(.serialized)
+struct LinuxMediaTests {
+    @Test func imageCropAndMediaHistory() throws {
+        try LinuxDesktop.run(checkCropAndHistory)
+    }
+
+    @Test func designWorkshopSavesExportsAndReopens() throws {
+        try LinuxDesktop.run(checkDesignWorkshop)
+    }
+
+    private func checkCropAndHistory(_ ui: LinuxDesktop) throws {
         let project = try ArtFixture(home: ui.home)
         let source = try project.image.text()
         let original = try Data(contentsOf: project.bitmap)

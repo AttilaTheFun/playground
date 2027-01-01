@@ -11,7 +11,8 @@ swift_library(
     visibility = ["//tools/signed_check:__pkg__"],
 )
 
-# Each test uses a private Xvfb display and a disposable home.
+# Each test uses a private Xvfb display and a disposable home. Run the two
+# software-rendered UI suites one at a time after the build has finished.
 swift_test(
     name = "linux_media_test",
     size = "medium",
@@ -22,7 +23,7 @@ swift_test(
     ],
     data = ["//linux/shaker_linux_application:shaker_linux_application_bin"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    tags = ["no-remote"],
+    tags = ["exclusive", "no-remote"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
         "//:ShakerWorkspace",
@@ -40,7 +41,7 @@ swift_test(
     ],
     data = ["//linux/shaker_linux_application:shaker_linux_application_bin"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    tags = ["no-remote"],
+    tags = ["exclusive", "no-remote"],
     target_compatible_with = ["@platforms//os:linux"],
     deps = ["//tests/e2e/standalone:display"],
 )

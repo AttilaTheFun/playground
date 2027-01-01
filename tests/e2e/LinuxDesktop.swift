@@ -25,7 +25,10 @@ struct LinuxDesktop {
         defer { server.stopChild() }
         let address = String(decoding: pipe.fileHandleForReading.availableData, as: UTF8.self)
         let number = try #require(Int(address.trimmingCharacters(in: .whitespacesAndNewlines)))
-        let display = try #require(XOpenDisplay(":\(number)"))
+        // Xvfb can log rejected display numbers on stderr. Only its successful
+        // -displayfd reply goes to the test driver and to this app.
+        let name = ":\(number)"
+        let display = try #require(XOpenDisplay(name))
         defer { XCloseDisplay(display) }
 
         let app = Process()
@@ -34,7 +37,7 @@ struct LinuxDesktop {
         app.executableURL = executable
         app.currentDirectoryURL = home
         app.environment = [
-            "DISPLAY": ":\(number)", "HOME": home.path, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
+            "DISPLAY": name, "HOME": home.path, "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
             // Foundation's Downloads URL otherwise uses the login user's home.
             "CFFIXED_USER_HOME": home.path,
             "XDG_DATA_HOME": home.path + "/.local/share", "LIBGL_ALWAYS_SOFTWARE": "1",
@@ -43,19 +46,44 @@ struct LinuxDesktop {
         try app.startChild()
         defer { app.stopChild() }
         let desktop = LinuxDesktop(home: home, executable: executable, display: display, app: app)
-        try desktop.wait("first launch", seconds: 15) {
-            FileManager.default.fileExists(atPath: home.path + "/.local/share/shaker/Projects/Examples/Package.swift")
+        try desktop.wait("first launch and the project toolbar", seconds: 45) {
+            let installed = FileManager.default.fileExists(
+                atPath: home.path + "/.local/share/shaker/Projects/Examples/Package.swift")
+            return try installed && desktop.hasToolbar()
         }
-        Thread.sleep(forTimeInterval: 0.65)
         try exercise(desktop)
     }
 
-    func wait(_ description: String, seconds: Double = 7, until ready: () throws -> Bool) throws {
+    // The package is on disk before the first frame. Wait for actual controls
+    // in the area we are about to click, excluding the window borders.
+    private func hasToolbar() throws -> Bool {
+        let frame = try #require(XGetImage(display, XDefaultRootWindow(display), 50, 100, 300, 24, UInt.max, ZPixmap))
+        defer { XDestroyImage(frame) }
+        var low = 255, high = 0
+        for y: Int32 in 0..<24 {
+            for x: Int32 in 0..<300 {
+                let green = Int(XGetPixel(frame, x, y) >> 8 & 255)
+                low = min(green, low)
+                high = max(green, high)
+                if high - low > 50 { return true }
+            }
+        }
+        return false
+    }
+
+    func wait(_ description: String, seconds: Double = 30, until ready: () throws -> Bool) throws {
         let deadline = ContinuousClock.now + .seconds(seconds)
         while true {
             try #require(app.isRunning, "Shaker exited while waiting for \(description)")
             if try ready() { return }
-            try #require(ContinuousClock.now < deadline, "Timed out waiting for \(description)")
+            let timedOut = ContinuousClock.now >= deadline
+            if timedOut, let root = ProcessInfo.processInfo.environment["TEST_UNDECLARED_OUTPUTS_DIR"],
+               let frame = XGetImage(display, XDefaultRootWindow(display), 0, 0, 1180, 900, UInt.max, ZPixmap) {
+                defer { XDestroyImage(frame) }
+                let url = URL(fileURLWithPath: root).appendingPathComponent(home.lastPathComponent + ".png")
+                #expect(saveCapture(frame, url.path) != 0)
+            }
+            try #require(!timedOut, "Timed out waiting for \(description)")
             Thread.sleep(forTimeInterval: 0.1)
         }
     }

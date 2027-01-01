@@ -2,8 +2,8 @@ import Foundation
 import ShakerWorkspace
 import Testing
 
-@Test func designWorkshopSavesExportsAndReopens() throws {
-    try LinuxDesktop.run { ui in
+extension LinuxMediaTests {
+    func checkDesignWorkshop(_ ui: LinuxDesktop) throws {
         let root = ui.home.appendingPathComponent(".local/share/shaker/Projects/bench.shaker")
         let platePath = "Sources/Designs/MountingPlate.swift"
         let boardPath = "Sources/Designs/SignalIndicator.swift"
