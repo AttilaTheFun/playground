@@ -10,6 +10,11 @@ load(":toolchain.bzl", "shaker_toolchain", "wasm_swift_sdk_files")
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(
+    ["editor/ToolReactor.swift"],
+    visibility = ["//tests/tool_wasm:__pkg__"],
+)
+
 filegroup(
     name = "srcs",
     srcs = glob(["*.swift"]),

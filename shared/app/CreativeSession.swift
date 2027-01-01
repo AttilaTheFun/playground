@@ -15,7 +15,12 @@ import AppKit
 @MainActor @Observable final class CreativeSession {
     typealias Item = ProjectContent.Item
     typealias Write = (ProjectContent, String, String) throws -> SourceDraft
-    private(set) var content: ProjectContent?
+    // A refresh may discover that the current draft is already indexed.
+    // Only an installed revision invalidates a queued deck edit.
+    @ObservationIgnored private var contentRevision = UUID()
+    private(set) var content: ProjectContent? {
+        didSet { contentRevision = UUID() }
+    }
     @ObservationIgnored let previews = ContentProjections()
     private(set) var package: SwiftPackageFolder?
     private(set) var selection: String?
@@ -25,8 +30,12 @@ import AppKit
     let mediaInput = PendingEditorInput()
     private(set) var readingMedia = false
     private(set) var savingAsset = false
+    private(set) var movingOriginal = false
+    private var recentImport: ProjectMediaRecovery?
+    private var recovery = [ProjectMediaRecovery]()
     @ObservationIgnored private var assetJob: Task<Void, Never>?
     @ObservationIgnored var prepareAsset: ((String) throws -> SwiftPackageFolder)?
+    @ObservationIgnored var reviewingSource: ((String, String) -> Bool)?
     @ObservationIgnored var adoptAsset: ((SwiftPackageFolder) throws -> SwiftPackageFolder)?
     @ObservationIgnored private var originalMedia: ProjectMedia?
     @ObservationIgnored private var contextRead: Task<Void, Never>?
@@ -105,12 +114,15 @@ import AppKit
 
     func invalidate() {
         request = UUID()
+        recentImport = nil
+        recovery = []
         available = false
         package = nil
         content = nil
         write = nil
         history = nil
         prepareAsset = nil
+        reviewingSource = nil
         adoptAsset = nil
         chooseSource = nil
         newMedia = nil
@@ -295,43 +307,171 @@ import AppKit
     }
 
     private func saveAsset(_ action: MediaAssetAction) {
-        guard presented, !savingAsset, let entry = item, entry.mode == .media, let document = recipe,
-              let source = content?.sources[entry.path], let prepareAsset else { return }
-        let folder: SwiftPackageFolder
-        do { folder = try prepareAsset(entry.path) }
-        catch { message = error.localizedDescription; return }
-        let token = request
-        let previous = originalMedia
+        guard presented, !savingAsset, !movingOriginal else { return }
+        let opening = request
         savingAsset = true
         message = nil
         assetJob = Task { [weak self] in
-            let work = Task.detached(priority: .userInitiated) {
-                try Task.checkCancellation()
-                try previous?.check(in: folder)
-                guard try folder.open(entry.path).original.elementsEqual(source.utf8) else { throw ProjectError.conflict }
-                let result = try ProjectMediaSave(action, document: document, sourcePath: entry.path, in: folder)
-                try previous?.check(in: result.package)
-                try result.snapshot.check(in: result.package)
-                guard try result.package.open(entry.path).original.elementsEqual(source.utf8) else { throw ProjectError.conflict }
-                return result
+            guard let self, !Task.isCancelled else { return }
+            defer {
+                if !Task.isCancelled { savingAsset = false; assetJob = nil }
             }
-            let output = await withTaskCancellationHandler { await work.result } onCancel: { work.cancel() }
-            guard !Task.isCancelled, let self else { return }
-            defer { savingAsset = false; assetJob = nil }
             do {
-                guard presented, selection == entry.id, request == token, recipe == document,
-                      let adoptAsset else { throw EditableSource.Failure.stale }
-                let result = try output.get()
-                package = try adoptAsset(result.package)
-                originalMedia = result.snapshot
-                do { try apply(result.source, path: entry.path, edited: result.snapshot.document) }
-                catch { originalMedia = previous; throw error }
-            } catch { message = error.localizedDescription }
+                guard request == opening else { throw EditableSource.Failure.stale }
+                try await publishAsset(action)
+            } catch {
+                if !Task.isCancelled { message = error.localizedDescription }
+            }
         }
     }
 
+    @discardableResult
+    private func publishAsset(_ action: MediaAssetAction) async throws -> (UUID, MediaDocument) {
+        guard presented, let entry = item, entry.mode == .media, let document = recipe, let content,
+              let source = content.sources[entry.path], let prepareAsset else { throw EditableSource.Failure.stale }
+        let folder = try prepareAsset(entry.path)
+        let token = request
+        let previous = originalMedia
+        let (result, prepared) = try await officeFileWork {
+            try previous?.check(in: folder)
+            guard try folder.open(entry.path).original.elementsEqual(source.utf8) else { throw ProjectError.conflict }
+            let result = try ProjectMediaSave(action, document: document, sourcePath: entry.path, in: folder)
+            let prepared = content.replacingSource(at: entry.path, with: result.source, revision: "")
+            try previous?.check(in: result.package)
+            try result.snapshot.check(in: result.package)
+            guard try result.package.open(entry.path).original.elementsEqual(source.utf8) else { throw ProjectError.conflict }
+            return (result, prepared)
+        }
+        try Task.checkCancellation()
+        guard presented, selection == entry.id, request == token, recipe == document,
+              let adoptAsset else { throw EditableSource.Failure.stale }
+        package = try adoptAsset(result.package)
+        originalMedia = result.snapshot
+        do { try apply(result.source, path: entry.path, edited: result.snapshot.document, prepared: prepared) }
+        catch { originalMedia = previous; throw error }
+        if let original = result.imported { recentImport = original }
+        return (contentRevision, result.snapshot.document)
+    }
+
+    struct OriginalReview: Identifiable {
+        let id: UUID
+        let original: ProjectMediaRecovery
+        let restoring: Bool
+    }
+
+    /// Keep a small number of pinned file handles for Restore and source
+    /// Undo. A new import never retires an earlier one implicitly.
+    var originalReview: OriginalReview? {
+        guard let item, item.mode == .media else { return nil }
+        if let original = recovery.first(where: { $0.receipt.sourcePath == item.path }) {
+            return OriginalReview(id: request, original: original, restoring: true)
+        }
+        guard recovery.count < 4, let recentImport, let recipe,
+              recentImport.receipt.unused(by: recipe, at: item.path) else { return nil }
+        return OriginalReview(id: request, original: recentImport, restoring: false)
+    }
+
+    func confirm(_ review: OriginalReview) {
+        guard presented, request == review.id, let current = originalReview,
+              current.original.receipt == review.original.receipt, current.restoring == review.restoring,
+              let owner = item?.path, let source = content?.sources[owner] else {
+            message = "The project changed. Review this import again."
+            return
+        }
+        move(review.original, in: owner, discarding: review.restoring ? nil : source)
+    }
+
+    /// The shared history also handles edits from the source editor and
+    /// agents. Keep the action on the stack until every input is restored.
+    func restoreIfNeeded(before source: String, in file: String, completed: @escaping (String?) -> Void) -> Bool {
+        guard let original = recovery.first(where: {
+            source.range(of: $0.receipt.name, options: .caseInsensitive) != nil
+        }) else { return false }
+        move(original, in: file, discarding: nil, completed: completed)
+        return true
+    }
+
+    private func move(_ original: ProjectMediaRecovery, in file: String, discarding source: String?,
+                      completed: ((String?) -> Void)? = nil) {
+        guard !movingOriginal, !savingAsset, let prepareAsset, let adoptAsset else {
+            message = "Finish saving the project before changing its resources."
+            completed?(message)
+            return
+        }
+        movingOriginal = true
+        message = nil
+        Task {
+            do {
+                let folder = try prepareAsset(file)
+                let updated = try await Task.detached(priority: .userInitiated) {
+                    if let source { return try original.discard(in: folder, source: source) }
+                    return try original.restore(in: folder)
+                }.value
+                if let source, !presented || reviewingSource?(file, source) != true {
+                    // An editor or agent may have an unsaved draft that is
+                    // newer than the files we locked. Undo our move first.
+                    do {
+                        _ = try await Task.detached { try original.restore(in: updated) }.value
+                    } catch {
+                        if package?.directory.identity == folder.directory.identity { recovery.append(original) }
+                        throw error
+                    }
+                    throw ProjectMediaImport.Issue.changed
+                }
+                guard package?.directory.identity == folder.directory.identity else { throw ProjectError.conflict }
+                if source != nil {
+                    recovery.append(original)
+                    recentImport = nil
+                } else {
+                    recovery.removeAll { $0.receipt.path == original.receipt.path }
+                    if recentImport == nil { recentImport = original }
+                }
+                package = try adoptAsset(updated)
+            } catch { message = error.localizedDescription }
+            movingOriginal = false
+            completed?(message)
+        }
+    }
+
+    var deckHost: DeckCommit.Host? {
+        guard case .deck = recipe, let entry = item else { return nil }
+        return DeckCommit.Host(revision: { [weak self] in
+            guard let self, presented, selection == entry.id, content != nil else { return nil }
+            return contentRevision.uuidString
+        }, publish: { [weak self] deck in
+            guard let self, presented, selection == entry.id, let content, !savingAsset else {
+                throw DeckCommit.Failure.changed
+            }
+            if deck.hasNewPictures {
+                guard assetHandler != nil else { throw DeckCommit.Failure.resources }
+                savingAsset = true
+                defer { savingAsset = false }
+                let (revision, saved) = try await publishAsset(.storePictures(.deck(deck)))
+                guard case .deck(let stored) = saved else { throw DeckCommit.Failure.changed }
+                return .init(revision: revision.uuidString, deck: stored)
+            }
+            let token = contentRevision
+            let previous = originalMedia
+            let folder = package
+            let (text, prepared) = try await officeFileWork {
+                let text = try deck.swiftSource()
+                let prepared = content.replacingSource(at: entry.path, with: text, revision: "")
+                if let previous {
+                    guard let folder else { throw MediaFailure.invalidResource }
+                    try previous.check(in: folder)
+                }
+                return (text, prepared)
+            }
+            try Task.checkCancellation()
+            guard presented, selection == entry.id, contentRevision == token,
+                  package?.directory.identity == folder?.directory.identity else { throw DeckCommit.Failure.changed }
+            try apply(text, path: entry.path, edited: .deck(deck), prepared: prepared)
+            return .init(revision: contentRevision.uuidString, deck: deck)
+        })
+    }
+
     func changeMedia(_ next: MediaDocument) {
-        guard let item, item.mode == .media else { return }
+        guard !movingOriginal, let item, item.mode == .media else { return }
         if next.hasNewPictures {
             guard let save = assetHandler else {
                 message = "Add a Resources folder to the target before importing pictures."
@@ -349,7 +489,7 @@ import AppKit
         } catch { message = error.localizedDescription }
     }
 
-    private func apply(_ text: String, path: String, edited: MediaDocument? = nil) throws {
+    private func apply(_ text: String, path: String, edited: MediaDocument? = nil, prepared: ProjectContent? = nil) throws {
         guard let snapshot = content, let write, let old = snapshot.sources[path],
               text.utf8.count <= 8 * 1024 * 1024 else { throw EditableSource.Failure.stale }
         guard !text.utf8.elementsEqual(old.utf8) else { return }
@@ -362,8 +502,39 @@ import AppKit
         rejectedSelection = nil
         request = UUID()
         self.path = path
-        let next = snapshot.replacingSource(at: path, with: draft.text, revision: draft.revision)
+        // Reuse the parsed media, but associate it with the actual revision
+        // assigned by the shared undo history.
+        let next = (prepared ?? snapshot).replacingSource(at: path, with: draft.text, revision: draft.revision)
         install(next, edited: edited)
+    }
+}
+
+private struct OriginalActions: View {
+    let review: CreativeSession.OriginalReview
+    let confirm: (CreativeSession.OriginalReview) -> Void
+    @State private var asking = false
+
+    var body: some View {
+        let asset = review.original.receipt
+        HStack {
+            Text(review.restoring ? "Original in Recovery" : "Imported original")
+                .font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            if review.restoring {
+                Button("Restore Original") { confirm(review) }
+                    .accessibilityIdentifier("restore-original")
+            } else {
+                Button("Discard Original…") { asking = true }
+                    .accessibilityIdentifier("discard-original")
+            }
+        }
+        .padding(12)
+        .alert("Move this import to Recovery?", isPresented: $asking) {
+            Button("Move to Recovery", role: .destructive) { confirm(review) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("If no recipe uses \(asset.name), Shaker moves it out of Resources and future ZIPs. Shaker keeps the file as \(asset.recoveryName) at the project root. You can restore it here until you close the project.")
+        }
     }
 }
 
@@ -384,7 +555,7 @@ struct CreativeEditor: View {
             MediaEditorView(editing: EditorBinding(get: { session.recipe ?? media }, set: {
                 guard session.selection == selection, session.recipe == media else { return }
                 session.changeMedia($0)
-            }), saveAsset: session.assetHandler, input: session.mediaInput)
+            }), saveAsset: session.assetHandler, input: session.mediaInput, deckHost: session.deckHost)
                 .id(selection)
                 .disabled(session.savingAsset)
                 .overlay { if session.savingAsset { ProgressView("Saving resource…").padding().background(.regularMaterial) } }
@@ -423,6 +594,13 @@ struct CreativeEditor: View {
                 }
                 bodyContent.id(session.selection)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .disabled(session.movingOriginal)
+                if let review = session.originalReview {
+                    Divider()
+                    OriginalActions(review: review, confirm: session.confirm)
+                        .id(review.id)
+                        .disabled(session.savingAsset || session.movingOriginal)
+                }
             }
             .navigationTitle(session.item?.name ?? "Editor")
             .inlineTitle()
@@ -430,6 +608,7 @@ struct CreativeEditor: View {
                 #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
                     Button { if session.mediaInput.canLeave() { session.dismiss() } } label: { Label("Close", systemImage: "xmark") }
+                        .disabled(session.mediaInput.committing)
                 }
                 #endif
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -484,6 +663,10 @@ struct CreativeEditor: View {
 
     static func present(_ session: CreativeSession) {
         if active?.session !== session {
+            guard active?.session?.mediaInput.committing != true else {
+                active?.window.makeKeyAndOrderFront(nil)
+                return
+            }
             active?.window.close()
             active = CreativeWindow(session)
         }
@@ -503,7 +686,7 @@ struct CreativeEditor: View {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        session?.mediaInput.canLeave() ?? true
+        session?.movingOriginal != true && (session?.mediaInput.canLeave() ?? true)
     }
 
     func windowWillClose(_ notification: Notification) {

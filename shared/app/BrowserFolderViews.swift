@@ -83,6 +83,7 @@ struct BrowserFolderPage: View {
     @State private var running = false
     @State private var diagnostics: String?
     @State private var exportError: String?
+    @State private var omissionError: String?
     @State private var exporting = false
     @State private var confirmReload = false
     @State private var retry: (action: BrowserProgram.Action, onWeb: Bool)?
@@ -304,12 +305,21 @@ struct BrowserFolderPage: View {
                 editorOptions.disabled(mediaInput.pending)
                 Button("Done") { if mediaInput.canLeave() { folder.inspecting = nil } }
                     .accessibilityIdentifier("close-editor")
-                    .disabled(folder.writingContent)
+                    .disabled(folder.writingContent || mediaInput.committing)
             }
             Divider()
             visualEditor
+            if let original = folder.unusedImport {
+                Divider()
+                Button("Download ZIP Without Original") { download(omitting: original) }
+                    .disabled(exporting || !folder.saved || folder.writingContent)
+                Text("Only this download omits \(original.name). Your project keeps the original.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let omissionError { Text(omissionError).font(.callout).foregroundStyle(.red) }
+            }
             contentError
         }
+        .onChange(of: folder.revision) { _ in omissionError = nil }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -322,12 +332,34 @@ struct BrowserFolderPage: View {
         }
     }
 
+    private func deckHost(_ media: MediaDocument) -> DeckCommit.Host? {
+        guard case .deck = media, let target = folder.inspecting else { return nil }
+        return DeckCommit.Host(revision: {
+            active() && folder.inspecting == target ? folder.revision.uuidString : nil
+        }, publish: { deck in
+            guard let previous = folder.media else { throw DeckCommit.Failure.changed }
+            let revision = folder.revision
+            let directory = folder.mediaDirectory
+            let (source, asset) = try await officeFileWork { () -> (String, MediaPublication?) in
+                guard deck.hasNewPictures else { return (try deck.swiftSource(), nil) }
+                guard let directory else { throw DeckCommit.Failure.resources }
+                let publication = try MediaPublication(.storePictures(.deck(deck)), document: previous, folder: directory)
+                return (try publication.document.swiftSource(), publication)
+            }
+            try Task.checkCancellation()
+            guard active(), folder.inspecting == target else { throw DeckCommit.Failure.changed }
+            let (installed, saved) = try await folder.publishMedia(source, revision: revision, asset: asset)
+            guard case .deck(let stored) = saved else { throw DeckCommit.Failure.changed }
+            return .init(revision: installed.uuidString, deck: stored)
+        })
+    }
+
     @ViewBuilder private var visualEditor: some View {
         if let media = folder.media {
             MediaEditorView(editing: Binding(get: { folder.media ?? media }, set: { next in
                 guard active() else { return }
                 Task { @MainActor in await folder.editMedia(next, original: media) }
-            }), saveAsset: saveAsset(media), input: mediaInput)
+            }), saveAsset: saveAsset(media), input: mediaInput, deckHost: deckHost(media))
             .id(folder.selected)
             .disabled(folder.writingContent)
         } else if let document = folder.design {
@@ -611,7 +643,7 @@ struct BrowserFolderPage: View {
                 editorOptions
             }
             if folder.manifest != nil {
-                Button(action: download) { Image(systemName: "square.and.arrow.down") }
+                Button { download() } label: { Image(systemName: "square.and.arrow.down") }
                     .accessibilityLabel("Download Swift ZIP")
                     .help("Download the saved Swift package to open in Xcode or SwiftPM")
                     .disabled(exporting || !folder.saved)
@@ -645,16 +677,18 @@ struct BrowserFolderPage: View {
         }
     }
 
-    private func download() {
+    private func download(omitting original: ProjectMediaImport? = nil) {
         guard !exporting, let service = BrowserProjectHost.service else { return }
         exporting = true
+        omissionError = nil
         Task { @MainActor in
             defer { exporting = false }
             do {
-                let archive = try await BrowserPackage.archive(folder)
+                let archive = try await BrowserPackage.archive(folder, omitting: original)
                 if active() { service.downloadZIP(name: "Project.zip", base64: archive.base64EncodedString()) }
             } catch {
-                exportError = error.localizedDescription
+                if original != nil { omissionError = error.localizedDescription }
+                else { exportError = error.localizedDescription }
             }
         }
     }

@@ -144,8 +144,8 @@ extension BrowserSources {
         replace: { folder, slot, expected, text in
             try await host().replaceSource(folder: folder, slot: Int32(slot), expected: expected, source: text)
         },
-        replaceChecked: { folder, slot, files, source in
-            let data = try JSONEncoder().encode(files)
+        replaceChecked: { folder, slot, revision, source in
+            let data = try JSONEncoder().encode(revision)
             return try await host().replaceChecked(folder: folder, slot: Int32(slot),
                 snapshot: String(decoding: data, as: UTF8.self), source: source)
         },

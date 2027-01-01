@@ -26,6 +26,34 @@ async function checkExamples(page, peer) {
   assert.match(a.source, /name: "Examples"/);
 }
 
+// The Swift host measured one file. A second tab adds an unrelated asset.
+// The prior source is still identical but its checked write must now fail.
+async function checkMeasuredWrite(page, peer) {
+  const id = "folder-size-test";
+  await page.evaluate(async id => {
+    const { createFolderPicker } = await import("./folder_picker.js");
+    await createFolderPicker().createSources(id, JSON.stringify(["live"]));
+  }, id);
+  assert.equal(await peer.evaluate(async id => {
+    const { createFolderPicker } = await import("./folder_picker.js");
+    return createFolderPicker().publishMember(id, JSON.stringify({
+      paths: ["Art.swift", "Resources/Brush.bmp"], values: ["AA=="], expected: { 0: "live" },
+    }));
+  }, id), true);
+  const states = await page.evaluate(async id => {
+    const { createFolderPicker } = await import("./folder_picker.js");
+    const storage = createFolderPicker();
+    const replace = count => storage.replaceChecked(id, 0, JSON.stringify({
+      count, expected: { 0: "live" },
+    }), "frozen");
+    const read = async () => JSON.parse(await storage.readSources(id, "[0,1]"));
+    const values = [await replace(1), await read(), await replace(2), await read()];
+    await storage.removeSources(id);
+    return values;
+  }, id);
+  assert.deepEqual(states, [false, ["live", "AA=="], true, ["frozen", "AA=="]]);
+}
+
 async function exercise(browser, root, dev) {
   const desktop = { width: 1220, height: 800 };
   const context = await browser.newContext({ viewport: desktop, hasTouch: true, serviceWorkers: "block" });
@@ -92,6 +120,7 @@ async function exercise(browser, root, dev) {
       await peer.goto(page.url());
       await peer.getByText("Examples", { exact: true }).first().waitFor();
       await checkExamples(page, peer);
+      await checkMeasuredWrite(page, peer);
       await page.bringToFront();
     }
     await choose();

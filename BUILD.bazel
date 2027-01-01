@@ -231,6 +231,7 @@ filegroup(
         "Sources/ShakerWorkspace/ProjectArchive.swift",
         "Sources/ShakerWorkspace/ProjectExport.swift",
         "Sources/ShakerWorkspace/ProjectExportPrivacy.swift",
+        "Sources/ShakerWorkspace/ProjectMediaImport.swift",
         "Sources/ShakerWorkspace/ProjectMediaOptions.swift",
         "Sources/ShakerWorkspace/ProjectPreview.swift",
         "Sources/ShakerWorkspace/ProjectQuickOpen.swift",
@@ -241,6 +242,10 @@ filegroup(
         "Sources/ShakerWorkspace/StudioDocumentScanner.swift",
         "Sources/ShakerWorkspace/StudioDocumentTitles.swift",
         "Sources/ShakerWorkspace/StudioSourceStamp.swift",
+        "Sources/ShakerWorkspace/ToolCatalog.swift",
+        "Sources/ShakerToolRunner/ToolInterpreter.swift",
+        "Sources/ShakerWorkspace/ToolRequest.swift",
+        "Sources/ShakerToolRunner/ToolRunner.swift",
         "Sources/ShakerWorkspace/WasmEditorSession.swift",
     ],
     visibility = [
@@ -305,12 +310,21 @@ swift_test(
 )
 
 swift_library(
+    name = "ShakerToolRunner",
+    srcs = glob(["Sources/ShakerToolRunner/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerToolRunner",
+    visibility = ["//visibility:public"],
+    deps = [":ShakerWorkspace", ":ShakerEditorDescription", "@isomer//shared/wasm_host:wasmkit"],
+)
+
+swift_library(
     name = "ShakerMCP",
     srcs = glob(["Sources/ShakerMCP/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerMCP",
     visibility = ["//apple/shaker_macos_application:__pkg__", "//linux/shaker_linux_application:__pkg__"],
-    deps = [":ShakerAutomation", ":ShakerGLTF", ":ShakerDocument", ":ShakerOffline", ":ShakerWorkspace", ":ShakerSourceLinks"],
+    deps = [":ShakerAutomation", ":ShakerGLTF", ":ShakerDocument", ":ShakerOffline", ":ShakerWorkspace", ":ShakerSourceLinks", ":ShakerEditorDescription", ":ShakerToolRunner", "//Sources/ShakerMedia", "//Sources/ShakerTools"],
 )
 
 swift_test(
@@ -324,7 +338,7 @@ swift_test(
     ],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = [":ShakerMCP", ":ShakerAutomation", ":ShakerWorkspace"],
+    deps = [":ShakerMCP", ":ShakerAutomation", ":ShakerWorkspace", "//Sources/ShakerMedia"],
 )
 
 # Desktop apps re-enter their own executable before SwiftUI starts.
@@ -379,9 +393,33 @@ swift_test(
 
 swift_binary(
     name = "shaker",
+    visibility = ["//tests/tool_wasm:__pkg__"],
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = ["//shared/compiler:ShakerEditorBuilder", "@shaker_ftls//:FTLS", "@isomer//shared/wasm_host:wasmkit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+)
+
+# The same compiler plugin a developer builds with SwiftPM. Only a test
+# running on the compiler host needs an executable copy.
+swift_binary(
+    name = "ShakerEditorMacros",
+    srcs = glob(["Sources/ShakerEditorMacros/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerEditorMacros",
+    tags = ["manual"],
+    visibility = ["//tests/tool_wasm:__pkg__"],
+    deps = [
+        "@swiftpkg_swift_syntax//:SwiftCompilerPlugin",
+        "@swiftpkg_swift_syntax//:SwiftSyntax",
+        "@swiftpkg_swift_syntax//:SwiftSyntaxBuilder",
+        "@swiftpkg_swift_syntax//:SwiftSyntaxMacros",
+    ],
+)
+
+filegroup(
+    name = "tool_description_sources",
+    srcs = glob(["Sources/ShakerEditorDescription/*.swift"]),
+    visibility = ["//tests/tool_wasm:__pkg__"],
 )
 
 swift_library(

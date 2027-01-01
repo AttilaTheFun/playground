@@ -300,6 +300,9 @@ struct ProjectFileSheet: View {
 
     private func canStep(_ redo: Bool) -> Bool {
         guard !compiling, !indexing, !conflict, !askingAboutEdits else { return false }
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        guard !creative.movingOriginal, !creative.savingAsset, !creative.mediaInput.committing else { return false }
+        #endif
         if package != nil { return projectHistory.next(redo: redo) != nil }
         return redo ? draft.canRedo : draft.canUndo
     }
@@ -321,11 +324,22 @@ struct ProjectFileSheet: View {
             }
             return
         }
-        var next = draft
-        guard projectHistory.apply(action, at: selectedPath, to: &next) else {
+        var next = draft, proposed = projectHistory
+        guard proposed.apply(action, at: selectedPath, to: &next) else {
+            projectHistory = proposed
             status = "The file changed outside Shaker. Its previous edits are no longer available."
             return
         }
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        let revision = draft.revision
+        if creative.restoreIfNeeded(before: next.text, in: selectedPath, completed: { error in
+            if let error { status = error; return }
+            guard selectedPath == action.path, draft.revision == revision,
+                  projectHistory.next(redo: redo) == action else { return }
+            history(redo)
+        }) { return }
+        #endif
+        projectHistory = proposed
         draft = next
     }
 
@@ -342,7 +356,7 @@ struct ProjectFileSheet: View {
     #endif
 
     private func openEditor(_ item: ProjectContent.Item) {
-        guard package != nil, !indexing, !compiling else { return }
+        guard !creative.mediaInput.committing, package != nil, !indexing, !compiling else { return }
         if selectedPath != item.path { choose(item.path) }
         guard selectedPath == item.path, !conflict else { return }
         contentSource = nil
@@ -440,6 +454,10 @@ struct ProjectFileSheet: View {
                   let current = self.package else { throw EditableSource.Failure.stale }
             return current
         }
+        creative.reviewingSource = { path, text in
+            path == selectedPath && !conflict && !indexing && !compiling &&
+                self.package?.unsavedCount == 0 && draft.text.utf8.elementsEqual(text.utf8)
+        }
         creative.adoptAsset = { scan in
             guard !conflict, !indexing, !compiling, let current = self.package else {
                 throw EditableSource.Failure.stale
@@ -531,6 +549,9 @@ struct ProjectFileSheet: View {
     }
 
     private func confirmLeaving(_ deleting: WebProject?) -> Bool {
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        guard !creative.mediaInput.committing else { return false }
+        #endif
         guard !askingToLeave else { return false }
         flushEdits()
         guard unsavedCount > 0 || deleting != nil else { return true }
@@ -1129,7 +1150,7 @@ struct ProjectFileSheet: View {
         .sheet(isPresented: Binding(get: { creative.presented }, set: { creative.presented = $0 })) {
             CreativeEditor(session: creative)
                 .presentationDetents([.large])
-                .interactiveDismissDisabled(creative.mediaInput.pending)
+                .interactiveDismissDisabled(creative.mediaInput.pending || creative.movingOriginal)
         }
         #elseif os(Linux) || os(Windows)
         .fullScreenCover(isPresented: Binding(get: { creative.presented }, set: { if !$0 { creative.dismiss() } })) {
@@ -1140,7 +1161,7 @@ struct ProjectFileSheet: View {
                     returnToFiles()
                 }
                 .padding(10)
-                .disabled(creative.savingAsset)
+                .disabled(creative.savingAsset || creative.movingOriginal || creative.mediaInput.committing)
                 CreativeEditor(session: creative)
             }
             // The full-screen editor owns its whole canvas. A click between
@@ -1319,6 +1340,9 @@ struct ProjectFileSheet: View {
     }
 
     private func open(_ url: URL, created: Bool = false) {
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        guard !creative.mediaInput.committing else { return }
+        #endif
         guard !indexing else { return }
         let existing = package
         #if os(iOS) || os(macOS)
@@ -1545,6 +1569,9 @@ struct ProjectFileSheet: View {
     }
 
     private func choose(_ name: String) {
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        guard !creative.mediaInput.committing else { return }
+        #endif
         guard !indexing, !compiling, project == nil || name != selectedPath,
               flushEdits(), var folder = package else { return }
         do {

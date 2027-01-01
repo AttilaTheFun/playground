@@ -7,37 +7,23 @@ import SwiftUI
 
 typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
 
-/// The visual editor owns its draft. Let the enclosing window or sheet
-/// ask for a decision before dismissing the view that holds it.
-@MainActor @Observable final class PendingEditorInput {
-    var pending = false
-    var asking = false
-
-    func canLeave() -> Bool {
-        asking = pending
-        return !pending
-    }
-
-    func update(_ active: Bool) {
-        pending = active
-        asking = false
-    }
-}
-
 /// The host owns revisions, undo and persistence. Each committed action replaces one recipe.
 @MainActor struct MediaEditorView: Editor {
     let editing: EditorBinding<MediaDocument>
     let saveAsset: MediaAssetHandler?
     let input: PendingEditorInput?
+    let deckHost: DeckCommit.Host?
 
     init(editing: EditorBinding<MediaDocument>) {
         self.init(editing: editing, saveAsset: nil)
     }
 
-    init(editing: EditorBinding<MediaDocument>, saveAsset: MediaAssetHandler?, input: PendingEditorInput? = nil) {
+    init(editing: EditorBinding<MediaDocument>, saveAsset: MediaAssetHandler?,
+         input: PendingEditorInput? = nil, deckHost: DeckCommit.Host? = nil) {
         self.editing = editing
         self.saveAsset = saveAsset
         self.input = input
+        self.deckHost = deckHost
     }
 
     @ViewBuilder var body: some View {
@@ -59,7 +45,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
                 if case .deck(let current) = editing.wrappedValue { current } else { deck }
             }, set: { next in
                 if case .deck = editing.wrappedValue { editing.wrappedValue = .deck(next) }
-            }))
+            }), host: deckHost, input: input)
         case .image(let recipe):
             MediaImageEditor(editing: .init(get: {
                 if case .image(let current) = editing.wrappedValue { current } else { recipe }

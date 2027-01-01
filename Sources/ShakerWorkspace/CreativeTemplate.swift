@@ -5,6 +5,15 @@ import ShakerMedia
 public enum CreativeTemplate: CaseIterable, Sendable {
     case full, contentOnly
 
+    /// Only these exact supporting sources are known to defer all media
+    /// selection to the recipes. A modified helper needs a human review.
+    static let support = [
+        "Sources/AlbumModels/Torus.swift": Data(model.utf8),
+        "Sources/CreativeAlbum/SunRing.swift": Data(ring.utf8),
+        "Sources/CreativeAlbum/AlbumResources.swift": Data(resources.utf8),
+        "Tests/CreativeAlbum/AlbumTests.swift": Data(tests.utf8),
+    ]
+
     func files(named name: String, package: String = "shaker", path: String? = nil) throws -> [String: Data] {
         let manifest = Self.manifest(name: name, package: package, path: path)
         let media = "Sources/CreativeAlbum/"
@@ -12,18 +21,14 @@ public enum CreativeTemplate: CaseIterable, Sendable {
         let sound = "Resources/CreativeAlbum/Chime.wav"
         let image = ImageRecipe(source: .resource(sky), effects: [.saturation(1.1)])
         let audio = AudioRecipe(source: .resource(sound), effects: [.gain(0.8), .fadeOut(0.55)])
-        return [
+        return Self.support.merging([
             "Package.swift": Data(manifest.utf8),
             "Editor.swift": Data(editor.utf8),
-            "Sources/AlbumModels/Torus.swift": Data(Self.model.utf8),
-            media + "SunRing.swift": Data(Self.ring.utf8),
-            media + "AlbumResources.swift": Data(Self.resources.utf8),
             media + "Daybreak.swift": Data(try MediaDocument.image(image).swiftSource().utf8),
             media + "Chime.swift": Data(try MediaDocument.audio(audio).swiftSource().utf8),
             sky: try Self.daybreak().bmp(),
             sound: try AudioInput.tone(frequency: 660, duration: 0.65, wave: .sine).render([]).wav(),
-            "Tests/CreativeAlbum/AlbumTests.swift": Data(Self.tests.utf8),
-        ]
+        ]) { _, value in value }
     }
 
     private var editor: String {

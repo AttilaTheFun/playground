@@ -1,0 +1,55 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+
+swift_test(
+    name = "photo_tools_test",
+    size = "medium",
+    srcs = ["PhotoToolsTest.swift", "//tools/browser_check:chrome_sources"],
+    data = glob(["PhotoTools/**/*.swift"]) + [
+        ":fixture",
+        ":prove",
+        "//:ShakerEditorMacros",
+        "//:shaker",
+        "//:tool_description_sources",
+        "//Sources/ShakerEditor:tool_sources",
+        "//Sources/ShakerMedia:MediaBuffers.swift",
+        "//Sources/ShakerMedia:MediaBytes.swift",
+        "//apple/shaker_ios_application:shaker_sdk",
+        "//shared/compiler:editor/ToolReactor.swift",
+        "//shared/compiler:toolchain",
+        "//web/shaker_web_application:tool_worker",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+swift_test(
+    name = "ToolRunnerTests",
+    srcs = ["ToolRunnerTests.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = [
+        "//:ShakerEditorDescription",
+        "//:ShakerToolRunner",
+        "//:ShakerWorkspace",
+    ],
+)
+
+swift_binary(
+    name = "prove",
+    srcs = ["Host.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["manual"],
+    deps = [
+        "//:ShakerEditorDescription",
+        "//:ShakerToolRunner",
+        "//:ShakerWorkspace",
+        "//Sources/ShakerMedia",
+    ],
+)
+
+swift_binary(
+    name = "fixture",
+    srcs = ["Fixture.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["manual"],
+    deps = ["//Sources/ShakerMedia"],
+)

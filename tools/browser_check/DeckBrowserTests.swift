@@ -153,5 +153,21 @@ private extension OfficeBrowser {
         try editor.wait("!\(node("text-overflow"))", for: "the whole title to fit")
         try undo()
         #expect(try Deck(swiftSource: saved(6)) == longer)
+
+        // The untouched duplicate is plain text. Apply two independent
+        // changes in succession and undo only the second one.
+        try hit("slide-2")
+        try hit("objects")
+        try hit("object-1")
+        try hit("style-italic")
+        let italic = try Deck(swiftSource: saved(7))
+        #expect(italic.slides[1].elements[0].italic)
+        try editor.wait("\(node("style-italic"))?.getAttribute('aria-valuetext') === 'Selected'", for: "Italic applied")
+        try hit("style-underline")
+        let both = try Deck(swiftSource: saved(8)).slides[1].elements[0]
+        #expect(both.italic && both.underline)
+        try undo()
+        let first = try Deck(swiftSource: saved(9))
+        #expect(first == italic)
     }
 }

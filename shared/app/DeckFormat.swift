@@ -8,10 +8,8 @@ extension DeckEditor {
     func elementControls(_ item: SlideElement, index: Int) -> some View {
         let original = deck
         let selected = focus
-        func update(_ edit: (inout SlideElement) -> Void) {
-            var copy = item
-            edit(&copy)
-            commit(.replace(copy), original: original, at: selected)
+        func update(_ edit: @escaping (inout SlideElement) -> Void) {
+            format(edit, in: original, at: selected)
         }
         return Group {
             heading(item.label)
@@ -28,6 +26,7 @@ extension DeckEditor {
                         .accessibilityIdentifier("deck-style-words")
                     }
                 }
+                .disabled(applying)
                 if !item.text.isEmpty && OfficeTextLayout(item).clipped {
                     Text("Some text is outside this box. Enlarge the box or reduce the type size.")
                         .font(.callout).foregroundColor(.orange)
@@ -99,7 +98,9 @@ extension DeckEditor {
                 Button("Forward") { commit(.move(to: index + 1)) }
                     .disabled(index == slide.elements.count - 1).accessibilityIdentifier("deck-raise")
             }
-            Button("All Objects") { show(.layers) }.accessibilityIdentifier("deck-all-objects")
+            Button("All Objects") { show(.layers) }
+                .disabled(applying)
+                .accessibilityIdentifier("deck-all-objects")
             Divider()
             Text("Size & Position").font(.headline)
             DeckNumber(title: "X", value: item.x, step: 5, range: -65_536...65_536) { x in update { $0.x = x } }

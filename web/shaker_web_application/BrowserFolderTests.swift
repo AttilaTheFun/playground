@@ -57,8 +57,9 @@ private final class TestSources {
                 self.files[folder]?[slot] = text
                 return true
             },
-            replaceChecked: { folder, slot, files, text in
-                guard files.allSatisfy({ self.files[folder]?[$0.key].utf8.elementsEqual($0.value.utf8) == true }) else {
+            replaceChecked: { folder, slot, revision, text in
+                guard self.files[folder]?.count == revision.count,
+                      revision.expected.allSatisfy({ self.files[folder]?[$0.key].utf8.elementsEqual($0.value.utf8) == true }) else {
                     return false
                 }
                 self.files[folder]?[slot] = text
@@ -75,6 +76,59 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     defer { try? FileManager.default.removeItem(at: root) }
     try await test(root, TestSources().storage)
+}
+
+@MainActor @Test func omitOneImportFromTheZIPWithoutBreakingUndoOrOtherTabs() async throws {
+    try await withFolder { root, _ in
+        let storage = TestSources()
+        var sources = storage.storage
+        sources.publish = { id, publication in
+            guard var files = storage.files[id], let slot = publication.slot, let value = publication.source,
+                  publication.expected.allSatisfy({ files[$0.key] == $0.value }),
+                  publication.paths.count == files.count + publication.values.count else { return false }
+            files[slot] = value
+            storage.files[id] = files + publication.values
+            return true
+        }
+        let folder = try await BrowserFolder.create(named: "Marks", template: .album, in: root, sources: sources)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        let entry = try #require(folder.content?.entries.first { $0.media == .image })
+        await folder.inspect(entry)
+        let before = try #require(folder.media)
+        let pixels = try ImageInput.initial.render([]).bmp()
+        await folder.saveMedia(.importSource(pixels), original: before)
+        let imported = try #require(folder.media)
+        let recipe = try #require(folder.text)
+        #expect(folder.unusedImport == nil)
+        await folder.saveMedia(.flatten, original: imported)
+        let original = try #require(folder.unusedImport)
+        let paths = folder.paths
+        let full = try await BrowserPackage.archive(folder)
+        var files = try ProjectArchive.files(in: full)
+        #expect(files.removeValue(forKey: original.path) == pixels)
+        let copy = try await BrowserPackage.archive(folder, omitting: original)
+        #expect(try ProjectArchive.files(in: copy) == files)
+        #expect(try await BrowserPackage.archive(folder) == full)
+        #expect(folder.paths == paths)
+        await folder.undoContent()
+        #expect(folder.unusedImport == nil && folder.media == imported)
+        await #expect(throws: ProjectMediaImport.Issue.changed) { try await BrowserPackage.archive(folder, omitting: original) }
+        await folder.undoContent()
+        let other = try #require(folder.paths.firstIndex(of: "Sources/CreativeAlbum/Chime.swift"))
+        let old = try await sources.read(folder.id, other)
+        #expect(try await sources.replace(folder.id, other, old, recipe))
+        await #expect(throws: ProjectMediaImport.Issue.inUse) { try await BrowserPackage.archive(folder, omitting: original) }
+        let dynamic = "let file = Bundle.module.urls(forResourcesWithExtension: nil, subdirectory: nil)"
+        #expect(try await sources.replace(folder.id, other, recipe, dynamic))
+        await #expect(throws: ProjectMediaImport.Issue.unknown(folder.paths[other])) {
+            try await BrowserPackage.archive(folder, omitting: original)
+        }
+        #expect(try await sources.replace(folder.id, other, dynamic, old))
+        let slot = try #require(paths.firstIndex(of: original.path))
+        #expect(try await sources.replace(folder.id, slot, pixels.base64EncodedString(), "AA=="))
+        await #expect(throws: ProjectMediaImport.Issue.changed) { try await BrowserPackage.archive(folder, omitting: original) }
+        #expect(try await sources.read(folder.id, slot) == "AA==")
+    }
 }
 
 @MainActor @Test func folderImportKeepsPathsAndRestoresTheSelectedLocalFile() async throws {
@@ -812,6 +866,34 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
     }
 }
 
+@MainActor @Test func staleDeckOffersRefreshBeforeLeavingTheReview() async throws {
+    try await withFolder { root, sources in
+        let initial = Deck(slides: [Slide(notes: "Original")])
+        let saved = Deck(slides: [Slide(notes: "Another tab")])
+        let draft = Deck(slides: [Slide(notes: "Incoming")])
+        let package = try BrowserPackage(files: [
+            "Package.swift": Data("import PackageDescription\nlet package = Package(name: \"Demo\", targets: [.target(name: \"Demo\")])".utf8),
+            "Sources/Demo/Slides.swift": Data(try initial.swiftSource().utf8),
+        ])
+        let folder = try await package.copy(in: root, sources: sources)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        await folder.inspect(try #require(folder.content?.entries.first))
+        let revision = folder.revision
+        let editor = try #require(folder.inspecting)
+        #expect(try await sources.replace(folder.id, folder.selected, initial.swiftSource(), saved.swiftSource()))
+        do {
+            try await folder.publishMedia(draft.swiftSource(), revision: revision)
+            Issue.record("Published over another tab's changes")
+        } catch EditableSource.Failure.stale { }
+        #expect(folder.inspecting == editor && folder.media == .deck(initial))
+        #expect(folder.contentError?.contains("Refresh") == true)
+        #expect(folder.saved && !folder.writingContent)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        #expect(folder.inspecting == nil && folder.contentError == nil)
+        #expect(try folder.text == saved.swiftSource())
+    }
+}
+
 @MainActor @Test func mediaEffectsFreezeAndUndoPreserveOriginalsAndUnrelatedSources() async throws {
     try await withFolder { root, sources in
         let recipe = ImageRecipe(source: .gradient(width: 6, height: 8, first: 42, last: 191))
@@ -842,6 +924,53 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
         await folder.editMedia(.image(edited), original: .image(recipe))
         #expect(folder.text == audio)
         #expect(try await BrowserPackage.archive(folder) == archive)
+    }
+}
+
+@MainActor @Test func freezingDrawingRespectsProjectLimitBeforeWriting() async throws {
+    let source = "Sources/Demo/Art.swift"
+    let x = Double.leastNormalMagnitude
+    let commands: [VectorCommand] = [.move(x, x)]
+        + Array(repeating: .quad(x, x, x, x), count: VectorImage.commandLimit - 2) + [.close]
+    let vector = VectorImage(width: 1, height: 1, paths: [.init(fill: 0xffffff, commands: commands)])
+    let recipe = ImageRecipe(source: .vector(vector))
+    let frozen = try MediaDocument.image(recipe.freeze())
+    let before = try MediaDocument.image(recipe).swiftSource()
+    let after = try frozen.swiftSource()
+    let manifest = Data("import PackageDescription\nlet package = Package(name: \"Art\")".utf8)
+    let room = 16 * 1024 * 1024 - manifest.count - after.utf8.count
+    for extra in 0...1 {
+        try await withFolder { root, storage in
+            let package = try BrowserPackage(files: [
+                "Package.swift": manifest,
+                source: Data(before.utf8),
+                "Resources/Photo.png": Data(repeating: 0, count: room + extra),
+            ])
+            let copied = try await package.copy(in: root, sources: storage, initialFile: source)
+            // A restored tab must also count immutable bytes outside the active recipe.
+            let folder = extra == 0 ? copied :
+                try #require(BrowserFolder.restore(id: copied.id, in: root, sources: storage))
+            #expect(await folder.select(folder.selected, waitForIndex: true))
+            await folder.inspect(try #require(folder.content?.entries.first))
+            let revision = folder.revision
+            let slot = folder.selected
+            await folder.editMedia(frozen, original: .image(recipe))
+            let canUndo = folder.canUndo
+            if extra == 0 {
+                #expect(canUndo)
+                let saved = try await storage.read(folder.id, slot)
+                let equal = saved.utf8.elementsEqual(after.utf8)
+                #expect(equal)
+                await folder.undoContent()
+            } else {
+                #expect(folder.revision == revision)
+                #expect(!canUndo)
+                #expect(folder.contentError?.contains("16 MiB") == true)
+            }
+            let saved = try await storage.read(folder.id, slot)
+            let unchanged = saved.utf8.elementsEqual(before.utf8) && folder.text?.utf8.elementsEqual(before.utf8) == true
+            #expect(unchanged)
+        }
     }
 }
 

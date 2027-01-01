@@ -40,6 +40,7 @@ extension DeckEditor {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 2)
+        .disabled(applying && panel != .format)
     }
 
     func heading(_ title: String, close: Bool = true) -> some View {
@@ -48,10 +49,12 @@ extension DeckEditor {
             Spacer()
             if close {
                 Button("Done") {
+                    guard !applying else { return }
                     panel = .format
                     selection.element = nil
                     issue = nil
                 }
+                .disabled(applying)
                 .accessibilityIdentifier("deck-done")
             }
         }
@@ -81,7 +84,7 @@ extension DeckEditor {
             }
             Divider()
             Button("Objects (\(slide.elements.count))") { show(.layers) }
-                .disabled(slide.elements.isEmpty)
+                .disabled(applying || slide.elements.isEmpty)
                 .accessibilityIdentifier("deck-objects")
             Text("Select an object to edit it. Drag to move it or pull the corner to resize it.")
                 .font(.caption).foregroundColor(.secondary)
@@ -89,6 +92,7 @@ extension DeckEditor {
             Button("Speaker Notes") {
                 draft = Draft(deck: deck, at: .init(slide: page), text: slide.notes)
             }
+            .disabled(applying)
             .accessibilityIdentifier("deck-notes")
             if !slide.notes.isEmpty {
                 Text(verbatim: slide.notes).font(.callout).lineLimit(5)
@@ -216,7 +220,7 @@ extension DeckEditor {
             element.replaceText(current.text)
             action = .replace(element)
         } else { action = .notes(current.text) }
-        if commit(action, original: current.deck, at: current.at) { draft = nil }
+        commit(action, original: current.deck, at: current.at)
     }
 }
 

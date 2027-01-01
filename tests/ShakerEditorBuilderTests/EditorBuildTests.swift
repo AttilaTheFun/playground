@@ -25,6 +25,27 @@ private func fixture(_ body: (URL) throws -> Void) throws {
 private let editor = "Sources/Paint/Views/Main Editor.swift"
 private let helper = "Sources/Ink/Model.swift"
 
+@Test func onlyNamedToolProvidersAndSelectedHelpersAreStaged() throws {
+    try fixture { root in
+        _ = try EditorBuild(package: root, module: "Paint", tool: "Palette.Tint", sources: [editor],
+                            dependencies: ["Ink=" + helper])
+        for name in ["", "_", ".Tint", "Hue.", "Hue..Tint", "Hue._", "Hue()\nimport Ink"] {
+            #expect(throws: (any Error).self) {
+                try EditorBuild(package: root, module: "Paint", tool: name, sources: [editor])
+            }
+        }
+        for name in ["Shaker", "ShakerEditor", "shakermedia", "ShakerEditorDescription"] {
+            #expect(throws: (any Error).self) {
+                try EditorBuild(package: root, module: "Paint", tool: "Tint", sources: [editor],
+                                dependencies: [name + "=" + helper])
+            }
+        }
+        #expect(throws: (any Error).self) {
+            try EditorBuild(package: root, module: "Paint", tool: "Tint", sources: ["Sources/Paint/Unused.swift"])
+        }
+    }
+}
+
 @Test func onlySelectedSwiftSourcesAreRead() throws {
     try fixture { root in
         _ = try EditorBuild(package: root, module: "Paint", editor: "Brush", sources: [editor],

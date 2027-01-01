@@ -12,8 +12,9 @@ struct AndroidSources: Sendable {
             replace: { id, slot, expected, value in
                 try replace(id, slot, [slot: expected], value)
             },
-            replaceChecked: { id, slot, snapshot, value in
-                try replace(id, slot, snapshot, value)
+            replaceChecked: { id, slot, revision, value in
+                if let paths = try publishedPaths(id), paths.count != revision.count { return false }
+                return try replace(id, slot, revision.expected, value)
             },
             remove: { id in
                 // The shared store deletes this folder after the receipt is updated.

@@ -139,6 +139,16 @@ enum NativeOfficeFiles {
 }
 #endif
 
+func officeFileWork<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+    let job = Task.detached(priority: .userInitiated) {
+        try Task.checkCancellation()
+        return try work()
+    }
+    let value = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+    try Task.checkCancellation()
+    return value
+}
+
 #if canImport(SwiftUI)
 import SwiftUI
 
@@ -159,16 +169,6 @@ private struct OfficeOutputFile: FileDocument {
     }
 }
 #endif
-
-func officeFileWork<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
-    let job = Task.detached(priority: .userInitiated) {
-        try Task.checkCancellation()
-        return try work()
-    }
-    let value = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
-    try Task.checkCancellation()
-    return value
-}
 
 @MainActor struct OfficeImportButton: View {
     let label: String
