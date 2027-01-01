@@ -9,10 +9,16 @@ import Foundation
     public let text: String
 
     public static func parse(_ data: Data) throws -> Self {
+        try parse(data, worksheet: false)
+    }
+
+    static func parse(_ data: Data, worksheet: Bool) throws -> Self {
         guard data.count <= 8 * 1024 * 1024 else { throw Failure.size(data.count) }
         guard let input = String(validating: data, as: UTF8.self),
               input.unicodeScalars.allSatisfy({ allowed($0.value) }) else { throw Failure.invalid }
-        var reader = Reader(bytes: Array(input.utf8), itemLimit: 200_000)
+        // A worksheet can have 20,000 inline strings (seven items each)
+        // and 10,000 separately formatted rows. Keep the byte cap unchanged.
+        var reader = Reader(bytes: Array(input.utf8), itemLimit: worksheet ? 300_000 : 200_000)
         return try reader.document()
     }
 

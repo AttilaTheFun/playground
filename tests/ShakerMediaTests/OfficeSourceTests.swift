@@ -76,3 +76,30 @@ import Testing
     #expect(try reopened.resolving { _ in data } == published.document)
     #expect(throws: (any Error).self) { try reopened.resolving { _ in Data() } }
 }
+
+@Test func spreadsheetLiteralsKeepTypesFormulasAndSparseLayout() throws {
+    let style = SheetStyle(bold: true, italic: true, fontSize: 14, color: 0x333333,
+                           fill: 0xEEFFCC, alignment: .center, format: .dateTime)
+    let book = Spreadsheet(sheets: [
+        Worksheet(name: "Sales", cells: [
+            SheetCell("A1", .text("=1+2")),
+            SheetCell("A2", .boolean(true)),
+            SheetCell("B2", .blank, style: style),
+            SheetCell("C2", .number(16789.22), style: style),
+            SheetCell("A3", .error("#REF!")),
+            SheetCell("D5", .formula("=OTHER(B2)", cached: .number(42000)))
+        ], columnWidths: [2: 90, 1: 110], rowHeights: [3: 38], mergedCells: ["A1:B1"], frozenRows: 1, frozenColumns: 1),
+        Worksheet(name: "Summary", cells: [SheetCell("B2", .formula("=Sales!D5"))]),
+    ], warnings: ["Historical rates"], date1904: true)
+    for sheet in [Spreadsheet.starter, book] {
+        let source = try sheet.swiftSource()
+        let next = try Spreadsheet(swiftSource: source)
+        #expect(next == sheet)
+        #expect(try next.swiftSource() == source)
+    }
+    let source = try book.swiftSource()
+    for invalid in ["2: 90, 2: 7", "2: value", "2: 1e999"] {
+        #expect(throws: (any Error).self) { try Spreadsheet(swiftSource: source.replacingOccurrences(of: "2: 90", with: invalid)) }
+    }
+    #expect(throws: (any Error).self) { try Spreadsheet(swiftSource: source + "let x = 1") }
+}
