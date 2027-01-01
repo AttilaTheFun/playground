@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class CompactUITests: XCTestCase {
     // Xcode runs this suite serially. continueAfterFailure stops the
@@ -6,7 +7,7 @@ final class CompactUITests: XCTestCase {
     @MainActor private static var contentIncomplete = false
 
     @MainActor
-    func testContentAndSource() throws {
+    func testContentAndSource() async throws {
         Self.contentIncomplete = true
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
@@ -16,8 +17,8 @@ final class CompactUITests: XCTestCase {
         shaker.launchEnvironment["ISO_SHAKER_CANNED_NETWORK"] = "1"
         shaker.launch()
 
-        func capture(_ name: String) {
-            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        func capture(_ name: String, from screen: XCUIScreenshot? = nil) {
+            let capture = XCTAttachment(screenshot: screen ?? XCUIScreen.main.screenshot())
             capture.name = name
             capture.lifetime = .keepAlways
             add(capture)
@@ -107,7 +108,29 @@ final class CompactUITests: XCTestCase {
             examples.tap()
         }
         try visible(vase, "Falling Vase", seconds: 45)
-        capture("02-content")
+        let room = shaker.buttons.matching(NSPredicate(
+            format: "(identifier BEGINSWITH 'content-' OR identifier BEGINSWITH 'open-document-') AND label CONTAINS 'Living Room'"
+        )).firstMatch
+        try visible(room, "Living Room", seconds: 60)
+        try visible(shaker.buttons["package-product"].firstMatch, "Current product", seconds: 60)
+        // Labels arrive before the two scene renders. Check the pixels
+        // we actually attach, without publishing test state from the app.
+        let deadline = ContinuousClock.now + .seconds(60)
+        while true {
+            let screen = XCUIScreen.main.screenshot()
+            if Self.renderedPreview(vase.frame, in: screen.image),
+               Self.renderedPreview(room.frame, in: screen.image) {
+                capture("02-content", from: screen)
+                break
+            }
+            guard ContinuousClock.now < deadline else {
+                capture("02-missing-previews", from: screen)
+                throw NSError(domain: "CompactUI", code: 4, userInfo: [
+                    NSLocalizedDescriptionKey: "Falling Vase and Living Room did not both render."
+                ])
+            }
+            try await Task.sleep(for: .seconds(1))
+        }
         vase.tap()
 
         try visible(tool, "Tool", seconds: 40)
@@ -329,6 +352,30 @@ extension CompactUITests {
 extension CompactUITests {
     /// Exercise the installed app's Creative Album. Both inputs are generated
     /// locally by New Project. Neither preview needs a picker or a microphone.
+    // In both of these scenes the preview fills the card with color. A
+    // placeholder is neutral except for the small cube in its center.
+    @MainActor private static func renderedPreview(_ card: CGRect, in screen: UIImage) -> Bool {
+        let region = CGRect(x: card.minX + card.width * 0.1, y: card.minY + card.width * 0.08,
+                            width: card.width * 0.8, height: card.width * 0.46)
+        let pixels = region.applying(CGAffineTransform(scaleX: screen.scale, y: screen.scale))
+        guard let image = screen.cgImage?.cropping(to: pixels.integral),
+              let context = CGContext(data: nil, width: 32, height: 20, bitsPerComponent: 8,
+                                      bytesPerRow: 128, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                                        | CGBitmapInfo.byteOrder32Big.rawValue),
+              let data = context.data else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 32, height: 20))
+        return withExtendedLifetime(context) {
+            let rgb = data.assumingMemoryBound(to: UInt8.self)
+            var colorful = 0
+            for offset in stride(from: 0, to: 32 * 20 * 4, by: 4) {
+                let (r, g, b) = (rgb[offset], rgb[offset + 1], rgb[offset + 2])
+                if max(r, g, b) - min(r, g, b) >= 12 { colorful += 1 }
+            }
+            return colorful >= 32 * 20 / 4
+        }
+    }
+
     @MainActor
     func testVisualTools() throws {
         if Self.contentIncomplete { throw XCTSkip("Preserve the failed project proof and stop here.") }
