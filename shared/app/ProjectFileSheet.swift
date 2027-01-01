@@ -300,6 +300,9 @@ struct ProjectFileSheet: View {
 
     private func canStep(_ redo: Bool) -> Bool {
         guard !compiling, !indexing, !conflict, !askingAboutEdits else { return false }
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        guard !creative.movingOriginal, !creative.savingAsset else { return false }
+        #endif
         if package != nil { return projectHistory.next(redo: redo) != nil }
         return redo ? draft.canRedo : draft.canUndo
     }
@@ -321,11 +324,22 @@ struct ProjectFileSheet: View {
             }
             return
         }
-        var next = draft
-        guard projectHistory.apply(action, at: selectedPath, to: &next) else {
+        var next = draft, proposed = projectHistory
+        guard proposed.apply(action, at: selectedPath, to: &next) else {
+            projectHistory = proposed
             status = "The file changed outside Shaker. Its previous edits are no longer available."
             return
         }
+        #if canImport(ShakerEditor) && canImport(ShakerMedia)
+        let revision = draft.revision
+        if creative.restoreIfNeeded(before: next.text, in: selectedPath, completed: { error in
+            if let error { status = error; return }
+            guard selectedPath == action.path, draft.revision == revision,
+                  projectHistory.next(redo: redo) == action else { return }
+            history(redo)
+        }) { return }
+        #endif
+        projectHistory = proposed
         draft = next
     }
 
@@ -439,6 +453,10 @@ struct ProjectFileSheet: View {
             guard path == selectedPath, !conflict, !indexing, !compiling, flushEdits(),
                   let current = self.package else { throw EditableSource.Failure.stale }
             return current
+        }
+        creative.reviewingSource = { path, text in
+            path == selectedPath && !conflict && !indexing && !compiling &&
+                self.package?.unsavedCount == 0 && draft.text.utf8.elementsEqual(text.utf8)
         }
         creative.adoptAsset = { scan in
             guard !conflict, !indexing, !compiling, let current = self.package else {
@@ -1129,7 +1147,7 @@ struct ProjectFileSheet: View {
         .sheet(isPresented: Binding(get: { creative.presented }, set: { creative.presented = $0 })) {
             CreativeEditor(session: creative)
                 .presentationDetents([.large])
-                .interactiveDismissDisabled(creative.mediaInput.pending)
+                .interactiveDismissDisabled(creative.mediaInput.pending || creative.movingOriginal)
         }
         #elseif os(Linux) || os(Windows)
         .fullScreenCover(isPresented: Binding(get: { creative.presented }, set: { if !$0 { creative.dismiss() } })) {
@@ -1140,7 +1158,7 @@ struct ProjectFileSheet: View {
                     returnToFiles()
                 }
                 .padding(10)
-                .disabled(creative.savingAsset)
+                .disabled(creative.savingAsset || creative.movingOriginal)
                 CreativeEditor(session: creative)
             }
             // The full-screen editor owns its whole canvas. A click between
