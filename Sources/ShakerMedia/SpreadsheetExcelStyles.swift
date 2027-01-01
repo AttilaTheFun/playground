@@ -40,8 +40,9 @@ struct ExcelStyles {
     ]
 
     /// Inspect the first numeric section. Quoted units, spacing directives
-    /// and colors like [Red] are not date/time tokens.
-    private static func customFormat(_ code: String) -> SheetStyle.Format {
+    /// and colors like [Red] are not date/time tokens. Return nil for
+    /// elapsed time because a clock format would wrap after 24 hours.
+    private static func customFormat(_ code: String) -> SheetStyle.Format? {
         var tokens = ""
         var scanner = code.makeIterator()
         while let c = scanner.next(), c != ";" {
@@ -51,7 +52,7 @@ struct ExcelStyles {
                 var literal = ""
                 while let next = scanner.next(), next != end { literal.append(next) }
                 if c == "[" {
-                    if ["h", "hh", "m", "mm", "s", "ss"].contains(literal) { tokens.append("h") }
+                    if ["h", "hh", "m", "mm", "s", "ss"].contains(literal) { return nil }
                     if literal.hasPrefix("$$") || literal.hasPrefix("$usd") { tokens.append("$") }
                 } else if literal.contains("$") || literal == "usd" { tokens.append("$") }
             case "\\":
@@ -80,12 +81,17 @@ struct ExcelStyles {
               fills.allSatisfy({ $0.children.count <= 64 && $0.children.allSatisfy { $0.children.count <= 64 } })
         else { throw SpreadsheetFileFailure.size }
         var codes = [Int: SheetStyle.Format]()
+        var elapsed: Set<Int> = [46] // Excel's built-in [h]:mm:ss
         var approximated = Set<Int>()
         for entry in root.sheetChild("numFmts")?.children ?? [] {
             let id = try entry.sheetIndex("numFmtId")
             guard let code = entry.attributes["formatCode"], code.utf8.count < 4096 else { throw SpreadsheetFileFailure.workbook }
             let lower = code.lowercased()
-            codes[id] = customFormat(lower)
+            guard let format = customFormat(lower) else {
+                elapsed.insert(id)
+                continue
+            }
+            codes[id] = format
             if !["\"$\"#,##0.00", "yyyy-mm-dd", "hh:mm:ss", "yyyy-mm-dd hh:mm:ss"].contains(lower) {
                 approximated.insert(id)
             }
@@ -93,6 +99,10 @@ struct ExcelStyles {
         // Defer notices until a cell actually uses the style.
         var omissions = [String]()
         func format(_ id: Int) -> SheetStyle.Format {
+            if elapsed.contains(id) {
+                omissions.append("Elapsed times are kept as numeric day counts.")
+                return .general
+            }
             if let value = codes[id] {
                 if approximated.contains(id) { omissions.append("Custom number formats are approximated. The original numbers are kept.") }
                 return value
@@ -107,7 +117,7 @@ struct ExcelStyles {
             case 5...8, 42, 44: return .currency
             case 9, 10: return .percent
             case 14...17: return .date
-            case 18...21, 45...47: return .time
+            case 18...21, 45, 47: return .time
             case 22: return .dateTime
             default:
                 omissions.append("Number format \(id) uses the general display.")

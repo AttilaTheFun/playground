@@ -222,7 +222,7 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
         (#"0.00" days""#, "0.25"),
         (#"0.00\s"#, "0.25"),
         (#"[$-409]yyyy-mm-dd"T"hh:mm:ss"#, "1899-12-31 06:00:00"),
-        (#"[h]:mm:ss"#, "06:00:00"),
+        (#"[h]:mm:ss"#, "0.25"),
     ]
     let cells = formats.indices.map { #"<c s="\#($0)"><v>0.25</v></c>"# }.joined()
     var parts = try exampleParts("<sheetData><row>\(cells)</row></sheetData>")
@@ -233,6 +233,7 @@ private func exampleParts(_ contents: String) throws -> [String: Data] {
     parts["xl/styles.xml"] = Data("<styleSheet><numFmts>\(codes)</numFmts><cellXfs>\(xfs)</cellXfs></styleSheet>".utf8)
     let book = try Spreadsheet.importingExcel(OfficeArchive.write(parts))
     #expect(book.sheets[0].cells.map { $0.style.formatted(.number(0.25)) } == formats.map { $0.1 })
+    #expect(book.warnings.contains { $0.contains("day counts") && $0.contains("Sheet1!G1") })
     #expect(try Spreadsheet.importingExcel(book.xlsx()) == book)
 }
 

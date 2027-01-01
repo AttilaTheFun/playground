@@ -198,3 +198,25 @@ func excelUsesSavedArrayResultsWithoutRecalculatingAScalar(function: String) thr
         #expect(error.localizedDescription.contains("Sales!A2001"))
     }
 }
+
+@Test func excelKeepsElapsedTimeAsDayCountsWithoutWrappingAtMidnight() throws {
+    let codes = ["[h]:mm:ss", "[HH]:mm", "[m]:ss", "[mm]", "[s]", "[ss].00", #""[h]" hh:mm:ss"#]
+    let formats = codes.enumerated().map { index, code in
+        #"<numFmt numFmtId="\#(164 + index)" formatCode="\#(OfficeXML.escape(code))"/>"#
+    }.joined()
+    let ids = [46] + codes.indices.map { 164 + $0 } + [45, 47]
+    let records = ids.map { #"<xf numFmtId="\#($0)"/>"# }.joined()
+    let styles = "<styleSheet><numFmts>\(formats)</numFmts><cellXfs>\(records)</cellXfs></styleSheet>"
+    let cells = ids.indices.map { #"<c s="\#($0)"><v>1.5</v></c>"# }.joined()
+    let book = try readSheet("<row>\(cells)</row>", styles: styles)
+    for cell in book.sheets[0].cells.prefix(7) {
+        #expect(cell.content == .number(1.5))
+        #expect(cell.style.format == .general)
+        #expect(cell.style.formatted(.number(1.5)) == "1.5")
+        #expect(book.reported("elapsed", at: "Sales!" + cell.address))
+    }
+    // A quoted [h] is a literal. Built-in clock formats 45 and 47 stay times.
+    #expect(book.sheets[0].cells.suffix(3).allSatisfy { $0.style.format == .time })
+    #expect(book.warnings.contains { $0.contains("day counts") })
+    #expect(try Spreadsheet.importingExcel(book.xlsx()) == book)
+}
