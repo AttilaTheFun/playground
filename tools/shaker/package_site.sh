@@ -175,7 +175,7 @@ fi
 # Inspect the bytes the release will attach, including the original player
 # and its compilers. Keep the review inventory outside the public site.
 # Keep /shaker/orbit/ stable. Orbit keys Continue and discoveries by folder.
-BASELINE=0.73.1
+BASELINE=0.74.1
 SUMMARY="$("$INVENTORY" --archive "$OUT" --manifest "$ROOT/tools/shaker_game/pages.sha256" \
     --output "$OUT.orbit.tsv" --baseline "$ROOT/tools/shaker_game/site-$BASELINE.tsv" --report-prefix "$OUT")"
 echo "$SUMMARY"
