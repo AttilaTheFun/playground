@@ -214,6 +214,7 @@ extension CompactUITests {
     @MainActor
     func testThreeProducts() throws {
         if Self.contentIncomplete { throw XCTSkip("Preserve the failed content proof and stop here.") }
+        Self.contentIncomplete = true
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
@@ -321,6 +322,7 @@ extension CompactUITests {
         try waitFor(library, "Library input")
         try waitFor(resource, "Bundled resource")
         save("19-inputs")
+        Self.contentIncomplete = false
     }
 }
 
@@ -329,6 +331,7 @@ extension CompactUITests {
     /// locally by New Project. Neither preview needs a picker or a microphone.
     @MainActor
     func testVisualTools() throws {
+        if Self.contentIncomplete { throw XCTSkip("Preserve the failed project proof and stop here.") }
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
@@ -397,7 +400,7 @@ extension CompactUITests {
         try require(button("Export BMP…"), "Rendered Daybreak")
         try tap(button("image-live-trace"), "Live Trace", scroll: true)
         let paths = app.staticTexts.matching(NSPredicate(
-            format: "label CONTAINS 'paths' AND label CONTAINS 'commands'"
+            format: "label CONTAINS 'path' AND label CONTAINS 'commands'"
         )).firstMatch
         if !paths.waitForExistence(timeout: 8) { app.swipeUp() }
         try require(paths, "Traced paths", seconds: 45)

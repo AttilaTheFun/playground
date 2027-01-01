@@ -23,7 +23,11 @@ struct PicturesTests {
         typealias Row = Coverage.Comparison.Item
         let hash = String(repeating: "a", count: 64)
         let ids = Coverage.required.sorted() + ["web/desktop/another"]
-        #expect(ids.count == 28)
+        #expect(ids.count == 33)
+        for id in ["ios/phone/live-trace", "ios/phone/reconstruction",
+                   "web/desktop/live-trace", "web/desktop/reconstruction", "web/desktop/keyboard"] {
+            #expect(Coverage.required.contains(id))
+        }
         let images = ids.map { Coverage.Document.Item(id: $0, kind: "screen", sha256: hash) }
         let changed = ids.map { Row(id: $0, status: "changed", sha256: hash, note: nil, base: .init(sha256: hash)) }
         func check(_ items: [Coverage.Document.Item], _ rows: [Row], _ note: String? = nil) throws {
