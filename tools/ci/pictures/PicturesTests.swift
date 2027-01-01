@@ -66,6 +66,30 @@ struct PicturesTests {
         #expect(throws: Pictures.Failure.self) { try Pictures.stage(in: root) }
     }
 
+    @Test func eachApplePlatformUsesThePackagedAppAndItsOwnProofFolder() throws {
+        let ready = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let jobs = try Pictures.applePictures(kind: "full", ready: ready)
+        #expect(jobs.map(\.0) == ["ios", "macos"])
+        for (platform, process) in jobs {
+            #expect(process.environment?["SHAKER_PHONE_READY"] == ready.path)
+            let args = try #require(process.arguments)
+            #expect(Array(args.suffix(11)) == ["tools/ci/proof.sh", "--stage", "shoot",
+                                              "--platform", platform, "--kind", "full",
+                                              "--apps", ".ci/proof-apps", "--review",
+                                              ".ci/proof-parts/proof-part-" + platform])
+        }
+        #expect(throws: Pictures.Failure.arguments) { try Pictures.applePictures(kind: "other", ready: ready) }
+    }
+
+    @Test func cancellationAfterBothStartedStopsBoth() throws {
+        let jobs = [("one", Pictures.child(["sleep", "30"])), ("two", Pictures.child(["sleep", "30"]))]
+        let wake = DispatchSemaphore(value: 0)
+        #expect(throws: Pictures.Failure.stopped) {
+            try Pictures.join(jobs, wake: wake) { wake.signal() }
+        }
+        #expect(jobs.allSatisfy { !$0.1.isRunning && $0.1.terminationReason == .uncaughtSignal })
+    }
+
     @Test func bothMustFinish() throws {
         let yes = Pictures.child(["true"]), also = Pictures.child(["true"])
         try Pictures.join([("one", yes), ("two", also)], wake: DispatchSemaphore(value: 0))

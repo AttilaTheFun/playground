@@ -487,6 +487,11 @@ def ios(review, ipa):
             simulator.install_ipa(ipa)
         simulator.prepare()
         if env.get("here"):
+            # First boot can saturate the guest. Let the Mac start only
+            # after bootstatus, installation and status-bar setup.
+            if ready := os.environ.get("SHAKER_PHONE_READY"):
+                with open(ready, "x"):
+                    pass
             compact_on_device(review, simulator, work)
             check_project_startup(work, "--ios", app, "--udid", simulator.udid)
             return
@@ -675,6 +680,10 @@ def macos_here(review, archive):
     proof's own (CFFIXED_USER_HOME), as on a slot."""
     # Its real path: /var/folders is /private/var/folders to a running
     # app, which pgrep finds by its binary's path.
+    if ready := os.environ.get("SHAKER_PHONE_READY"):
+        if not wait_until(lambda: os.path.isfile(ready), 480):
+            raise RuntimeError("The iPhone did not finish starting in eight minutes")
+        log("iPhone ready, starting Mac window checks")
     work = os.path.realpath(tempfile.mkdtemp(prefix="proof-macos-"))
     home = os.path.join(work, "home")
     os.makedirs(home)
@@ -776,7 +785,7 @@ def macos_here(review, archive):
     def picture(key, title):
         time.sleep(2)
         filename = key + ".png"
-        shoot(os.path.join(pictures, filename))
+        steady_shot(shoot, os.path.join(pictures, filename), tries=4, pause=0.75)
         items.append((title, filename))
 
     try:

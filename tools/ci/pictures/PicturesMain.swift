@@ -27,16 +27,22 @@ enum PicturesMain {
             !["GH_TOKEN", "GITHUB_TOKEN", "NIMBUS_GRANT", "NIMBUS_KEYS", "NIMBUS_SERVERS"].contains(key)
                 && !key.hasPrefix("ACTIONS_")
         }
+        try coordinate([("Chrome", browser), ("Apple packages", Pictures.child(args))])
+    }
+
+    private static func coordinate(_ jobs: [(String, Process)]) throws {
         let wake = DispatchSemaphore(value: 0)
-        let signals = [SIGINT, SIGTERM].map { number in
-            signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
-            source.setEventHandler { wake.signal() }
-            source.activate()
-            return source
-        }
+        var signals: [any DispatchSourceSignal] = []
         defer { for source in signals { source.cancel() } }
-        try Pictures.join([("Chrome", browser), ("Apple packages", Pictures.child(args))], wake: wake)
+        try Pictures.join(jobs, wake: wake) {
+            signals = [SIGINT, SIGTERM].map { number in
+                signal(number, SIG_IGN)
+                let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+                source.setEventHandler { wake.signal() }
+                source.activate()
+                return source
+            }
+        }
     }
 
     static func main() async {
@@ -46,6 +52,11 @@ enum PicturesMain {
             switch args.first {
             case "overlap":
                 try overlap(Array(args.dropFirst()), env: env)
+            case "shoot-apple":
+                guard args.count == 2 else { throw Pictures.Failure.arguments }
+                let ready = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: ready) }
+                try coordinate(Pictures.applePictures(kind: args[1], ready: ready))
             case "apple":
                 try Pictures.stage(in: URL(fileURLWithPath: ".ci"))
                 Pictures.report("Apple apps staged")

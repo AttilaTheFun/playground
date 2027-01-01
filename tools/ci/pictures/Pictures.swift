@@ -1,7 +1,7 @@
 import Foundation
 
 enum Pictures {
-    enum Failure: Error { case arguments, stopped, task(String, Int32), archive(String) }
+    enum Failure: Error, Equatable { case arguments, stopped, task(String, Int32), archive(String) }
 
     static func report(_ label: String) {
         let values = ["current", "peak", "max"].compactMap { key -> String? in
@@ -47,7 +47,23 @@ enum Pictures {
         return child
     }
 
-    /// Each child has its own process group on Linux. Never signal the runner's group.
+    /// Run on the same Mac, after its Bazel server is down. The iPhone
+    /// proof owns a simulator, the Mac proof captures only its own window.
+    /// Each command gets its own scratch directory and writes its own part.
+    static func applePictures(kind: String, ready: URL) throws -> [(String, Process)] {
+        guard kind == "full" || kind == "quick" else { throw Failure.arguments }
+        return ["ios", "macos"].map { platform in
+            let task = child(["tools/ci/proof.sh", "--stage", "shoot", "--platform", platform,
+                              "--kind", kind, "--apps", ".ci/proof-apps", "--review",
+                              ".ci/proof-parts/proof-part-" + platform])
+            var env = ProcessInfo.processInfo.environment
+            env["SHAKER_PHONE_READY"] = ready.path
+            task.environment = env
+            return (platform, task)
+        }
+    }
+
+    /// Use the child's group only if it owns one. Never signal the runner's group.
     private static func stop(_ child: Process) {
         guard child.isRunning else { return }
         let pid = child.processIdentifier
@@ -62,9 +78,10 @@ enum Pictures {
         timer.cancel()
     }
 
-    /// Chrome only reads the unpacked site while juicebox owns Bazel.
-    /// Both must finish before the device packages or signing can proceed.
-    static func join(_ jobs: [(String, Process)], wake: DispatchSemaphore) throws {
+    /// Both must finish before the next stage. Set up signal handlers after
+    /// launch so the children on Darwin inherit normal signal dispositions.
+    static func join(_ jobs: [(String, Process)], wake: DispatchSemaphore,
+                     launched: () -> Void = {}) throws {
         let start = ContinuousClock.now
         defer { report("overlap ended after \(start.duration(to: .now))") }
         var running = [(String, Process)]()
@@ -75,6 +92,7 @@ enum Pictures {
             try task.run()
             running.append((label, task))
         }
+        launched()
         while !running.isEmpty {
             wake.wait()
             guard let index = running.firstIndex(where: { !$0.1.isRunning }) else { throw Failure.stopped }
