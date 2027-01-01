@@ -123,15 +123,21 @@ export function createFolderPicker() {
             }
         },
         stopMedia,
-        processAudio(id, input) {
+        processAudio(id, input, preview) {
             return new Promise((resolve, reject) => {
-                if (audioJobs.has(id) || audioJobs.size >= 2 || input.length > 8 * 1024 * 1024) {
+                if (typeof preview !== "boolean" || audioJobs.has(id) || input.length > 8 * 1024 * 1024) {
                     reject(Error("Audio processing unavailable"));
                     return;
                 }
+                // Analysis and preview each own one worker. Replace the old
+                // owner now, before a delayed cancellation reaches the host.
+                for (const job of audioJobs.values()) {
+                    if (job.preview === preview) job.cancel();
+                }
                 const worker = new Worker("./audio_worker.js", { type: "module" });
                 function finish(result) {
-                    if (!audioJobs.delete(id)) return;
+                    if (audioJobs.get(id)?.cancel !== finish) return;
+                    audioJobs.delete(id);
                     input = "";
                     clearTimeout(timer);
                     worker.terminate();
@@ -139,15 +145,15 @@ export function createFolderPicker() {
                     else reject(Error("Audio processing stopped"));
                 }
                 const timer = setTimeout(finish, 60_000);
-                audioJobs.set(id, finish);
+                audioJobs.set(id, { preview, cancel: finish });
                 worker.onmessage = ({ data }) => finish(data);
                 worker.onerror = worker.onmessageerror = () => finish();
                 processor().then(module => {
-                    if (audioJobs.has(id)) worker.postMessage({ module, input });
+                    if (audioJobs.get(id)?.cancel === finish) worker.postMessage({ module, input });
                 }).catch(() => finish());
             });
         },
-        cancelAudio(id) { audioJobs.get(id)?.(); },
+        cancelAudio(id) { audioJobs.get(id)?.cancel(); },
         async listing() {
             files = await pending;
             if (!files) return "";

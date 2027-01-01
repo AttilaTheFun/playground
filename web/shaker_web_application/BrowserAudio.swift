@@ -16,11 +16,12 @@ extension BrowserProjectHost {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         let input = try String(decoding: encoder.encode(job), as: UTF8.self)
+        let preview = if case .render = job { true } else { false }
         let reply: AudioJob.Reply
         do {
             let text = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                return try await service.processAudio(id: id, input: input)
+                return try await service.processAudio(id: id, input: input, preview: preview)
             } onCancel: {
                 Task { @MainActor in BrowserProjectHost.service?.cancelAudio(id: id) }
             }
