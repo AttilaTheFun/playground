@@ -5,9 +5,13 @@ import Foundation
 public struct EditorConfiguration: Equatable, Sendable {
     public enum Navigator: String, Sendable { case files, content }
     public let editors: [EditorRegistration]
+    public let tools: [ToolRegistration]
     public let navigator: Navigator
-    public init(editors: [EditorRegistration], navigator: Navigator = .files) {
+    /// Omitting tools enables the defaults of each built-in editor.
+    /// An explicit list replaces those defaults, including the empty list.
+    public init(editors: [EditorRegistration], tools: [ToolRegistration]? = nil, navigator: Navigator = .files) {
         self.editors = editors
+        self.tools = tools ?? ToolRegistration.defaults(for: editors)
         self.navigator = navigator
     }
 
@@ -75,7 +79,7 @@ extension EditorConfiguration {
         public var errorDescription: String? {
             switch self {
             case .invalid: "Editor.swift must declare a literal EditorConfiguration. No code was run."
-            case .duplicate: "Editor.swift lists the same editor twice."
+            case .duplicate: "Editor.swift lists the same editor or tool twice."
             case .oversized: "Editor.swift is too large. Use at most 64 KiB and 64 registrations."
             }
         }
@@ -178,6 +182,40 @@ extension EditorConfiguration {
             return .editor(name, product: product, type: type, accepts: subject, symbol: symbol)
         }
 
+        mutating func tool() throws -> ToolRegistration {
+            try require(".")
+            if take("liveTrace") { return .liveTrace }
+            if take("reconstructSound") { return .reconstructSound }
+            try require("tool")
+            try require("(")
+            let name = try string(identifier: false)
+            try require(",")
+            try require("product")
+            try require(":")
+            let product = try string()
+            guard product != "Shaker", product != "_" else { throw Failure.invalid }
+            try require(",")
+            try require("type")
+            try require(":")
+            let type = try string(dotted: true)
+            try require(",")
+            try require("input")
+            try require(":")
+            let input = try string(dotted: true)
+            try require(",")
+            try require("output")
+            try require(":")
+            let output = try string(dotted: true)
+            var symbol = "wand.and.stars"
+            if take(",") {
+                try require("symbol")
+                try require(":")
+                symbol = try string(identifier: false)
+            }
+            try require(")")
+            return .tool(name, product: product, type: type, input: input, output: output, symbol: symbol)
+        }
+
         mutating func configuration() throws -> EditorConfiguration {
             try require("import")
             try require("ShakerEditorDescription")
@@ -199,8 +237,25 @@ extension EditorConfiguration {
                 if !take(",") { try require("]"); break }
             }
             guard !editors.isEmpty else { throw Failure.invalid }
+            var tools: [ToolRegistration]?
+            var more = take(",")
+            if more && take("tools") {
+                try require(":")
+                try require("[")
+                var registered = [ToolRegistration]()
+                var seenTools = Set<String>()
+                while !take("]") {
+                    guard editors.count + registered.count < 64 else { throw Failure.oversized }
+                    let tool = try tool()
+                    guard seenTools.insert(tool.id).inserted else { throw Failure.duplicate }
+                    registered.append(tool)
+                    if !take(",") { try require("]"); break }
+                }
+                tools = registered
+                more = take(",")
+            }
             var navigator: Navigator = .files
-            if take(",") {
+            if more {
                 try require("navigator")
                 try require(":")
                 try require(".")
@@ -210,7 +265,7 @@ extension EditorConfiguration {
             try require(")")
             skip()
             guard input.isEmpty else { throw Failure.invalid }
-            return EditorConfiguration(editors: editors, navigator: navigator)
+            return EditorConfiguration(editors: editors, tools: tools, navigator: navigator)
         }
     }
 }

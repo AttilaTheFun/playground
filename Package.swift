@@ -43,7 +43,7 @@ let package = Package(
                 .product(name: "SwiftSyntaxBuilder", package: "swift-syntax"),
                 .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
             ]),
-        .target(name: "ShakerEditor", dependencies: ["ShakerEditorMacros"], exclude: ["BUILD.bazel"]),
+        .target(name: "ShakerEditor", dependencies: ["ShakerEditorMacros", "ShakerEditorDescription"], exclude: ["BUILD.bazel"]),
         .testTarget(name: "ShakerEditorTests", dependencies: ["ShakerEditor"], path: "tests/ShakerEditorTests"),
         .target(name: "ShakerWorld"),
         .testTarget(name: "ShakerWorldTests", dependencies: ["ShakerWorld"], path: "tests/ShakerWorldTests"),
