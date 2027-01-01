@@ -61,7 +61,8 @@ struct BrowserPackage {
                   let owner = folder.text, let bytes = files[original.path]
             else { throw ProjectMediaImport.Issue.changed }
             try original.check(sources: files.filter { $0.key.lowercased().hasSuffix(".swift") },
-                               resources: Set(files.keys.filter(BrowserSelection.isResource)), owner: owner, saved: bytes)
+                               resources: Set(files.keys.filter { !$0.lowercased().hasSuffix(".swift") }),
+                               owner: owner, saved: bytes)
             files.removeValue(forKey: original.path)
         }
         _ = try BrowserSelection(files.map { .init(path: "Project/" + $0.key, size: $0.value.count) }, archive: true)
