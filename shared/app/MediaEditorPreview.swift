@@ -14,7 +14,7 @@ func mediaNumber(_ number: Double) -> String {
 }
 
 struct WaveformShape: Shape {
-    static let displayHeight: CGFloat = 156
+    nonisolated static let displayHeight: CGFloat = 156
     let peaks: [Double]
 
     func path(in rect: CGRect) -> Path {
@@ -32,24 +32,55 @@ struct WaveformShape: Shape {
 
 struct MediaAudioPreview: View {
     let audio: PCMBuffer?
+    @State private var revision = 0
 
     var body: some View {
-        // Keep the same three rows while rendering. A shorter placeholder
-        // moves the input controls under the pointer when rendering finishes.
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 8) {
+            // Reserve the player height while rendering so input controls
+            // don't move under the pointer when a preview finishes.
             if let audio {
+                #if os(WASI) || os(Linux) || os(iOS) || os(macOS)
+                AuditionView(labels: ["Preview"], buffers: [audio], scores: [nil])
+                    .id(revision)
+                    .frame(minHeight: 170)
+                #else
                 WaveformShape(peaks: audio.peaks(columns: 512))
                     .fill(Color.accentColor)
                     .frame(height: WaveformShape.displayHeight)
                     .background(Color.secondary.opacity(0.08))
+                #endif
+            } else {
+                ProgressView().frame(height: 170)
+            }
+            MediaAudioInfo(audio: audio)
+            #if os(Android)
+            MediaPlayback(audio: audio)
+            #endif
+        }
+        .onChange(of: audio) { _, _ in revision &+= 1 }
+    }
+}
+
+/// Export the selected version before any playback gain or looping.
+struct MediaAudioInfo: View {
+    let audio: PCMBuffer?
+
+    var body: some View {
+        HStack {
+            if let audio {
                 Text("\(audio.sampleRate) Hz · \(audio.channels) ch · \(mediaNumber(audio.duration)) s")
                     .font(.caption)
-            } else {
-                ProgressView().frame(height: WaveformShape.displayHeight)
-                Text("Rendering audio…").font(.caption)
-            }
-            MediaPlayback(audio: audio)
+                Spacer()
+                #if os(macOS) || os(iOS)
+                MediaExportButton(label: "Export WAV…", type: .wav, bytes: audio.wav)
+                #elseif os(WASI)
+                Button("Download WAV") {
+                    BrowserProjectHost.service?.downloadMedia(image: false, base64: audio.wav().base64EncodedString())
+                }
+                #endif
+            } else { Text("Rendering audio…").font(.caption) }
         }
+        .frame(minHeight: 40)
     }
 }
 
@@ -106,54 +137,7 @@ struct MediaImagePreview: View {
     }
 }
 
-#if os(macOS) || os(iOS) || os(Linux)
-private struct MediaPlayback: View {
-    let audio: PCMBuffer?
-    @State private var playback: Task<Void, Never>?
-    @State private var position = 0.0
-    @State private var errorText: String?
-
-    var body: some View {
-        HStack {
-            Button("Play") {
-                guard let audio, playback == nil else { return }
-                errorText = nil
-                playback = Task { @MainActor in
-                    defer { playback = nil; position = 0 }
-                    do { try await playPreview(audio) { position = $0 } }
-                    catch {
-                        if !Task.isCancelled {
-                            errorText = "Couldn’t play this sound. Check your audio output."
-                        }
-                    }
-                }
-            }
-            .disabled(audio == nil || playback != nil)
-            .accessibilityIdentifier("media-play")
-            Button("Stop") { playback?.cancel() }
-                .disabled(playback == nil)
-                .accessibilityIdentifier("media-stop")
-            if playback != nil {
-                Text(mediaNumber(position) + " s")
-                    .font(.caption).monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("media-position")
-            }
-            Spacer()
-            #if os(macOS) || os(iOS)
-            if let audio { MediaExportButton(label: "Export WAV…", type: .wav, bytes: audio.wav) }
-            #endif
-        }
-        .buttonStyle(.bordered)
-        .onChange(of: audio) { _, _ in playback?.cancel(); errorText = nil }
-        .onDisappear { playback?.cancel() }
-        if let errorText { Text(errorText).foregroundStyle(.red) }
-    }
-}
-#endif
-
 #if os(macOS) || os(iOS)
-import AVFoundation
 import CoreGraphics
 import UniformTypeIdentifiers
 
@@ -161,18 +145,6 @@ private struct MediaImageExport: View {
     let image: RGBImage
     var body: some View {
         MediaExportButton(label: "Export BMP…", type: .bmp, bytes: image.bmp)
-    }
-}
-
-@MainActor private func playPreview(_ audio: PCMBuffer, position: @MainActor @Sendable (Double) -> Void) async throws {
-    let data = await Task.detached(priority: .userInitiated) { audio.wav() }.value
-    try Task.checkCancellation()
-    let player = try AVAudioPlayer(data: data)
-    guard player.play() else { throw MediaFailure.invalidAudio }
-    defer { player.stop() }
-    while player.isPlaying {
-        position(player.currentTime)
-        try await Task.sleep(for: .milliseconds(50))
     }
 }
 
@@ -303,11 +275,6 @@ private struct MediaImageExport: View {
 }
 
 #if !os(Linux)
-private struct MediaPlayback: View {
-    let audio: PCMBuffer?
-    var body: some View { EmptyView() }
-}
-
 struct MediaImportButton: View {
     let label: String
     let image: Bool

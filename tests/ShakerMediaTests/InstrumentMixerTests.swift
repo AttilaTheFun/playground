@@ -24,6 +24,20 @@ struct InstrumentMixerTests {
         }
     }
 
+    @Test func rootEstimateAcceptsOneFrameBeyondThirtyMilliseconds() throws {
+        for rate in [8_000, 22_050, 44_100, 48_000, 96_000] {
+            let signal = try sine(440, rate: rate)
+            let frames = rate * 3 / 100
+            func clip(_ length: Int) throws -> PCMBuffer {
+                let samples = Array(signal.samples.prefix(length * signal.channels))
+                return try PCMBuffer(sampleRate: rate, channels: signal.channels, samples: samples)
+            }
+            #expect(SampleInstrument.estimatePitch(in: try clip(frames - 1)) == nil)
+            let pitch = try #require(SampleInstrument.estimatePitch(in: clip(frames + 1)))
+            #expect(abs(pitch - 440) < 1)
+        }
+    }
+
     @Test func silentOrUnpitchedAudioStillPlaysWithAManualRoot() throws {
         for frames in [1, 8_000] {
             let buffer = try PCMBuffer(sampleRate: 8_000, channels: 1, samples: .init(repeating: 300, count: frames))
