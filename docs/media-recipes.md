@@ -104,6 +104,10 @@ Without a resource destination or on a host that only edits Swift, Freeze and Fl
 
 In the browser use **Open Swift ZIP…** to bring the original resources along. The ordinary folder picker only copies Swift files. **Download Swift ZIP** preserves the resource bytes while keeping recipe edits. Use **Download BMP** or **Download WAV** for an individual rendered asset.
 
+## Restore an imported original
+
+After you close the native project, show hidden files in its root and move the file named in the recovery alert (for example, `.shaker-recovery-Import-….wav`) back to its original Resources folder, removing the `.shaker-recovery-` prefix. Keep both copies if a file already occupies that path.
+
 ## Use a bundled resource in SwiftPM
 
 Shaker paths start at the package root. A SwiftPM resource rule is relative to its target. To package `Sources/Viewer/Resources/Tile.bmp`, add `resources: [.copy("Resources")]` to the `Viewer` target and make that target depend on `ShakerMedia`. SwiftPM then supplies `Bundle.module` to the target. A directory at the package root such as `Resources/Viewer` needs its own explicit packaging arrangement.
