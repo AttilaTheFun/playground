@@ -7,8 +7,10 @@ extension SpectralChannel {
     /// only when subtracting the actual rendered oscillator saves energy.
     mutating func attacks(into sound: inout SpectralSound, available: Int) throws {
         guard available > 0, size >= 256, signal.count >= size, energy > 0 else { return }
-        let limit = min(available, detail == .balanced ? 5 : 12)
-        let block = size / 16
+        // Use the remaining voice budget for brief resonances. Balanced
+        // keeps its smaller search budget for interactive use.
+        let limit = detail == .balanced ? min(available, 5) : available
+        let block = size / 32
         var powers = [Double]()
         let starts = Array(stride(from: 0, to: signal.count, by: block))
         func measure(_ values: [Double], at start: Int) -> Double {
@@ -25,14 +27,21 @@ extension SpectralChannel {
             var best: Attack?
             for i in windows.indices {
                 let n = windows[i].size
-                for shift in [-n / 8, 0, n / 8] {
+                for shift in [-n / 4, -n / 8, 0, n / 8, n / 4] {
                     let at = center + shift
                     guard (onset...release).contains(at) else { continue }
                     windows[i].measure(signal, at: at)
                     let peaks = windows[i].peaks(rate: rate, floor: 0, limit: 2)
                     for peak in peaks where peak.fraction > 0.07 && peak.frequency < 0.49 * rate {
-                        if let hit = attack(at: at, width: n, hertz: peak.frequency),
-                           hit.benefit > max(energy * 0.00025, best?.benefit ?? 0) { best = hit }
+                        // A strike rises much faster than its resonance
+                        // decays. Try several shapes at the measured pitch,
+                        // including a symmetric peak and a faster release.
+                        let radius = n / 2
+                        for (rise, fall) in [(radius / 4, radius), (radius / 2, radius),
+                                             (radius, radius), (radius, radius / 2)] {
+                            if let hit = attack(at: at, rise: rise, fall: fall, hertz: peak.frequency),
+                               hit.benefit > max(energy * 0.00025, best?.benefit ?? 0) { best = hit }
+                        }
                     }
                 }
             }
@@ -57,16 +66,18 @@ extension SpectralChannel {
 
     /// Fit both sine and cosine to a single triangular amplitude envelope.
     /// This also handles a recording that starts in the middle of an impact.
-    private func attack(at center: Int, width: Int, hertz: Double) -> Attack? {
-        let radius = width / 2
-        let first = max(onset, center - radius), last = min(release, center + radius)
+    private func attack(at center: Int, rise: Int, fall: Int, hertz: Double) -> Attack? {
+        let first = max(onset, center - rise), last = min(release, center + fall)
+        func level(_ frame: Int) -> Double {
+            1 - Double(abs(frame - center)) / Double(frame < center ? rise : fall)
+        }
         let hz = (hertz * 100).rounded() / 100
         let angular = 2 * Double.pi * hz / rate
         let stepSine = sin(angular), stepCosine = cos(angular)
         var sine = 0.0, cosine = 1.0
         var ss = 0.0, sc = 0.0, cc = 0.0, xs = 0.0, xc = 0.0
         for i in first...last {
-            let weight = 1 - Double(abs(i - center)) / Double(radius)
+            let weight = level(i)
             let a = sine * weight, b = cosine * weight
             ss += a * a
             sc += a * b
@@ -85,7 +96,7 @@ extension SpectralChannel {
         guard gain > 0, gain <= 4 else { return nil }
         let levels = [first, center, last].enumerated().compactMap { k, frame -> SpectralSound.Point? in
             if k == 1 && (frame == first || frame == last) { return nil }
-            let value = 1 - Double(abs(frame - center)) / Double(radius)
+            let value = level(frame)
             return .init(sampleTime(frame, rate), (value * 10_000).rounded() / 10_000)
         }
         let phase = (atan2(c, s) * 100_000).rounded() / 100_000
