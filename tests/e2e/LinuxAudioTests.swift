@@ -20,6 +20,9 @@ extension LinuxMediaTests {
 
         try ui.open(root)
         ui.click(360, try ui.label("Chime", 332...390, 412...445))
+        // While Chime renders, Analyze Current Input fills the band that
+        // Analyze WAV will occupy. Wait for the waveform to settle the layout.
+        _ = try ui.label("Rendered Chime waveform", 70...196, 244...291, action: true)
         ui.click(127, try ui.label("Analyze WAV", 55...179, 615...641, action: true))
         _ = try ui.label("Cancel in WAV panel", 56...114, 710...738, action: true)
         ui.click(167, 664)
