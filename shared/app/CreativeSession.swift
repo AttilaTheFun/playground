@@ -529,7 +529,7 @@ private struct OriginalActions: View {
             Button("Move to Recovery", role: .destructive) { confirm(review) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Shaker will check that no other recipe uses \(asset.name) before removing it from Resources and future ZIPs. Restore it here until you close the project. The file stays on disk at the project root as \(asset.recoveryName).")
+            Text("If no recipe uses \(asset.name), Shaker moves it out of Resources and future ZIPs. The file stays hidden at the project root. You can restore it here until you close the project.")
         }
     }
 }
