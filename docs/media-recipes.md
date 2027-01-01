@@ -38,7 +38,7 @@ For Sound Reconstruction and Live Trace, reopening a frozen recipe uses the save
 
 1. Open **Content → Chime** in a [Creative Album](creative-projects.md#make-a-creative-album). Choose **Unfreeze** if it is locked. To try the included recording, choose **Analyze Current Input** and skip to step 3.
 2. For your own recording, choose **Import WAV…**, then **Analyze Current Input** to keep the WAV in the project. For a one-time comparison choose **Analyze WAV…** instead. It reads the file locally without adding it to the project. On Linux, enter the full path when prompted.
-3. A new analysis starts on **Compact**. To compare all four versions, wait for Compact, choose **Balanced**, wait for it to appear, then choose **Detailed**. The comparison labels Detailed as **Regular**. Only prepared versions appear alongside **Original**. Switch while the sound plays. Level matching affects playback only.
+3. A new analysis starts on **Compact**. To compare all four versions, wait for Compact, choose **Balanced**, wait for it to appear, then choose **Detailed**. Only prepared versions appear alongside **Original**. Switch while the sound plays. Level matching affects playback only.
 4. Click or tap the waveform to seek. Drag to loop a passage. **Restart** plays it from the beginning and **Clear** removes the loop. Choose **Keyboard** to [play the sound as an instrument](#play-and-record-an-instrument).
 5. Choose **Keep Live** for a project input or **Use Synth** for either input. Each makes one undoable edit. Listening to **Original** leaves the last synth selected. **Cancel** leaves the recipe unchanged.
 
@@ -74,6 +74,8 @@ Shaker looks for simple waveforms and stationary tones, measures overlapping win
 Choose **Keyboard** in Resynthesis to play each version with the same tuning. Open **Keyboard** beside the main audio preview to play the final result, including its effects. The instrument works on Apple platforms, Linux and the web.
 
 Shaker estimates the root pitch from the original sound. Use **−** or **+** to set its note manually and **Auto** to return to the estimate. A drum hit or noisy sample with no clear pitch starts at C4. **Sustain** searches for a steady section to loop while a key is held. Short or percussive samples may still play just once.
+
+The Mac and iPad follow the characters on your keyboard. Linux and the browser use the physical positions of these keys on a US keyboard.
 
 | Key | Action |
 | --- | --- |
