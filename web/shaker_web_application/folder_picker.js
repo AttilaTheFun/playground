@@ -438,6 +438,19 @@ function navigateProject(event) {
     });
 }
 
+// Browser packages store canonical Base64. Compare every byte, including
+// the final partial group on browsers without typed-array Base64 support.
+function sameTool(text, bytes) {
+    if (typeof text !== "string" || text.length !== 4 * Math.ceil(bytes.length / 3)) return false;
+    if (typeof bytes.toBase64 === "function") return text === bytes.toBase64();
+    let binary;
+    try { binary = atob(text); } catch { return false; }
+    if (binary.length !== bytes.length) return false;
+    for (let i = 0; i < bytes.length; i++) if (binary.charCodeAt(i) !== bytes[i]) return false;
+    const tail = bytes.length % 3;
+    return !tail || text.endsWith(btoa(binary.slice(-tail)));
+}
+
 // Isomer's home is an in-memory snapshot per tab, so reading a file
 // there before writing it would miss a second editor's changes. Keep
 // folder source text only here. The app's home holds the names and UI
@@ -509,6 +522,26 @@ function folderSources() {
             });
             if (values.some(value => typeof value !== "string")) throw Error("Source is missing");
             return JSON.stringify(values);
+        },
+        async verifyTool(folder, slot, snapshot, module) {
+            // Read the module, manifests, recipes and their resources at
+            // exactly one revision. None of the project goes to a worker.
+            const expected = JSON.parse(snapshot);
+            const inputs = Object.entries(expected);
+            if (!inputs.length || !Number.isInteger(slot) || slot < 0 || slot in expected ||
+                !(module instanceof Uint8Array) || module.length < 8 || module.length > 32 * 1024 * 1024) return false;
+            let matches = true, stored;
+            await transaction("readonly", store => {
+                const tool = store.get([folder, slot]);
+                tool.onsuccess = () => { stored = tool.result; };
+                for (const [key, text] of inputs) {
+                    const request = store.get([folder, Number(key)]);
+                    request.onsuccess = () => {
+                        if (typeof text !== "string" || request.result !== text) matches = false;
+                    };
+                }
+            });
+            return matches && sameTool(stored, module);
         },
         async replaceSource(folder, slot, expected, source) {
             return transaction("readwrite", (store, finish) => {

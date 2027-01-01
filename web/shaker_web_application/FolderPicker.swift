@@ -35,6 +35,7 @@ public protocol BrowserProjectService {
     func mouseActivation() -> Bool
     func createSources(folder: String, text: String) async throws
     func readSources(folder: String, slots: String) async throws -> String
+    func verifyTool(folder: String, slot: Int32, snapshot: String, module: [UInt8]) async throws -> Bool
     func replaceSource(folder: String, slot: Int32, expected: String, source: String) async throws -> Bool
     func replaceChecked(folder: String, slot: Int32, snapshot: String, source: String) async throws -> Bool
     func publishedPaths(folder: String) async throws -> String

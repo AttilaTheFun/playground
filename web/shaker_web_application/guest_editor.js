@@ -8,6 +8,13 @@ function encoded(bytes) {
     return btoa(result);
 }
 
+// postMessage copies the complete backing buffer of each view. Give the
+// worker only the selected bytes, with no references to shared memory.
+function isolated(bytes) {
+    return bytes.buffer instanceof ArrayBuffer && bytes.buffer.byteLength === bytes.byteLength
+        ? bytes : new Uint8Array(bytes);
+}
+
 export function createGuestEditor() {
     let review, active;
     const tools = new Map();
@@ -115,12 +122,12 @@ export function createGuestEditor() {
             const limit = 4 + 65_536 + 4_194_304;
             if (!token || tools.has(token) || tools.size >= 4 ||
                 !Number.isInteger(milliseconds) || milliseconds <= 0 || milliseconds > 10_000 ||
-                typeof module !== "string" || module.length > 4 * Math.ceil(32 * 1024 * 1024 / 3) ||
-                typeof input !== "string" || input.length > 4 * Math.ceil(limit / 3)) return "";
+                !(module instanceof Uint8Array) || module.length < 8 || module.length > 32 * 1024 * 1024 ||
+                !(input instanceof Uint8Array) || !input.length || input.length > limit) return "";
             const worker = new Worker("./guest_editor_worker.js", {type: "module"});
             const job = {tool: true, token, worker, deadline: performance.now() + milliseconds};
             tools.set(token, job);
-            return invoke(job, {phase: "tool", module, input}, limit);
+            return invoke(job, {phase: "tool", module: isolated(module), input: isolated(input)}, limit);
         },
         cancel(id) { if (review?.id === id) close(active); },
         async open(id, token, snapshot, milliseconds) {

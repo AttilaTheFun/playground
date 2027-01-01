@@ -227,18 +227,10 @@ function activate({id, value}) {
     });
 }
 
-function decoded(text) {
-    if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(text);
-    const binary = atob(text);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-}
-
 async function transform(data) {
     const limit = 4 + 65_536 + 4_194_304;
-    const bytes = decoded(data.module), input = decoded(data.input);
-    require(!exports && input.byteLength > 0 && input.byteLength <= limit);
+    const bytes = data.module, input = data.input;
+    require(!exports && input instanceof Uint8Array && input.length > 0 && input.length <= limit);
     preflight(bytes, true);
     const module = await WebAssembly.compile(bytes);
     const instance = await WebAssembly.instantiate(module, bindings(module, true));
