@@ -13,13 +13,15 @@ Live Trace turns an RGB image into closed, colored paths. Open **Daybreak** in a
 
 **Freeze** caches the result and keeps the recipe. **Unfreeze** resumes editing. **Flatten…** with Live Trace as the last effect replaces the recipe with the editable paths. The original resource file stays in the project unless you [move your import to Recovery](media-recipes.md#keep-or-discard-an-original). Put pixel effects such as **Invert** before Live Trace if you want to keep a vector result when flattening.
 
-After flattening, open **Edit Paths…**. Select an anchor or a curve control by tapping near it, then drag it or use the coordinate sliders. Change a path's fill with a swatch or six hexadecimal digits. Each completed drag makes one source edit that you can undo.
+After flattening, open **Edit Paths…**. Select an anchor or a curve control by tapping near it, then drag it or use the coordinate sliders. Pick a swatch or enter six hexadecimal digits and choose **Set Fill**. Each completed drag makes one source edit that you can undo.
 
-Export **SVG** for scaled artwork with transparent holes, **Swift** for an independent function that returns the drawing, or **DXF** for closed polylines in millimeters. DXF approximates curves with straight segments. Color regions can share edges. Use Ink for a single silhouette.
+**Export paths** appears when the result is a vector drawing. You can export before flattening. Choose **SVG** for scaled artwork with transparent holes. Choose **Swift…**, enter a name and use **Save Swift** for a standalone function that returns the drawing. For **DXF…**, set the millimeters per pixel and choose **Save DXF**. Each contour becomes a closed polyline with straight segments approximating curves. Color regions can share edges. Use Ink for a single silhouette.
+
+To trace a bitmap without the editor, [run Live Trace from the CLI or MCP](wasm-tool.md#run-a-built-in-tool).
 
 ## Use the same tool from Swift
 
-The public tool takes an `RGBImage` and returns a `VectorImage`. It needs no window. Here a four-point star becomes an editable Swift drawing, a 2 mm thick [mesh](geometry.md) and a [slide](office-editors.md). Add the four imported library products to a package executable.
+The public tool takes an `RGBImage` and returns a `VectorImage`. It needs no window. Here a four-point star becomes an editable Swift drawing, a 2 mm thick [mesh](geometry.md) and a slide. Add the four imported library products to a package executable.
 
 ```swift
 import ShakerGeometry
@@ -58,7 +60,7 @@ let deck = try blank.applying(.insert(picture), at: .init()).deck
 let slides = try deck.pptx()
 ```
 
-Save `source` as an ordinary Swift file to call `makeSpark()`. Save `editable` instead to open the drawing directly in the Image Editor. The slide contains a raster copy, so regenerate it after changing the paths.
+Save `source` in a target with `ShakerMedia` to call `makeSpark()`. For a visual editor document, save `editable` as its own Swift file in a target with `ShakerEditor` and `ShakerMedia`, such as [Creative Album](creative-projects.md#make-a-creative-album). Open it in the Image Editor and choose **Edit Paths…**. Write the `slides` data to `Spark.pptx` to share the presentation. The slide contains a raster copy, so regenerate it after changing the paths.
 
 The XY contours use a lower-left origin. Extrusion accepts one simple loop with 3–2,048 points. For multiple islands or holes, keep the paths as SVG or DXF.
 

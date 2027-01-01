@@ -13,12 +13,19 @@ with [images and sounds](docs/media-recipes.md). A project can offer
 Try [Design Workshop](docs/design-workshop.md) to size a mounting plate
 and lay out an LED indicator board.
 
-In a Creative Album, open **Daybreak** and choose [Live Trace…](docs/live-trace.md)
-to turn an image into editable paths. Open **Chime** and choose
-[Analyze WAV…](docs/media-recipes.md) to compare a recording with a Swift
-instrument, play it on the keyboard and record a take. Both tools let you
-preview changes before applying them. Follow [Build and use a Swift tool](docs/wasm-tool.md)
-to make your own and run it from an editor, the command line or an agent.
+To try both tools with the included samples, choose **File → New Project…**
+on Mac or **Project Options → New Project…** on the web. Pick **Creative Album**
+for visual editing. Choose **Creative Album with Swift Source** to see the code too.
+
+- Open **Content → Daybreak** and choose [Live Trace…](docs/live-trace.md).
+  Try **Color**, then **Apply**. Choose **Flatten…** to edit individual paths.
+- Open **Content → Chime** and choose
+  [Analyze Current Input](docs/media-recipes.md#turn-a-wav-into-editable-swift).
+  Compare the original with a Swift instrument. Choose **Keyboard** to play
+  it and record a take. Use **Analyze WAV…** to try your own recording.
+
+You can also [run tools from the CLI or MCP](docs/wasm-tool.md#run-a-built-in-tool)
+or [build your own](docs/wasm-tool.md#build-your-own-tool).
 
 Choose **New Project → Slide Deck** to edit and present slides. Under
 **Import & Export** (or **Files** on smaller screens), preview a PowerPoint
