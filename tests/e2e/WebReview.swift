@@ -172,5 +172,52 @@ private extension Editor {
             """, timeout: 45, in: output, cell: &cell)
         try click(#"[data-testid="close-editor"]"#, timeout: 25)
         try wait(#"!document.querySelector('[data-testid="close-editor"]')"#, for: "close Studio", timeout: 25)
+        try tools(in: output, cell: &cell)
+    }
+
+    /// Use the resources shipped with a new Creative Album. Both pictures
+    /// and the instrument must come from the completed transformations.
+    func tools(in output: URL, cell: inout WebReview.Cell) throws {
+        let contents = #"[data-testid^="content-"] span, [data-testid^="content-"] div"#
+        try click(#"[aria-label="Project Options"]"#)
+        try click("span,button", text: "New Project…")
+        try click(#"input[placeholder="Untitled"]"#)
+        try page.send("Input.insertText", ["text": "Studio"])
+        try click("span,button", text: "Creative Album")
+        try click("button:enabled", text: "Create")
+        try click(contents, text: "Daybreak")
+        try click(#"[data-testid="image-live-trace"]"#)
+        try click("span,button", text: "Color")
+        try capture("live-trace", "Live Trace compares Daybreak with its editable paths", when: """
+            !!document.querySelector('[data-testid="trace-original"]')
+                && !!document.querySelector('[data-testid="trace-output"]')
+                && document.body.innerText.includes('Colors')
+                && /paths · .*commands/.test(document.body.innerText)
+            """, timeout: 45, in: output, cell: &cell)
+        try click("span,button", text: "Cancel")
+        try wait(#"!document.querySelector('[data-testid="trace-output"]')"#, for: "close trace")
+        try click(#"[data-testid="close-editor"]"#)
+        try click(contents, text: "Chime")
+        try click(#"[data-testid="audio-analyze-input"]"#)
+        let finished = """
+            !!document.querySelector('[data-testid="audio-waveform-match"]')
+                && !!document.querySelector('[data-testid="audio-use-synth"]')
+                && !!document.querySelector('[data-testid="audition-waveform"]')
+            """
+        try wait(finished, for: "initial note", timeout: 45)
+        try click("button,span", text: "Compact")
+        try wait(finished, for: "compact reconstruction", timeout: 45)
+        try click("button,span", text: "Detailed")
+        try capture("reconstruction", "Chime reconstructed from a WAV", when: finished + """
+                && !!document.querySelector('[data-testid="audition-version-2"]')
+                && document.body.innerText.includes('%')
+            """, timeout: 45, in: output, cell: &cell)
+        try click(#"[data-testid="audio-instrument"]"#)
+        try capture("keyboard", "Play the reconstructed sound and record a take", when: """
+            !!document.querySelector('[data-testid="piano-root"]')
+                && !!document.querySelector('[data-testid="take-state"]')
+                && !!document.querySelector('[data-testid="piano-key-KeyA"]')
+                && !document.querySelector('[data-testid="piano-error"]')
+            """, timeout: 45, in: output, cell: &cell)
     }
 }
