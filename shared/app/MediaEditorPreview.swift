@@ -31,17 +31,23 @@ struct WaveformShape: Shape {
 }
 
 struct MediaAudioPreview: View {
-    let audio: PCMBuffer
+    let audio: PCMBuffer?
 
     var body: some View {
-        let peaks = audio.peaks(columns: 512)
+        // Keep the same three rows while rendering. A shorter placeholder
+        // moves the input controls under the pointer when rendering finishes.
         VStack(alignment: .leading) {
-            WaveformShape(peaks: peaks)
-                .fill(Color.accentColor)
-                .frame(height: WaveformShape.displayHeight)
-                .background(Color.secondary.opacity(0.08))
-            Text("\(audio.sampleRate) Hz · \(audio.channels) ch · \(mediaNumber(audio.duration)) s")
-                .font(.caption)
+            if let audio {
+                WaveformShape(peaks: audio.peaks(columns: 512))
+                    .fill(Color.accentColor)
+                    .frame(height: WaveformShape.displayHeight)
+                    .background(Color.secondary.opacity(0.08))
+                Text("\(audio.sampleRate) Hz · \(audio.channels) ch · \(mediaNumber(audio.duration)) s")
+                    .font(.caption)
+            } else {
+                ProgressView().frame(height: WaveformShape.displayHeight)
+                Text("Rendering audio…").font(.caption)
+            }
             MediaPlayback(audio: audio)
         }
     }
@@ -102,7 +108,7 @@ struct MediaImagePreview: View {
 
 #if os(macOS) || os(iOS) || os(Linux)
 private struct MediaPlayback: View {
-    let audio: PCMBuffer
+    let audio: PCMBuffer?
     @State private var playback: Task<Void, Never>?
     @State private var position = 0.0
     @State private var errorText: String?
@@ -110,7 +116,7 @@ private struct MediaPlayback: View {
     var body: some View {
         HStack {
             Button("Play") {
-                guard playback == nil else { return }
+                guard let audio, playback == nil else { return }
                 errorText = nil
                 playback = Task { @MainActor in
                     defer { playback = nil; position = 0 }
@@ -122,7 +128,7 @@ private struct MediaPlayback: View {
                     }
                 }
             }
-            .disabled(playback != nil)
+            .disabled(audio == nil || playback != nil)
             .accessibilityIdentifier("media-play")
             Button("Stop") { playback?.cancel() }
                 .disabled(playback == nil)
@@ -135,7 +141,7 @@ private struct MediaPlayback: View {
             }
             Spacer()
             #if os(macOS) || os(iOS)
-            MediaExportButton(label: "Export WAV…", type: .wav, bytes: audio.wav)
+            if let audio { MediaExportButton(label: "Export WAV…", type: .wav, bytes: audio.wav) }
             #endif
         }
         .buttonStyle(.bordered)
@@ -298,7 +304,7 @@ private struct MediaImageExport: View {
 
 #if !os(Linux)
 private struct MediaPlayback: View {
-    let audio: PCMBuffer
+    let audio: PCMBuffer?
     var body: some View { EmptyView() }
 }
 

@@ -20,15 +20,22 @@ extension LinuxMediaTests {
 
         try ui.open(root)
         ui.click(360, try ui.label("Chime", 332...390, 412...445))
-        // While Chime renders, Analyze Current Input fills the band that
-        // Analyze WAV will occupy. Wait for the waveform to settle the layout.
+        // Wait for the waveform. Font metrics can shift the whole panel by
+        // more than a line. Locate its rows relative to the heading.
         _ = try ui.label("Rendered Chime waveform", 70...196, 244...291, action: true)
-        ui.click(127, try ui.label("Analyze WAV", 55...179, 615...641, action: true))
-        _ = try ui.label("Cancel in WAV panel", 56...114, 710...738, action: true)
-        ui.click(167, 664)
+        let heading = try ui.label("Resynthesis", 55...189, 560...602)
+        let analyze = try ui.label("Analyze WAV", 55...179, (heading + 38)...(heading + 66), action: true)
+        ui.click(127, analyze)
+        let cancel = try ui.label("Cancel in WAV panel", 56...114, (analyze + 81)...(analyze + 110), action: true)
+        let field = cancel - 60
+        ui.click(167, field)
         try ui.type(selected.path)
-        ui.click(140, try ui.label("Open WAV", 120...170, 711...738, action: true))
-        ui.click(160, try ui.label("Confirm WAV", 121...215, 696...719, action: true))
+        // The empty placeholder is light grey. Look for dark text well
+        // inside the path, away from the cursor and focus border.
+        _ = try ui.label("typed WAV path", 197...319, (field - 11)...(field + 11))
+        ui.click(140, try ui.label("Open WAV", 120...170, (cancel - 10)...(cancel + 10), action: true))
+        // Only the confirmation action extends this far to the right.
+        ui.click(195, try ui.label("Confirm WAV", 184...222, (cancel - 24)...(cancel - 3), action: true))
         let apply = try ui.label("Use Synth", 1046...1115, 181...233, action: true)
         try #require(try source.text() == previous)
         ui.click(1068, apply)
@@ -48,19 +55,25 @@ extension LinuxMediaTests {
         ui.click(1097, 151) // Redo
         try ui.wait("restoring the synth") { try source.text() == updated }
 
-        ui.scrollDown(420, 722, steps: 6)
-        func export() throws {
-            ui.click(99, try ui.label("Export Swift", 56...152, 578...637, action: true))
-            ui.click(163, try ui.label("Save Swift", 124...202, 670...733, action: true))
+        // Start at the bottom so the number of synth controls above Export
+        // and the system font size don't determine the click positions.
+        ui.scrollDown(420, 722, steps: 14)
+        let add = try ui.label("Add Effect", 1037...1123, 596...656, action: true)
+        func export() throws -> Int32 {
+            let button = try ui.label("Export Swift", 56...152, (add - 208)...(add - 168), action: true)
+            ui.click(99, button)
+            let save = try ui.label("Save Swift", 124...202, (button + 80)...(button + 112), action: true)
+            ui.click(163, save)
+            return save
         }
         let destination = ui.home.appendingPathComponent("Downloads/makeSample.swift")
         let expected = try recipe.swiftFactory(named: "Sample")
-        try export()
+        _ = try export()
         try ui.wait("exporting a standalone sound") { (try? destination.text()) == expected }
         let modified = "// Edited after export\n" + expected
         try modified.write(to: destination, atomically: true, encoding: .utf8)
-        try export()
-        _ = try ui.label("existing file warning", 56...297, 723...747)
+        let save = try export()
+        _ = try ui.label("existing file warning", 56...297, (save + 16)...(save + 41))
         #expect(try destination.text() == modified)
         #expect(try source.text() == updated)
         #expect(try Data(contentsOf: resource) == original)

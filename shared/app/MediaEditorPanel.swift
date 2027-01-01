@@ -53,7 +53,7 @@ import SwiftUI
                 if let output, output.model == model {
                     preview(output.value)
                 } else if renderer != nil && issue == nil {
-                    ProgressView("Rendering audio…").frame(height: 190)
+                    MediaAudioPreview(audio: nil)
                 }
                 if let issue { Text(issue).foregroundStyle(.red) }
                 if let pending = flattening, pending == model {

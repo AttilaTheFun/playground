@@ -14,12 +14,13 @@ struct MediaImageExport: View {
 }
 
 struct MediaPlayback: View {
-    let audio: PCMBuffer
+    let audio: PCMBuffer?
     @State private var failed = false
 
     var body: some View {
         HStack {
             Button("Play") {
+                guard let audio else { return }
                 failed = false
                 Task { @MainActor in
                     do { try await BrowserProjectHost.service?.playMedia(base64: audio.wav().base64EncodedString()) }
@@ -29,9 +30,11 @@ struct MediaPlayback: View {
             Button("Stop") { BrowserProjectHost.service?.stopMedia() }
             Spacer()
             Button("Download WAV") {
+                guard let audio else { return }
                 BrowserProjectHost.service?.downloadMedia(image: false, base64: audio.wav().base64EncodedString())
             }
         }
+        .disabled(audio == nil)
         .onChange(of: audio) { _, _ in BrowserProjectHost.service?.stopMedia() }
         .onDisappear { BrowserProjectHost.service?.stopMedia() }
         if failed { Text("Couldn’t play this sound. Check your audio settings.").font(.footnote) }
