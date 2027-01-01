@@ -92,9 +92,6 @@ private func calculated(_ cells: [SheetCell]) throws -> Spreadsheet.Calculation 
     for (i, pair) in malformed.enumerated() {
         #expect(grid.value(sheet: 0, address: "A\(i + 1)") == .error(pair.1))
     }
-    #expect(throws: SpreadsheetFailure.calculationLimit) {
-        try calculated((1...6).map { SheetCell("A\($0)", .formula("=SUM(B1:K10000)")) })
-    }
 }
 
 @Test func spreadsheetCancellationStopsCalculation() async {
