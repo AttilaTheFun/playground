@@ -95,7 +95,7 @@ import Foundation
 
     /// Start with an editor in Content. Set focus only here. Every subsequent
     /// movement must work through the actual responder left by the last key.
-    static func exercise() async throws {
+    static func exercise(mark: @MainActor (String) -> Void) async throws {
         let entry = "struct Game2048App"
         let helper = "struct Game2048Screen"
         let manifest = "let package = Package("
@@ -107,12 +107,14 @@ import Foundation
             throw Failure("Could not focus the source editor")
         }
         try await Task.sleep(for: .milliseconds(350))
+        mark("reveal source")
         try press(.reveal, in: window)
         let list = try await wait("Reveal from Content", in: window) { focusedList(in: window) }
         let responder = window.firstResponder
 
         enum Change { case previous, next, parent, expand, collapse }
         @MainActor func move(_ key: Key, _ change: Change, _ step: String, showing text: String) async throws {
+            mark("key " + step)
             let selected = list.selectedRow
             let count = list.numberOfRows
             try press(key, in: window)
@@ -145,6 +147,7 @@ import Foundation
         guard window.attachedSheet == nil else { throw Failure("Unexpected dependency sheet") }
 
         // Open a helper under the collapsed Sources folder from the sidebar.
+        mark("open Quick Open")
         try press(.quickOpen, in: window)
         let sheet = try await wait("Quick Open", in: window) { window.attachedSheet }
         let field = try await wait("Quick Open query", in: sheet) { () -> NSTextView? in
@@ -153,16 +156,19 @@ import Foundation
             return field
         }
         let path = "Sources/Game2048/Game2048.swift"
+        mark("type Quick Open query")
         field.insertText(path, replacementRange: NSRange(location: 0, length: 0))
         _ = try await wait("one Quick Open result", in: sheet) {
             views(NSTableView.self, in: sheet.contentView).first { $0.numberOfRows == 1 && $0.selectedRow == 0 }
         }
         guard sheet.firstResponder === field, field.string == path else { throw Failure("Lost the query field") }
+        mark("confirm Quick Open")
         try press(.enter, in: sheet)
         let revealed = try await wait("confirmed Quick Open", in: window) { () -> NSTableView? in
             guard window.attachedSheet == nil, editor(in: window, containing: helper) != nil else { return nil }
             return focusedList(in: window)
         }
+        mark("arrow after Quick Open")
         let selected = revealed.selectedRow
         try press(.up, in: window)
         _ = try await wait("arrow immediately after Quick Open", in: window) { () -> NSTextView? in

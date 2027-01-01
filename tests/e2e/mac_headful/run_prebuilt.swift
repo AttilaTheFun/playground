@@ -123,6 +123,50 @@ struct Trial {
         print("Testing one native run of \(product) at \(revision). Direct releases: \(releases)")
     }
 
+    /// Keep the host's own timing trace and only allowlisted result fields.
+    /// A raw result bundle may contain the launch environment or file paths.
+    func reportFailure(_ arguments: [String]) {
+        guard arguments.count == 2 || arguments.dropFirst(2).elementsEqual(["--check-local-command"]) else { return }
+        let steps = (try? String(contentsOf: root.appendingPathComponent("Steps.log"), encoding: .utf8)) ?? ""
+        var details = [String: Any]()
+        details["steps"] = steps.split(separator: "\n").map(String.init)
+        details["completed"] = (try? Data(contentsOf: root.appendingPathComponent("Completed"))) == Data(nonce.utf8)
+        let bundle = root.appendingPathComponent("editor.xcresult")
+        if FileManager.default.fileExists(atPath: bundle.path),
+           let raw = try? run("/usr/bin/xcrun", ["xcresulttool", "get", "test-results", "tests", "--path", bundle.path]),
+           let json = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
+            details["tests"] = Self.testDetails(json)
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: details, options: [.prettyPrinted, .sortedKeys])
+        else { return }
+        print(String(decoding: data, as: UTF8.self))
+        guard let directory = ProcessInfo.processInfo.environment["SHAKER_EDITOR_DIAGNOSTICS"] else { return }
+        let name = arguments.count == 2 ? "editor-navigation.json" : "editor-command.json"
+        let file = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent(name)
+        do { try data.write(to: file, options: .withoutOverwriting) }
+        catch { print("Could not keep the editor diagnostics. See the job log.") }
+    }
+
+    static func testDetails(_ json: [String: Any]) -> [[String: Any]] {
+        var tests = [[String: Any]]()
+        func visit(_ node: [String: Any]) {
+            if let name = node["name"] as? String, name.contains("testInstalledPackageNavigation") {
+                var test: [String: Any] = ["name": "testInstalledPackageNavigation"]
+                if let value = node["result"] as? String, ["Passed", "Failed", "Skipped"].contains(value) {
+                    test["result"] = value
+                }
+                if let duration = node["durationInSeconds"] as? NSNumber { test["durationInSeconds"] = duration }
+                if let children = node["children"] as? [[String: Any]] {
+                    test["failures"] = children.filter { $0["nodeType"] as? String == "Failure Message" }.count
+                }
+                tests.append(test)
+            }
+            for child in node["children"] as? [[String: Any]] ?? [] { visit(child) }
+        }
+        for node in json["testNodes"] as? [[String: Any]] ?? [] { visit(node) }
+        return tests
+    }
+
     func exercise(_ arguments: [String]) throws {
         guard arguments.count >= 2 else {
             throw Failure("usage: swift run_prebuilt.swift EditorControlHost.zip editor_controls.zip [command options]")
@@ -133,6 +177,7 @@ struct Trial {
             try run("/usr/bin/ditto", ["-x", "-k", URL(fileURLWithPath: archive).standardizedFileURL.path, root.path])
         }
         var env = environment
+        env["SHAKER_EDITOR_TEST_RUN"] = nonce
         if arguments.count > 2 {
             try command(Array(arguments.dropFirst(2)))
             env["SHAKER_EDITOR_TEST_COMMAND"] = nonce
@@ -169,6 +214,8 @@ struct Trial {
         guard result.split(whereSeparator: \.isNewline).contains(where: {
             $0.contains("testInstalledPackageNavigation") && $0.contains("passed")
         }) else { throw Failure("Xcode did not report the control test as passed") }
+        guard let completed = try? Data(contentsOf: root.appendingPathComponent("Completed")),
+              completed == Data(nonce.utf8) else { throw Failure("The control test did not finish this run") }
         if arguments.count > 2 {
             let receipt = try Data(contentsOf: root.appendingPathComponent("Result.json"))
             guard String(decoding: receipt, as: UTF8.self).contains(nonce) else { throw Failure("Missing command result") }
@@ -182,7 +229,13 @@ do {
         .appendingPathComponent("test_tmp_dir." + UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? FileManager.default.removeItem(at: root) }
-    try Trial(root: root).exercise(Array(CommandLine.arguments.dropFirst()))
+    let trial = Trial(root: root)
+    let arguments = Array(CommandLine.arguments.dropFirst())
+    do { try trial.exercise(arguments) }
+    catch {
+        trial.reportFailure(arguments)
+        throw error
+    }
 } catch {
     FileHandle.standardError.write(Data("Editor controls failed. \(error)\n".utf8))
     exit(1)
