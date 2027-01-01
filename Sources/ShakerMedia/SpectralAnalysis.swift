@@ -86,6 +86,8 @@ public extension SpectralSound {
         self = try addingBreath(input, detail: detail)
         self = try smoothingBoundaries(input)
         self = try extendingRelease(input, detail: detail)
+        progress(0.96)
+        self = try refiningModulation(input, detail: detail)
         progress(1)
     }
 }
