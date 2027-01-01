@@ -1,5 +1,8 @@
 #if canImport(ShakerMedia)
 import ShakerMedia
+#if os(iOS) || os(macOS)
+import Foundation
+#endif
 
 /// Prepare the listening copies once per source. Neither the measurements
 /// nor the samples here are used for scoring, editing, or saving audio.
@@ -35,6 +38,9 @@ struct AuditionLevels: Sendable {
     }
 
     private init(_ buffers: [PCMBuffer]) throws {
+        #if os(iOS) || os(macOS)
+        assert(!Thread.isMainThread, "Measuring waveform levels must not block the interface")
+        #endif
         try Task.checkCancellation()
         let original = buffers.first?.peaks(columns: 512) ?? []
         guard buffers.count > 1 else {
