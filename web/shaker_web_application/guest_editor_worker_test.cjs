@@ -165,16 +165,21 @@ async function test() {
       larger.set(from, 1);
       const module = larger.subarray(1, -1), input = larger.subarray(1, 5);
       const post = Worker.prototype.postMessage;
+      const native = Uint8Array.prototype.toBase64;
       let lengths;
       Worker.prototype.postMessage = function (message) {
         lengths = [message.module.buffer.byteLength, message.input.buffer.byteLength];
         return post.apply(this, arguments);
       };
       try {
+        if (native) Uint8Array.prototype.toBase64 = undefined;
         const reply = await guest.tool("views", module, input, 1500);
         const invalid = await guest.tool("bad", data, input, 1500);
         return [reply, ...lengths, larger.length, invalid];
-      } finally { Worker.prototype.postMessage = post; }
+      } finally {
+        Worker.prototype.postMessage = post;
+        if (native) Uint8Array.prototype.toBase64 = native;
+      }
     }, moduleBytes({tool: true}).toString("base64"));
     const size = moduleBytes({tool: true}).length;
     assert.deepEqual(views, ["AGFzbQ==", size, 4, size + 2, ""], "only the selected bytes reach the worker");
