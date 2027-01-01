@@ -31,3 +31,8 @@ genrule(
     cmd = "$(location //tools/starter_package:starter-package) $@ $(SRCS)",
     tools = ["//tools/starter_package:starter-package"],
 )
+
+exports_files(
+    ["AuditionEngineWeb.js", "AuditionPianoWeb.js"],
+    visibility = ["//web/shaker_web_application:__pkg__"],
+)

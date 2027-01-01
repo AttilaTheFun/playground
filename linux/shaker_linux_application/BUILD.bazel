@@ -77,12 +77,16 @@ sh_binary(
 swift_test(
     name = "package_tests",
     srcs = [
+        "AuditionKeyboardTests.swift",
         "DocumentEditingTests.swift",
         "OfficeFileTests.swift",
         "PackageTests.swift",
+        "PianoStreamTests.swift",
         "SlidePictureCacheTests.swift",
         "SlidePreviewTests.swift",
         "WAVSelectionTests.swift",
+        "//shared/app:AuditionKeyboardEvent.swift",
+        "//shared/app:AuditionStream.swift",
         "//shared/app:DeckCommit.swift",
         "//shared/app:DocumentEditing.swift",
         "//shared/app:OfficeFiles.swift",
