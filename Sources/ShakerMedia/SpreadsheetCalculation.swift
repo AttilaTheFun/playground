@@ -8,6 +8,8 @@ private struct SheetKey: Hashable {
 public extension Spreadsheet {
     /// Recalculate once per workbook revision and reuse this indexed snapshot
     /// for grid lookups. It cannot modify formulas or their imported caches.
+    /// A calculation limit leaves completed cells readable. Check warnings
+    /// before relying on saved values for unfinished formulas.
     func calculated() throws -> Calculation {
         try validate()
         return try SheetEngine(self).run()
@@ -47,11 +49,22 @@ private final class SheetEngine {
     private var faults = [SheetKey: FormulaFault]()
     private var issues = [SheetKey: String]()
     private var path = [SheetKey]()
+    // A filled-down SUM can continue the last successful accumulation in
+    // the same order. These prefixes live only for this immutable snapshot.
+    private var columnSums = [SheetKey: (lastRow: Int, sum: Double)]()
     private var remaining = 500_000
     private var textBudget = Spreadsheet.textLimit
     private let deadline = ContinuousClock.now + .seconds(3)
 
     init(_ book: Spreadsheet) { self.book = book }
+
+    private enum Limit: String, Error {
+        case steps = "500,000-step"
+        case time = "3-second"
+        case text = "text"
+
+        var message: String { "Reached the \(rawValue) calculation limit." }
+    }
 
     func run() throws -> Spreadsheet.Calculation {
         var formulas = [SheetKey]()
@@ -66,18 +79,29 @@ private final class SheetEngine {
         }
         // Resolve in stable order, independent of the dictionary hash seed.
         var warnings = [String]()
+        var limit: Limit?
         for key in formulas {
-            if values[key] == nil { try resolve(key) }
-            if let fault = faults[key] {
-                let warning: String
-                if case .saved = faults[key], case .formula(_, .some) = cells[key]?.content {
-                    warning = "Showing a saved value. This formula could not be recalculated."
-                } else { warning = fault.explanation }
+            if values[key] == nil && limit == nil {
+                do { try resolve(key) }
+                catch let stopped as Limit { limit = stopped }
+            }
+            // resolve can complete a later dependency before reaching the
+            // limit. Keep those values and all prior errors intact.
+            if let limit, values[key] == nil, case .formula(_, let cached) = cells[key]?.content {
+                values[key] = cached ?? .error("#LIMIT!")
+                issues[key] = cached == nil ? limit.message : limit.message + " Showing a saved value that may be out of date."
+            } else if let fault = faults[key] {
+                let warning = issues[key] ?? fault.explanation
                 issues[key] = warning
                 if warnings.count < 128 { warnings.append(label(key) + " — " + warning) }
             }
         }
-        try checkTime()
+        if let limit {
+            if warnings.count == 128 { warnings.removeLast() }
+            warnings.insert(limit.message + " Unfinished formulas show saved values or #LIMIT! if none were saved. "
+                + "Shorten the ranges or simplify the formulas.", at: 0)
+        }
+        try Task.checkCancellation()
         return Spreadsheet.Calculation(warnings: warnings, count: book.sheets.count, date1904: book.date1904, cells: cells,
                                        values: values, issues: issues)
     }
@@ -88,12 +112,12 @@ private final class SheetEngine {
 
     private func checkTime() throws {
         try Task.checkCancellation()
-        guard ContinuousClock.now < deadline else { throw SpreadsheetFailure.calculationLimit }
+        guard ContinuousClock.now < deadline else { throw Limit.time }
     }
 
     private func tick() throws {
         remaining -= 1
-        guard remaining >= 0 else { throw SpreadsheetFailure.calculationLimit }
+        guard remaining >= 0 else { throw Limit.steps }
         if remaining.isMultiple(of: 512) { try checkTime() }
     }
 
@@ -123,6 +147,7 @@ private final class SheetEngine {
     // Keep the dependency chain on the heap, even for a small Wasm stack.
     // Only schedule references on the taken branch of a conditional.
     private func resolve(_ root: SheetKey) throws {
+        try checkTime()
         path.append(root)
         var active = [SheetKey: SheetFormula]()
         var waiting = [SheetKey: ArraySlice<SheetKey>]()
@@ -154,6 +179,7 @@ private final class SheetEngine {
                 if allowSaved, let cached {
                     values[key] = cached
                     faults[key] = .saved
+                    issues[key] = "Showing a saved value. " + fault.explanation
                 } else {
                     values[key] = .error(fault.code)
                     faults[key] = fault
@@ -220,12 +246,19 @@ private final class SheetEngine {
                     let rows = min(a.address.row, b.address.row)...max(a.address.row, b.address.row)
                     let columns = min(a.address.column, b.address.column)...max(a.address.column, b.address.column)
                     guard rows.count * columns.count <= 100_000 else { throw FormulaFault.depth }
+                    let start = SheetKey(sheet: a.sheet, address: SheetAddress(row: rows.lowerBound, column: columns.lowerBound))
+                    let canResume = name == "SUM" && args.count == 1 && columns.count == 1
+                    var nextRow = rows.lowerBound
+                    if canResume, let prefix = columnSums[start], prefix.lastRow <= rows.upperBound {
+                        total = prefix.sum
+                        nextRow = prefix.lastRow + 1
+                    }
                     // A dashboard can precede its data. Queue outstanding
                     // siblings together so SUM does not rescan the range
                     // once per cell. Ancestors stay on the active path and
                     // are diagnosed by value() when evaluation resumes.
                     var needed = [SheetKey]()
-                    for r in rows {
+                    for r in nextRow..<(rows.upperBound + 1) {
                         for c in columns {
                             let key = SheetKey(sheet: a.sheet, address: SheetAddress(row: r, column: c))
                             if needed.isEmpty {
@@ -238,6 +271,7 @@ private final class SheetEngine {
                         }
                     }
                     if !needed.isEmpty { throw Pending(keys: needed) }
+                    if canResume && total.isFinite { columnSums[start] = (rows.upperBound, total) }
                 case .cell(let ref): try include(key(ref, in: sheet))
                 default:
                     let operand = try child(argument)
@@ -269,13 +303,13 @@ private final class SheetEngine {
     }
 
     private func charge(_ bytes: Int) throws {
-        guard bytes <= textBudget else { throw SpreadsheetFailure.calculationLimit }
+        guard bytes <= textBudget else { throw Limit.text }
         textBudget -= bytes
     }
 
     private func binary(_ op: String, _ a: SheetValue, _ b: SheetValue) throws -> SheetValue {
         if op == "&" {
-            let left = a.display, right = b.display
+            let left = a.general, right = b.general
             let size = left.utf8.count + right.utf8.count
             guard size <= 32_767 else { throw FormulaFault.value }
             try charge(size)
@@ -295,7 +329,8 @@ private final class SheetEngine {
             case (_, .boolean), (.number, .text): order = -1
             default:
                 let x = try number(a), y = try number(b)
-                order = x == y ? 0 : x < y ? -1 : 1
+                let equal = x == y || SheetValue.number(x).general == SheetValue.number(y).general
+                order = equal ? 0 : x < y ? -1 : 1
             }
             switch op {
             case "=": return .boolean(order == 0)

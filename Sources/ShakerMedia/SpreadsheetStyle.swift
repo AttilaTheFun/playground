@@ -1,3 +1,15 @@
+import Foundation
+
+extension SheetValue {
+    // Keep full-precision display for editing and serialization. General,
+    // concatenation and comparisons share the same 15 significant digits.
+    var general: String {
+        guard case .number(let n) = self, n.isFinite else { return display }
+        if abs(n) < 1e15 && n.rounded() == n { return String(Int64(n)) }
+        return String(format: "%.15g", n)
+    }
+}
+
 public struct SheetStyle: Hashable, Sendable {
     public enum Alignment: String, CaseIterable, Sendable { case automatic, left, center, right }
     public enum Format: String, CaseIterable, Sendable {
@@ -29,7 +41,7 @@ public struct SheetStyle: Hashable, Sendable {
     public func formatted(_ value: SheetValue, date1904: Bool = false) -> String {
         guard case .number(let number) = value, number.isFinite else { return value.display }
         switch format {
-        case .general: return value.display
+        case .general: return value.general
         case .date, .time, .dateTime:
             guard number >= 0, number < (date1904 ? 2_957_004 : 2_958_466) else { return value.display }
             let whole = Int(number)

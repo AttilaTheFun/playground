@@ -222,7 +222,7 @@ enum FormulaFault: Error {
     var explanation: String {
         switch self {
         case .syntax: "Check the formula syntax."
-        case .unsupported: "This formula isn’t supported."
+        case .unsupported: "This formula isn’t supported. Available functions are SUM, COUNT, MIN, MAX, AVERAGE and IF."
         case .reference: "Check the sheet name and cell address."
         case .outsideGrid: "This formula refers to cells outside the supported grid."
         case .division: "Division by zero."
