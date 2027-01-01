@@ -8,6 +8,13 @@ if [[ ${1:-} == --check-host ]]; then
     # Build the archive to exercise the Examples packer as a Mac execution
     # tool. The normal PR cross-build compiles that tool for Linux.
     cd "$(dirname "$0")/../.."
+    # The release builds the capture helper directly with Xcode. Exercise
+    # its complete source list here, including the app's archive reader.
+    (
+        review="$(mktemp -d)"
+        trap 'rm -f "$review/apple-review"; rmdir "$review"' EXIT
+        xcrun swiftc @tools/proof/AppleReview.rsp -o "$review/apple-review"
+    )
     export ISOMER_PLATFORMS=apple
     exec bazel build --config=prod --config=ci_device --compilation_mode=opt \
         --define=iso_shaker_embedded=1 //shared/app:starter_package
