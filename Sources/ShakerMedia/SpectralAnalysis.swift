@@ -22,7 +22,7 @@ public extension SpectralSound {
             switch self { case .compact: 6; case .balanced: 16; case .detailed: 32 }
         }
         var tolerance: Double {
-            switch self { case .compact: 0.045; case .balanced: 0.016; case .detailed: 0.006 }
+            switch self { case .compact: 0.045; case .balanced: 0.016; case .detailed: 0.008 }
         }
     }
 
@@ -32,8 +32,8 @@ public extension SpectralSound {
     init(analyzing input: PCMBuffer, detail: Detail = .balanced) throws {
         self.init(sampleRate: input.sampleRate, frames: input.frameCount, channels: input.channels, partials: [])
         guard frames >= 16 else { throw MediaFailure.shortAudio }
-        if let steady = try Self.steadyTones(input, detail: detail) {
-            self = steady
+        if let exact = try Self.simpleWave(input) ?? Self.steadyTones(input, detail: detail) {
+            self = exact
             return
         }
         var residuals = [SpectralChannel]()
@@ -52,6 +52,7 @@ public extension SpectralSound {
         if noise.isEmpty { noiseCorrelation = 0 }
         guard !partials.isEmpty || !noise.isEmpty else { throw MediaFailure.silentAudio }
         try validate()
+        if let exact = try Self.refineSweep(input, approximation: self) { self = exact }
     }
 }
 
@@ -100,7 +101,7 @@ struct SpectralChannel {
         var window = 64
         while window * 2 <= samples.count && window * 30 < rate { window *= 2 }
         size = window
-        hop = window / 4
+        hop = window / (detail == .detailed ? 8 : 4)
     }
 
     mutating func extractTones(into sound: inout SpectralSound) throws {
@@ -109,8 +110,10 @@ struct SpectralChannel {
         // can fit 31 tones within the renderer's work budget.
         let count = SpectralSound.renderLimit / sound.channels / signal.count - 9
         let candidates = try tracks().prefix(max(0, count))
-        // Reserve enough space for the residual bands in each channel.
-        let points = min(192, (SpectralSound.pointLimit / sound.channels - 1_024) / max(1, candidates.count))
+        // Budget editable controls rather than growing the source in
+        // proportion to the number of Fourier windows or the sample rate.
+        let total = sound.channels == 2 ? 1_664 : 3_328
+        let points = min(224, total / max(1, candidates.count))
         for track in candidates {
             try Task.checkCancellation()
             let start = max(onset, track.first - size / 2)
@@ -203,8 +206,8 @@ struct SpectralChannel {
                 sound.emit(tone) { index, value in reference[index - first] = value }
             }
         }
-        let step = max(1, Int(rate * 0.001))
-        let radius = min(range.count / 2, max(step * 2, Int(rate * 0.005)))
+        let step = max(1, Int(rate * (detail == .detailed ? 0.00075 : 0.001)))
+        let radius = min(range.count / 2, max(step * 2, Int(rate * 0.006)))
         var levels = [TracePoint]()
         for center in sampleFrames(first: first, last: last, step: step) {
             let edge = min(center - first, last - center)
@@ -229,7 +232,7 @@ struct SpectralChannel {
             benefit += value * (2 * signal[i] - value)
             reference[i - first] = value
         }
-        guard benefit > energy * 0.0001 else { return }
+        guard benefit > energy * 0.0002 else { return }
         for i in range { signal[i] -= reference[i - first] }
         sound.partials.append(tone)
     }

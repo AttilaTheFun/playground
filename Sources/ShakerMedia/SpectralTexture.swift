@@ -93,7 +93,7 @@ extension SpectralChannel {
         var n = 64
         while n * 100 < Int(rate) { n *= 2 }
         let bins = edges.dropLast().map { Int(($0 * Double(n) / rate).rounded()) } + [n / 2 + 1]
-        let perBand = 1_024 / (bins.count - 1)
+        let perBand = 448 / (bins.count - 1)
         let (frames, quiet) = bandFrames(step: n / 4, budget: perBand)
         let radius = min(Int(rate) * 4 / (10 * n), frames.count / perBand)
         var window = SpectralWindow(size: n, padding: 1)

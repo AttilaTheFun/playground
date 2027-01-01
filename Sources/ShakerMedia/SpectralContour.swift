@@ -18,7 +18,7 @@ extension SpectralTrack {
         func worst(_ left: Int, _ right: Int) -> Split? {
             let span = Double(right - left)
             let slope = (peaks[right].cycles - peaks[left].cycles) / span
-            var largest = 0.004
+            var largest = 0.003
             var at = -1
             for i in (left + 1)..<right {
                 let expected = peaks[left].cycles + Double(i - left) * slope

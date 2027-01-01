@@ -58,7 +58,7 @@ struct SpectralTrack {
             let difference = peak.amplitude * (peak.cycles - phase - t * (slope + t * curve))
             error += difference * difference
         }
-        return error < weight * 0.0004 ? (phase, slope, curve) : nil
+        return error < weight * 0.00001 ? (phase, slope, curve) : nil
     }
 
     func oscillator(rate: Double, hop: Int, start: Int, end: Int, channel: Int, limit: Int) -> SpectralSound.Partial {
