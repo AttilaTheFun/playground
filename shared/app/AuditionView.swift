@@ -18,6 +18,7 @@ import SwiftUI
     @State private var engine = AuditionEngine()
     @State private var run = 0
     @State private var levels: AuditionLevels?
+    @State private var preparation = 0
     @State private var problem: String?
     @FocusState private var focused: Bool
 
@@ -54,7 +55,7 @@ import SwiftUI
                     transport: transport,
                     peaks: levels?.peaks ?? [],
                     select: select, move: { move($0, extending: false) })
-                controls
+                controls.disabled(levels == nil)
                 if buffers.count > 1 {
                     Text(verbatim: levels?.note ?? "Preparing levels…")
                         .font(.system(size: 13)).foregroundColor(.secondary)
@@ -75,8 +76,17 @@ import SwiftUI
             .modifier(AuditionLifecycle { pause() })
             #endif
             .onKeyPress { handle($0) }
+            .task(id: buffers) {
+                guard !Task.isCancelled else { return }
+                preparation &+= 1
+                let ticket = preparation
+                if transport.isPlaying { pause() }
+                levels = nil
+                guard let ready = try? await AuditionLevels.prepare(buffers),
+                      !Task.isCancelled, ticket == preparation else { return }
+                levels = ready
+            }
             .onAppear {
-                if levels == nil { levels = AuditionLevels(buffers) }
                 if shortcuts { focused = true }
                 #if os(WASI) || os(Linux)
                 keyboard.start(receiveKey)
@@ -86,6 +96,7 @@ import SwiftUI
                 if version != transport.version { change { $0.switchVersion(to: version) } }
             }
             .onDisappear {
+                preparation &+= 1
                 #if os(WASI) || os(Linux)
                 keyboard.stop()
                 #endif
@@ -195,6 +206,7 @@ import SwiftUI
     }
 
     private func handle(_ key: KeyEquivalent, shift: Bool) -> KeyPress.Result {
+        guard levels != nil else { return .ignored }
         switch key {
         case .space: restart(shift: shift)
         case .upArrow: step(-1)
@@ -247,8 +259,8 @@ import SwiftUI
     private func synchronize(_ next: AuditionTransport, switching: Bool) {
         run &+= 1
         let active = run
-        guard next.isPlaying else { engine.stop(); return }
-        engine.play(levels?.playback[next.version] ?? buffers[next.version], from: next.playhead,
+        guard next.isPlaying, let levels else { engine.stop(); return }
+        engine.play(levels.playback[next.version], from: next.playhead,
                     loop: next.selection, switching: switching) { frame in
             guard active == run else { return }
             // Engine reports absolute frame boundaries, including loop wraps.

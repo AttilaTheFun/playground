@@ -8,14 +8,24 @@ struct AuditionLevels: Sendable {
     let peaks: [Double]
     let note: String
 
+    /// Only fully measured buffers may reach a playback gesture. Cancellation
+    /// includes a parent that disappeared while the last scan was finishing.
+    static func prepare(_ buffers: [PCMBuffer]) async throws -> Self {
+        let job = Task.detached(priority: .userInitiated) { try Self(buffers) }
+        let result = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+        try Task.checkCancellation()
+        return result
+    }
+
     private struct Level {
         let rms: Double
         let peak: Double
 
-        init(_ buffer: PCMBuffer) {
+        init(_ buffer: PCMBuffer) throws {
             var squares: Int64 = 0
             var high = 0
-            for sample in buffer.samples {
+            for (index, sample) in buffer.samples.enumerated() {
+                if index.isMultiple(of: 16_384) { try Task.checkCancellation() }
                 squares += Int64(sample) * Int64(sample)
                 high = max(high, abs(Int(sample)))
             }
@@ -24,8 +34,16 @@ struct AuditionLevels: Sendable {
         }
     }
 
-    init(_ buffers: [PCMBuffer]) {
-        let levels = buffers.map(Level.init)
+    private init(_ buffers: [PCMBuffer]) throws {
+        try Task.checkCancellation()
+        let original = buffers.first?.peaks(columns: 512) ?? []
+        guard buffers.count > 1 else {
+            playback = buffers
+            peaks = original
+            note = "Original playback levels"
+            return
+        }
+        let levels = try buffers.map(Level.init)
         let reference = levels.first?.rms ?? 0
         // Leave near-silence (below -60 dBFS) and extreme differences
         // unchanged. Limit corrections to roughly 12 dB in either direction.
@@ -40,20 +58,23 @@ struct AuditionLevels: Sendable {
         }
         let canMatch = eligible.filter { $0 }.count >= 2
         var matched = 0
-        let prepared: [PCMBuffer] = buffers.enumerated().map { index, buffer in
+        let prepared: [PCMBuffer] = try buffers.enumerated().map { index, buffer in
             guard eligible[index], canMatch else { return buffer }
             let gain = target / levels[index].rms
             guard (0.25...4).contains(gain) else { return buffer }
             matched += 1
             guard gain != 1 else { return buffer }
-            let samples = buffer.samples.map { Int16(clamping: Int((Double($0) * gain).rounded())) }
+            var samples = buffer.samples
+            for index in samples.indices {
+                if index.isMultiple(of: 16_384) { try Task.checkCancellation() }
+                samples[index] = Int16(clamping: Int((Double(samples[index]) * gain).rounded()))
+            }
             return (try? PCMBuffer(sampleRate: buffer.sampleRate, channels: buffer.channels, samples: samples)) ?? buffer
         }
         playback = prepared
         // Keep one time reference when comparing versions. Scale only the drawing
         // so the quiet decay stays visible at the same time as the loud attack.
-        let original = buffers.first?.peaks(columns: 512) ?? []
-        if buffers.count > 1, let peak = original.max(), peak > 0 {
+        if let peak = original.max(), peak > 0 {
             peaks = original.map { ($0 / peak).squareRoot() }
         } else {
             peaks = original
