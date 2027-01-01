@@ -14,6 +14,10 @@ private struct Trial: Decodable {
     let detail: String
     let score: Score
     let sourceBytes: Int
+    let pcmBytes: Int
+    let numericLiterals: Int
+    let sourceFraction: Double
+    let literalFraction: Double
     let withinBudget: Bool
 }
 
@@ -54,11 +58,18 @@ func benchmark(_ inputs: URL, detail: String, names: Set<String>, exact: Bool) t
         let source = try Data(contentsOf: output.appendingPathComponent(trial.name + ".swift"))
         #expect(trial.detail == detail, "\(label)")
         #expect(trial.withinBudget && trial.sourceBytes == source.count && (1...131_072).contains(source.count), "\(label)")
+        #expect(trial.pcmBytes > 0 && trial.numericLiterals > 0, "\(label)")
+        #expect(trial.sourceFraction == Double(source.count) / Double(trial.pcmBytes), "\(label)")
+        #expect(trial.literalFraction == Double(trial.numericLiterals) / Double(trial.pcmBytes / 2), "\(label)")
+        if detail == "compact" {
+            #expect(10 * source.count <= trial.pcmBytes, "\(label)")
+        }
         if exact {
             #expect(trial.score.exact && trial.score.differentSamples == 0, "\(label)")
         } else {
             #expect(trial.score.score >= 0.90, "\(label)")
         }
-        print("\(label) score=\(trial.score.score) differences=\(trial.score.differentSamples) Swift=\(source.count) bytes")
+        print("\(label) score=\(trial.score.score) differences=\(trial.score.differentSamples)"
+            + " Swift=\(source.count)/\(trial.pcmBytes) literals=\(trial.numericLiterals)/\(trial.pcmBytes / 2)")
     }
 }

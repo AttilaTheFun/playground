@@ -7,7 +7,7 @@ extension SpectralChannel {
     /// only when subtracting the actual rendered oscillator saves energy.
     mutating func attacks(into sound: inout SpectralSound, available: Int) throws {
         guard available > 0, size >= 256, signal.count >= size, energy > 0 else { return }
-        let limit = min(available, detail == .detailed ? 12 : 5)
+        let limit = min(available, detail == .balanced ? 5 : 12)
         let block = size / 16
         var powers = [Double]()
         let starts = Array(stride(from: 0, to: signal.count, by: block))

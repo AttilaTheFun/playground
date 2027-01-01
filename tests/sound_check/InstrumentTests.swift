@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Test func eachRecordingMeetsTheDetailedThreshold() throws {
+@Test func compactAndDetailedRebuildEveryRecording() throws {
     try withScratch { scratch in
         let manifest = try String(contentsOfFile: "tools/sound_check/Instruments.tsv", encoding: .utf8)
         let groups = ["train", "test", "confirm"]
@@ -33,7 +33,9 @@ import Testing
         try #require(instruments.count == 10)
         for group in groups {
             try #require(names[group] == instruments)
-            try benchmark(scratch.appendingPathComponent(group), detail: "detailed", names: instruments, exact: false)
+            for quality in ["compact", "detailed"] {
+                try benchmark(scratch.appendingPathComponent(group), detail: quality, names: instruments, exact: false)
+            }
         }
     }
 }

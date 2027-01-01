@@ -8,6 +8,10 @@ extension SoundCheck {
         let score: ReconstructionScore
         let wavBytes: Int
         let sourceBytes: Int
+        let pcmBytes: Int
+        let numericLiterals: Int
+        let sourceFraction: Double
+        let literalFraction: Double
         let partials: Int
         let bands: Int
         let points: Int
@@ -48,6 +52,15 @@ extension SoundCheck {
             bands = patch.noise.count
             points = patch.partials.reduce(0) { $0 + $1.envelope.count + $1.pitch.count }
                    + patch.noise.reduce(0) { $0 + $1.envelope.count }
+
+            // The standalone literal has no strings with numbers. Count
+            // actual numeric tokens, including signs and scientific notation.
+            numericLiterals = source.split { $0.isWhitespace || ":,[]()".contains($0) }
+                .count { Double($0) != nil }
+            let scalarCount = original.samples.count
+            pcmBytes = scalarCount * MemoryLayout<Int16>.size
+            sourceFraction = Double(sourceBytes) / Double(pcmBytes)
+            literalFraction = Double(numericLiterals) / Double(scalarCount)
 
             // Never overwrite the reference or another run's results.
             let path = output.appendingPathComponent(name)
