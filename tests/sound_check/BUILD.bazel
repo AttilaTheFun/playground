@@ -1,4 +1,5 @@
 load("@rules_swift//swift:swift.bzl", "swift_test")
+load(":benchmark.bzl", "benchmark")
 load(":recordings.bzl", "recordings")
 
 _LINUX_ARM64 = [
@@ -6,10 +7,19 @@ _LINUX_ARM64 = [
     "@platforms//cpu:aarch64",
 ]
 
+# Only the measured executable and its ShakerMedia dependency use opt.
+# The Swift Testing harness and its assertions keep the caller's configuration.
+benchmark(
+    name = "benchmark",
+    testonly = True,
+    checker = "//tools/sound_check",
+    target_compatible_with = _LINUX_ARM64,
+)
+
 swift_test(
     name = "signals_test",
     srcs = ["Benchmark.swift", "SignalTests.swift"],
-    data = ["//tools/sound_check"],
+    data = [":benchmark"],
     exec_compatible_with = _LINUX_ARM64,
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     tags = ["block-network"],
@@ -38,8 +48,8 @@ swift_test(
     size = "large",
     srcs = ["Benchmark.swift", "InstrumentTests.swift"],
     data = [
+        ":benchmark",
         ":samples",
-        "//tools/sound_check",
         "//tools/sound_check:Instruments.tsv",
     ],
     exec_compatible_with = _LINUX_ARM64,
