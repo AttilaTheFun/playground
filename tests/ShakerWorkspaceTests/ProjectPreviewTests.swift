@@ -144,6 +144,24 @@ private extension String.UTF8View {
     #expect(throws: (any Error).self) { try ProjectPreview.previews(input) }
 }
 
+@Test func previewGutterTracksRealDeclarationsAndRepeatedNames() throws {
+    let prefix = "// #Preview { hidden() }\r\nlet note = \"🎵 #Preview\"\r\n"
+    let line = "#Preview(\"Card\") { A() }; #Preview(\"Card\") { B() }\r\n"
+    let source = prefix + line + "#Preview { C() }"
+    let choices = try ProjectPreview.choices(in: source)
+    #expect(choices.map(\.line) == [3, 3, 4])
+    #expect(choices.map(\.index) == [0, 1, 2])
+    #expect(choices.map(\.label) == ["Card · 1", "Card · 2", "Preview 3"])
+    let second = try ProjectPreview.preview(source, index: choices[1].index)
+    #expect(second.source.contains("B()"))
+    #expect(!second.source.contains("A()") && !second.source.contains("C()"))
+    #expect(throws: (any Error).self) { try ProjectPreview.choices(in: source + "\n#Preview {") }
+    #expect(throws: (any Error).self) { try ProjectPreview.preview(prefix + line, index: 2) }
+    let many = String(repeating: "#Preview { Text() }\n", count: 2000)
+    #expect(try ProjectPreview.choices(in: many).last?.line == 2000)
+    #expect(try ProjectPreview.preview(many, index: 1999).name == "Preview 2000")
+}
+
 @Test func malformedPreviewIncludesItsLineAndLeavesOtherTextAlone() throws {
     let code = "import SwiftUI\n// no macros\n#Preview(traits: .sizeThatFitsLayout) { Card() }"
     do {

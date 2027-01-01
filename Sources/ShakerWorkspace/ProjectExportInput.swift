@@ -31,7 +31,7 @@ public struct ProjectExportInput: Sendable {
               target.kind == .executable, target.resources.isEmpty, target.dependencies.isEmpty else { return [] }
         // New Project declares ShakerScene even for a plain SwiftUI app.
         // Validate that the saved build does not use it before compiling.
-        let bundled = OrbitExample.usesBundledShaker(summary)
+        let bundled = BundledShaker.usesBundledShaker(summary)
         guard target.productsByPackage.isEmpty ||
                 (bundled && target.productsByPackage == ["shaker": ["ShakerScene"]]) else { return [] }
         let paths = summary.sourcePaths(for: selected, in: package.paths)

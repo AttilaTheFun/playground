@@ -67,7 +67,7 @@ private func entries(_ data: Data) throws -> [String: Data] {
         let manifest = Data("#error(\"Export must never evaluate this file\")".utf8)
         let chosen = ["Package.swift": manifest, "Sources/Example.swift": Data("struct Lamp {}".utf8),
                       "Shaker/Package.swift": manifest, "Shaker/Sources/Tile.swift": Data("struct Tile {}".utf8),
-                      "OrbitCredits.txt": Data("Credits".utf8), "Images/Tile.png": Data([1, 2, 3])]
+                      "SketchCredits.txt": Data("Credits".utf8), "Images/Tile.png": Data([1, 2, 3])]
         for (name, bytes) in chosen.merging([".git/config": Data(), ".build/not.swift": Data(), ".env": Data(),
                                               "private.p12": Data(), "profile.mobileprovision": Data(),
                                               "dist/index.html": Data(), "history.zip": Data()], uniquingKeysWith: { a, _ in a }) {
@@ -338,7 +338,7 @@ private func entries(_ data: Data) throws -> [String: Data] {
         let manifest = """
         import PackageDescription
         let package = Package(name: "Cards", dependencies: [
-            .package(url: "\(OrbitExample.shakerURL)", exact: "\(OrbitExample.shakerVersion)")
+            .package(url: "\(BundledShaker.shakerURL)", exact: "\(BundledShaker.shakerVersion)")
         ], targets: [
             .executableTarget(name: "Postcard", dependencies: [.product(name: "ShakerScene", package: "shaker")])
         ])
@@ -539,8 +539,8 @@ private func entries(_ data: Data) throws -> [String: Data] {
         let manifest = try #require(snapshot["Package.swift"])
         let app = try #require(snapshot[StarterApp.appEntry])
         #expect(snapshot.count == 2)
-        #expect(String(decoding: manifest, as: UTF8.self).contains(OrbitExample.shakerURL))
-        #expect(String(decoding: manifest, as: UTF8.self).contains("exact: \"\(OrbitExample.shakerVersion)\""))
+        #expect(String(decoding: manifest, as: UTF8.self).contains(BundledShaker.shakerURL))
+        #expect(String(decoding: manifest, as: UTF8.self).contains("exact: \"\(BundledShaker.shakerVersion)\""))
         #expect(String(decoding: app, as: UTF8.self).contains("#Preview"))
         #expect(try package.open("Package.swift").original == manifest)
         #expect(try package.open(StarterApp.appEntry).original == app)
@@ -553,7 +553,7 @@ private func entries(_ data: Data) throws -> [String: Data] {
         }
         let opened = try #require(try SwiftPackageFolder(opening: extracted))
         let summary = try #require(opened.summary)
-        #expect(OrbitExample.usesBundledShaker(summary))
+        #expect(BundledShaker.usesBundledShaker(summary))
         let program = try ProjectProgram(package: opened, product: "MyApp", file: nil)
         #expect(program.sources == [StarterApp.appEntry: app])
         try program.validate()

@@ -14,6 +14,8 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
     /// selectable as a source even with disclosure children.
     public let children: [ProjectTreeItem]?
     public let detail: String?
+    /// Only exact, public GitHub releases offer an explicit download action.
+    public private(set) var dependencyPin: DependencyBrowser.Pin?
     public var isResource: Bool { kind == .resource }
     public var isDependency: Bool { kind == .dependency }
     public var isSource: Bool { kind == .source }
@@ -62,8 +64,10 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
                 let products = package.products.map {
                     ProjectTreeItem(.dependency, path: path + "/" + $0, name: $0)
                 }
-                return ProjectTreeItem(.dependency, path: path, name: package.identity,
-                                       children: products.isEmpty ? nil : products, detail: package.requirement)
+                var item = ProjectTreeItem(.dependency, path: path, name: package.identity,
+                                           children: products.isEmpty ? nil : products, detail: package.requirement)
+                item.dependencyPin = DependencyBrowser.Pin(package)
+                return item
             }
             items[0] = manifest.withChildren(packages)
         }
@@ -71,7 +75,18 @@ public struct ProjectTreeItem: Identifiable, Equatable, Sendable {
     }
 
     private func withChildren(_ items: [ProjectTreeItem]) -> ProjectTreeItem {
-        ProjectTreeItem(kind, path: path, name: name, children: items, detail: detail)
+        var item = ProjectTreeItem(kind, path: path, name: name, children: items, detail: detail)
+        item.dependencyPin = dependencyPin
+        return item
+    }
+
+    /// A dependency selection is always read-only, even for a file named Package.swift.
+    static func dependencyTree(paths: [String], prefix: String) -> [ProjectTreeItem] {
+        func readOnly(_ node: ProjectTreeItem) -> ProjectTreeItem {
+            ProjectTreeItem(.dependency, path: prefix + node.path, name: node.name,
+                            children: node.children?.map(readOnly))
+        }
+        return tree(paths: paths).map(readOnly)
     }
 
     /// Search a preloaded tree without rebuilding, sorting or changing IDs.

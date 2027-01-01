@@ -1,0 +1,83 @@
+import Foundation
+import ShakerWorkspace
+import Testing
+
+private func inProjects(_ work: (URL) throws -> Void) throws {
+    let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: root) }
+    try work(root)
+}
+
+@Test func projectTemplatesAreRealPackages() throws {
+    try inProjects { root in
+        for kind in ProjectTemplate.allCases {
+            for suffix in ["", ".shaker"] {
+                let file = root.appendingPathComponent(kind.rawValue + suffix, isDirectory: true)
+                _ = try kind.create(at: file)
+                let folder = try #require(try SwiftPackageFolder(opening: file, includingResources: true))
+                #expect(folder.summary?.name == kind.rawValue)
+                #expect(folder.paths.contains("Editor.swift"))
+                #expect(folder.paths.first == "Package.swift")
+                #expect(throws: (any Error).self) { try kind.create(at: file) }
+                if [.workshop, .album, .albumWithSource].contains(kind) {
+                    let manifest = try String(contentsOf: file.appendingPathComponent("Package.swift"), encoding: .utf8)
+                    #expect(manifest.contains(#".package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.75.1")"#))
+                    #expect(!manifest.contains(".package(path:"))
+                }
+                if kind == .album || kind == .albumWithSource {
+                    #expect(folder.summary?.products.map(\.name) == ["CreativeAlbum"])
+                    #expect(Set(folder.inventory?.resourcePaths ?? []) ==
+                            ["Resources/CreativeAlbum/Chime.wav", "Resources/CreativeAlbum/Daybreak.bmp"])
+                    let content = try ProjectContent.read(folder)
+                    #expect(content.configuration.allowsSource == (kind == .albumWithSource))
+                    #expect(content.items.contains { $0.name == "Sun Ring" })
+                }
+                if kind == .toolkit {
+                    #expect(folder.summary?.products.map(\.name) == ["MyApp", "MyCLI", "ProjectLibrary"])
+                    #expect(folder.paths(forProduct: "MyCLI") == ["Package.swift", "Sources/MyCLI/main.swift", "Sources/ProjectLibrary/Greeting.swift"])
+                    #expect(folder.inventory?.resourcePaths == ["Resources/ProjectLibrary/Message.txt"])
+                }
+            }
+        }
+        #expect(throws: (any Error).self) { try ProjectTemplate.app.files(named: "a\"b") }
+    }
+}
+
+@Test func examplesInstallOnlyOnceAndCanBeRestored() throws {
+    try inProjects { root in
+        let contents = try ProjectTemplate.toolkit.files(named: "Examples")
+        let zip = try ProjectExport.zip(contents)
+        #expect(try ProjectBundle.files(in: zip) == contents)
+        let first = try #require(try ProjectBundle.installOnce(in: root) { zip })
+        let edit = first.appendingPathComponent("Editor.swift")
+        try Data("custom".utf8).write(to: edit)
+        let open = try ProjectBundle.installOnce(in: root) { throw ProjectError.missing }
+        #expect(first == open)
+        #expect(try String(contentsOf: edit, encoding: .utf8) == "custom")
+        try FileManager.default.moveItem(at: first, to: root.appendingPathComponent("Moved"))
+        #expect(try ProjectBundle.installOnce(in: root) { zip } == nil)
+        let restored = try ProjectBundle.installOnce(in: root, restoring: true) { zip }
+        #expect(restored == first)
+        #expect(try String(contentsOf: edit, encoding: .utf8) == ProjectTemplate.editor)
+        #expect(try String(contentsOf: root.appendingPathComponent("Moved/Editor.swift"), encoding: .utf8) == "custom")
+    }
+}
+
+@Test func malformedArchivesDoNotLeaveAPartialPackage() throws {
+    try inProjects { root in
+        let files = try ProjectTemplate.app.files(named: "Draft")
+        let zip = try ProjectExport.zip(files)
+        for i in [0, 8, 17, 21, 25, 26, zip.count / 2, zip.count - 5, zip.count - 1] {
+            var bad = zip
+            bad[i] ^= 0xff
+            #expect(throws: (any Error).self) { try ProjectBundle.installOnce(in: root) { bad } }
+        }
+        #expect(throws: (any Error).self) { try ProjectBundle.files(in: Data(zip.dropLast())) }
+        var changed = files
+        changed["../elsewhere.swift"] = Data()
+        #expect(throws: (any Error).self) { try ProjectBundle.create(at: root.appendingPathComponent("Unsafe"), files: changed) }
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent("Unsafe").path))
+        #expect(try ProjectBundle.installOnce(in: root) { zip } != nil)
+    }
+}

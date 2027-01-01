@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(ShakerMedia)
+import ShakerMedia
+#endif
 
 extension ProjectExport {
     // The single-file host may reuse an earlier build after its temporary
@@ -31,21 +34,50 @@ extension ProjectExport {
         "C:\\Users\\", "/tmp/shaker-", "/tmp/TemporaryDirectory.", "file:///Users/",
         "-----BEGIN PRIVATE KEY", "-----BEGIN RSA PRIVATE KEY", "-----BEGIN EC PRIVATE KEY",
         "-----BEGIN OPENSSH PRIVATE KEY", "-----BEGIN CERTIFICATE", "github_pat_", "ghp_",
-        "xoxb-", "xoxp-", "AKIA", "com.apple.security.application-groups",
+        "xoxb-", "xoxp-", "com.apple.security.application-groups",
     ].map { Data($0.utf8) }
+    private static let accessKeyPrefix = Data("AKIA".utf8)
+
+    /// Adjacent BGR channels can spell the short prefix by coincidence.
+    /// Only recognize that case in a canonical, metadata-free Shaker BMP.
+    /// Keep rejecting identifier-like continuations, headers and ambiguous matches.
+    private static func pixelMatchesOnly(_ data: Data, first: Range<Data.Index>) -> Bool {
+        guard let image = try? RGBImage(bmp: data), image.bmp() == data else { return false }
+        let pixels = image.width * 3
+        let stride = (pixels + 3) & ~3
+        var match = first
+        while true {
+            let start = match.lowerBound - data.startIndex - 54
+            // The prefix and the next four bytes must be actual color channels
+            // on one row. A plausible identifier continuation still blocks export.
+            guard start >= 0, start % stride + accessKeyPrefix.count + 4 <= pixels,
+                  data[match.upperBound...].prefix(4).contains(where: { byte in
+                      !(48...57).contains(byte) && !(65...90).contains(byte) && !(97...122).contains(byte)
+                  }) else { return false }
+            guard let next = data.range(of: accessKeyPrefix, in: match.upperBound..<data.endIndex)
+            else { return true }
+            match = next
+        }
+    }
 
     public static func checkForPrivateMaterial(_ data: Data, name: String) throws {
-        let leaf = (name as NSString).lastPathComponent
-        let ext = (leaf as NSString).pathExtension.lowercased()
+        // Absolute base and explicit file hint avoid consulting the host's
+        // current directory or filesystem when checking an archive entry.
+        let path = URL(fileURLWithPath: "/" + name, isDirectory: false)
+        let leaf = path.lastPathComponent
+        let ext = path.pathExtension.lowercased()
         let blocked = ["pem", "key", "p12", "p8", "cer", "crt", "der", "pfx", "mobileprovision",
                        "provisionprofile", "bookmark", "keychain", "keystore", "jks", "entitlements"]
         let credentials = ["credentials", "secrets", "google-services", "googleservice-info",
                            "privatekey", "auth", "token", "bookmarks"]
-        let stem = (leaf as NSString).deletingPathExtension.lowercased()
+        let stem = path.deletingPathExtension().lastPathComponent.lowercased()
         if blocked.contains(ext) || (ext != "swift" && credentials.contains(stem)) || leaf.hasPrefix(".env") {
             throw ProjectExportError.privateMaterial(leaf)
         }
         for marker in privateMarkers where data.range(of: marker) != nil {
+            throw ProjectExportError.privateMaterial(leaf)
+        }
+        if let first = data.range(of: accessKeyPrefix), ext != "bmp" || !pixelMatchesOnly(data, first: first) {
             throw ProjectExportError.privateMaterial(leaf)
         }
         // Swift Foundation's wasm runtime includes this literal as a

@@ -43,6 +43,15 @@ public struct PackageDirectory: Sendable {
     }
 
     #if canImport(Darwin) || canImport(Glibc)
+    /// Begin descriptor-relative writes at the inode retained by the grant.
+    /// The caller owns the duplicate and must close it.
+    func duplicateDescriptor() throws -> Int32 {
+        try check()
+        let fd = fcntl(handle.fileDescriptor, F_DUPFD_CLOEXEC, 0)
+        guard fd >= 0 else { throw ProjectError.unsafeFile }
+        return fd
+    }
+
     private static func identifier(_ info: stat) -> String {
         #if canImport(Darwin)
         return "\(info.st_dev):\(info.st_ino):\(info.st_birthtimespec.tv_sec):\(info.st_birthtimespec.tv_nsec)"

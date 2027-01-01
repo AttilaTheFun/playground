@@ -34,6 +34,15 @@ public struct PreviewReview: Equatable, Sendable {
         return pending(in: paths.map { folder.root.appendingPathComponent($0) })
     }
 
+    /// Review the target being previewed, independently of the Run selection.
+    /// If membership is invalid, keep every mark and let the build explain why.
+    public func scoped(to folder: SwiftPackageFolder?, previewing path: String, file: URL) -> Self {
+        guard !isEmpty else { return self }
+        guard let folder else { return pending(in: [file]) }
+        guard let owner = try? folder.previewTarget(containing: path) else { return self }
+        return pending(in: owner.modules.flatMap(\.inputs).map { folder.root.appendingPathComponent($0) })
+    }
+
     /// Call only after a successful, still-current build. Reject the whole
     /// approval if a compiled input acquired a new mark while building.
     public func approving(_ request: Self, compiled: [URL]) -> Self? {

@@ -14,21 +14,34 @@ public struct SourceDraft: Sendable {
     // Bound both retained bytes and entry count, including for large pastes.
     fileprivate static let historyBudget = 8 * 1024 * 1024
     private struct History: Sendable {
-        var values: [String] = []
+        struct Entry: Sendable {
+            let id: UUID
+            let value: String
+        }
+        var values: [Entry] = []
         var bytes = 0
-        mutating func push(_ value: String) {
-            values.append(value)
+        mutating func push(_ value: String, id: UUID = UUID()) {
+            values.append(Entry(id: id, value: value))
             bytes += value.utf8.count
             while bytes > SourceDraft.historyBudget || values.count > 100 {
-                bytes -= values.removeFirst().utf8.count
+                bytes -= values.removeFirst().value.utf8.count
             }
         }
-        mutating func pop() -> String? {
-            guard let value = values.popLast() else { return nil }
-            bytes -= value.utf8.count
-            return value
+        mutating func pop() -> Entry? {
+            guard let entry = values.popLast() else { return nil }
+            bytes -= entry.value.utf8.count
+            return entry
         }
     }
+
+    // One stable identity for a typing group, a gesture or an agent edit.
+    // Undo moves that identity between stacks. Revisions always change.
+    var undoStep: UUID? { past.values.last?.id }
+    var redoStep: UUID? { future.values.last?.id }
+    var retainedSteps: Set<UUID> {
+        Set(past.values.map(\.id) + future.values.map(\.id))
+    }
+    var retainedBytes: Int { past.bytes + future.bytes + text.utf8.count }
 
     public var canUndo: Bool { !past.values.isEmpty }
     public var canRedo: Bool { !future.values.isEmpty }
@@ -47,17 +60,19 @@ public struct SourceDraft: Sendable {
 
     public mutating func undo() {
         guard let previous = past.pop() else { return }
-        future.push(text)
-        move(to: previous)
+        future.push(text, id: previous.id)
+        move(to: previous.value)
     }
 
     public mutating func redo() {
         guard let next = future.pop() else { return }
-        past.push(text)
-        move(to: next)
+        past.push(text, id: next.id)
+        move(to: next.value)
     }
 
-    fileprivate mutating func replace(_ value: String) {
+    /// Replace a complete draft in one operation. Visual tools and agents
+    /// have the same undo boundary, even in the middle of a typing group.
+    public mutating func replace(_ value: String) {
         guard !text.utf8.elementsEqual(value.utf8) else { return }
         past.push(text)
         future = History()

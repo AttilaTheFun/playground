@@ -4,6 +4,9 @@ import Foundation
 /// never from target names, dependency declarations or manifest paths.
 public struct PackageSummary: Encodable, Equatable, Sendable {
     public let name: String
+    /// Entries assembled only from a recognized platform and a literal SDK version.
+    /// Keep each package's own minimums when materializing a selected product.
+    let deploymentPlatforms: [String]
     /// Explicit products in manifest order, followed by SwiftPM's implicit
     /// executable products in the order their targets were declared.
     public let products: [Product]
@@ -30,13 +33,24 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
         /// Referenced by this package, not a listing of the remote package.
         public fileprivate(set) var products: [String] = []
 
-        // Only a fully pinned, unaliased declaration can identify a bundled
-        // dependency. Never send URLs or local paths to the CLI or resolve them.
+        // A local path is a literal, never a grant. The display index and
+        // CLI do not resolve or disclose repository locations.
         fileprivate enum Pin: Hashable, Sendable {
             case exact(url: String, version: String)
             case revision(url: String, revision: String)
+            case local(path: String)
         }
         fileprivate let pin: Pin?
+        var localPath: String? {
+            guard case let .local(path) = pin else { return nil }
+            return path
+        }
+        // Native builds and dependency browsing use the pin. Encoded summaries
+        // and reports continue to omit repository locations.
+        public var exactRelease: (url: String, version: String)? {
+            guard case let .exact(url, version) = pin else { return nil }
+            return (url, version)
+        }
         private enum CodingKeys: CodingKey { case identity, requirement, products }
 
         /// Match a literal, unaliased SwiftPM `exact:` dependency.
@@ -50,7 +64,7 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
     }
 
     public struct Target: Encodable, Equatable, Sendable {
-        public enum Kind: String, Encodable, Sendable { case executable, regular, test, systemLibrary }
+        public enum Kind: String, Encodable, Sendable { case executable, regular, test, systemLibrary, macro }
         public let kind: Kind
         public fileprivate(set) var dependencies: [String] = []
         public fileprivate(set) var productsByPackage: [String: [String]] = [:]
@@ -58,8 +72,12 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
         public fileprivate(set) var sources: [String]?
         public fileprivate(set) var exclude: [String] = []
         public fileprivate(set) var resources: [String] = []
+        fileprivate(set) var copiedResources: Set<String> = []
+        private enum CodingKeys: CodingKey {
+            case kind, dependencies, productsByPackage, path, sources, exclude, resources
+        }
 
-        fileprivate func contains(_ file: String) -> Bool {
+        func contains(_ file: String) -> Bool {
             guard kind != .systemLibrary else { return false }
             let prefix = path == "." ? "" : path + "/"
             guard file.hasPrefix(prefix) else { return false }
@@ -70,6 +88,63 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
             return !exclude.contains(where: matches) && !resources.contains(where: matches)
                 && (sources?.contains(where: matches) ?? true)
         }
+    }
+
+    /// The embedded WebAssembly SDK supplies a small, explicit set of local
+    /// APIs. A package pin outside this set still works via SwiftPM. Check
+    /// only the requested target graph, never an unrelated sibling product.
+    private static let embeddedProducts: Set<String> = [
+        "ShakerGeometry", "ShakerMaterials", "ShakerScene", "ShakerRendering", "ShakerAnimation",
+        "Physics", "Destruction", "Furniture", "ShakerWorld",
+    ]
+
+    func embeddedImports(of target: Target) -> [String]? {
+        guard !target.productsByPackage.isEmpty else { return [] }
+        guard let framework = dependencies.first(where: {
+            $0.matches(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.74.1")
+        }) else { return nil }
+        var result = Set<String>()
+        for (name, products) in target.productsByPackage {
+            guard name.lowercased() == framework.id, Self.embeddedProducts.isSuperset(of: products) else { return nil }
+            result.formUnion(products)
+        }
+        return result.sorted()
+    }
+
+    /// The sole ordinary Swift target that declares this file. A selected
+    /// product never decides ownership of an independent preview.
+    public func sourceTarget(containing path: String) -> String? {
+        guard let leaf = path.split(separator: "/").last?.lowercased(), leaf.hasSuffix(".swift"),
+              leaf != "package.swift", !leaf.hasPrefix("package@"), path != "Editor.swift" else { return nil }
+        var owner: String?
+        for (name, target) in targets where target.contains(path) {
+            guard owner == nil, target.kind == .regular || target.kind == .executable else { return nil }
+            owner = name
+        }
+        return owner
+    }
+
+    /// Dependency-first local targets, including the requested entry last.
+    /// Only regular libraries can be linked into another target. Callers
+    /// decide separately which external product references they support.
+    public func localTargets(requiredBy entry: String) -> [String]? {
+        var pending = [(entry, false)]
+        var result = [String]()
+        var visiting = Set<String>()
+        var visited = Set<String>()
+        while let (name, finish) = pending.popLast() {
+            if finish {
+                visiting.remove(name)
+                visited.insert(name)
+                result.append(name)
+            } else if !visited.contains(name) {
+                guard visiting.insert(name).inserted, let target = targets[name],
+                      target.kind == .regular || (target.kind == .executable && name == entry) else { return nil }
+                pending.append((name, true))
+                for child in target.dependencies.reversed() { pending.append((child, false)) }
+            }
+        }
+        return result
     }
 
     /// Narrow an existing file index for browsing. Only local target edges
@@ -89,11 +164,54 @@ public struct PackageSummary: Encodable, Equatable, Sendable {
         }
     }
 
-    init?(source: Data) {
+    /// Choose an initial source only when the user opens a product. Look
+    /// inside its own target, never a library imported by the executable.
+    func openingSource(for product: String, in paths: [String], reading: (String, Int) -> String?) -> String? {
+        guard let item = products.first(where: { $0.name == product }) else { return nil }
+        let own = item.targets.compactMap { targets[$0] }
+        var members = paths.filter { path in
+            guard path != "Editor.swift", let name = path.split(separator: "/").last?.lowercased(),
+                  name.hasSuffix(".swift"), name != "package.swift", !name.hasPrefix("package@") else { return false }
+            return own.contains { $0.contains(path) }
+        }
+        // Multi-target libraries open their first declared target with source.
+        // A helper module may sort before the user's main document directory.
+        if item.kind == .library, own.count > 1 {
+            for target in own {
+                let local = members.filter { target.contains($0) }
+                if !local.isEmpty { members = local; break }
+            }
+        }
+        let names = ["main.swift", product + "App.swift", "App.swift", product + ".swift"]
+        let conventional = names.compactMap { name in
+            members.first { $0 == name || $0.hasSuffix("/" + name) }
+        }
+        let fallback = conventional.first ?? members.first
+        guard item.kind == .executable, members.count > 1 else { return fallback }
+
+        // Keep navigation responsive on very large checkouts. Check likely
+        // entries first, then look for a differently named @main declaration.
+        var remaining = 1_048_576
+        var visited = Set<String>()
+        var main: String?
+        for path in conventional + members where visited.insert(path).inserted {
+            guard remaining > 0, visited.count <= 32 else { break }
+            guard let text = reading(path, remaining), text.utf8.count <= remaining else { continue }
+            remaining -= text.utf8.count
+            guard ProjectPreview.entry(in: text) != .none else { continue }
+            if (try? ProjectPreview.usesIdentifier("#Preview", in: text)) == true ||
+               (try? ProjectPreview.usesIdentifier("#Editor", in: text)) == true { return path }
+            if main == nil { main = path }
+        }
+        return main ?? fallback
+    }
+
+    public init?(source: Data) {
         guard source.count <= 65_536 else { return nil }
         var reader = ManifestText(input: Array(source)[...])
         guard let result = try? reader.package() else { return nil }
         name = result.name
+        deploymentPlatforms = result.platforms
         products = result.products
         dependencies = result.dependencies
         var entries: [String: String] = [:]
@@ -176,22 +294,40 @@ private struct ManifestText {
         return result
     }
 
-    private mutating func platforms() throws {
+    private mutating func platforms() throws -> [String] {
         try expect("[")
+        var result: [String] = []
+        var seen: Set<String> = []
         while !take("]") {
             try expect(".")
-            guard take("macOS") || take("iOS") else { throw Failure.unsupported }
+            guard let name = ["macOS", "iOS", "macCatalyst", "tvOS", "watchOS", "visionOS"]
+                .first(where: { take($0) }), seen.insert(name).inserted else { throw Failure.unsupported }
             try expect("(")
-            try expect(".")
-            skipTrivia()
-            guard input.first == 118 else { throw Failure.unsupported } // v14, v10_15
-            input.removeFirst()
-            let version = input.prefix { (48...57).contains($0) || $0 == 95 }
-            guard !version.isEmpty else { throw Failure.unsupported }
+            let named = take(".")
+            if named {
+                skipTrivia()
+                guard input.first == 118 else { throw Failure.unsupported } // v14, v10_15
+                input.removeFirst()
+            } else {
+                try expect("\"")
+            }
+            let separator: UInt8 = named ? 95 : 46
+            let version = input.prefix { (48...57).contains($0) || $0 == separator }
+            let parts = version.split(separator: separator, omittingEmptySubsequences: false)
+            guard (1...3).contains(parts.count),
+                  parts.allSatisfy({ (1...3).contains($0.count) }) else { throw Failure.unsupported }
             input = input.dropFirst(version.count)
+            if !named {
+                guard input.first == 34 else { throw Failure.unsupported }
+                input.removeFirst()
+            }
             try expect(")")
+            let digits = String(decoding: version, as: UTF8.self)
+            let literal = named ? ".v\(digits)" : "\"\(digits)\""
+            result.append(".\(name)(\(literal))")
             if !take(",") { try expect("]"); break }
         }
+        return result
     }
 
     private mutating func packages() throws -> [PackageSummary.Dependency] {
@@ -224,6 +360,8 @@ private struct ManifestText {
                     if rule == "exact" { pin = .exact(url: location, version: value) }
                     if rule == "revision" { pin = .revision(url: location, revision: value) }
                 }
+            } else {
+                pin = .local(path: location)
             }
             guard let component = location.split(separator: "/").last else { throw Failure.unsupported }
             let inferred = remote && component.hasSuffix(".git") ? String(component.dropLast(4)) : String(component)
@@ -237,20 +375,20 @@ private struct ManifestText {
         return result
     }
 
-    private mutating func resources() throws -> [String] {
+    private mutating func resources(of target: inout PackageSummary.Target) throws {
         try expect("[")
-        var paths: [String] = []
         while !take("]") {
             try expect(".")
-            guard take("process") || take("copy") else { throw Failure.unsupported }
+            let copy = take("copy")
+            guard copy || take("process") else { throw Failure.unsupported }
             try expect("(")
             let path = try literal(.path)
             guard path != "." else { throw Failure.unsupported }
-            paths.append(path)
+            target.resources.append(path)
+            if copy { target.copiedResources.insert(path) }
             try expect(")")
             if !take(",") { try expect("]"); break }
         }
-        return paths
     }
 
     // Read literal syntax only, including Shaker's own zlib declaration.
@@ -285,17 +423,26 @@ private struct ManifestText {
     }
 
     mutating func package() throws -> (
-        name: String, products: [PackageSummary.Product], dependencies: [PackageSummary.Dependency],
+        name: String, platforms: [String], products: [PackageSummary.Product], dependencies: [PackageSummary.Dependency],
         targets: [String: PackageSummary.Target]
     ) {
-        for token in ["import", "PackageDescription", "let", "package", "=", "Package", "(", "name", ":"] {
+        try expect("import")
+        var compilerPlugins = take("CompilerPluginSupport")
+        if compilerPlugins { try expect("import") }
+        try expect("PackageDescription")
+        if !compilerPlugins && take("import") {
+            try expect("CompilerPluginSupport")
+            compilerPlugins = true
+        }
+        for token in ["let", "package", "=", "Package", "(", "name", ":"] {
             try expect(token)
         }
         let name = try literal(.title)
         var more = take(",")
+        var minimums: [String] = []
         if more && take("platforms") {
             try expect(":")
-            try platforms()
+            minimums = try platforms()
             more = take(",")
         }
         var products: [PackageSummary.Product] = []
@@ -345,6 +492,7 @@ private struct ManifestText {
             else if take("target") { kind = .regular }
             else if take("testTarget") { kind = .test }
             else if take("systemLibrary") { kind = .systemLibrary }
+            else if compilerPlugins && take("macro") { kind = .macro }
             else { throw Failure.unsupported }
             for token in ["(", "name", ":"] { try expect(token) }
             let id = try literal()
@@ -353,7 +501,7 @@ private struct ManifestText {
             let root = kind == .test ? "Tests" : "Sources"
             var target = PackageSummary.Target(kind: kind, path: root + "/" + id)
             let allowed = kind == .systemLibrary ? ["path", "pkgConfig", "providers"]
-                : ["dependencies", "path", "exclude", "sources", "resources"]
+                : ["dependencies", "path", "exclude", "sources"] + (kind == .macro ? [] : ["resources"])
             var fields = Set<String>()
             while take(",") {
                 guard let key = allowed.first(where: { take($0) }),
@@ -365,7 +513,7 @@ private struct ManifestText {
                 case "dependencies": try dependencies(of: &target, packages: identities)
                 case "path": target.path = try literal(.path)
                 case "exclude": target.exclude = try strings(path: true)
-                case "resources": target.resources = try resources()
+                case "resources": try resources(of: &target)
                 default: target.sources = try strings(path: true)
                 }
             }
@@ -411,6 +559,14 @@ private struct ManifestText {
         for index in packages.indices {
             packages[index].products = references[packages[index].id]?.sorted() ?? []
         }
-        return (name, products, packages, targets)
+        return (name, minimums, products, packages, targets)
+    }
+}
+
+extension PackageSummary {
+    /// Restore an explicit choice while it still exists. A library is
+    /// selectable even when the package has no executable.
+    public func preferredProduct(_ previous: String) -> String {
+        products.first { $0.name == previous }?.name ?? products.first?.name ?? ""
     }
 }
