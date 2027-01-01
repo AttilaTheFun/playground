@@ -19,6 +19,10 @@ public struct ReconstructionScore: Equatable, Sendable, Codable {
     /// Ordinary signal to error ratio, without fitting the reproduction.
     /// Nil when the reference or error has zero energy.
     public let decibels: Double?
+    /// The worst sustained increase in the background of an octave band.
+    public let addedNoise: AddedNoise
+    /// Both the sample comparison and the added-noise check must pass.
+    public let match: Double
 
     public init(originalWAV: Data, reproductionWAV: Data) throws {
         try self.init(original: PCMBuffer(wav: originalWAV), reproduction: PCMBuffer(wav: reproductionWAV))
@@ -53,5 +57,7 @@ public struct ReconstructionScore: Equatable, Sendable, Codable {
             score = max(0, 1 - Double(residual) / Double(signal))
         }
         decibels = signal > 0 && residual > 0 ? 10 * log10(Double(signal) / Double(residual)) : nil
+        addedNoise = differences == 0 ? .clean : try AddedNoise.measure(original, reproduction)
+        match = min(score, addedNoise.score)
     }
 }

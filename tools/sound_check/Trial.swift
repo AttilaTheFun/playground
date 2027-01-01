@@ -6,6 +6,7 @@ extension SoundCheck {
         let name: String
         let detail: String
         let score: ReconstructionScore
+        let match: Double
         let wavBytes: Int
         let sourceBytes: Int
         let pcmBytes: Int
@@ -40,8 +41,10 @@ extension SoundCheck {
             let rebuilt = try editable.render()
             renderMS = Self.milliseconds(playback.duration(to: clock.now))
             let wav = rebuilt.wav()
-            score = try ReconstructionScore(originalWAV: data, reproductionWAV: wav)
-            bandDifference = try SpectralComparison(original: original, reproduction: rebuilt).bandDifference
+            let comparison = try SpectralComparison(original: original, reproduction: PCMBuffer(wav: wav))
+            score = comparison.waveform
+            match = score.match
+            bandDifference = comparison.bandDifference
             envelopeError = Self.envelopeDifference(original, rebuilt)
             name = input.deletingPathExtension().lastPathComponent
             detail = quality.rawValue

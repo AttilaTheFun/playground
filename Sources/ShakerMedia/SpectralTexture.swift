@@ -23,17 +23,19 @@ extension SpectralChannel {
         let residual = signal.reduce(0) { $0 + $1 * $1 }
         guard residual > energy * max(0.0002, 2 * detail.tolerance * detail.tolerance) else { return }
         let first = sound.noise.count
+        let share: Double
         if release - onset < 16 {
             sound.noise.append(click())
+            share = 1
         } else {
-            try estimateBands(into: &sound)
+            share = try estimateBands(into: &sound, residual: residual)
         }
         guard sound.noise.count > first else { return }
 
         // Window padding, filter overlap and the finite noise realization
         // all change the level. Match the combined energy after fitting.
         let measured = try textureSamples(sound, from: first).reduce(0) { $0 + $1 * $1 }
-        let correction = sqrt(residual / max(1e-20, measured))
+        let correction = sqrt(residual * share / max(1e-20, measured))
         for index in first..<sound.noise.count {
             let level = sound.noise[index].gain * correction
             sound.noise[index].gain = min(4, (level * 100_000).rounded() / 100_000)
@@ -85,7 +87,7 @@ extension SpectralChannel {
         return (times, quiet)
     }
 
-    private func estimateBands(into sound: inout SpectralSound) throws {
+    private func estimateBands(into sound: inout SpectralSound, residual: Double) throws -> Double {
         let nyquist = rate / 2
         let boundaries: [Double] = detail == .compact ? [0, 750, 3_000, 9_000] :
             [0, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000]
@@ -113,7 +115,12 @@ extension SpectralChannel {
             return smoothed(powers, radius: radius)
         }
 
-        let target = try measure(signal)
+        var target = try measure(signal)
+        var share = 1.0
+        if residual < energy * 0.9 {
+            share = try keepDiffuse(&target, frames: frames, edges: edges, residual: residual)
+            guard share * residual > energy * 0.0001 else { return 0 }
+        }
         let energies = target.map { $0.reduce(0, +) }
         let total = energies.reduce(0, +)
         let tolerance = max(0.055, 5 * detail.tolerance)
@@ -127,7 +134,7 @@ extension SpectralChannel {
                                          channel: channel, envelope: curve.points))
             }
         }
-        guard !kept.isEmpty, detail != .compact else { return }
+        guard !kept.isEmpty, detail != .compact else { return share }
 
         // Correct leakage between adjacent filters. Compare overlapping
         // windows so the fitted envelope follows spectral changes without
@@ -150,6 +157,43 @@ extension SpectralChannel {
                 sound.noise[first + offset].envelope = curve.points
             }
         }
+        return share
+    }
+
+    /// The unfitted part of a ringing tone still has pitch. Do not spread
+    /// that energy over a much wider band, or normalize the remaining noise
+    /// back up to the power of the entire residual.
+    private func keepDiffuse(_ target: inout [[Double]], frames: [Int], edges: [Double],
+                             residual: Double) throws -> Double {
+        var spectrum = SpectralWindow(size: size, padding: 1)
+        let bins = edges.dropLast().map { Int(($0 * Double(size) / rate).rounded()) } + [size / 2 + 1]
+        var original = 0.0, retained = 0.0
+        var caps = Array(repeating: 0.0, count: target.count)
+        var next = 0
+        for (j, frame) in frames.enumerated() {
+            if j == 0 || frame >= next {
+                try Task.checkCancellation()
+                next = frame + size / 4
+                spectrum.measure(signal, at: frame)
+                for b in target.indices {
+                    let range = bins[b]..<bins[b + 1]
+                    let powers = range.map { spectrum.energy($0..<($0 + 1)) }.sorted()
+                    let lower = powers.prefix((powers.count + 1) / 2).reduce(0, +)
+                    // For a noise spectrum the lower half contains about
+                    // 15% of the energy. Give shaped noise some latitude.
+                    caps[b] = min(1, lower * 8 / max(1e-20, spectrum.energy(range)))
+                }
+            }
+            for b in target.indices {
+                original += target[b][j]
+                target[b][j] *= caps[b]
+                retained += target[b][j]
+            }
+        }
+        let fraction = retained / max(1e-20, original)
+        let diffuse = residual * fraction
+        let reliability = diffuse / max(1e-20, diffuse + 0.01 * (energy - residual))
+        return fraction * reliability * reliability
     }
 
     /// Long clips can have many Fourier windows per editable point. Reduce
