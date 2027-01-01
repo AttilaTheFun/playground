@@ -1,5 +1,6 @@
 // Offline worker lifetime and limit tests. No SDK, application or guest builds.
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright-core");
 
@@ -10,16 +11,46 @@ const list = items => [...number(items.length), ...items.flat()];
 const name = text => list([...Buffer.from(text)]);
 const section = (tag, items) => [tag, ...list(list(items))];
 
+// The optional arguments are a module built by shaker build-tool and
+// messages from //tests/tool_wasm:prove. Compare framing and binary
+// payloads exactly, ignoring only JSON object key order.
+async function replayTool(page, modulePath, proofPath) {
+  const module = fs.readFileSync(modulePath).toString("base64");
+  const proof = JSON.parse(fs.readFileSync(proofPath, "utf8"));
+  assert.equal(proof.length, 4);
+  function decode(text) {
+    const bytes = Buffer.from(text, "base64");
+    const start = 4 + bytes.readUInt32LE();
+    const header = JSON.parse(bytes.subarray(4, start).toString("utf8"));
+    const payload = bytes.subarray(start);
+    assert.equal(payload.byteLength, header.length);
+    return {header, payload};
+  }
+  for (const [index, {input, expected}] of proof.entries()) {
+    const output = await page.evaluate(([token, bytes, value]) => guest.tool(token, bytes, value, 10000),
+      ["portable-" + index, module, input]);
+    assert.ok(output && output !== "!timeout", "Tool call failed at " + index);
+    assert.deepEqual(decode(output), decode(expected));
+  }
+  console.log("The editor worker matched WasmKit’s schema and three complete RGB images.");
+}
+
 // Minimal ABI fixture with a one-byte panel. The real application would
 // reject its payload as unsupported. Here we test only the JS transport.
-function moduleBytes({ memory = [1, 2, 2], table, extra, loop, trap, wrongType, accepted = 1 } = {}) {
+function moduleBytes({ tool = false, memory = tool ? [1, 66, 66] : [1, 2, 2],
+                       table, extra, loop, trap, wrongType, accepted = 1 } = {}) {
   const i = 127, d = 124;
   const type = (args, results = []) => [96, ...list(args), ...list(results)];
-  const types = [type([]), type([i], [i]), type([i]), type([i, i], [i]), type([d, d]), type([i, i, i, i])];
+  const types = [type([]), type([i], [i]), type([i]), type([i, i], [i]), type([d, d]),
+    type([i, i, i, i]), type([i, i, i], [i])];
   const imports = [[...name("iso_hot"), ...name("render_tree"), 0, 5]];
   if (extra) imports.push([...name("wasi_snapshot_preview1"), ...name(extra), 0, 0]);
   const forever = [3, 64, 12, 0, 11];
-  const body = [
+  const body = tool ? [
+    ["_initialize", 0, trap ? [0] : []],
+    ["shaker_tool_alloc", 1, [65, 1]],
+    ["shaker_tool_call", wrongType ? 3 : 6, loop ? [...forever, 65, 0] : accepted ? [32, 1] : [65, 0]],
+  ] : [
     ["_initialize", 0, loop === "start" ? forever : trap ? [0] : []],
     ["iso_hot_alloc", 1, [65, 1]], ["iso_hot_free", 2, []],
     ["iso_hot_start", wrongType ? 0 : 4, []],
@@ -71,6 +102,9 @@ async function test() {
   }
   const open = (ms = 1500) => page.evaluate(ms => guest.open(key, "session", "e30=", ms), ms);
   const activate = token => page.evaluate(token => guest.activate(token, "n.tap", ""), token);
+  const tool = (options = {}, timeout = 1500) => page.evaluate(
+    ([data, ms]) => guest.tool("value", data, "AAEC/w==", ms),
+    [moduleBytes({ tool: true, ...options }).toString("base64"), timeout]);
   try {
     await page.goto(origin);
     const old = await pick();
@@ -117,6 +151,23 @@ async function test() {
     assert(interrupted[1] < 2000);
     await pick();
     assert.equal(await open(), "AA==");
+    assert.equal(await tool(), "AAEC/w==");
+    for (const options of [{ tool: false }, { memory: [1, 2, 2] }, { accepted: 0 },
+      { extra: "sock_send" }, { wrongType: true }, { trap: true }]) {
+      assert.equal(await tool(options), "", JSON.stringify(options));
+    }
+    assert.equal(await tool({loop: true}, 200), "!timeout");
+    const endless = moduleBytes({tool: true, loop: true}).toString("base64");
+    const canceled = await page.evaluate(async bytes => {
+      const pending = guest.tool("busy", bytes, "AAEC/w==", 10000);
+      const duplicate = await guest.tool("busy", bytes, "AAEC/w==", 10000);
+      guest.cancelTool("busy");
+      return [await pending, duplicate];
+    }, endless);
+    assert.deepEqual(canceled, ["", ""]);
+    assert.equal(await tool(), "AAEC/w==");
+    assert.equal(await activate("session"), "unchanged", "a canceled tool must not close the editor");
+    if (process.argv.length > 2) await replayTool(page, process.argv[2], process.argv[3]);
     assert.deepEqual(errors, []);
     console.log("Worker ABI, memory, table, imports, trap, stale receipt, timeout and cancellation passed.");
   } finally { await browser.close(); }

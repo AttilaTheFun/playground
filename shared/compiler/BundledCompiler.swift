@@ -31,6 +31,9 @@ struct CompilerSDK {
     /// rest dead-stripped; nil exports everything.
     var maximumMemoryBytes: Int?
     var exports: [String]?
+    /// For a value-only tool, compile against the portable Foundation
+    /// modules. Retain the full SDK path to reject shadowed module names.
+    var valueModuleDirectory: URL?
     /// Clang modules the SDK's Swift modules import (module map + headers).
     var clangModuleMaps: [URL] = []
     var clangIncludeDirectories: [URL] = []

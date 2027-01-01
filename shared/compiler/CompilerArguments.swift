@@ -47,13 +47,13 @@ enum CompilerArguments {
             "-target", "wasm32-unknown-wasip1",
             "-disable-objc-interop",
             "-sdk", paths.wasiSDK,
-            "-I", sdk.moduleDirectory.fileSystemPath,
+            "-I", (sdk.valueModuleDirectory ?? sdk.moduleDirectory).fileSystemPath,
         ] + sdk.clangModuleArguments + [
             "-no-color-diagnostics",
             "-Xcc", "-fno-color-diagnostics",
             "-static",
             "-swift-version", swift6 ? "6" : "5",
-            "-Onone",
+            sdk.valueModuleDirectory == nil ? "-Onone" : "-Osize",
             "-empty-abi-descriptor",
             "-resource-dir", paths.swiftStatic,
             "-use-static-resource-dir",
@@ -113,9 +113,16 @@ enum CompilerArguments {
             arguments += ["--max-memory=" + String(limit), "--gc-sections", "--export=__main_void",
                           "--export=setbuf", "--export=stdout", "--export=stderr", "--export=fflush"]
         } else {
-            arguments.append("--whole-archive")
-            arguments += sdk.archives.map(\.fileSystemPath)
-            arguments.append("--no-whole-archive")
+            if sdk.valueModuleDirectory == nil {
+                arguments.append("--whole-archive")
+                arguments += sdk.archives.map(\.fileSystemPath)
+                arguments.append("--no-whole-archive")
+            } else {
+                // A tool has explicit entry points. It only needs the
+                // archive members that its value transformations reference.
+                arguments += sdk.archives.map(\.fileSystemPath)
+                arguments.append("--strip-all")
+            }
             if let limit = sdk.maximumMemoryBytes { arguments.append("--max-memory=" + String(limit)) }
             if let exports = sdk.exports {
                 arguments += ["--gc-sections"] + exports.map { "--export-if-defined=" + $0 }

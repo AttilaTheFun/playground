@@ -1,6 +1,7 @@
 import Foundation
 import ShakerAutomation
 import ShakerMCP
+import ShakerMedia
 import ShakerWorkspace
 import Testing
 #if os(Linux)
@@ -1047,4 +1048,107 @@ func desktopInspectsAndEditsOnlyLocalInstances(preview: Bool) async throws {
   await host.undo()
   _ = try await read("3", overridden: false)
   #expect(await host.draft.text == inspectorDraft)
+}
+
+@Test func assetToolsReadOneSnapshotAndNeverTakeAnOutputPath() async throws {
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  let selected = folder.appendingPathComponent("Test.wav")
+  let wave = try AudioInput.tone(frequency: 440, duration: 0.1, wave: .sine).render([]).wav()
+  try wave.write(to: selected)
+  let selection = try AssetTools(selected: selected)
+  let session = AgentSession(asset: selection)
+  try Data("changed".utf8).write(to: selected)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let info = try fields(await tool(session, "inspect"))
+  let choices = try #require(info["tools"] as? [Object])
+  #expect(choices.compactMap { $0["id"] as? String } == ["Shaker.ReconstructSound"])
+  let args: Object = ["id": "Shaker.ReconstructSound", "format": "wav", "settings": ["level": "2"]]
+  let answer = try fields(await tool(session, "process_tool", args))
+  #expect(answer["exact"] as? Bool == true)
+  #expect(answer["matchPercent"] as? Double == 100)
+  let bytes = try #require(answer["base64"] as? String)
+  #expect(Data(base64Encoded: bytes) == wave)
+  var denied = args
+  denied["path"] = "Other.wav"
+  let response = try await request(session, "tools/call", ["name": "process_tool", "arguments": denied])
+  #expect(response["error"] != nil)
+  denied = args
+  denied["settings"] = ["level": "3"]
+  #expect(try await tool(session, "process_tool", denied)["isError"] as? Bool == true)
+  #expect(try Data(contentsOf: selected) == Data("changed".utf8))
+  let link = folder.appendingPathComponent("Link.wav")
+  try FileManager.default.createSymbolicLink(at: link, withDestinationURL: selected)
+  #expect(throws: (any Error).self) { try AssetTools(selected: link) }
+}
+
+@Test func desktopMediaHasOneUndoAndRetiresStaleSettings() async throws {
+  let endpoint = await DesktopEditorEndpoint(preview: false)
+  let host = DraftHost()
+  let source = try MediaDocument.image(.init(source: .gradient(width: 12, height: 11, first: 0, last: 0xffffff))).swiftSource()
+  await host.use(SourceDraft(source))
+  let connection = await host.connect(URL(fileURLWithPath: "/Art.swift"))
+  let id = try #require(await endpoint.attach(connection, tools: { ["Shaker.LiveTrace"] }))
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let info = try fields(await tool(session, "inspect", ["view": "tools"]))
+  let available = try #require(info["tools"] as? [Object])
+  #expect(available.first?["id"] as? String == "Shaker.LiveTrace")
+  let revision = try #require(info["revision"] as? String)
+  let args: Object = ["revision": revision, "action": "live", "tool": "Shaker.LiveTrace",
+                      "settings": ["colors": "3"]]
+  let next = try fields(await tool(session, "replace_source", args))
+  #expect(next["revision"] as? String != revision)
+  #expect(await host.draft.text.contains("colors: 3"))
+  #expect(try await tool(session, "replace_source", args)["isError"] as? Bool == true)
+  #expect(await host.writes == 1)
+  await host.undo()
+  #expect(await host.draft.text == source)
+  await endpoint.detach(id)
+  #expect(try await tool(session, "inspect", ["view": "tools"])["isError"] as? Bool == true)
+}
+
+// The desktop transport never carries a complete drawing. Exercise a worst-case
+// valid source with long coordinates, then page, persist, reopen and undo it.
+@Test func desktopFreezesMaximumDrawingBeyondMessageSize() async throws {
+  let x = Double.leastNormalMagnitude
+  let y = x.nextUp.nextUp
+  let commands: [VectorCommand] = [.move(x, y)]
+    + Array(repeating: .quad(x, y, y, x), count: VectorImage.commandLimit - 2) + [.close]
+  let drawing = VectorImage(width: 4096, height: 192, paths: [.init(fill: 0xffffff, commands: commands)])
+  let recipe = ImageRecipe(source: .vector(drawing))
+  let source = try MediaDocument.image(recipe).swiftSource()
+  #expect(source.utf8.count > AgentSession.maxRequest)
+  let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+    .appendingPathComponent(UUID().uuidString + ".swift")
+  try Data(source.utf8).write(to: url, options: .withoutOverwriting)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let endpoint = await DesktopEditorEndpoint(preview: false)
+  let host = DraftHost()
+  await host.use(SourceDraft(source))
+  let connection = await host.connect(url)
+  let id = try #require(await endpoint.attach(connection, tools: { ["Shaker.LiveTrace"] }))
+  let session = AgentSession(desktop: endpoint)
+  _ = try await request(session, "initialize", ["protocolVersion": "2025-11-25"])
+  let info = try fields(await tool(session, "inspect", ["view": "tools"]))
+  let revision = try #require(info["revision"] as? String)
+  let saved = try fields(await tool(session, "replace_source", ["revision": revision, "action": "freeze"]))
+  let page = try fields(await tool(session, "inspect"))
+  #expect(page["revision"] as? String == saved["revision"] as? String)
+  #expect(page["nextCursor"] is String)
+  let frozen = await host.draft.text
+  #expect(frozen.utf8.count <= 8 * 1024 * 1024)
+  var file = try ProjectFile(opening: url)
+  file.draft = Data(frozen.utf8)
+  try file.save()
+  let reopened = try ProjectFile(opening: url)
+  let document = try MediaDocument(swiftSource: String(decoding: reopened.draft, as: UTF8.self))
+  let intact = try document == .image(recipe.freeze())
+  #expect(intact)
+  #expect(await host.writes == 1)
+  await host.undo()
+  let restored = await host.draft.text.utf8.elementsEqual(source.utf8)
+  #expect(restored)
+  await endpoint.detach(id)
 }

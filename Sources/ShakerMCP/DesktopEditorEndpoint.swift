@@ -32,12 +32,14 @@ import ShakerWorkspace
   }
 
   public typealias LiveReader = @MainActor @Sendable (String) -> LiveStatus?
+  public typealias ToolReader = @MainActor @Sendable () -> Set<String>
 
   struct Attachment: Sendable {
     let id = UUID()
     let editor: EditorConnection
     let screen: EditorScreen?
     let live: LiveReader?
+    let tools: ToolReader?
 
     /// Sample the draft and display in the same main actor turn.
     @MainActor func inspect() throws -> (EditorConnection.Snapshot, LiveStatus?) {
@@ -57,12 +59,13 @@ import ShakerWorkspace
   /// Give each document its own agent connection. The user can keep an
   /// independent connection to the same preview after the agent leaves.
   @discardableResult
-  public func attach(_ editor: EditorConnection, screen: EditorScreen? = nil, live: LiveReader? = nil) -> UUID? {
+  public func attach(_ editor: EditorConnection, screen: EditorScreen? = nil, live: LiveReader? = nil,
+                     tools: ToolReader? = nil) -> UUID? {
     guard !disconnected else { return nil }
     if let current, current.editor === editor { return current.id }
     current?.editor.disconnect()
     let next = Attachment(editor: editor, screen: preview ? screen : nil,
-                          live: preview && screen == nil ? live : nil)
+                          live: preview && screen == nil ? live : nil, tools: tools)
     current = next
     return next.id
   }
