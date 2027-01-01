@@ -51,3 +51,28 @@ import Testing
         }
     }
 }
+
+@Test func richWordValuesRemainReadableAfterSourceAndPackageRoundTrips() throws {
+    let run = TextRun("τετράδιο", font: "Georgia", size: 18, italic: true, underline: true, link: "https://example.org")
+    let data = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DA8J8BSgAAGfQC/vIq8iEAAAAASUVORK5CYII="))
+    let book = Document(width: 550, height: 812.25, margin: 51, blocks: [
+        .paragraph(.init("Hello, world", kind: .title)),
+        .paragraph(.init([run, TextRun("\t$25", strike: true)], kind: .bullet, alignment: .right)),
+        .pageBreak,
+        .table(.init([[.init("A"), .init("B")], [.init("West"), .init([run])]], header: false)),
+        .image(.init(data, width: 192, height: 192, alignment: .left))
+    ], warnings: ["Unrecognized mark"], header: "Hello", footer: "Page", pageNumbers: true)
+    for item in [Document.starter, book] {
+        let source = try item.swiftSource()
+        let next = try Document(swiftSource: source)
+        #expect(item == next)
+        #expect(try next.swiftSource() == source)
+        #expect(throws: (any Error).self) { try Document(swiftSource: source + "// handwritten") }
+    }
+    let published = try book.storingPictures(in: "Resources/Letter")
+    let text = try published.document.swiftSource()
+    #expect(text.contains("Resources/Letter/") && !text.contains("iVBOR"))
+    let reopened = try Document(swiftSource: text)
+    #expect(try reopened.resolving { _ in data } == published.document)
+    #expect(throws: (any Error).self) { try reopened.resolving { _ in Data() } }
+}
