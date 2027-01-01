@@ -32,6 +32,10 @@ public extension SpectralSound {
     init(analyzing input: PCMBuffer, detail: Detail = .balanced) throws {
         self.init(sampleRate: input.sampleRate, frames: input.frameCount, channels: input.channels, partials: [])
         guard frames >= 16 else { throw MediaFailure.shortAudio }
+        if let steady = try Self.steadyTones(input, detail: detail) {
+            self = steady
+            return
+        }
         var residuals = [SpectralChannel]()
         for channel in 0..<channels {
             try Task.checkCancellation()
