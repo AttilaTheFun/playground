@@ -13,6 +13,7 @@ swift_test(
         "Site.swift",
         "SpreadsheetBrowserTests.swift",
         "StageSite.swift",
+        "TraceBrowserTests.swift",
     ],
     data = ["//web/shaker_web_application:shaker_web_application_site"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],

@@ -359,6 +359,9 @@ struct BrowserFolderPage: View {
                 Task { @MainActor in await folder.editMedia(next, original: media) }
             }), saveAsset: saveAsset(media), input: mediaInput, deckHost: deckHost(media))
             .availableTools(folder.content?.configuration)
+            #if os(WASI)
+            .environment(\.packageTools, folder.packageTools)
+            #endif
             .id(folder.selected)
             .disabled(folder.writingContent)
         } else if let document = folder.design {
@@ -636,7 +639,7 @@ struct BrowserFolderPage: View {
                 if !folder.mediaLocations.isEmpty {
                     Button { creatingMedia = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("New Media")
-                        .help("Add an image or audio recipe")
+                        .help("Add an image, sound, document, spreadsheet or slide deck")
                         .disabled(!folder.saved || folder.writingContent)
                 }
                 editorOptions

@@ -99,7 +99,7 @@ final class LiveEditorAgent {
     }
 
     func focus(_ id: UUID, file: URL, draft: Binding<SourceDraft>, isSource: Bool,
-               live: LiveFunctionEditor?) {
+               live: LiveFunctionEditor?, tools: DesktopEditorEndpoint.ToolReader?) {
         let access = DesktopAgentAccess.shared
         guard access.enabled else { return }
         // Repeated view appearances must not invalidate an agent's in-flight
@@ -118,7 +118,7 @@ final class LiveEditorAgent {
             draft.wrappedValue = next
         })
         let reader = access.allowsPreview ? live?.reader() : nil
-        attachment = access.attach(editor, file: file, screen: isSource ? screen : nil, live: reader)
+        attachment = access.attach(editor, file: file, screen: isSource ? screen : nil, live: reader, tools: tools)
         owner = id
         focusedFile = file
         focusedLive = live.map(ObjectIdentifier.init)
@@ -154,6 +154,7 @@ struct EditorAgentControls: View {
     let available: Bool
     let isSource: Bool
     let live: LiveFunctionEditor?
+    var tools: DesktopEditorEndpoint.ToolReader? = nil
     private let access = DesktopAgentAccess.shared
     private var supportsPreview: Bool { isSource && LiveEditorAgent.worker != nil }
     @State private var owner = UUID()
@@ -163,7 +164,7 @@ struct EditorAgentControls: View {
 
     private func sync() {
         if available && access.enabled {
-            agent.focus(owner, file: file, draft: $draft, isSource: isSource, live: live)
+            agent.focus(owner, file: file, draft: $draft, isSource: isSource, live: live, tools: { tools?() ?? [] })
         } else {
             agent.blur(owner)
         }

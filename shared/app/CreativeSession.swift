@@ -37,7 +37,7 @@ import AppKit
     @ObservationIgnored var prepareAsset: ((String) throws -> SwiftPackageFolder)?
     @ObservationIgnored var reviewingSource: ((String, String) -> Bool)?
     @ObservationIgnored var adoptAsset: ((SwiftPackageFolder) throws -> SwiftPackageFolder)?
-    @ObservationIgnored private var originalMedia: ProjectMedia?
+    @ObservationIgnored private(set) var originalMedia: ProjectMedia?
     @ObservationIgnored private var contextRead: Task<Void, Never>?
     @ObservationIgnored private var mediaRead: Task<Void, Never>?
     private(set) var message: String?
@@ -553,6 +553,9 @@ struct CreativeEditor: View {
                 session.changeMedia($0)
             }), saveAsset: session.assetHandler, input: session.mediaInput, deckHost: session.deckHost)
                 .availableTools(session.content?.configuration)
+                #if canImport(ShakerToolRunner)
+                .environment(\.packageTools, session.packageTools)
+                #endif
                 .id(selection)
                 .disabled(session.savingAsset)
                 .overlay { if session.savingAsset { ProgressView("Saving resource…").padding().background(.regularMaterial) } }

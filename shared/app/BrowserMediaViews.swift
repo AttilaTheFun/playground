@@ -46,20 +46,39 @@ struct MediaImportButton: View {
     let image: Bool
     let load: (Data) throws -> Void
     @State private var issue: String?
+    @State private var opening: UUID?
 
     var body: some View {
-        Button(image ? "Import BMP…" : label) {
+        #if os(WASI)
+        let title = image ? "Import Image…" : label
+        #else
+        let title = image ? "Import BMP…" : label
+        #endif
+        Button(title) {
             guard let read = BrowserProjectHost.pickMedia(image: image) else {
                 issue = "Couldn’t open the file picker."
                 return
             }
             issue = nil
+            let ticket = UUID()
+            opening = ticket
             Task { @MainActor in
+                defer { if opening == ticket { opening = nil } }
                 do {
-                    if let bytes = try await read() { try load(bytes) }
-                } catch { issue = error.localizedDescription }
+                    if let bytes = try await read(), opening == ticket { try load(bytes) }
+                } catch {
+                    if opening == ticket { issue = error.localizedDescription }
+                }
             }
         }
+        .disabled(opening != nil)
+        .onDisappear { opening = nil }
+        #if os(WASI)
+        if image {
+            Text("Choose a BMP, PNG or JPEG up to 4 MiB. PNG and JPEG convert to RGB on white, up to 864 px on the long side.")
+                .font(.caption)
+        }
+        #endif
         if let issue { Text(issue).foregroundColor(.red) }
     }
 }

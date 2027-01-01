@@ -89,9 +89,9 @@ final class DesktopAgentAccess {
     }
 
     func attach(_ editor: EditorConnection, file: URL, screen: EditorScreen?,
-                live: DesktopEditorEndpoint.LiveReader? = nil) -> UUID? {
+                live: DesktopEditorEndpoint.LiveReader? = nil, tools: DesktopEditorEndpoint.ToolReader? = nil) -> UUID? {
         guard file.pathExtension.lowercased() == "swift",
-              let id = endpoint?.attach(editor, screen: screen, live: live) else {
+              let id = endpoint?.attach(editor, screen: screen, live: live, tools: tools) else {
             editor.disconnect()
             return nil
         }
