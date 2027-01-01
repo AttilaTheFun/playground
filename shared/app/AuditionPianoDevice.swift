@@ -1,11 +1,13 @@
 #if canImport(ShakerMedia) && (os(iOS) || os(macOS))
 import AVFoundation
+import Combine
 import ShakerMedia
 
 final class PianoDevice {
     let stream: PianoStream
     private let engine = AVAudioEngine()
     private let node: AVAudioSourceNode
+    private var configuration: AnyCancellable?
 
     init(_ stream: PianoStream) throws {
         self.stream = stream
@@ -28,6 +30,10 @@ final class PianoDevice {
         try engine.start()
     }
 
+    @MainActor func onStop(_ stopped: @escaping @MainActor () -> Void) {
+        configuration = AuditionLifecycle.watch(engine, stopped: stopped)
+    }
+
     // A route change can stop the audio engine. Wait for an explicit key
     // or playback action before restarting, with no previous voices queued.
     func resume() -> Bool {
@@ -39,6 +45,7 @@ final class PianoDevice {
     }
 
     deinit {
+        configuration?.cancel()
         engine.stop()
         engine.detach(node)
         stream.retire()
