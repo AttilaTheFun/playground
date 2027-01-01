@@ -126,7 +126,9 @@ A registration identifies the provider as `PhotoTools.Tint`. For a portable buil
 
 The compiler and macro plugin are native executables. Use trusted tools and source. The inputs below point to the toolchain and SDK in the same checkout. The SwiftPM CLI can compile a module. For local execution use the Bazel CLI, which includes WasmKit.
 
-On Linux, keep the installed app’s `lib/` and `shaker_toolchain/` directories together if you pass its `shaker_toolchain/usr/bin` to `--swift-bin`. The CLI uses that copy of the Swift runtime for the compiler. For the source build below you need Swift installed.
+On Linux, keep the installed app’s `lib/` and `shaker_toolchain/` directories together if you pass its `shaker_toolchain/usr/bin` to `--swift-bin`. The CLI uses that copy of the Swift runtime for the compiler.
+
+For the source build below, the slim compiler looks for the Swift runtime at the standard system locations. If you installed Swift with Swiftly or in a custom directory and see a missing `libswiftCore.so`, set `--swift-bin` to the matching full toolchain’s actual `usr/bin` directory containing both `swift-frontend` and `wasm-ld`. Keep `--wasm-root` and `--shaker-sdk` as shown.
 
 ```sh
 swift build --target ShakerEditor

@@ -42,7 +42,7 @@ For Sound Reconstruction and Live Trace, reopening a frozen recipe uses the save
 4. Click or tap the waveform to seek. Drag to loop a passage. **Restart** plays it from the beginning and **Clear** removes the loop. Choose **Keyboard** to [play the sound as an instrument](#play-and-record-an-instrument).
 5. Choose **Keep Live** for a project input or **Use Synth** for either input. Each makes one undoable edit. Listening to **Original** leaves the last synth selected. **Cancel** leaves the recipe unchanged.
 
-**Keep Live** saves a `.reconstruct` step in the recipe, so upstream edits change the sound. **Analyze Current Input** runs before the other effects. **Add Effect → Reconstruct Sound…** runs after them and also works on a synth. To edit a reconstruction, click it in **Effects**. If it comes first, **Analyze Current Input** reopens it too. The comparison starts with its saved detail level and the sound at that stage. A recipe supports up to two live reconstructions.
+**Keep Live** saves a `.reconstruct` step in the recipe, so upstream edits change the sound. **Analyze Current Input** runs before the other effects. **Add Effect → Reconstruct Sound…** runs after them and also works on a synth. To edit a reconstruction, click it in **Effects**. For a sample or tone, **Analyze Current Input** also reopens the first effect if it is a reconstruction. The comparison starts with its saved detail level and the sound at that stage. A recipe supports up to two live reconstructions.
 
 **Use Synth** writes an editable oscillator bank in Swift. It replaces the input and any steps through the reconstruction, keeping later effects. The original resource stays in the project. An external WAV opened with **Analyze WAV…** offers only **Use Synth**, preserving the existing effect chain.
 
@@ -63,7 +63,7 @@ The player also has onscreen controls. Android has **Original**, **Synth**, **Pl
 
 **Match** shows the lower of two scores. **Waveform match** compares every decoded 16-bit sample at the selected stage. At 99%, squared error totals one hundredth of the input energy. Only zero differences earn the exact label. **Noise check** measures added background noise in the worst stretch of up to 0.3 seconds. Even a high match can miss changes in tone or quiet details. Listen to the start and the fade before accepting. You can always keep the WAV. See the [measurements and reference sounds](../tools/sound_check/README.md).
 
-The [CLI and asset MCP](wasm-tool.md#run-a-built-in-tool) report the waveform score alone. Choose the same detail level and compare the same stage of the recipe to reproduce that score. **Download WAV** includes all active effects.
+The [CLI and asset MCP](wasm-tool.md#run-a-built-in-tool) report the waveform score alone. Choose the same detail level and compare the same stage of the recipe to reproduce that score. To include all active effects, use **Export WAV…** or **Download WAV** in the main preview. Exporting in **Resynthesis** saves the version you’re comparing, before later effects.
 
 The displayed byte count is the size of a Swift recipe containing just the synth. **Compact** aims for 10% of decoded PCM size, with a 4 KiB minimum allowance. It normally stops at 48 KiB and allows up to 96 KiB for some attacks and resonance fits. **Balanced** retains more of each curve. Both start with up to 24 tones per channel. **Detailed** starts with 32 and can produce a Swift file almost as large as a short recording. Short attacks and ringing sounds can use up to 12 additional tones per channel. Compare the displayed sizes and listen to each version.
 
@@ -89,7 +89,7 @@ The Mac and iPad follow the characters on your keyboard. Linux and the browser u
 
 Tap or slide across the keys. On touchscreens you can hold several notes at once. **Record** starts the clock at the first note and preserves each key’s timing through release. A take can hold up to 60 seconds or 512 notes. Choose **Play** to hear it on the current version. **Swift** exports `Take.swift`, an array named `take` with pitches and start times and durations in seconds. The recording stays in the open editor. Save it before closing the editor or starting a new take.
 
-A target with the `ShakerMedia` product can render the same take through another sample. Supply the sample’s root frequency in hertz. Each chunk contains interleaved stereo PCM.
+To reuse a saved take, add `Take.swift` to a target that depends on `ShakerMedia`. The keyboard currently has no command to import a take. Pass `take` to the function below to play the same performance through another sample. Supply the sample’s root frequency in hertz. Each chunk contains interleaved stereo PCM.
 
 ```swift
 import ShakerMedia
