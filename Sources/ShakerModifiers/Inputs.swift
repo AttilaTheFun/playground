@@ -4,8 +4,8 @@ import ShakerScene
 /// to the inspector or a mutable scene.
 public struct FinishInputs: Equatable, Codable, Sendable, SystemModifier {
     public static let type = "Shaker.FinishInputs"
-    @Editable("weight", "Weight", 0.01...10, unit: "kg") public var weight: Float = 0.65
-    @Editable("weathering", "Weathering", 0...1, unit: "") public var weathering: Float = 0.48
+    @SceneInput("weight", "Weight", 0.01...10, unit: "kg") public var weight: Float = 0.65
+    @SceneInput("weathering", "Weathering", 0...1, unit: "") public var weathering: Float = 0.48
 
     public init(weight: Float = 0.65, weathering: Float = 0.48) {
         self.weight = weight

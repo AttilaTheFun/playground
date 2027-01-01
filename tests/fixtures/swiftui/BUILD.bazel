@@ -1,0 +1,63 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
+
+package(default_testonly = True)
+
+swift_binary(
+    name = "inputs_tool",
+    srcs = ["Inputs.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["//:ShakerWorkspace"],
+)
+
+# FTLS and the single-file compiler both receive real app inputs. Each
+# output name is a product in the shipped package, even for Game2048.
+genrule(
+    name = "examples",
+    srcs = ["//shared/app:starter_package"],
+    outs = ["apps/" + name + ".swift" for name in [
+        "2048",
+        "DatePlanner",
+        "HackerNews",
+        "LivingTypography",
+        "MapExplorer",
+        "MemeCreator",
+        "Pokedex",
+        "Slalom",
+    ]],
+    cmd = "$(location :inputs_tool) $(SRCS) $(OUTS)",
+    tools = [":inputs_tool"],
+)
+
+filegroup(
+    name = "inputs",
+    srcs = ["TapState.swift", ":examples"],
+    visibility = ["//:__pkg__"],
+)
+
+exports_files(["Diagnostics.json"], visibility = ["//:__pkg__"])
+
+sh_test(
+    name = "compile_test",
+    srcs = ["compile_test.sh"],
+    args = [
+        "$(rootpath //tools/shaker:dev_compile_server.py)",
+        "$(rootpath //apple/shaker_ios_application:shaker_sdk)",
+        "$(rootpaths :inputs)",
+    ],
+    data = [
+        ":inputs",
+        "//apple/shaker_ios_application:shaker_sdk",
+        "//tools/shaker:dev_compile_server.py",
+    ],
+    # Read the same host compiler and Wasm SDK used to build shaker_sdk.
+    tags = ["local"],
+)
+
+swift_test(
+    name = "installation_test",
+    srcs = ["InstalledExamplesTests.swift"],
+    data = ["//shared/app:starter_package"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["//:ShakerWorkspace"],
+)

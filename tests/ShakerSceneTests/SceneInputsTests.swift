@@ -2,8 +2,8 @@ import ShakerScene
 import Testing
 
 private func study(_ inputs: SceneInputs) -> Scene {
-    @Editable("height", "Height", 0.1...1, in: inputs) var height: Float = 0.4
-    @Editable("count", "Count", 1...8, unit: "", step: 1, in: inputs) var count: Float = 2
+    @SceneInput("height", "Height", 0.1...1, in: inputs) var height: Float = 0.4
+    @SceneInput("count", "Count", 1...8, unit: "", step: 1, in: inputs) var count: Float = 2
     return Scene("Vessels") {
         for i in 0..<Int(count) { Vase(height: height).identified("vase-\(i)") }
     }
@@ -30,8 +30,8 @@ private func study(_ inputs: SceneInputs) -> Scene {
 @Test func duplicateInputsFail() {
     #expect(throws: SceneError.invalidField("same")) {
         try SceneInputs.evaluate { inputs in
-            @Editable("same", "Width", 0...1, in: inputs) var width: Float = 0.2
-            @Editable("same", "Depth", 0...1, in: inputs) var depth: Float = 0.3
+            @SceneInput("same", "Width", 0...1, in: inputs) var width: Float = 0.2
+            @SceneInput("same", "Depth", 0...1, in: inputs) var depth: Float = 0.3
             return Scene("Duplicate") { Vase(height: width + depth) }
         }
     }
@@ -42,16 +42,16 @@ private func study(_ inputs: SceneInputs) -> Scene {
     let stored = try #require(prior.inputs)
     let updated = try SceneInputs.evaluate(
         { inputs in
-            @Editable("height", "Renamed", 0.1...0.8, in: inputs) var height: Float = 0.4
-            @Editable("count", "Count", 1...8, unit: "", step: 1, in: inputs) var count: Float = 3
+            @SceneInput("height", "Renamed", 0.1...0.8, in: inputs) var height: Float = 0.4
+            @SceneInput("count", "Count", 1...8, unit: "", step: 1, in: inputs) var count: Float = 3
             return Scene("Editor") { Vase(height: height + count * 0.01) }
         }, restoring: stored)
     #expect(updated.inputs?.map(\.value) == [0.7, 3])
     #expect(updated.inputs?.map(\.initialValue) == [0.4, 3])
     let restricted = try SceneInputs.evaluate(
         { inputs in
-            @Editable("height", "Height", 0.1...0.5, in: inputs) var height: Float = 0.4
-            @Editable("count", "Count", 1...8, unit: "kg", step: 1, in: inputs) var count: Float = 2
+            @SceneInput("height", "Height", 0.1...0.5, in: inputs) var height: Float = 0.4
+            @SceneInput("count", "Count", 1...8, unit: "kg", step: 1, in: inputs) var count: Float = 2
             return Scene("Restricted") { Vase(height: height + count * 0.01) }
         }, restoring: stored)
     #expect(restricted.inputs?.map(\.value) == [0.4, 2])

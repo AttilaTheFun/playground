@@ -6,10 +6,10 @@ import ShakerScene
 /// The application can keep its authored geometry for display and picking.
 public struct ContactSphere: SystemModifier {
     public static let type = "Physics.ContactSphere"
-    @Editable("radius", "Radius", 0.00001...1_000) public var radius: Float = 0.01
-    @Editable("x", "Center X", -1_000...1_000) public var x: Float = 0
-    @Editable("y", "Center Y", -1_000...1_000) public var y: Float = 0
-    @Editable("z", "Center Z", -1_000...1_000) public var z: Float = 0
+    @SceneInput("radius", "Radius", 0.00001...1_000) public var radius: Float = 0.01
+    @SceneInput("x", "Center X", -1_000...1_000) public var x: Float = 0
+    @SceneInput("y", "Center Y", -1_000...1_000) public var y: Float = 0
+    @SceneInput("z", "Center Z", -1_000...1_000) public var z: Float = 0
 
     public init(radius: Float, center: Vector3 = .zero) {
         self.radius = radius

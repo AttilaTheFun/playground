@@ -1,4 +1,4 @@
-/// One evaluation owns its inputs. A local @Editable registers its metadata
+/// One evaluation owns its inputs. A local @SceneInput registers its metadata
 /// on construction, before the user's model reads the wrapped value.
 public final class SceneInputs {
     private let values: [String: Float]

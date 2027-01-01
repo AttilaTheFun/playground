@@ -25,7 +25,7 @@ import Glibc
             }
             guard FileManager.default.fileExists(atPath: link.path + ".ready") else { exit(2) }
             do {
-                _ = try live.compile(name: "gravityV1", source: "// broken pipe")
+                _ = try live.compile(name: "scaleV1", source: "// broken pipe")
                 exit(3)
             } catch {
                 var restored = sigset_t()

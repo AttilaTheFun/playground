@@ -8,7 +8,7 @@ extension Node {
     public var properties: [Field] {
         var result: [Field] = []
         func add(_ id: String, _ label: String, _ range: ClosedRange<Float>, _ value: Float, _ unit: String = "") {
-            result.append(Editable(wrappedValue: value, id, label, range, unit: unit).projectedValue)
+            result.append(SceneInput(wrappedValue: value, id, label, range, unit: unit).projectedValue)
         }
         func include(_ fields: [Field], prefix: String) {
             for var f in fields {

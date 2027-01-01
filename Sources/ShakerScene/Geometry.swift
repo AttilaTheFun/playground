@@ -21,7 +21,7 @@ public struct Field: Hashable, Codable, Sendable {
 /// The same descriptors drive inspector controls and headless discovery.
 /// A document records the current value along with its range and units.
 @propertyWrapper
-public struct Editable: Hashable, Codable, Sendable {
+public struct SceneInput: Hashable, Codable, Sendable {
     public private(set) var projectedValue: Field
     public var wrappedValue: Float {
         get { projectedValue.value }
@@ -48,12 +48,12 @@ public enum SceneError: Error, Equatable, Sendable {
 }
 
 public struct Vase: Hashable, Codable, Sendable {
-    @Editable("height", "Height", 0.01...30) public var height: Float = 0.38
-    @Editable("base", "Base radius", 0.001...10) public var base: Float = 0.078
-    @Editable("neck", "Neck radius", 0.001...10) public var neck: Float = 0.044
-    @Editable("bulge", "Bulge", 0...10) public var bulge: Float = 0.048
-    @Editable("wall", "Wall thickness", 0.0001...0.5) public var wall: Float = 0.005
-    @Editable("segments", "Segments", 8...256, unit: "", step: 1) public var segments: Float = 48
+    @SceneInput("height", "Height", 0.01...30) public var height: Float = 0.38
+    @SceneInput("base", "Base radius", 0.001...10) public var base: Float = 0.078
+    @SceneInput("neck", "Neck radius", 0.001...10) public var neck: Float = 0.044
+    @SceneInput("bulge", "Bulge", 0...10) public var bulge: Float = 0.048
+    @SceneInput("wall", "Wall thickness", 0.0001...0.5) public var wall: Float = 0.005
+    @SceneInput("segments", "Segments", 8...256, unit: "", step: 1) public var segments: Float = 48
 
     public init(
         height: Float = 0.38, base: Float = 0.078, neck: Float = 0.044, bulge: Float = 0.048,

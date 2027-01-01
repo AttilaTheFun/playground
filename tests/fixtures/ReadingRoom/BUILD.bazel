@@ -1,0 +1,23 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+
+ROOM_SOURCES = [
+    "Sources/ReadingRoom/ReadingRoomView.swift",
+    "Sources/ReadingRoom/Scene.swift",
+]
+
+ROOM_DEPS = [
+    "//:Destruction",
+    "//:Furniture",
+    "//:Physics",
+    "//:ShakerMaterials",
+    "//:ShakerOffline",
+    "//:ShakerRendering",
+    "//:ShakerScene",
+]
+
+swift_test(
+    name = "ReadingRoomTests",
+    srcs = ROOM_SOURCES + ["Tests/ReadingRoomTests/RoomPreviewTests.swift"],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ROOM_DEPS,
+)

@@ -1,0 +1,10 @@
+{
+    "2048.swift": "expected 'some'",
+    "DatePlanner.swift": "unsupported live view import",
+    "HackerNews.swift": "unsupported live view import",
+    "LivingTypography.swift": "expected a matching literal for @State",
+    "MapExplorer.swift": "unsupported live view import",
+    "MemeCreator.swift": "expected 'struct'",
+    "Pokedex.swift": "unsupported live view import",
+    "Slalom.swift": "expected 'struct'"
+}

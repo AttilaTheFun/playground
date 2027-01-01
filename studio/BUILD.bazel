@@ -35,9 +35,33 @@ swift_binary(
     deps = ["@swiftpkg_swift_argument_parser//:ArgumentParser"],
 )
 
+filegroup(
+    name = "snowshift_logic",
+    srcs = [
+        "Snowshift/Moves/Backflip.swift",
+        "Snowshift/Ride.swift",
+        "Snowshift/TouchPad.swift",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
+    name = "snowshift_sources",
+    srcs = [
+        ":snowshift_logic",
+        "Snowshift/Astra.swift",
+        "Snowshift/Controller.swift",
+        "Snowshift/Effects.swift",
+        "Snowshift/Mountain.swift",
+        "Snowshift/Renderer.swift",
+        "Snowshift/SnowRun.swift",
+        "Snowshift/SnowshiftView.swift",
+    ],
+)
+
 genrule(
     name = "example_sources",
-    srcs = ["//:studio_example_sources", "//:snowshift_sources"],
+    srcs = ["//:studio_example_sources", ":snowshift_sources"],
     outs = ["ExampleSources.swift"],
     cmd = "$(location :source_catalog) $@ $(SRCS)",
     tools = [":source_catalog"],
@@ -48,7 +72,7 @@ swift_library(
     visibility = ["//visibility:public"],
     srcs = glob(["App/*.swift"]) + [
         ":example_sources",
-        "//:snowshift_sources",
+        ":snowshift_sources",
         "@isomer//shared/swift_highlighter:srcs",
     ],
     module_name = "ShakerStudio",

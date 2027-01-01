@@ -5,8 +5,8 @@ import ShakerScene
 
 public struct Brittle: SystemModifier {
     public static let type = "Destruction.Brittle"
-    @Editable("energy", "Breaking energy", 0.0001...1_000_000, unit: "J") public var energy: Float = 0.8
-    @Editable("pieces", "Slices per band", 3...32, unit: "", step: 1) public var pieces: Float = 7
+    @SceneInput("energy", "Breaking energy", 0.0001...1_000_000, unit: "J") public var energy: Float = 0.8
+    @SceneInput("pieces", "Slices per band", 3...32, unit: "", step: 1) public var pieces: Float = 7
 
     public init(energy: Float = 0.8, pieces: Int = 7) {
         self.energy = energy

@@ -4,9 +4,9 @@ import ShakerScene
 
 public struct RigidBody: SystemModifier {
     public static let type = "Physics.RigidBody"
-    @Editable("mass", "Mass", 0.00001...1_000_000, unit: "kg") public var mass: Float = 1
-    @Editable("bounce", "Restitution", 0...1, unit: "") public var bounce: Float = 0.2
-    @Editable("friction", "Friction", 0...2, unit: "") public var friction: Float = 0.42
+    @SceneInput("mass", "Mass", 0.00001...1_000_000, unit: "kg") public var mass: Float = 1
+    @SceneInput("bounce", "Restitution", 0...1, unit: "") public var bounce: Float = 0.2
+    @SceneInput("friction", "Friction", 0...2, unit: "") public var friction: Float = 0.42
 
     public init(mass: Float, bounce: Float = 0.2, friction: Float = 0.42) {
         self.mass = mass

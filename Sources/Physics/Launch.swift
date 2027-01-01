@@ -5,10 +5,10 @@ import ShakerScene
 /// spawning changes the simulation while leaving the starting value intact.
 public struct Launch: SystemModifier {
     public static let type = "Physics.Launch"
-    @Editable("x", "Velocity X", -10_000...10_000, unit: "m/s") public var x: Float = 0
-    @Editable("y", "Velocity Y", -10_000...10_000, unit: "m/s") public var y: Float = 0
-    @Editable("z", "Velocity Z", -10_000...10_000, unit: "m/s") public var z: Float = 0
-    @Editable("tick", "Launch tick", 0...72_000, unit: "", step: 1) public var tick: Float = 0
+    @SceneInput("x", "Velocity X", -10_000...10_000, unit: "m/s") public var x: Float = 0
+    @SceneInput("y", "Velocity Y", -10_000...10_000, unit: "m/s") public var y: Float = 0
+    @SceneInput("z", "Velocity Z", -10_000...10_000, unit: "m/s") public var z: Float = 0
+    @SceneInput("tick", "Launch tick", 0...72_000, unit: "", step: 1) public var tick: Float = 0
     public init(_ velocity: Vector3, atTick tick: Int = 0) {
         self.tick = Float(tick)
         x = velocity.x

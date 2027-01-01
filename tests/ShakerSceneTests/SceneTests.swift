@@ -28,7 +28,7 @@ import Testing
 
 @Test func parametricDocument() throws {
     struct Sound: SystemModifier {
-        @Editable("gain", "Gain", 0...1, unit: "") var gain: Float = 0.5
+        @SceneInput("gain", "Gain", 0...1, unit: "") var gain: Float = 0.5
         var component: Component { Component("sounds.ring", [$gain]) }
     }
     let original = Scene("Study") { Vase().system(Sound()) }
