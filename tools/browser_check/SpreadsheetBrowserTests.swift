@@ -46,10 +46,20 @@ private extension OfficeBrowser {
                 cell.getBoundingClientRect().top >= field.getBoundingClientRect().bottom
             )(\(quantity), \(formula))
             """, for: "B2 below the formula bar")
+        let xy = try #require(try page.evaluate("""
+            ((r) => [r.x + r.width / 2, r.y + r.height / 2])(\(quantity).getBoundingClientRect())
+            """) as? [Double])
+        try page.send("Input.dispatchMouseEvent", ["type": "mouseMoved", "x": xy[0], "y": xy[1]])
         try hit("cell-B2")
         try editor.wait("\(node("selection"))?.innerText.trim() === 'B2' && \(formula)?.value === '40'",
                         for: "the selected B2 quantity in the formula bar")
         let field = "document.activeElement"
+        try editor.wait("\(field) === \(formula) && \(field).selectionStart === 0 && \(field).selectionEnd === 2",
+                        for: "typing to replace the selected quantity")
+        try page.send("Input.insertText", ["text": "9"])
+        try editor.wait("\(field).value === '9'", for: "replacement instead of appending to 40")
+        try hit("cancel")
+        #expect(try page.evaluate("window.savedSources.length") as? Int == 0)
         try hit("formula")
         try editor.wait("\(field).value === '40'", for: "focused quantity")
         _ = try page.evaluate("\(field).select()")
@@ -209,5 +219,16 @@ private extension OfficeBrowser {
         _ = try saved(7)
         try files("xlsx")
         try editor.wait("\(node("excel-warning"))?.innerText.includes('Sheet1!A5')", for: "Excel formula notice")
+        try hit("files")
+        try hit("cell-A2")
+        try editor.wait("document.activeElement === \(node("formula")) && document.activeElement.selectionEnd === 5",
+                        for: "selected 12.25")
+        for type in ["keyDown", "keyUp"] {
+            try page.send("Input.dispatchKeyEvent", ["type": type, "key": "Delete", "code": "Delete",
+                                                     "windowsVirtualKeyCode": 46])
+        }
+        let cleared = try Spreadsheet(swiftSource: saved(8))
+        #expect(cleared.sheets[0].cell(at: "A2") == nil)
+        try cell("A4", "15.75")
     }
 }

@@ -147,7 +147,8 @@ import XCTest
         let saved = try Spreadsheet(swiftSource: String(contentsOf: check.file, encoding: .utf8))
         XCTAssertEqual(try saved.calculated().value(sheet: 0, address: "C5"), .number(65))
         try await check.checkHistory(updated, files: "spreadsheet-files", buttons: [
-            "Import Excel…", "Import CSV…", "Import TSV…", "Export Excel", "Export CSV", "Export TSV",
+            // Excel export appears once the formula review has completed.
+            "Export Excel", "Import Excel…", "Import CSV…", "Import TSV…", "Export CSV", "Export TSV",
         ])
         print("Spreadsheet formula bar, B2 edit, saved C5 total, Excel, CSV and TSV controls, Undo and Redo passed.")
     }
