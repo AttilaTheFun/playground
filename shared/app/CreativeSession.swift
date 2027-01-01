@@ -30,8 +30,12 @@ import AppKit
     let mediaInput = PendingEditorInput()
     private(set) var readingMedia = false
     private(set) var savingAsset = false
+    private(set) var movingOriginal = false
+    private var recentImport: ProjectMediaRecovery?
+    private var recovery = [ProjectMediaRecovery]()
     @ObservationIgnored private var assetJob: Task<Void, Never>?
     @ObservationIgnored var prepareAsset: ((String) throws -> SwiftPackageFolder)?
+    @ObservationIgnored var reviewingSource: ((String, String) -> Bool)?
     @ObservationIgnored var adoptAsset: ((SwiftPackageFolder) throws -> SwiftPackageFolder)?
     @ObservationIgnored private var originalMedia: ProjectMedia?
     @ObservationIgnored private var contextRead: Task<Void, Never>?
@@ -110,12 +114,15 @@ import AppKit
 
     func invalidate() {
         request = UUID()
+        recentImport = nil
+        recovery = []
         available = false
         package = nil
         content = nil
         write = nil
         history = nil
         prepareAsset = nil
+        reviewingSource = nil
         adoptAsset = nil
         chooseSource = nil
         newMedia = nil
@@ -300,7 +307,7 @@ import AppKit
     }
 
     private func saveAsset(_ action: MediaAssetAction) {
-        guard presented, !savingAsset else { return }
+        guard presented, !savingAsset, !movingOriginal else { return }
         let opening = request
         savingAsset = true
         message = nil
@@ -341,6 +348,87 @@ import AppKit
         originalMedia = result.snapshot
         do { try apply(result.source, path: entry.path, edited: result.snapshot.document, prepared: prepared) }
         catch { originalMedia = previous; throw error }
+        if let original = result.imported { recentImport = original }
+    }
+
+    struct OriginalReview: Identifiable {
+        let id: UUID
+        let original: ProjectMediaRecovery
+        let restoring: Bool
+    }
+
+    /// Keep a small number of pinned file handles for Restore and source
+    /// Undo. A new import never retires an earlier one implicitly.
+    var originalReview: OriginalReview? {
+        guard let item, item.mode == .media else { return nil }
+        if let original = recovery.first(where: { $0.receipt.sourcePath == item.path }) {
+            return OriginalReview(id: request, original: original, restoring: true)
+        }
+        guard recovery.count < 4, let recentImport, let recipe,
+              recentImport.receipt.unused(by: recipe, at: item.path) else { return nil }
+        return OriginalReview(id: request, original: recentImport, restoring: false)
+    }
+
+    func confirm(_ review: OriginalReview) {
+        guard presented, request == review.id, let current = originalReview,
+              current.original.receipt == review.original.receipt, current.restoring == review.restoring,
+              let owner = item?.path, let source = content?.sources[owner] else {
+            message = "The project changed. Review this import again."
+            return
+        }
+        move(review.original, in: owner, discarding: review.restoring ? nil : source)
+    }
+
+    /// The shared history also handles edits from the source editor and
+    /// agents. Keep the action on the stack until every input is restored.
+    func restoreIfNeeded(before source: String, in file: String, completed: @escaping (String?) -> Void) -> Bool {
+        guard let original = recovery.first(where: {
+            source.range(of: $0.receipt.name, options: .caseInsensitive) != nil
+        }) else { return false }
+        move(original, in: file, discarding: nil, completed: completed)
+        return true
+    }
+
+    private func move(_ original: ProjectMediaRecovery, in file: String, discarding source: String?,
+                      completed: ((String?) -> Void)? = nil) {
+        guard !movingOriginal, !savingAsset, let prepareAsset, let adoptAsset else {
+            message = "Finish saving the project before changing its resources."
+            completed?(message)
+            return
+        }
+        movingOriginal = true
+        message = nil
+        Task {
+            do {
+                let folder = try prepareAsset(file)
+                let updated = try await Task.detached(priority: .userInitiated) {
+                    if let source { return try original.discard(in: folder, source: source) }
+                    return try original.restore(in: folder)
+                }.value
+                if let source, !presented || reviewingSource?(file, source) != true {
+                    // An editor or agent may have an unsaved draft that is
+                    // newer than the files we locked. Undo our move first.
+                    do {
+                        _ = try await Task.detached { try original.restore(in: updated) }.value
+                    } catch {
+                        if package?.directory.identity == folder.directory.identity { recovery.append(original) }
+                        throw error
+                    }
+                    throw ProjectMediaImport.Issue.changed
+                }
+                guard package?.directory.identity == folder.directory.identity else { throw ProjectError.conflict }
+                if source != nil {
+                    recovery.append(original)
+                    recentImport = nil
+                } else {
+                    recovery.removeAll { $0.receipt.path == original.receipt.path }
+                    if recentImport == nil { recentImport = original }
+                }
+                package = try adoptAsset(updated)
+            } catch { message = error.localizedDescription }
+            movingOriginal = false
+            completed?(message)
+        }
     }
 
     var deckHost: DeckCommit.Host? {
@@ -379,7 +467,7 @@ import AppKit
     }
 
     func changeMedia(_ next: MediaDocument) {
-        guard let item, item.mode == .media else { return }
+        guard !movingOriginal, let item, item.mode == .media else { return }
         if next.hasNewPictures {
             guard let save = assetHandler else {
                 message = "Add a Resources folder to the target before importing pictures."
@@ -414,6 +502,35 @@ import AppKit
         // assigned by the shared undo history.
         let next = (prepared ?? snapshot).replacingSource(at: path, with: draft.text, revision: draft.revision)
         install(next, edited: edited)
+    }
+}
+
+private struct OriginalActions: View {
+    let review: CreativeSession.OriginalReview
+    let confirm: (CreativeSession.OriginalReview) -> Void
+    @State private var asking = false
+
+    var body: some View {
+        let asset = review.original.receipt
+        HStack {
+            Text(review.restoring ? "Original in Recovery" : "Imported original")
+                .font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            if review.restoring {
+                Button("Restore Original") { confirm(review) }
+                    .accessibilityIdentifier("restore-original")
+            } else {
+                Button("Discard Original…") { asking = true }
+                    .accessibilityIdentifier("discard-original")
+            }
+        }
+        .padding(12)
+        .alert("Move this import to Recovery?", isPresented: $asking) {
+            Button("Move to Recovery", role: .destructive) { confirm(review) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Shaker will check that no other recipe uses \(asset.name) before removing it from Resources and future ZIPs. Restore it here until you close the project. The file stays on disk at the project root as \(asset.recoveryName).")
+        }
     }
 }
 
@@ -473,6 +590,13 @@ struct CreativeEditor: View {
                 }
                 bodyContent.id(session.selection)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .disabled(session.movingOriginal)
+                if let review = session.originalReview {
+                    Divider()
+                    OriginalActions(review: review, confirm: session.confirm)
+                        .id(review.id)
+                        .disabled(session.savingAsset || session.movingOriginal)
+                }
             }
             .navigationTitle(session.item?.name ?? "Editor")
             .inlineTitle()
@@ -553,7 +677,7 @@ struct CreativeEditor: View {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        session?.mediaInput.canLeave() ?? true
+        session?.movingOriginal != true && (session?.mediaInput.canLeave() ?? true)
     }
 
     func windowWillClose(_ notification: Notification) {
