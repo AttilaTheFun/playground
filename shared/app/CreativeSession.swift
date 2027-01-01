@@ -552,6 +552,7 @@ struct CreativeEditor: View {
                 guard session.selection == selection, session.recipe == media else { return }
                 session.changeMedia($0)
             }), saveAsset: session.assetHandler, input: session.mediaInput, deckHost: session.deckHost)
+                .availableTools(session.content?.configuration)
                 .id(selection)
                 .disabled(session.savingAsset)
                 .overlay { if session.savingAsset { ProgressView("Saving resource…").padding().background(.regularMaterial) } }

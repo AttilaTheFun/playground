@@ -40,10 +40,21 @@ public struct MediaAsset: Sendable {
     public let document: MediaDocument
 
     public init(_ action: MediaAssetAction, document current: MediaDocument, path: String) throws {
+        try self.init(action, document: current, path: path, rendered: nil)
+    }
+
+    fileprivate init(_ action: MediaAssetAction, document current: MediaDocument, path: String,
+                     rendered: Data?) throws {
         guard !current.resourcePaths.contains(path) else { throw MediaFailure.invalidResource }
         func output<Input: MediaInput>(_ recipe: MediaRecipe<Input>, _ reference: Input,
                                        encode: (Input.Output) -> Data) throws -> (MediaRecipe<Input>, Data) {
             try reference.validateReference([])
+            func render() throws -> Data {
+                guard let rendered else { return try encode(recipe.render()) }
+                guard rendered.count <= MediaDocument.resourceByteLimit else { throw MediaFailure.limit }
+                _ = try Input.decodingResource(rendered)
+                return rendered
+            }
             switch action {
             case .storePictures: throw MediaFailure.invalidSource
             case .importSource(let data):
@@ -56,10 +67,10 @@ public struct MediaAsset: Sendable {
                 guard !recipe.isFrozen else { throw MediaFailure.frozen }
                 try recipe.validate()
                 let frozen = MediaRecipe(source: recipe.source, effects: recipe.effects, frozen: reference)
-                return (frozen, try encode(recipe.render()))
+                return (frozen, try render())
             case .flatten:
                 try recipe.validate()
-                return (MediaRecipe(source: reference), try encode(recipe.render()))
+                return (MediaRecipe(source: reference), try render())
             }
         }
         self.path = path
@@ -85,6 +96,15 @@ public struct MediaPublication: Sendable {
     public let files: [MediaResource]
 
     public init(_ action: MediaAssetAction, document current: MediaDocument, folder: String) throws {
+        try self.init(action, document: current, folder: folder, rendered: nil)
+    }
+
+    /// Only host-owned workers may return a render for the exact document
+    /// that was sent. The caller checks its revision again before publication.
+    @_spi(ShakerAnalysis)
+    public init(_ action: MediaAssetAction, document current: MediaDocument, folder: String,
+                rendered: Data?) throws {
+        if rendered != nil, action != .freeze && action != .flatten { throw MediaFailure.invalidSource }
         switch action {
         case .storePictures(let proposed):
             let previous = Set(current.resourcePaths)
@@ -109,7 +129,7 @@ public struct MediaPublication: Sendable {
             }
             let prefix = if case .importSource = action { "Import-" } else { "Render-" }
             let path = folder + "/" + prefix + UUID().uuidString.lowercased() + suffix
-            let asset = try MediaAsset(action, document: current, path: path)
+            let asset = try MediaAsset(action, document: current, path: path, rendered: rendered)
             document = asset.document
             files = [MediaResource(path: asset.path, bytes: asset.bytes)]
         }

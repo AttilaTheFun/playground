@@ -32,6 +32,7 @@ struct WaveformShape: Shape {
 
 struct MediaAudioPreview: View {
     let audio: PCMBuffer?
+    var playInstrument: ((PCMBuffer) -> Void)? = nil
     @State private var revision = 0
 
     var body: some View {
@@ -52,7 +53,7 @@ struct MediaAudioPreview: View {
             } else {
                 ProgressView().frame(height: 170)
             }
-            MediaAudioInfo(audio: audio)
+            MediaAudioInfo(audio: audio, playInstrument: playInstrument)
             #if os(Android)
             MediaPlayback(audio: audio)
             #endif
@@ -64,6 +65,7 @@ struct MediaAudioPreview: View {
 /// Export the selected version before any playback gain or looping.
 struct MediaAudioInfo: View {
     let audio: PCMBuffer?
+    var playInstrument: ((PCMBuffer) -> Void)? = nil
 
     var body: some View {
         HStack {
@@ -71,6 +73,13 @@ struct MediaAudioInfo: View {
                 Text("\(audio.sampleRate) Hz · \(audio.channels) ch · \(mediaNumber(audio.duration)) s")
                     .font(.caption)
                 Spacer()
+                #if os(macOS) || os(iOS) || os(Linux) || os(WASI)
+                if let playInstrument {
+                    Button("Keyboard") { playInstrument(audio) }
+                        .accessibilityHint(Text("Play and record the rendered sound"))
+                        .accessibilityIdentifier("audio-play-keyboard")
+                }
+                #endif
                 #if os(macOS) || os(iOS)
                 MediaExportButton(label: "Export WAV…", type: .wav, bytes: audio.wav)
                 #elseif os(WASI)

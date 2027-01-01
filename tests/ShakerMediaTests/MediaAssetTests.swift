@@ -1,6 +1,48 @@
 import Foundation
-import ShakerMedia
+@_spi(ShakerAnalysis) import ShakerMedia
 import Testing
+
+@Test func isolatedWorkerCanFreezeOrFlattenWithoutAResourceFolder() throws {
+    let tone = AudioInput.tone(frequency: 370, duration: 0.04, wave: .sine)
+    let original = try tone.render([])
+    let sound = try SpectralSound(analyzing: original)
+    let live = AudioRecipe(source: tone, effects: [.reconstruct(.balanced)])
+    SpectralSound.clearReconstructionCache()
+    let frozen = try live.freezing(.synthesized(sound))
+    let swift = try MediaDocument.audio(frozen).swiftSource()
+    #expect(try MediaDocument(swiftSource: swift) == .audio(frozen))
+    #expect(frozen.unfreeze() == live)
+    let flat = try frozen.flatten()
+    #expect(flat.source == .synthesized(sound) && flat.effects.isEmpty && flat.resourcePaths.isEmpty)
+    #expect(throws: MediaFailure.frozen) { try frozen.freezing(.synthesized(sound)) }
+    #expect(throws: MediaFailure.invalidSource) { try live.freezing(tone) }
+    var progress = [Double]()
+    _ = try SpectralSound.reconstructing(original, detail: .balanced) { progress.append($0) }
+    #expect(progress.first == 0)
+}
+
+@Test func isolatedWorkerPublishesOnlyCheckedRenders() throws {
+    let input = ImageInput.gradient(width: 11, height: 2, first: 0, last: 0xFFFFFF)
+    let chain = ImageRecipe(source: input, effects: [.trace(TraceSettings()), .invert])
+    let bytes = try chain.render().bmp()
+    let folder = "Resources/Ink"
+    TraceSettings.clearTraceCache()
+    for action in [MediaAssetAction.freeze, .flatten] {
+        let result = try MediaPublication(action, document: .image(chain), folder: folder, rendered: bytes)
+        #expect(result.files.count == 1 && result.files.first?.bytes == bytes)
+        let reopened = try MediaDocument(swiftSource: result.document.swiftSource()) { _ in bytes }
+        guard case .image(let recipe) = reopened else { Issue.record("Expected drawing"); return }
+        #expect(try recipe.render().bmp() == bytes)
+        #expect(recipe.isFrozen == (action == .freeze))
+        #expect(recipe.effects == (action == .freeze ? chain.effects : []))
+    }
+    #expect(throws: (any Error).self) {
+        try MediaPublication(.freeze, document: .image(chain), folder: folder, rendered: Data([0]))
+    }
+    #expect(throws: MediaFailure.invalidSource) {
+        try MediaPublication(.importSource(bytes), document: .image(chain), folder: folder, rendered: bytes)
+    }
+}
 
 @Test func proceduralFreezeReferencesOnlyTheSavedRender() throws {
     let path = "Resources/Studio/Render.bmp"

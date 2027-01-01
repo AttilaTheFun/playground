@@ -42,6 +42,7 @@ struct LinuxDesktop {
             "CFFIXED_USER_HOME": home.path,
             "XDG_DATA_HOME": home.path + "/.local/share", "LIBGL_ALWAYS_SOFTWARE": "1",
             "LP_NUM_THREADS": "2", "RUNFILES_DIR": runfiles,
+            "SDL_AUDIODRIVER": "dummy", // Exercise SDL queueing without an audio device.
         ]
         try app.startChild()
         defer { app.stopChild() }
@@ -258,6 +259,22 @@ struct LinuxDesktop {
         try type(project.path)
         try click(339, 283, on: "Open \(project.lastPathComponent)",
                   shows: "Refresh Files", 734...852, 313...359, action: true)
+    }
+
+    /// Count dark pixels per column in a single X11 snapshot. Separate
+    /// requests for each pixel can miss a moving playhead entirely.
+    func inkColumns(_ xs: ClosedRange<Int32>, _ ys: ClosedRange<Int32>, ink: Int = 100) throws -> [Int] {
+        let frame = try #require(XGetImage(display, XDefaultRootWindow(display), xs.lowerBound, ys.lowerBound,
+                                           UInt32(xs.count), UInt32(ys.count), UInt.max, ZPixmap))
+        defer { XDestroyImage(frame) }
+        return xs.map { x in
+            var count = 0
+            for y in ys {
+                let rgb = XGetPixel(frame, x - xs.lowerBound, y - ys.lowerBound)
+                if max(Int(rgb >> 16 & 255), Int(rgb >> 8 & 255), Int(rgb & 255)) < ink { count += 1 }
+            }
+            return count
+        }
     }
 
     /// Read only the requested point from this test's 24-bit Xvfb display.

@@ -41,6 +41,7 @@ swift_binary(
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
         "//Sources/ShakerEditor",
+        "//Sources/ShakerTools",
         "//Sources/ShakerMedia",
         "//:ShakerMCP",
         "//:ShakerPreviewWorker",
