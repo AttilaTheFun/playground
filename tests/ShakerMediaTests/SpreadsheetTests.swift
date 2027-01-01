@@ -122,5 +122,5 @@ import Testing
     #expect(grid.value(sheet: 1, address: "Z1") == .number(73))
     #expect(grid.warning(sheet: 1, address: "Z1")?.contains("saved value") == true)
     #expect(throws: SpreadsheetFailure.referenceEdit) { try book.renaming(sheet: 0, to: "First") }
-    #expect(throws: SpreadsheetFailure.referenceEdit) { try book.insertingRow(1, in: 1) }
+    #expect(throws: SpreadsheetFailure.formulaEdit("Q3!Z1")) { try book.insertingRow(1, in: 1) }
 }

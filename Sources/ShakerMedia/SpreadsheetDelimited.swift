@@ -13,6 +13,24 @@ public enum SpreadsheetFileFailure: LocalizedError, Equatable {
     }
 }
 
+public extension SheetCell.Content {
+    /// Explicit conversion for imported labels. Keep identifiers and inputs
+    /// outside decimal precision as written. Never interpret a formula.
+    var convertibleNumber: Double? {
+        guard case .text(let text) = self else { return nil }
+        let input = text.trimmingCharacters(in: .whitespaces)
+        guard let value = Self.decimal(input) else { return nil }
+        let unsigned = input.utf8.dropFirst(input.hasPrefix("-") || input.hasPrefix("+") ? 1 : 0)
+        let digits: ClosedRange<UInt8> = 48...57
+        if unsigned.first == 48, let second = unsigned.dropFirst().first, digits.contains(second) { return nil }
+        guard unsigned.lazy.filter({ digits.contains($0) }).count <= 15 else { return nil }
+        if value == 0, unsigned.prefix(while: { $0 != 69 && $0 != 101 }).contains(where: { (49...57).contains($0) }) {
+            return nil
+        }
+        return value
+    }
+}
+
 public extension Spreadsheet {
     /// All nonempty input is literal, including number-like IDs, dates and
     /// formulas. A quoted empty string is distinct from an absent value.
@@ -31,7 +49,8 @@ public extension Spreadsheet {
 
     /// Paste one bounded TSV rectangle in a single change. Empty unquoted
     /// fields clear the old value. Existing cell formatting is retained.
-    func pasting(_ tsv: String, at address: String, in sheet: Int, literal: Bool = true) throws -> Self {
+    func pasting(_ tsv: String, at address: String, in sheet: Int, literal: Bool = true,
+                 matching copy: CopiedCells? = nil) throws -> Self {
         guard sheets.indices.contains(sheet) else { throw SpreadsheetFailure.selection }
         guard let start = SheetAddress(address) else { throw SpreadsheetFailure.address }
         guard tsv.utf8.count <= Self.sourceLimit else { throw SpreadsheetFileFailure.size }
@@ -41,16 +60,27 @@ public extension Spreadsheet {
         for (i, cell) in cells.enumerated() { positions[cell.address] = i }
         var edits = 0
         var cleared = Set<Int>()
-        try Delimited.read(Data(tsv.utf8), delimiter: "\t", removeBOM: false) { row, column, value in
+        func put(_ row: Int, _ column: Int, _ content: SheetCell.Content, _ format: SheetStyle.Format? = nil) throws {
             edits += 1
             guard edits <= Self.cellLimit else { throw SpreadsheetFailure.cellCount }
             let key = SheetAddress(row: start.row + row - 1, column: start.column + column - 1).name
             guard !key.isEmpty else { throw SpreadsheetFailure.address }
-            let content: SheetCell.Content = value.map { literal ? .text($0) : .parse($0) } ?? .blank
             if let i = positions[key] {
                 cells[i].content = content
+                if let format, cells[i].style.format == .general { cells[i].style.format = format }
                 if content == .blank && cells[i].style == SheetStyle() && cells[i].link == nil { cleared.insert(i) }
-            } else if content != .blank { cells.append(SheetCell(key, content)) }
+            } else if content != .blank {
+                cells.append(SheetCell(key, content, style: SheetStyle(format: format ?? .general)))
+            }
+        }
+        if let copy, copy.matches(tsv), copy.date1904 == date1904 {
+            for (offset, field) in copy.fields.enumerated() {
+                try put(1 + offset / copy.width, 1 + offset % copy.width, field.content, field.format)
+            }
+        } else {
+            try Delimited.read(Data(tsv.utf8), delimiter: "\t", removeBOM: false) { row, column, value in
+                try put(row, column, value.map { literal ? .text($0) : .parse($0) } ?? .blank)
+            }
         }
         var result = self
         result.sheets[sheet].cells = cells.enumerated().compactMap { cleared.contains($0.offset) ? nil : $0.element }
@@ -87,7 +117,7 @@ public extension Spreadsheet {
                 let point = cells[index]
                 bytes += repeatElement(separator, count: point.column - column)
                 column = point.column
-                let value = snapshot.value(sheet: sheet, address: point.name)
+                let value = snapshot.exportValue(sheet: sheet, address: point.name)
                 try Delimited.append(value, to: &bytes, separator: separator, protectText: protectText)
                 index += 1
             }

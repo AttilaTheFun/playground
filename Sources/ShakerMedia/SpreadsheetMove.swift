@@ -40,8 +40,12 @@ public extension Spreadsheet {
                     } else { edited.link = "#cell:" + updated.dropFirst() }
                 }
                 if case let .formula(source, saved) = edited.content {
-                    let updated = try move.rewrite(source, local: s == sheet, target: name)
-                    edited.content = .formula(updated, cached: saved)
+                    do {
+                        let updated = try move.rewrite(source, local: s == sheet, target: name)
+                        edited.content = .formula(updated, cached: saved)
+                    } catch SpreadsheetFailure.referenceEdit {
+                        throw SpreadsheetFailure.formulaEdit(sheets[s].name + "!" + cell.address)
+                    }
                 }
                 return edited
             }

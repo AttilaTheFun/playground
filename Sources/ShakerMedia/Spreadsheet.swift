@@ -173,6 +173,7 @@ public enum SpreadsheetFailure: LocalizedError, Equatable {
     case sheetCount, sheetName, selection, address, duplicate, cellCount, text, number, style
     case formula, calculationLimit, tooLarge, source
     case merge, referenceEdit, link
+    case formulaEdit(String)
 
     public var errorDescription: String? {
         switch self {
@@ -191,6 +192,8 @@ public enum SpreadsheetFailure: LocalizedError, Equatable {
         case .source: "Open a Spreadsheet expression containing literal sheets and cells."
         case .merge: "Merge a rectangle without overlaps. Keep values only in the upper left cell."
         case .link: "Use a web link, a mailto address or an existing sheet and cell such as #cell:Sheet1!A1."
+        case .formulaEdit(let location):
+            "Shaker can’t safely update the formula in \(location). Change it before moving these cells."
         case .referenceEdit:
             "Check formula references before moving rows or columns. Sheets at either end of a formula’s sheet range can’t be renamed."
         }

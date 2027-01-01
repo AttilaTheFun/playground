@@ -76,7 +76,7 @@ import Testing
     #expect(throws: SpreadsheetFailure.address) { try edge.insertingRow(1, in: 0) }
     #expect(throws: SpreadsheetFailure.address) { try edge.insertingColumn(256, in: 0) }
     let external = try Spreadsheet().setting(SheetCell("B1", .formula("=[Other]Sheet1!B1")), in: 0)
-    #expect(throws: SpreadsheetFailure.referenceEdit) { try external.deletingColumn(1, in: 0) }
+    #expect(throws: SpreadsheetFailure.formulaEdit("Sheet1!B1")) { try external.deletingColumn(1, in: 0) }
 }
 
 @Test func spreadsheetDisplayRoundsHalfCentsBeforeBinaryScalingChangesTheTie() {

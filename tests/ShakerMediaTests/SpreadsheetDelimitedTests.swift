@@ -2,6 +2,73 @@ import Foundation
 import ShakerMedia
 import Testing
 
+@Test func spreadsheetExplicitNumberConversionProtectsIdentifiersAndNeverActivatesText() throws {
+    let samples = ["0", "123456789012345", "-0.3", "+12", " .5 ", "2e-3"]
+    let text = ["001", "-03", "+0099", "1234567890123456", "=1+2", "+44 20", "false", "'1", "", "1e-500", "1e500"]
+    #expect(samples.map { SheetCell.Content.text($0).convertibleNumber } == [0, 123456789012345, -0.3, 12, 0.5, 0.002])
+    for label in text {
+        #expect(SheetCell.Content.text(label).convertibleNumber == nil)
+    }
+    #expect(SheetCell.Content.formula("=3").convertibleNumber == nil)
+    #expect(SheetCell.Content.number(4).convertibleNumber == nil)
+}
+
+@Test func spreadsheetInternalPasteKeepsTypesOnlyForUnchangedClipboardText() throws {
+    let model = Spreadsheet(sheets: [Worksheet(name: "Data", cells: [
+        SheetCell("A1", .number(3)), SheetCell("B1", .text("+44 20")), SheetCell("C1", .text("=1+2")),
+        SheetCell("D1", .boolean(true)), SheetCell("E1", .formula("=A1*2")), SheetCell("F1", .error("#N/A")),
+        SheetCell("G1", .number(45_292), style: .init(format: .date)), SheetCell("H2", .text("Clear")),
+    ])])
+    let copy = try model.calculated().copied(sheet: 0, rows: [1], columns: 1...8)
+    #expect(copy.text == "3\t'+44 20\t'=1+2\tTRUE\t6\t#N/A\t2024-01-01\t\r\n")
+    for tsv in [copy.text, copy.text.replacingOccurrences(of: "\r\n", with: "\n")] {
+        let paste = try model.pasting(tsv, at: "A2", in: 0, matching: copy)
+        let page = paste.sheets[0]
+        for column in ["A", "B", "C", "D", "F", "G"] {
+            #expect(page.cell(at: column + "1")?.content == page.cell(at: column + "2")?.content)
+        }
+        #expect(page.cell(at: "E2")?.content == .number(6))
+        #expect(page.cell(at: "G2")?.style.format == .date)
+        #expect(page.cell(at: "H2") == nil)
+    }
+    let other = try model.pasting("3\t=1+1", at: "A2", in: 0, matching: copy)
+    #expect(other.sheets[0].cell(at: "A2")?.content == .text("3"))
+    #expect(other.sheets[0].cell(at: "B2")?.content == .text("=1+1"))
+    #expect(throws: SpreadsheetFailure.address) { try model.pasting(copy.text, at: "IV1", in: 0, matching: copy) }
+    #expect(try Spreadsheet(swiftSource: other.swiftSource()) == other)
+}
+
+@Test func spreadsheetISODateTextInExportsAndClipboard() throws {
+    for date1904 in [false, true] {
+        let day = date1904 ? 43_830 : 45_292
+        let model = Spreadsheet(sheets: [Worksheet(name: "Times", cells: [
+            SheetCell("A1", .number(Double(day)), style: .init(format: .date)),
+            SheetCell("B1", .number(0.5), style: .init(format: .time)),
+            SheetCell("C1", .formula("=A1+B1"), style: .init(format: .dateTime)),
+            SheetCell("D1", .number(0.1 + 0.2), style: .init(format: .currency)),
+        ])], date1904: date1904)
+        let csv = "2024-01-01,12:00:00,2024-01-01T12:00:00,0.30000000000000004\r\n"
+        let tsv = csv.replacingOccurrences(of: ",", with: "\t")
+        #expect(try model.delimited(sheet: 0) == Data(csv.utf8))
+        #expect(try model.delimited(sheet: 0, delimiter: "\t") == Data(tsv.utf8))
+        #expect(try model.calculated().tsv(sheet: 0, rows: [1], columns: 1...4) == tsv)
+    }
+}
+
+@Test func spreadsheetRowEditRefusalIdentifiesFormula() throws {
+    let book = Spreadsheet(sheets: [
+        Worksheet(name: "Sales"), Worksheet(name: "Forecast", cells: [
+            SheetCell("G17", .formula("=[Other]Sales!B1"))
+        ])
+    ])
+    do {
+        _ = try book.insertingRow(1, in: 0)
+        Issue.record("The external formula cannot be moved safely")
+    } catch {
+        #expect(error.localizedDescription.contains("Forecast!G17"))
+    }
+}
+
 @Test func spreadsheetLiteralCSVPreservesUnicodeAndRows() throws {
     let csv = "001,1234567890123456789,1-2,=A1,TRUE\r\n\"Hi,\"\"there\"\"\",\"🐢\r\n河\",,\"\",+10\r\n"
     let book = try Spreadsheet.importingDelimited(Data(("\u{feff}" + csv).utf8))

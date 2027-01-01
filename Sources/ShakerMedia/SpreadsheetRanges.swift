@@ -1,5 +1,33 @@
 import Foundation
 
+public extension Spreadsheet {
+    /// The typed counterpart of one copy operation. This contains only
+    /// evaluated values. Links and executable formulas never travel with it.
+    struct CopiedCells: Sendable {
+        public let text: String
+        let fields: [(content: SheetCell.Content, format: SheetStyle.Format?)]
+        let width: Int
+        let date1904: Bool
+
+        public func matches(_ input: String) -> Bool {
+            // Browser text areas normalize CRLF and CR to LF.
+            text.utf8.elementsEqual(input.utf8) || text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n").utf8.elementsEqual(input.utf8)
+        }
+    }
+}
+
+extension Spreadsheet.Calculation {
+    func exportValue(sheet: Int, address: String) -> SheetValue {
+        let raw = value(sheet: sheet, address: address)
+        guard case .number = raw, let style = cell(sheet: sheet, address: address)?.style,
+              [.date, .time, .dateTime].contains(style.format) else { return raw }
+        let text = style.formatted(raw, date1904: date1904)
+        guard text != raw.display else { return raw }
+        return .text(text.replacingOccurrences(of: " ", with: "T"))
+    }
+}
+
 public extension Spreadsheet.Calculation {
     /// One-based original row numbers for a view. Filtering searches displayed
     /// text, including formatted dates. Sorting uses typed results and keeps
@@ -45,18 +73,33 @@ public extension Spreadsheet.Calculation {
     /// Copy evaluated values in the exact displayed row order, including
     /// empty fields. The result can be pasted as one bounded edit.
     func tsv(sheet: Int, rows: [Int], columns: ClosedRange<Int>, protectText: Bool = true) throws -> String {
+        try copied(sheet: sheet, rows: rows, columns: columns, protectText: protectText).text
+    }
+
+    func copied(sheet: Int, rows: [Int], columns: ClosedRange<Int>,
+                protectText: Bool = true) throws -> Spreadsheet.CopiedCells {
         guard (0..<count).contains(sheet) else { throw SpreadsheetFailure.selection }
         guard columns.lowerBound >= 1, columns.upperBound <= Spreadsheet.columnLimit,
               rows.count <= Spreadsheet.rowLimit, rows.allSatisfy({ (1...Spreadsheet.rowLimit).contains($0) })
         else { throw SpreadsheetFailure.address }
         guard rows.count * columns.count <= Spreadsheet.cellLimit else { throw SpreadsheetFailure.cellCount }
         var bytes = [UInt8]()
+        var fields = [(SheetCell.Content, SheetStyle.Format?)]()
         var remaining = Spreadsheet.textLimit
         for row in rows {
             for column in columns {
                 if column != columns.lowerBound { bytes.append(9) }
                 let key = SheetAddress(row: row, column: column).name
-                let raw = value(sheet: sheet, address: key)
+                let raw = exportValue(sheet: sheet, address: key)
+                switch value(sheet: sheet, address: key) {
+                case .blank: fields.append((.blank, nil))
+                case .boolean(let value): fields.append((.boolean(value), nil))
+                case .number(let n):
+                    let dateFormat = raw == .number(n) ? nil : cell(sheet: sheet, address: key)?.style.format
+                    fields.append((.number(n), dateFormat))
+                case .text(let s): fields.append((.text(s), nil))
+                case .error(let s): fields.append((.error(s), nil))
+                }
                 let prefix = protectText && Delimited.protect(raw) ? 1 : 0
                 let size = raw.display.utf8.count + prefix
                 guard size <= min(32_767, remaining) else { throw SpreadsheetFailure.text }
@@ -65,7 +108,8 @@ public extension Spreadsheet.Calculation {
             }
             bytes += [13, 10]
         }
-        return String(decoding: bytes, as: UTF8.self)
+        return Spreadsheet.CopiedCells(text: String(decoding: bytes, as: UTF8.self),
+                                       fields: fields, width: columns.count, date1904: date1904)
     }
 }
 
