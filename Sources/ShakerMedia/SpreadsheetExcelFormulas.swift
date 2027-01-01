@@ -3,32 +3,7 @@ import Foundation
 public extension Spreadsheet {
     /// Describe changes to the Excel copy before saving it. The source workbook
     /// retains every expression, including ones Excel cannot safely recalculate.
-    var excelExportWarning: String? {
-        let formulas = ExcelFormulas(self)
-        var saved = 0, text = 0
-        var locations = [String]()
-        for sheet in sheets {
-            for cell in sheet.cells {
-                guard case let .formula(source, cached) = cell.content,
-                      formulas.replacement(source, cached: cached) != nil else { continue }
-                if cached == nil || cached == .blank { text += 1 }
-                else { saved += 1 }
-                if locations.count < 3 { locations.append(sheet.name + "!" + cell.address) }
-            }
-        }
-        let count = saved + text
-        guard count > 0 else { return nil }
-        let cells = locations.joined(separator: ", ") + (count > locations.count ? ", …" : "")
-        if count == 1 {
-            let result = saved == 1 ? "its saved value" : "literal text"
-            return "The Excel copy replaces 1 formula (\(cells)) with \(result). The original stays in Shaker."
-        }
-        var changes = [String]()
-        if saved > 0 { changes.append(saved == 1 ? "a saved value for 1" : "saved values for \(saved)") }
-        if text > 0 { changes.append("literal text for \(text)") }
-        return "The Excel copy changes \(count) formulas (\(cells)). It uses "
-            + changes.joined(separator: " and ") + ". The originals stay in Shaker."
-    }
+    var excelExportWarning: String? { ExcelFormulas(self).warning }
 }
 
 /// A successful local calculation does not prove an expression is portable.
@@ -36,20 +11,54 @@ public extension Spreadsheet {
 /// entire parsed expression against just the parts we write to the file.
 struct ExcelFormulas {
     private let sheets: Set<String>
+    private(set) var replacements = [[String: SheetValue]]()
+    private(set) var warning: String?
 
-    init(_ book: Spreadsheet) {
+    init(_ book: Spreadsheet, snapshot: Spreadsheet.Calculation? = nil) {
         sheets = Set(book.sheets.map { $0.name.lowercased() })
-    }
-
-    /// Nil keeps a live formula. A string replacement is always written as an
-    /// inline string, even when a saved result also starts with "=".
-    func replacement(_ source: String, cached: SheetValue?) -> SheetValue? {
-        if source.utf8.count <= Spreadsheet.formulaLimit,
-           let parsed = try? SheetFormula(source, excel: true), parsed.nodes.allSatisfy(allowed) {
-            return nil
+        // Only calculate for the notice if a replacement is needed. The
+        // writer always supplies its own snapshot, including any limits.
+        lazy var grid = snapshot ?? (try? book.calculated())
+        var calculated = 0, saved = 0, text = 0
+        var locations = [String]()
+        for (i, sheet) in book.sheets.enumerated() {
+            var values = [String: SheetValue]()
+            for cell in sheet.cells {
+                guard case let .formula(source, cached) = cell.content else { continue }
+                let parsed = source.utf8.count <= Spreadsheet.formulaLimit ? try? SheetFormula(source, excel: true) : nil
+                if let parsed, parsed.nodes.allSatisfy(allowed) { continue }
+                // IF may skip the unsupported branch. Its current typed
+                // result remains usable even after import discards a cache.
+                // Do not reinterpret an unrecognized token such as ſum.
+                if parsed != nil, let grid, grid.warning(sheet: i, address: cell.address) == nil {
+                    values[cell.address] = grid.value(sheet: i, address: cell.address)
+                    calculated += 1
+                } else if let cached, cached != .blank {
+                    values[cell.address] = cached
+                    saved += 1
+                } else {
+                    values[cell.address] = .text(source)
+                    text += 1
+                }
+                if locations.count < 3 { locations.append(sheet.name + "!" + cell.address) }
+            }
+            replacements.append(values)
         }
-        if let cached, cached != .blank { return cached }
-        return .text(source)
+        let count = calculated + saved + text
+        guard count > 0 else { return }
+        let cells = locations.joined(separator: ", ") + (count > locations.count ? ", …" : "")
+        if count == 1 {
+            let result = calculated == 1 ? "its calculated value" : saved == 1 ? "its saved value" : "literal text"
+            warning = "The Excel copy replaces 1 formula (\(cells)) with \(result). The original stays in Shaker."
+            return
+        }
+        var changes = [String]()
+        if calculated > 0 { changes.append(calculated == 1 ? "a calculated value for 1" : "calculated values for \(calculated)") }
+        if saved > 0 { changes.append(saved == 1 ? "a saved value for 1" : "saved values for \(saved)") }
+        if text > 0 { changes.append("literal text for \(text)") }
+        let last = changes.removeLast()
+        let list = changes.isEmpty ? last : changes.joined(separator: ", ") + " and " + last
+        warning = "The Excel copy changes \(count) formulas (\(cells)). It uses \(list). The originals stay in Shaker."
     }
 
     private func includes(_ sheet: String?) -> Bool {

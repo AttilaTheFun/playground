@@ -42,7 +42,10 @@ private func exportSheet(_ file: Data) throws -> String {
     let file = try book.xlsx()
     #expect(try !exportSheet(file).contains("<f>"))
     let values = try Spreadsheet.importingExcel(file).sheets[0].cells
-    #expect(values.map(\.content) == Array(repeating: .number(5), count: expressions.count))
+    var expected = Array(repeating: SheetCell.Content.number(5), count: expressions.count)
+    expected[0] = .number(1)
+    expected[5] = .number(42)
+    #expect(values.map(\.content) == expected)
 }
 
 @Test func excelKeepsSelfContainedFormulasAndCachesWithoutForcingRecalculation() throws {
@@ -95,4 +98,67 @@ private func exportSheet(_ file: Data) throws -> String {
     #expect(copy.sheets[0].cells.map(\.content) == [
         .text(""), .text("=UnknownValue"), .text("=_x003D_&<>"), .boolean(true),
     ])
+}
+
+@Test func excelKeepsCalculatedValuesForDormantBrokenReferencesAfterImport() throws {
+    var parts = try OfficeArchive.read(Spreadsheet().xlsx())
+    parts["xl/worksheets/sheet1.xml"] = Data("""
+    <worksheet><sheetData><row>
+      <c r="A1"><f>IF(TRUE,7,#REF!)</f><v>7</v></c>
+      <c r="B1"><f>A1+1</f><v>8</v></c>
+    </row></sheetData></worksheet>
+    """.utf8)
+    let book = try Spreadsheet.importingExcel(OfficeArchive.write(parts))
+    #expect(try book.calculated().value(sheet: 0, address: "B1") == .number(8))
+    #expect(book.excelExportWarning?.contains("calculated value") == true)
+    let file = try book.xlsx()
+    let xml = try exportSheet(file)
+    #expect(!xml.contains("#REF!"))
+    #expect(xml.contains("<f>A1+1</f>"))
+    let copy = try Spreadsheet.importingExcel(file)
+    #expect(copy.sheets[0].cell(at: "A1")?.content == .number(7))
+    let grid = try copy.calculated()
+    #expect(grid.value(sheet: 0, address: "B1") == .number(8))
+}
+
+@Test func excelDistinguishesSuccessfulCalculationsFromSavedAndLiteralFallbacks() throws {
+    let cells = [
+        SheetCell("A1", .formula("=IF(FALSE,Missing!B1,TRUE)", cached: .boolean(false))),
+        SheetCell("B1", .formula("=IF(TRUE,\"=2+2\",UNKNOWN())", cached: .number(12))),
+        SheetCell("C1", .formula("=IF(FALSE,UNKNOWN(),\"\")")),
+        SheetCell("D1", .formula("=UnknownName", cached: .number(3))),
+        SheetCell("E1", .formula("=1+")),
+    ]
+    let book = Spreadsheet(sheets: [Worksheet(name: "Data", cells: cells)])
+    let warning = try #require(book.excelExportWarning)
+    for phrase in ["5 formulas", "calculated values", "saved value", "literal text"] {
+        #expect(warning.contains(phrase))
+    }
+    let file = try book.xlsx()
+    #expect(try !exportSheet(file).contains("<f>"))
+    let copy = try Spreadsheet.importingExcel(file)
+    #expect(copy.sheets[0].cells.map(\.content) == [
+        .boolean(true), .text("=2+2"), .text(""), .number(3), .text("=1+"),
+    ])
+    #expect(book.sheets[0].cells == cells)
+}
+
+@Test func excelKeepsUnrecognizedFormulaTokensLiteralWithoutACache() throws {
+    let book = Spreadsheet(sheets: [Worksheet(name: "Data", cells: [
+        SheetCell("A1", .number(3)), SheetCell("B1", .formula("=ſum(A1)")),
+        SheetCell("C1", .formula("=ROUND(5)")),
+    ])])
+    let copy = try Spreadsheet.importingExcel(book.xlsx())
+    #expect(copy.sheets[0].cell(at: "B1")?.content == .text("=ſum(A1)"))
+    #expect(copy.sheets[0].cell(at: "C1")?.content == .text("=ROUND(5)"))
+}
+
+@Test func excelBoundsMandatoryCalculatedTextBeforeWriting() throws {
+    let value = String(repeating: "x", count: 32_767)
+    var cells = [SheetCell("A1", .text(value))]
+    for row in 1...64 {
+        cells.append(SheetCell("B\(row)", .formula("=IF(TRUE,A1,#REF!)")))
+    }
+    let book = Spreadsheet(sheets: [Worksheet(name: "Data", cells: cells)])
+    #expect(throws: SpreadsheetFailure.text) { try book.xlsx() }
 }

@@ -41,10 +41,10 @@ enum ExcelText {
 public extension Spreadsheet {
     /// Export standard inline strings and formula caches for readers that do
     /// not calculate. Check excelExportWarning for formulas that will be
-    /// replaced with saved values or literal text in the exported workbook.
+    /// replaced with calculated values, saved values or literal text.
     func xlsx() throws -> Data {
         let snapshot = try calculated()
-        var writer = ExcelWriter(snapshot: snapshot, formulas: ExcelFormulas(self))
+        var writer = ExcelWriter(snapshot: snapshot, formulas: ExcelFormulas(self, snapshot: snapshot))
         return try writer.write(self)
     }
 }
@@ -63,14 +63,17 @@ private struct ExcelWriter {
         // A formula spanning many cells may repeat one long input. Budget
         // optional calculated string caches against the same import ceiling.
         for message in book.warnings { remainingText -= message.utf8.count }
-        for sheet in book.sheets {
+        for (s, sheet) in book.sheets.enumerated() {
             remainingText -= sheet.name.utf8.count
             for cell in sheet.cells {
                 remainingText -= cell.link?.utf8.count ?? 0
                 switch cell.content {
                 case .formula(let source, let cached):
-                    remainingText -= source.utf8.count
-                    switch cached {
+                    // A replacement is cell content, not an optional cache.
+                    // Reserve its full text before writing any live formulas.
+                    let replacement = formulas.replacements[s][cell.address]
+                    if replacement == nil { remainingText -= source.utf8.count }
+                    switch replacement ?? cached {
                     case .text(let text), .error(let text): remainingText -= text.utf8.count
                     default: break
                     }
@@ -79,6 +82,7 @@ private struct ExcelWriter {
                 }
             }
         }
+        guard remainingText >= 0 else { throw SpreadsheetFailure.text }
         let mime = "application/vnd.openxmlformats-officedocument.spreadsheetml"
         var parts = [String: Data]()
         var types = """
@@ -191,7 +195,7 @@ private struct ExcelWriter {
         var formula = ""
         var value = cell.content.literal
         if case let .formula(expression, cached) = cell.content {
-            if let replacement = formulas.replacement(expression, cached: cached) {
+            if let replacement = formulas.replacements[sheet][cell.address] {
                 value = replacement
             } else {
                 formula = "<f>" + OfficeXML.escape(String(expression.dropFirst())) + "</f>"
