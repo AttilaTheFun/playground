@@ -25,7 +25,8 @@ import Testing
     try await build.validate(in: folder)
     let saved = try await sources.replace(folder.id, slot, before, after)
     #expect(saved)
-    let stale = try await sources.replaceChecked(folder.id, slot, [slot: before], before)
+    let revision = BrowserRevision(count: folder.paths.count, expected: [slot: before])
+    let stale = try await sources.replaceChecked(folder.id, slot, revision, before)
     #expect(!stale)
     await #expect(throws: BrowserProgram.Issue.self) { try await build.validate(in: folder) }
     let reopened = try await storage.examples(reusing: nil, restoring: false) {
