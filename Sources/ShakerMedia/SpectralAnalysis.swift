@@ -304,9 +304,14 @@ struct SpectralChannel {
         -> (gain: Double, points: [SpectralSound.Point])? {
         guard let maximum = levels.map(\.value).max(), maximum > 0.000005 else { return nil }
         let gain = (maximum * 100_000).rounded() / 100_000
-        let values = simplify(levels, tolerance: tolerance * maximum, limit: limit)
+        // Compare fractions of the peak. A linear fall from 1 to 0 has
+        // exactly 1/8 left seven hops into an eight-hop release. Scaling
+        // the tolerance instead can move that tie by an ulp as the
+        // measured gain varies across native and WebAssembly builds.
+        let normalized = levels.map { TracePoint($0.frame, $0.value / maximum) }
+        let values = simplify(normalized, tolerance: tolerance, limit: limit)
         let points = values.map { point in
-            let level = (point.value / maximum * 10_000).rounded() / 10_000
+            let level = (point.value * 10_000).rounded() / 10_000
             return SpectralSound.Point(sampleTime(point.frame, rate), level)
         }
         return (gain, points)
