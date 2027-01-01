@@ -23,8 +23,32 @@ On Linux arm64, both targets participate in `bazel test //...`. To run just thes
 bazel test -c opt --test_output=all //tests/sound_check:signals_test //tests/sound_check:instruments_test
 ```
 
-The first test exercises the comparison CLI and runs all twelve synthetic inputs at compact, balanced and detailed quality. It needs no recordings. The second tests the same ten instruments in each of `train`, `test` and `confirm` at detailed quality. Each test invokes the existing `sound_check` executable. Outputs are temporary. The test actions run offline.
+The first test exercises the comparison CLI and runs all twelve synthetic inputs at compact, balanced and detailed quality. It needs no recordings. The second tests the same ten instruments in each of `train`, `test` and `confirm` at both Compact and Detailed quality. Compact must also fit in 10% of the original decoded PCM bytes on each of these reference sounds. Each test invokes the existing `sound_check` executable. Outputs are temporary. The test actions run offline.
 
-[Instruments.tsv](Instruments.tsv) is the complete recording manifest. Its columns are set, instrument, SHA-256 and upstream URL. These CC0 recordings come from the VSCO 2 Community Edition and Versilian Community Sample Library. On a cold run Bazel fetches about 21 MiB from raw.githubusercontent.com and verifies the pinned hashes. The recordings are test data only.
+On a cold run Bazel fetches 21,638,968 bytes of CC0 recordings from raw.githubusercontent.com and verifies their pinned hashes. A missing or corrupt recording fails the check.
 
 To use a pre-populated directory, add `--repo_env=SHAKER_SOUND_CHECK_DIR=/absolute/path/to/recordings` to the Bazel command. Each file belongs at `<set>/<instrument>.wav` below that directory, for example `train/horn.wav`. This setting disables fetching the recordings. The test stages regular files from the runfiles tree and verifies every hash with Linux's `/usr/bin/sha256sum` in either mode. Missing or changed recordings fail the test.
+
+### Rebuild your own samples
+
+Use a new directory for each run. The tool writes a Swift recipe and reconstructed WAV for each regular WAV in the input directory. The JSON lines include the exact score, sample errors, numeric literal count, UTF-8 size, timings, band difference and normalized envelope error. The last two diagnostics never change the score.
+
+```sh
+bazel build -c opt //tools/sound_check
+check="$(bazel info -c opt bazel-bin)/tools/sound_check/sound_check"
+dir="$(mktemp -d)"
+"$check" signals "$dir/controls"
+"$check" bench compact "$dir/controls" "$dir/compact"
+"$check" "$dir/controls/ramped-square.wav" "$dir/compact/ramped-square.wav"
+```
+
+Use `bench detailed` or `bench balanced` with a new output path to compare settings. For a personal recording, point `bench` at the folder containing the note. Analysis and comparison use the same short-clip limits as the editor.
+
+### Recordings and licenses
+
+Each row lists the set, instrument, SHA-256 and URL at a fixed upstream revision. No recordings ship with Shaker. [Instruments.tsv](Instruments.tsv) contains the 30 notes in the recurring check. [AdditionalNotes.tsv](AdditionalNotes.tsv) contains the later 20 evaluation notes, including misses, so a comparison can be repeated without changing the original test. Retrieve only the listed WAVs and verify each hash before running them. Each directory should contain ten files named after the instrument column.
+
+* [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) supplies the French horn, trumpet, clarinet, oboe, flute, harp, upright piano and violin pizzicato. [CC0 1.0 text](VSCO-2-CE-CC0.txt)
+* [Versilian Community Sample Library](https://github.com/sgossner/VCSL/tree/7f9e4b50cf48d03092cbcb8091c77bc67cd81409) supplies the marimba and glockenspiel. [CC0 1.0 text](VCSL-CC0.txt)
+
+See [measured results](Results.md) for the per-note scores and sizes, the selection procedure and the limits of these comparisons.
