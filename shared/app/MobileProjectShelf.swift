@@ -9,6 +9,22 @@ import UniformTypeIdentifiers
 /// The recent list holds granted folders. Removing a reference leaves
 /// the original package in Files. Built-in packages have separate entries.
 @MainActor @Observable final class MobileProjectShelf {
+    enum Destination {
+        case projects
+        case package(URL, using: URL? = nil)
+        case recent(ProjectLibrary.Project)
+        case saved(String)
+        case create(String, WebTemplate)
+    }
+
+    struct Request: Identifiable {
+        let id = UUID()
+        let destination: Destination
+    }
+
+    // Only a request. Keep the current security scope and database selection
+    // until the visible editor has authorized this specific change.
+    var request: Request?
     private(set) var projects: [ProjectLibrary.Project] = []
     private(set) var library: ProjectLibrary?
     private(set) var current: ProjectLibrary.Project?
@@ -101,7 +117,7 @@ import UniformTypeIdentifiers
 struct MobileProjectMenu: View {
     @Bindable var shelf: MobileProjectShelf
     let store: WebProjectStore
-    let select: (URL) -> Void
+    let select: (MobileProjectShelf.Destination) -> Void
 
     var body: some View {
         Menu {
@@ -112,33 +128,25 @@ struct MobileProjectMenu: View {
             Divider()
             Button("Open Examples") {
                 store.restoreExamples()
-                do {
-                    if let folder = store.examples { try shelf.open(folder, select: select) }
-                    else { shelf.error = store.examplesError }
-                } catch { shelf.error = error.localizedDescription }
+                if let folder = store.examples { select(.package(folder)) }
+                else { shelf.error = store.examplesError }
             }
         } label: {
             Label("Projects", systemImage: "plus")
         }
         .accessibilityIdentifier("project-menu")
         .fileImporter(isPresented: $shelf.choosing, allowedContentTypes: [.folder, .shakerPackage]) { result in
-            do { try shelf.open(result.get(), select: select) }
+            do { select(.package(try result.get())) }
             catch { shelf.error = error.localizedDescription }
         }
         .sheet(isPresented: $shelf.creating) {
-            MobileNewProject(shelf: shelf, select: select)
+            MobileNewProject(select: select)
         }
-        .alert("Cannot Open Project", isPresented: Binding(
-            get: { shelf.error != nil }, set: { if !$0 { shelf.error = nil } }
-        )) {
-            Button("OK") { shelf.error = nil }
-        } message: { Text(shelf.error ?? "") }
     }
 }
 
 private struct MobileNewProject: View {
-    let shelf: MobileProjectShelf
-    let select: (URL) -> Void
+    let select: (MobileProjectShelf.Destination) -> Void
     @Environment(\.dismiss) private var dismiss
     // Start with the user's Shaker folder in Files. Choosing a different
     // destination keeps its security scope only for creation and this visit.
@@ -173,10 +181,8 @@ private struct MobileNewProject: View {
                 let url = try await Task.detached(priority: .userInitiated) { [template] in
                     try template.create(at: target)
                 }.value
-                try shelf.open(url, using: parent) { url in
-                    dismiss()
-                    select(url)
-                }
+                dismiss()
+                select(.package(url, using: parent))
             } catch {
                 message = (error as? ProjectError)?.description ?? error.localizedDescription
             }

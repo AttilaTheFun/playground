@@ -237,7 +237,31 @@ public struct ShakerRoot: View {
         }
     }
     #elseif os(iOS) && canImport(ShakerProjectLibrary)
+    private func requestMobileProject(_ destination: MobileProjectShelf.Destination) {
+        guard showProjectFile else {
+            openMobileProject(destination)
+            return
+        }
+        if case .package(let url, _) = destination, initialFolder?.path == url.path { return }
+        if case .saved(let id) = destination, savedProjectID == id { return }
+        if mobileShelf.request == nil { mobileShelf.request = .init(destination: destination) }
+    }
+
+    private func openMobileProject(_ destination: MobileProjectShelf.Destination) {
+        switch destination {
+        case .projects: closeMobileProject()
+        case .package(let url, let grant):
+            do { try mobileShelf.open(url, using: grant, select: openMobilePackage) }
+            catch { mobileShelf.error = error.localizedDescription }
+        case .recent(let project):
+            mobileShelf.reopen(project, select: openMobilePackage)
+        case .saved(let id): editMobileProject(id)
+        case .create(let name, let template): editMobileProject(store.create(named: name, template: template).id)
+        }
+    }
+
     private func openMobilePackage(_ url: URL) {
+        if let id = savedProjectID { sessions[id]?.invalidate() }
         pendingRun = nil
         savedProjectID = nil
         initialFolder = url
@@ -245,6 +269,7 @@ public struct ShakerRoot: View {
     }
 
     private func editMobileProject(_ id: String) {
+        mobileShelf.close()
         pendingRun = nil
         selection = id
         savedProjectID = id
@@ -268,16 +293,20 @@ public struct ShakerRoot: View {
         mobileNavigation.onOpenURL { url in
             guard url.isFileURL, url.pathExtension.lowercased() == "shaker" else { return }
             mobileShelf.start(store)
-            do { try mobileShelf.open(url, select: openMobilePackage) }
-            catch { mobileShelf.error = error.localizedDescription }
+            requestMobileProject(.package(url))
         }
+        .alert("Cannot Open Project", isPresented: Binding(
+            get: { mobileShelf.error != nil }, set: { if !$0 { mobileShelf.error = nil } }
+        )) {
+            Button("OK") { mobileShelf.error = nil }
+        } message: { Text(mobileShelf.error ?? "") }
     }
 
     @ViewBuilder private var mobileNavigation: some View {
         if showProjectFile {
             ProjectFileSheet(store: store, initialFolder: initialFolder, savedProjectID: savedProjectID,
                              select: { selection = $0 }, takeStartupRun: takeStartupRun,
-                             mobileShelf: mobileShelf, backToProjects: closeMobileProject)
+                             mobileShelf: mobileShelf, openMobileProject: openMobileProject)
                 .id(initialFolder?.path ?? savedProjectID ?? "")
         } else {
             ordinaryNavigation
@@ -291,7 +320,7 @@ public struct ShakerRoot: View {
 
     @ViewBuilder private var linkedPackages: some View {
         ForEach(mobileShelf.projects.filter { matchesMobileProject($0.name) }) { project in
-            Button { mobileShelf.reopen(project, select: openMobilePackage) } label: {
+            Button { requestMobileProject(.recent(project)) } label: {
                 Label(project.name, systemImage: "shippingbox")
             }
             .onAppear {
@@ -378,7 +407,7 @@ public struct ShakerRoot: View {
                 #if os(macOS) && canImport(ShakerProjectLibrary)
                 requestedProject = (name, template)
                 #elseif os(iOS) && canImport(ShakerProjectLibrary)
-                editMobileProject(store.create(named: name, template: template).id)
+                requestMobileProject(.create(name, template))
                 #else
                 selection = store.create(named: name, template: template).id
                 #endif
@@ -668,7 +697,7 @@ public struct ShakerRoot: View {
             #if os(iOS) && canImport(ShakerProjectLibrary)
             if hasProjects {
                 ToolbarItem(placement: .primaryAction) {
-                    MobileProjectMenu(shelf: mobileShelf, store: store, select: openMobilePackage)
+                    MobileProjectMenu(shelf: mobileShelf, store: store, select: requestMobileProject)
                 }
             }
             #else
@@ -801,7 +830,7 @@ public struct ShakerRoot: View {
 
     @ViewBuilder private func savedProjectRow(_ project: WebProject) -> some View {
         #if os(iOS) && canImport(ShakerProjectLibrary)
-        Button { editMobileProject(project.id) } label: {
+        Button { requestMobileProject(.saved(project.id)) } label: {
             Label(project.name, systemImage: "swift")
         }
         #else

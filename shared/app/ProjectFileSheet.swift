@@ -149,7 +149,8 @@ struct ProjectFileSheet: View {
     @Environment(\.horizontalSizeClass) private var mobileSize
     #if canImport(ShakerProjectLibrary)
     var mobileShelf: MobileProjectShelf? = nil
-    var backToProjects: (() -> Void)? = nil
+    var openMobileProject: ((MobileProjectShelf.Destination) -> Void)? = nil
+    @State private var mobileDeparture: (destination: MobileProjectShelf.Destination, edits: EditorChanges)?
     #endif
     #endif
     #if canImport(ShakerSourceLinks)
@@ -814,11 +815,26 @@ struct ProjectFileSheet: View {
     }
 
     #if os(iOS) && canImport(ShakerProjectLibrary)
-    private func leaveMobileEditor() {
-        disconnectAgent()
-        scan?.cancel()
-        releaseScope()
-        if let backToProjects { backToProjects() } else { dismiss() }
+    private func requestMobileDeparture(_ destination: MobileProjectShelf.Destination) {
+        guard !compiling, !askingAboutEdits else { return }
+        if let edits = EditorChanges.beforeLeaving(flush: { flushEdits() }, inspect: {
+            EditorChanges(file: project, draft: draft, package: package)
+        }, proceed: { leaveMobileEditor(destination) }) {
+            mobileDeparture = (destination, edits)
+            discard = true
+        }
+    }
+
+    private func leaveMobileEditor(_ destination: MobileProjectShelf.Destination) {
+        // Opening a destination can still fail. The old editor and its
+        // security scope must remain usable until it actually disappears.
+        if case .projects = destination {
+            disconnectAgent()
+            scan?.cancel()
+            releaseScope()
+            if openMobileProject == nil { dismiss() }
+        }
+        openMobileProject?(destination)
     }
 
     private func chooseMobileFile(_ path: String) {
@@ -922,7 +938,7 @@ struct ProjectFileSheet: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
-                    if flushEdits() { leaveMobileEditor() } else { discard = true }
+                    requestMobileDeparture(.projects)
                 } label: { Label("Projects", systemImage: "chevron.backward") }
                 .disabled(compiling)
             }
@@ -996,9 +1012,24 @@ struct ProjectFileSheet: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible) {
-            Button("Discard Changes", role: .destructive) { leaveMobileEditor() }
+        .onChange(of: mobileShelf?.request?.id, initial: true) { _, _ in
+            guard let request = mobileShelf?.request else { return }
+            mobileShelf?.request = nil
+            requestMobileDeparture(request.destination)
+        }
+        .confirmationDialog(discardTitle, isPresented: $discard, titleVisibility: .visible,
+                            presenting: mobileDeparture) { pending in
+            Button("Discard Changes", role: .destructive) {
+                do {
+                    if try pending.edits.resolve(.discard, file: &project, draft: draft, package: &package) {
+                        leaveMobileEditor(pending.destination)
+                    }
+                } catch { mobileShelf?.error = String(describing: error) }
+            }
             Button("Keep Editing", role: .cancel) {}
+        }
+        .onChange(of: discard) { _, showing in
+            if !showing { mobileDeparture = nil }
         }
     }
     #endif

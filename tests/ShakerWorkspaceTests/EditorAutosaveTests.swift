@@ -249,3 +249,88 @@ private struct AutosaveFixture {
     let last = try #require(try f.history(second).first)
     #expect(try Data(contentsOf: last) == Data("one".utf8))
 }
+
+@MainActor @Test func openingAnotherProjectPreservesAPausedDraftUntilDiscardIsConfirmed() throws {
+    for conflict in [true, false] {
+        let first = try AutosaveFixture()
+        defer { first.clean() }
+        let next = try AutosaveFixture()
+        defer { next.clean() }
+        var package = try SwiftPackageFolder(opening: first.project)
+        var file = try package?.beginEditing("Main.swift")
+        var draft = SourceDraft(String(decoding: first.original, as: UTF8.self))
+        draft.type("// keep this edit")
+        let saves = EditorAutosave(applicationSupport: first.support)
+        let disk = conflict ? Data("// another author".utf8) : first.original
+        if conflict {
+            try disk.write(to: first.source, options: .atomic)
+        } else {
+            // A recovery copy cannot be made. The editor must pause even
+            // though nobody has changed the source file.
+            try Data().write(to: first.support.appendingPathComponent("Shaker Backups"), options: .withoutOverwriting)
+        }
+        var selected = first.project
+        let pending = EditorChanges.beforeLeaving(flush: {
+            do {
+                try saves.flush(file: &file, draft: draft)
+                return true
+            } catch { return false }
+        }, inspect: {
+            EditorChanges(file: file, draft: draft, package: package)
+        }, proceed: { selected = next.project })
+
+        let question = try #require(pending)
+        #expect(question.names == ["Main.swift"])
+        #expect(selected == first.project)
+        #expect(try !question.resolve(.cancel, file: &file, draft: draft, package: &package))
+        #expect(file?.file == first.source)
+        #expect(draft.text == "// keep this edit")
+        #expect(draft.canUndo)
+        #expect(try first.contents() == disk)
+        #expect(try next.contents() == next.original)
+        let second = EditorChanges.beforeLeaving(flush: { false }, inspect: {
+            EditorChanges(file: file, draft: draft, package: package)
+        }, proceed: { selected = next.project })
+        #expect(selected == first.project)
+        let approved = try #require(second)
+        if try approved.resolve(.discard, file: &file, draft: draft, package: &package) {
+            file = try next.open()
+            selected = next.project
+        }
+        #expect(selected == next.project)
+        #expect(file?.file == next.source)
+        #expect(try first.contents() == disk)
+        #expect(try next.contents() == next.original)
+    }
+}
+
+@MainActor @Test func openingAnotherProjectFlushesTheLastKeystrokeAndChecksParkedFiles() throws {
+    let first = try AutosaveFixture()
+    defer { first.clean() }
+    let saves = EditorAutosave(applicationSupport: first.support)
+    var package = try SwiftPackageFolder(opening: first.project)
+    var file = try package?.beginEditing("Main.swift")
+    let draft = SourceDraft("// last keystroke")
+    var opened = 0
+    func request() -> EditorChanges? {
+        EditorChanges.beforeLeaving(flush: {
+            do {
+                try saves.flush(file: &file, draft: draft)
+                return true
+            } catch { return false }
+        }, inspect: {
+            EditorChanges(file: file, draft: draft, package: package)
+        }, proceed: { opened += 1 })
+    }
+    let saved = request()
+    #expect(saved == nil)
+    #expect(opened == 1)
+    #expect(try first.contents() == Data(draft.text.utf8))
+
+    var manifest = try #require(try package?.beginEditing("Package.swift"))
+    manifest.draft = Data("// unsaved".utf8)
+    try package?.storeDraft(manifest, at: "Package.swift")
+    let pending = request()
+    #expect(pending?.names == ["Package.swift"])
+    #expect(opened == 1)
+}
