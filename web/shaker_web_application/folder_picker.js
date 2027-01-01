@@ -465,11 +465,16 @@ function folderSources() {
         // An instance edit depends on the model, its call site and both
         // manifests. Compare the whole snapshot before writing one file.
         async replaceChecked(folder, slot, snapshot, source) {
-            const expected = JSON.parse(snapshot);
-            if (typeof expected[slot] !== "string") return false;
+            const { count, expected } = JSON.parse(snapshot);
+            if (!Number.isInteger(count) || slot < 0 || slot >= count ||
+                typeof expected?.[slot] !== "string") return false;
             return transaction("readwrite", (store, finish) => {
                 const inputs = Object.entries(expected);
                 let pending = inputs.length, matches = true;
+                // IndexedDB runs requests in order. No tab may append a file
+                // between the Swift ZIP size check and the checked write.
+                const next = store.get([folder, count]);
+                next.onsuccess = () => { if (next.result !== undefined) matches = false; };
                 for (const [key, text] of inputs) {
                     const request = store.get([folder, Number(key)]);
                     request.onsuccess = () => {
