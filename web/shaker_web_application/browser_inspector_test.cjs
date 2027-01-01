@@ -177,11 +177,20 @@ async function test() {
     await text("Create").click();
     await text(name).waitFor();
     await action("Search projects").fill(name);
+    await text(withSource ? "Visual album" : "Examples").waitFor({ state: "hidden" });
     for (const title of ["Chime", "Daybreak", "Sun Ring"]) await entry(title).waitFor();
     await checkMode();
     await capture(prefix + "-content");
     const before = await zip();
+    const ring = "Sources/CreativeAlbum/SunRing.swift";
+    const torus = "Sources/AlbumModels/Torus.swift";
+    const resized = stored(before, ring).toString().replace("Torus(radius: 0.72)", "Torus(radius: 0.84)");
     const image = "Sources/CreativeAlbum/Daybreak.swift";
+    const members = ["Sources/CreativeAlbum/AlbumResources.swift", "Sources/CreativeAlbum/Chime.swift", image, ring];
+    if (withSource) {
+      const opening = await action("Code").inputValue();
+      assert(members.some(path => stored(before, path).toString() === opening), "Open the first library target");
+    }
     const original = stored(before, image).toString();
     const edited = original.replace(".saturation(1.1),", ".saturation(1.1),\n            .rotateRight,");
     assert.notEqual(original, edited);
@@ -197,7 +206,18 @@ async function test() {
     await entry("Sun Ring").click();
     await studioValue("field-radius", "0.72");
     await imageReady("");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await studio("value-radius").click();
+    const frame = await viewport.getAttribute("src");
+    await studio("entry-radius").locator("input").fill("0.84");
+    await text("Apply").click();
+    await studioValue("field-radius", "0.84");
+    await imageReady(frame);
+    assert.equal(await page.evaluate(() => window.writes.at(-1)), resized);
+    if (withSource) await source(resized);
+    else assert.equal(await page.locator("textarea").count(), 0);
     await capture(prefix + "-ring");
+    await page.setViewportSize({ width: 1280, height: 850 });
     await done();
     await entry("Daybreak").click();
     await imageReadyAt(360, 216);
@@ -222,6 +242,8 @@ async function test() {
     await entry("Daybreak").waitFor();
     await checkMode();
     const after = await zip();
+    assert.equal(stored(after, ring).toString(), resized);
+    assert(stored(after, torus).equals(stored(before, torus)));
     assert.equal(stored(after, image).toString(), edited);
     for (const resource of ["Chime.wav", "Daybreak.bmp"]) {
       const path = "Resources/CreativeAlbum/" + resource;
@@ -236,9 +258,7 @@ async function test() {
     await text("Files").click();
     await page.getByTestId("swift-file-Package.swift").waitFor();
     await capture(prefix + "-files");
-    for (const path of ["Package.swift", "Sources/AlbumModels/Torus.swift", "Sources/CreativeAlbum/AlbumResources.swift",
-                        "Sources/CreativeAlbum/Chime.swift", image, "Tests/CreativeAlbum/AlbumTests.swift",
-                        "Sources/CreativeAlbum/SunRing.swift"]) {
+    for (const path of ["Package.swift", torus, "Tests/CreativeAlbum/AlbumTests.swift", ...members]) {
       if (!withSource) {
         await text("Configure Editors").click();
         await source(stored(after, "Editor.swift").toString());
@@ -258,6 +278,11 @@ async function test() {
       }
     }
     await capture(prefix + "-ring-file");
+    if (withSource) {
+      await page.getByLabel(/^Edit Sun Ring at line \d+$/).click();
+      await studioValue("field-radius", "0.84");
+      await done();
+    }
   }
   async function designWorkshop() {
     const design = name => page.locator('[data-testid^="content-"]').getByText(name, { exact: true });
