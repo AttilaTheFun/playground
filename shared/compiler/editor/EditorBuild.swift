@@ -150,11 +150,20 @@ public struct EditorBuild {
                 let plugin = ["-warnings-as-errors", "-load-plugin-executable", macroPlugin.path + "#ShakerEditorMacros"]
                 var environment = ["HOME": home]
                 #if os(Linux)
-                // The slim Linux compiler normally shares the host app's Swift
-                // runtime. Let it find a system installation in the CLI too.
-                let adjacent = swiftBin.deletingLastPathComponent().appendingPathComponent("lib/swift/linux/libswiftCore.so")
-                if !manager.fileExists(atPath: adjacent.path) {
-                    environment["LD_LIBRARY_PATH"] = "/usr/lib/swift/linux:/usr/local/swift/usr/lib/swift/linux"
+                // A full Swift toolchain uses its own RUNPATH. The slim one
+                // shares the Linux app's lib/ directory (package.sh). This
+                // subprocess has a clean environment even under run.sh.
+                let usr = swiftBin.deletingLastPathComponent()
+                if !manager.fileExists(atPath: usr.appendingPathComponent("lib/swift/linux/libswiftCore.so").path) {
+                    let toolchain = usr.deletingLastPathComponent()
+                    let runtime = toolchain.deletingLastPathComponent().appendingPathComponent("lib")
+                    if swiftBin.lastPathComponent == "bin", usr.lastPathComponent == "usr",
+                       toolchain.lastPathComponent == "shaker_toolchain",
+                       manager.fileExists(atPath: runtime.appendingPathComponent("libswiftCore.so").path) {
+                        environment["LD_LIBRARY_PATH"] = runtime.path
+                    } else {
+                        environment["LD_LIBRARY_PATH"] = "/usr/lib/swift/linux:/usr/local/swift/usr/lib/swift/linux"
+                    }
                 }
                 #endif
                 let result = driver.run(executable.path, tool == .frontend ? args + plugin : args, environment)
