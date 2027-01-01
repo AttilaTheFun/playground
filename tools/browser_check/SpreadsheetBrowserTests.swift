@@ -18,6 +18,7 @@ extension EditorBrowserTests {
             let file = work.appendingPathComponent("Print.xlsx")
             try data.write(to: file)
             try app.checkStarter()
+            try app.checkFirstTap()
             try app.checkShortWindow()
             try app.checkMergedHeaders()
             try app.checkWorkbook(file, expected: book)
@@ -73,6 +74,27 @@ private extension OfficeBrowser {
         try undo()
         try cell("C5", "$58.00")
         #expect(try Spreadsheet(swiftSource: saved(2)) == Spreadsheet.starter)
+    }
+
+    func checkFirstTap() throws {
+        // Touch browsers synthesize mouseenter before the tap. The first
+        // tap selects without summoning the keyboard, the next starts input.
+        try page.send("Emulation.setTouchEmulationEnabled", ["enabled": true])
+        defer { _ = try? page.send("Emulation.setTouchEmulationEnabled", ["enabled": false]) }
+        let button = node("cell-B4")
+        let xy = try #require(try page.evaluate("""
+            ((r) => [r.x + r.width / 2, r.y + r.height / 2])(\(button).getBoundingClientRect())
+            """) as? [Double])
+        for edit in [false, true] {
+            try page.send("Input.dispatchTouchEvent", ["type": "touchStart", "touchPoints": [["x": xy[0], "y": xy[1]]]])
+            try page.send("Input.dispatchTouchEvent", ["type": "touchEnd", "touchPoints": []])
+            try editor.wait("\(node("selection"))?.innerText.trim() === 'B4'", for: "B4 tap")
+            if edit {
+                try editor.wait("\(node("formula")) === document.activeElement", for: "editing on second tap")
+            } else {
+                #expect(try page.evaluate("\(node("formula")) !== document.activeElement") as? Bool == true)
+            }
+        }
     }
 
     func checkShortWindow() throws {

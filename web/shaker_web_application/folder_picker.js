@@ -12,6 +12,10 @@ export function base64(file) {
 // ephemeral FileList, never a directory handle or write permission.
 export function createFolderPicker() {
     window.addEventListener("keydown", navigateProject, true);
+    // Browsers also send mouseenter for a tap. Keep just the input type
+    // so a first finger tap need not bring up the software keyboard.
+    let mouse = false;
+    window.addEventListener("pointerdown", event => { mouse = event.pointerType === "mouse"; }, true);
     const types = {
         pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -114,6 +118,7 @@ export function createFolderPicker() {
         },
         choose() { return choose(false); },
         chooseZIP() { return choose(true); },
+        mouseActivation() { return mouse; },
         chooseMedia(image) { return choose(false, image ? ".bmp,image/bmp" : ".wav,audio/wav"); },
         chooseOffice(format) {
             if (format === "image") return choose(false, ".png,.jpg,.jpeg,image/png,image/jpeg");

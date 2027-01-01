@@ -88,14 +88,14 @@ import SwiftUI
                                     .accessibilityIdentifier("spreadsheet-import-cancel")
                             }.frame(minHeight: 36)
                         }
-                        if pendingInput?.asking == true {
+                        if let issue {
+                            Text(verbatim: issue).font(.callout).foregroundColor(.red)
+                                .lineLimit(3).accessibilityIdentifier("spreadsheet-issue")
+                        } else if pendingInput?.asking == true {
                             Text(pasteTarget == nil ? "Apply this cell or cancel the edit before closing."
                                  : "Apply the paste or cancel it before closing.")
                                 .font(.callout).foregroundColor(.orange)
                                 .accessibilityIdentifier("spreadsheet-finish-edit")
-                        } else if let issue {
-                            Text(verbatim: issue).font(.callout).foregroundColor(.red)
-                                .lineLimit(3).accessibilityIdentifier("spreadsheet-issue")
                         }
                         if pending != nil {
                             ProgressView("Opening workbook…")
@@ -361,11 +361,14 @@ import SwiftUI
             // On renderers where only fields can receive key presses, a
             // mouse selection also prepares the formula field for typing.
             // A finger still selects without raising a software keyboard.
-            #if canImport(AppKit) || canImport(UIKit)
-            select(address)
+            #if os(WASI)
+            let typing = BrowserProjectHost.service?.mouseActivation() == true
+            #elseif canImport(AppKit) || canImport(UIKit) || os(Android)
+            let typing = false
             #else
-            select(address, editingNext: overGrid && anchor == nil && review == nil && pasteTarget == nil)
+            let typing = overGrid
             #endif
+            select(address, editingNext: typing && anchor == nil && review == nil && pasteTarget == nil)
         }
     }
 
