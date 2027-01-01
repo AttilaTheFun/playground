@@ -86,6 +86,7 @@ jobs:
       # Nimbus' cache written, pull requests' own partition (its OIDC check).
       id-token: write
     env:
+      MTLVK_IDLE_EXIT: "0"
       ISOMER_PLATFORMS: web linux android
     steps:
       - uses: actions/checkout@v5
@@ -148,8 +149,11 @@ jobs:
           )
           juicebox-ci run --timeout 120 -- env -u RUNNER_TEMP xcrun swiftc -j 1 -parse-as-library \
             -D STARTUP_PROOF tools/proof/ProjectStartup.swift -o /tmp/check-projects
+          result=0
           juicebox-ci run --timeout 480 -- env -u RUNNER_TEMP /tmp/check-projects \
-            --mac .ci/project-list/shaker_macos_application.zip
+            --mac .ci/project-list/shaker_macos_application.zip || result=$?
+          if grep -aq "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU"; exit 1; fi
+          if [ "$result" -ne 0 ]; then exit "$result"; fi
           juicebox-ci run --timeout 360 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
             SHAKER_EDITOR_DIAGNOSTICS=.ci/controls swift tests/e2e/mac_headful/run_prebuilt.swift .ci/controls/EditorControlHost.zip .ci/controls/editor_controls.zip
           juicebox-ci run --timeout 560 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
@@ -209,6 +213,7 @@ jobs:
       # A published release's site deployed.
       pages: write
     env:
+      MTLVK_IDLE_EXIT: "0"
       RUN: ${{ github.event_name == 'release' && 'pages' || inputs.run }}
       PAGES: ${{ (github.event_name == 'release' || inputs.run == 'pages') && 'true' || 'false' }}
       # The release whose site Pages deploys: the published one, or the
@@ -219,10 +224,10 @@ jobs:
       ALPHA: ${{ (inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
       PRODUCTION: ${{ inputs.run == 'release' && 'true' || 'false' }}
       # The published Apple apps, and the iPhone's for the simulator.
-      APPLE: ${{ (inputs.run == 'packages' || inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
-      SIMULATOR: ${{ (inputs.run == 'packages' || inputs.run == 'release') && 'true' || 'false' }}
+      APPLE: ${{ (inputs.run == 'packages' || inputs.run == 'proof' || inputs.run == 'prerelease' || inputs.run == 'release') && 'true' || 'false' }}
+      SIMULATOR: ${{ (inputs.run == 'packages' || inputs.run == 'proof' || inputs.run == 'release') && 'true' || 'false' }}
       ICON: artwork/shaker_icon/Shaker.icon
-      PROOF_KIND: ${{ inputs.kind || 'full' }}
+      PROOF_KIND: ${{ inputs.run == 'release' && 'full' || inputs.kind || 'full' }}
       PARTS: ${{ github.workspace }}/.ci/proof-parts
       APPS: ${{ github.workspace }}/.ci/proof-apps
     steps:
@@ -294,57 +299,36 @@ jobs:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh
 
-      # The proof's apps (each with the compiler it carries staged by
-      # proof.sh): the web, Android (arm64, for Waydroid here), and the
-      # iPhone's and the Mac's on Linux; the web and Android pictured here,
-      # the iPhone and the Mac in juicebox.
-      - name: The proof's web and Android apps built
+      # Waydroid needs its own arm64 APK. Chrome pictures the site we ship.
+      - name: The Android app for Waydroid
         if: env.PROOF == 'true'
         env:
-          ISOMER_PLATFORMS: web android
+          ISOMER_PLATFORMS: android
           PROOF_ANDROID_ABI: arm64-v8a
-        run: tools/ci/proof.sh --stage build --platform web,android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-linux"
-      - name: The proof's iPhone and Mac apps built, on Linux
-        if: env.PROOF == 'true'
+        run: tools/ci/proof.sh --stage build --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-linux"
+      - name: Package the site and Android app before giving Bazel to the Mac
+        if: env.PROOF == 'true' || env.ALPHA == 'true'
         env:
-          ISOMER_PLATFORMS: apple
-        run: tools/ci/proof.sh --stage build --platform ios,macos --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-apple"
-      # Apple's macOS in this container, which sees the checkout: before
-      # Android, so that the simulator and Waydroid never share the job's
-      # memory (Bazel's server stopped for the same reason). The first
-      # failure ends the job. proof.py crops with Pillow, which
-      # juicebox's Python has from the image after ci:22; until then the
-      # wheel is Nimbus' file, by its SHA-256.
-      # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
-      - name: The iPhone and the Mac pictured (juicebox)
-        if: env.PROOF == 'true'
-        env:
-          # pillow-11.3.0-cp39-cp39-macosx_11_0_arm64.whl, as on pypi.org.
-          PILLOW_SHA256: 7aee118e30a4cf54fdd873bd3a29de51e29105ab11f9aad8c32123f58c8f8081
+          ISOMER_PLATFORMS: android web
         run: |
-          bazel shutdown
-          juicebox-ci up
-          mkdir -p .ci/python
-          if ! juicebox-ci run --timeout 120 -- python3 -c 'import PIL' 2> /dev/null; then
-            curl -fsS --netrc --retry 3 -o "$RUNNER_TEMP/pillow.whl" "$(/opt/nimbus/bin/nimbus job files-url "$PILLOW_SHA256")"
-            echo "$PILLOW_SHA256  $RUNNER_TEMP/pillow.whl" | sha256sum -c -
-            unzip -q "$RUNNER_TEMP/pillow.whl" -d .ci/python
+          tools/ci/stage_shaker_compilers.sh android web
+          tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
+          tools/shaker/package_site.sh --toolchain-from web/shaker_web_application/staged_toolchain \
+            --out "$GITHUB_WORKSPACE/.ci/shaker-site.tar.gz"
+          if [ "$PROOF" = true ]; then
+            mkdir -p "$APPS/web"
+            mkdir "$APPS/web/shaker"
+            tar -xzf .ci/shaker-site.tar.gz -C "$APPS/web/shaker"
+            bazel build //tools/ci/pictures:pictures //tools/ci_tools:proof_diff
+            cp -L "$(bazel info bazel-bin)/tools/ci/pictures/pictures" "$RUNNER_TEMP/pictures"
+            path="$(bazel cquery --output=files //tools/ci_tools:proof_diff | head -1)"
+            cp -L "$(bazel info execution_root)/$path" "$RUNNER_TEMP/proof-diff"
           fi
-          for platform in ios macos; do
-            juicebox-ci run --timeout 1500 -- env -u RUNNER_TEMP PYTHONPATH=.ci/python tools/ci/proof.sh --stage shoot --platform "$platform" \
-              --kind "$PROOF_KIND" --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || {
-              # What the failed pictures showed, kept with the logs.
-              if [ -d .ci/proof-parts/proof-part-ios/ios-failures ]; then
-                mkdir -p "$RUNNER_TEMP/execution-logs"
-                cp -R .ci/proof-parts/proof-part-ios/ios-failures "$RUNNER_TEMP/execution-logs/"
-              fi
-              exit 1
-            }
-          done
-      # The published Apple apps, built there with its Xcode (unsigned, stamped
+
+      # The published Apple apps, built in juicebox with its Xcode (unsigned, stamped
       # and signed below), and at a release the iPhone app for the simulator,
       # each with the compiler it carries staged. In a folder of their own:
-      # package empties the one it's given, and Android's comes later. Then
+      # package empties the one it's given. Keep Android separate. Then
       # their icon exactly as Xcode draws it on a Mac, which juicebox's
       # emulated GPU does to a level or two: the images kept in the repository,
       # put in by build_tools' `icons`, which refuses any other difference
@@ -377,7 +361,13 @@ jobs:
           trap 'cp "$RUNNER_TEMP/bazelrc.user" .bazelrc.user' EXIT
           printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 > .bazelrc.user
           juicebox-ci up
-          package() { juicebox-ci run --timeout 5400 -- env -u RUNNER_TEMP GITHUB_REPOSITORY="$GITHUB_REPOSITORY" ISOMER_PLATFORMS=apple tools/ci/container_build.sh package "$@"; }
+          package() {
+            local prefix=()
+            if [ "$PROOF" = true ] && [ "$1" = .ci/apple-packages ]; then
+              prefix=("$RUNNER_TEMP/pictures" overlap)
+            fi
+            "${prefix[@]}" juicebox-ci run --timeout 5400 -- env -u RUNNER_TEMP GITHUB_REPOSITORY="$GITHUB_REPOSITORY" ISOMER_PLATFORMS=apple tools/ci/container_build.sh package "$@"
+          }
           package .ci/apple-packages --config=prod $PUBLISHED_APPLE //tools/signed_check:signed-check
           juicebox-ci run --timeout 180 -- env -u RUNNER_TEMP ISOMER_PLATFORMS=apple /bin/bash -ec \
             'bin="$(bazel info --config=prod --config=ci_device --compilation_mode=opt --define=iso_shaker_embedded=1 bazel-bin)"
@@ -389,6 +379,47 @@ jobs:
             "$RUNNER_TEMP/icons" put --icon "$ICON" --actool "$RUNNER_TEMP/actool" \
               --codesign "juicebox-ci run --root -- codesign" .ci/simulator/*
           fi
+          if [ "$PROOF" = true ]; then
+            juicebox-ci run --timeout 180 -- env -u RUNNER_TEMP bazel shutdown
+          fi
+      # Apple's macOS in this container, which sees the checkout: before
+      # Android, so that the simulator and Waydroid never share the job's
+      # memory (Bazel's server stopped for the same reason). The first
+      # failure ends the job. proof.py crops with Pillow, which
+      # juicebox's Python has from the image after ci:22; until then the
+      # wheel is Nimbus' file, by its SHA-256.
+      # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
+      - name: The iPhone and the Mac pictured (juicebox)
+        if: env.PROOF == 'true'
+        env:
+          # pillow-11.3.0-cp39-cp39-macosx_11_0_arm64.whl, as on pypi.org.
+          PILLOW_SHA256: 7aee118e30a4cf54fdd873bd3a29de51e29105ab11f9aad8c32123f58c8f8081
+        run: |
+          "$RUNNER_TEMP/pictures" apple
+          if grep -aq "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU"; exit 1; fi
+          juicebox-ci run --timeout 180 -- env -u RUNNER_TEMP xcrun swiftc @tools/proof/AppleReview.rsp -o .ci/apple-review
+          mkdir -p .ci/python
+          if ! juicebox-ci run --timeout 120 -- python3 -c 'import PIL' 2> /dev/null; then
+            curl -fsS --netrc --retry 3 -o "$RUNNER_TEMP/pillow.whl" "$(/opt/nimbus/bin/nimbus job files-url "$PILLOW_SHA256")"
+            echo "$PILLOW_SHA256  $RUNNER_TEMP/pillow.whl" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/pillow.whl" -d .ci/python
+          fi
+          # Run both captures in one guest. The Mac uses only its own
+          # windows, the iPhone uses its own simulator and status bar.
+          juicebox-ci run --timeout 180 -- env -u RUNNER_TEMP xcrun swiftc -parse-as-library \
+            tools/ci/pictures/{Pictures,Coverage,PicturesMain}.swift -o .ci/apple-pictures
+          juicebox-ci run --timeout 1500 -- env -u RUNNER_TEMP PYTHONPATH=.ci/python SHAKER_APPLE_REVIEW=prebuilt \
+            .ci/apple-pictures shoot-apple "$PROOF_KIND" || {
+            "$RUNNER_TEMP/pictures" memory "Apple pictures failed"
+            if [ -d .ci/proof-parts/proof-part-ios/ios-failures ]; then
+              mkdir -p "$RUNNER_TEMP/execution-logs"
+              cp -R .ci/proof-parts/proof-part-ios/ios-failures "$RUNNER_TEMP/execution-logs/"
+            fi
+            if grep -aq "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU"; exit 1; fi
+            exit 1
+          }
+          "$RUNNER_TEMP/pictures" memory "iPhone and Mac photographed"
+          if grep -aq "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU"; exit 1; fi
       - name: Check the exported Mac app and iPhone IPA before signing
         if: env.APPLE == 'true'
         run: |
@@ -399,8 +430,11 @@ jobs:
         run: |
           unset NIMBUS_GRANT NIMBUS_KEYS ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN GH_TOKEN GITHUB_TOKEN
           juicebox-ci run --timeout 180 -- env -u RUNNER_TEMP tests/e2e/mac_project_runs.sh
+          result=0
           juicebox-ci run --timeout 600 -- env -u RUNNER_TEMP .ci/signed-check --preflight \
-            --zip .ci/apple-packages/*.zip --fixture tools/signed_check/Guest.swift.fixture
+            --zip .ci/apple-packages/*.zip --fixture tools/signed_check/Guest.swift.fixture || result=$?
+          if grep -aq "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU"; exit 1; fi
+          if [ "$result" -ne 0 ]; then exit "$result"; fi
       - uses: actions/upload-artifact@v4
         if: inputs.run == 'packages'
         with:
@@ -415,30 +449,16 @@ jobs:
       - name: Juicebox ended before signing
         if: env.APPLE == 'true'
         run: '"$RUNNER_TEMP/check-host" --ended'
-      - name: The web pictured, in Chrome
-        if: env.PROOF == 'true'
-        run: tools/ci/proof.sh --stage shoot --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-web"
       - name: Android pictured, on Android 13
         if: env.PROOF == 'true'
         run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
 
-      # The packages: Android's and the site, and the Apple apps' (above).
-      - name: The Android app and the site
+      - name: Collect the Apple apps for signing
         if: env.ALPHA == 'true'
-        env:
-          ISOMER_PLATFORMS: android web
-        run: |
-          tools/ci/stage_shaker_compilers.sh android web
-          tools/ci/container_build.sh package .ci/packages --config=prod $PUBLISHED_LINUX
-          mv .ci/apple-packages/* .ci/packages/
-          tools/shaker/package_site.sh --toolchain-from web/shaker_web_application/staged_toolchain \
-            --out "$GITHUB_WORKSPACE/.ci/shaker-site.tar.gz"
+        run: mv .ci/apple-packages/* .ci/packages/
 
-      # The proof (Reviews' format 2) from every part that came back (a
-      # missing platform's pictures fail it), and its comparison with the
-      # release before's (proof-diff.json, build_tools' proof-diff within its
-      # tolerance, built with no token in Bazel's environment; it never fails
-      # the job).
+      # Compare with the last published release that has a proof. A changed
+      # picture is for review. Missing pictures or comparisons stop the job.
       - name: The proof
         if: env.PROOF == 'true'
         run: tools/ci/proof.sh --stage compare --kind "$PROOF_KIND" --parts "$PARTS" --proof "$RUNNER_TEMP/proof"
@@ -447,13 +467,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ -f "$RUNNER_TEMP/proof/proof.json" ] || exit 0
-          if env -u GH_TOKEN bazel build //tools/ci_tools:proof_diff; then
-            path="$(env -u GH_TOKEN bazel cquery --output=files //tools/ci_tools:proof_diff | head -1)"
-            "$(env -u GH_TOKEN bazel info execution_root)/$path" make "$RUNNER_TEMP/proof" || echo "::warning::the proof's comparison wasn't made"
-          else
-            echo "::warning::the proof's comparison wasn't made: proof-diff didn't build"
-          fi
+          base="$("$RUNNER_TEMP/pictures" base "$RUNNER_TEMP/proof")"
+          "$RUNNER_TEMP/proof-diff" make "$RUNNER_TEMP/proof" --base-tag "$base"
+          "$RUNNER_TEMP/pictures" check "$RUNNER_TEMP/proof" "$base"
       - uses: actions/upload-artifact@v4
         if: env.PROOF == 'true'
         with:
@@ -574,8 +590,11 @@ jobs:
           chmod -R a+rX "$files"
           cd "$files"
           juicebox-ci up
+          result=0
           juicebox-ci run --timeout 900 -- ./signed-check --zip release.zip --image release.dmg \
-            --fixture Guest.swift --version "$VERSION"
+            --fixture Guest.swift --version "$VERSION" || result=$?
+          if grep -aq "no Metal host" /tmp/iokitd.err; then echo "::error::macOS started without its GPU"; exit 1; fi
+          if [ "$result" -ne 0 ]; then exit "$result"; fi
       - name: Stop the signed app's Juicebox session
         if: ${{ always() && env.ALPHA == 'true' && steps.signed_mac.outcome != 'skipped' }}
         run: |
