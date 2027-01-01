@@ -34,6 +34,8 @@ extension LinuxMediaTests {
             let start = try ui.pixel(402, 386), end = try ui.pixel(432, 344)
             return shifted ? start.red < 60 && end.red > 205 : start.red > 205 && end.red < 60
         }
+        // While the project sheet opens, a moving label briefly crosses the first file row.
+        _ = try ui.label("Refresh Files in the new project", 734...852, 313...359, action: true)
         ui.click(390, try ui.label("Mounting Plate", 332...450, 412...445))
         try ui.wait("the initial plate") { try plateVisible(false) }
         ui.click(1070, 237) // Width in millimetres
