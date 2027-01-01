@@ -10,10 +10,23 @@ extension SpectralSound {
         var result = Self(sampleRate: input.sampleRate, frames: input.frameCount,
                           channels: input.channels, partials: [])
         for channel in 0..<input.channels {
-            var fitter = WaveFit(input: input, channel: channel)
-            guard let partial = try fitter.identify() else { return nil }
+            var fitter = WaveFit(input: input, channel: channel, count: input.frameCount)
+            guard var partial = try fitter.identify() else {
+                if fitter.first < 0 { continue } // A silent channel needs no voice.
+                return nil
+            }
+            if fitter.count < input.frameCount {
+                // The oscillator starts at the first envelope point. Rebase
+                // the local curve once, keeping phase relative to that point.
+                if partial.envelope.isEmpty {
+                    partial.envelope = [Point(0, 1), Point(Double(fitter.count - 1) / fitter.rate, 1)]
+                }
+                let offset = Double(fitter.start) / fitter.rate
+                partial.envelope = partial.envelope.map { Point(offset + $0.time, $0.value) }
+            }
             result.partials.append(partial)
         }
+        guard !result.partials.isEmpty else { return nil }
         try Task.checkCancellation()
         guard try result.render() == input else { return nil }
         try Task.checkCancellation()
@@ -27,14 +40,18 @@ private struct WaveFit {
 
     let input: PCMBuffer
     let channel: Int
-    var count: Int { input.frameCount }
+    var count: Int
+    var start = 0
     var rate: Double { Double(input.sampleRate) }
-    var duration: Double { input.duration }
+    var duration: Double { Double(count) / rate }
     var crossings = [Int]()
     var first = -1
     var last = -1
+    // The original and silence-trimmed attempts share the same work caps.
+    var remainingEdges = 4_000_000
+    var remainingTrials = 6
 
-    func sample(_ i: Int) -> Double { Double(input.samples[i * input.channels + channel]) }
+    func sample(_ i: Int) -> Double { Double(input.samples[(i + start) * input.channels + channel]) }
 
     /// Zero crossings must follow a half-period lattice to within a sample.
     /// Reject speech, transients and mixed signals before the fitting pass.
@@ -59,11 +76,32 @@ private struct WaveFit {
             positive = value > 0
         }
         guard first >= 0, last > first else { return nil }
-        let middle = count / 2, magnitude = abs(sample(middle))
+        // A quiet ramp can quantize to several zeros. Prefer its full
+        // extent, then try once in local frame numbers without dead air.
+        if let partial = try localFit() { return partial }
+        let origin = max(0, first - 1), end = min(count - 1, last + 1)
+        guard end - origin >= 31, origin > 0 || end < count - 1 else { return nil }
+        start = origin
+        count = end - origin + 1
+        first -= origin
+        last -= origin
+        for i in crossings.indices {
+            if i.isMultiple(of: 8192) { try Task.checkCancellation() }
+            crossings[i] -= origin
+        }
+        return try localFit()
+    }
+
+    mutating func localFit() throws -> Partial? {
+        // Full-scale signed PCM has one additional negative level.
+        // Merge the endpoints only for plateau detection. The calibration
+        // and final replay still check the actual signed samples.
+        func plateauLevel(_ i: Int) -> Double { min(abs(sample(i)), 32_767) }
+        let middle = count / 2, magnitude = plateauLevel(middle)
         if magnitude >= 1 {
             let plateau = try (middle - count / 8...middle + count / 8).allSatisfy { i in
                 if i.isMultiple(of: 8192) { try Task.checkCancellation() }
-                return abs(sample(i)) == magnitude
+                return plateauLevel(i) == magnitude
             }
             if plateau { return try square(peak: magnitude) }
         }
@@ -191,7 +229,7 @@ private struct WaveFit {
     /// For a square wave every observed sign change puts a pair of linear
     /// inequalities on frequency and phase. Intersect them and tighten the
     /// frequency interval using the two constraints that disagree most.
-    func square(peak: Double) throws -> Partial? {
+    mutating func square(peak: Double) throws -> Partial? {
         guard let a = crossings.first, let b = crossings.last else {
             // A single gated plateau has no observable period. Use one
             // half-cycle spanning the clip, never accept constant DC.
@@ -204,10 +242,9 @@ private struct WaveFit {
         let turns = Double(crossings.count - 1) * 0.5
         var low = max(1, turns * rate / Double(b - a + 1))
         var high = min(0.495 * rate, (turns + 0.5) * rate / Double(max(1, b - a)))
-        var budget = 4_000_000
         for _ in 0..<24 {
-            budget -= crossings.count
-            guard high >= low, budget >= 0 else { return nil }
+            remainingEdges -= crossings.count
+            guard high >= low, remainingEdges >= 0 else { return nil }
             let hertz = simpleNumber(low, high)
             let scale = hertz / rate
             var left = (frame: first, cycle: sign - 0.5)
@@ -286,7 +323,7 @@ private struct WaveFit {
         return points
     }
 
-    func model(_ fit: Estimate, wave: Waveform) throws -> Partial? {
+    mutating func model(_ fit: Estimate, wave: Waveform) throws -> Partial? {
         guard fit.hertz.isFinite, fit.offset.isFinite,
               let points = try envelope(fit, wave: wave) else { return nil }
         let uncertainty = 2 / max(1, fit.peak)
@@ -317,19 +354,26 @@ private struct WaveFit {
             let radians = nearest * 2 * .pi
             if !phases.contains(radians) { phases.insert(radians, at: 0) }
         }
-        var trials = 0
+        // A decimal initial phase outside ±π has an irrational wrapped
+        // representation. Try both equivalent branches before giving up.
+        let shifted = phase > 0 ? phase - 2 * .pi : phase + 2 * .pi
+        let alternate = candidates(shifted, tolerance: 2 * .pi * uncertainty)
+        if let simple = alternate.first, abs(simple) <= 2 * .pi {
+            phases.insert(simple, at: min(1, phases.count))
+        }
         for radians in phases {
             // Frequency and initial phase estimates are correlated, especially
             // in short clips. Also try keeping the fitted midpoint fixed when
             // rounding the initial phase.
-            let centered = fit.hertz + (phase - radians) / (.pi * duration)
+            let difference = (phase - radians).remainder(dividingBy: 2 * .pi)
+            let centered = fit.hertz + difference / (.pi * duration)
             let anchored = candidates(centered, tolerance: uncertainty / duration)
             let options = frequencies + anchored.filter { !frequencies.contains($0) }
             for hz in options where hz >= 1 && hz < rate * 0.495 {
                 let trial = Estimate(hertz: hz, offset: radians / (2 * .pi), peak: fit.peak)
                 guard plausible(trial, wave: wave, points: points) else { continue }
-                trials += 1
-                guard trials <= 6 else { return nil }
+                guard remainingTrials > 0 else { return nil }
+                remainingTrials -= 1
                 if let partial = try calibrated(trial, wave: wave, points: points) { return partial }
             }
         }
