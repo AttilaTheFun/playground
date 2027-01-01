@@ -34,6 +34,20 @@ enum SoundCheck {
     }
 
     static func run(_ arguments: [String]) throws {
+        if arguments.count == 4, arguments[0] == "bench",
+           let quality = SpectralSound.Detail(rawValue: arguments[1]) {
+            try bench(arguments[2], arguments[3], quality: quality)
+            return
+        }
+        if arguments.first == "signals", arguments.count == 2 {
+            let root = URL(fileURLWithPath: arguments[1], isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try Signals.make { name, value in
+                let output = root.appendingPathComponent(name + ".wav")
+                try value.wav().write(to: output, options: .withoutOverwriting)
+            }
+            return
+        }
         if arguments.count == 2 {
             let a = try PCMBuffer(wav: read(arguments[0]))
             let b = try PCMBuffer(wav: read(arguments[1]))
