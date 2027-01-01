@@ -11,6 +11,20 @@ The exact flag requires **zero differing PCM samples**. Never use a rounded scor
 ## Benchmark contract
 
 * Analyze a WAV without giving the analyzer its name, pitch, instrument or generator parameters. Export an editable Swift recipe, parse it again and render only the parsed recipe. Compare the resulting WAV to the untouched input.
-* Require ten distinct synthetic cases with zero differing samples. For recorded instruments, require at least 90% for **each** of ten instruments on held-out recordings. Show the tuning set separately. Fix both sets before tuning. Keep the score and thresholds unchanged.
+* Require ten distinct synthetic cases with zero differing samples. The regression test also requires the two additional time-varying controls to match exactly. For recorded instruments, require at least 90% for **each** recording, including the tuning, held-out and confirmation sets. Keep the score, thresholds and inputs unchanged.
 * Bound each passing recipe to 131,072 UTF-8 bytes in addition to the synth's limits on voices, points and render work. Use named oscillator and filter parameters with sparse curves. No stored input, waveform array, per-sample correction stream, external file, or bank of dense transform coefficients.
 * Include sample and recipe sizes, time to analyze and render, sample error counts and independent diagnostics. Compare the starting code and the candidate on the same inputs. Keep the original recording available in the editor.
+
+## Repeat the frozen checks
+
+On Linux arm64, both targets participate in `bazel test //...`. To run just these tests and see each file's result, use
+
+```
+bazel test -c opt --test_output=all //tests/sound_check:signals_test //tests/sound_check:instruments_test
+```
+
+The first test exercises the comparison CLI and runs all twelve synthetic inputs at compact, balanced and detailed quality. It needs no recordings. The second tests the same ten instruments in each of `train`, `test` and `confirm` at detailed quality. Each test invokes the existing `sound_check` executable. Outputs are temporary. The test actions run offline.
+
+[Instruments.tsv](Instruments.tsv) is the complete recording manifest. Its columns are set, instrument, SHA-256 and upstream URL. These CC0 recordings come from the VSCO 2 Community Edition and Versilian Community Sample Library. On a cold run Bazel fetches about 21 MiB from raw.githubusercontent.com and verifies the pinned hashes. The recordings are test data only.
+
+To use a pre-populated directory, add `--repo_env=SHAKER_SOUND_CHECK_DIR=/absolute/path/to/recordings` to the Bazel command. Each file belongs at `<set>/<instrument>.wav` below that directory, for example `train/horn.wav`. This setting disables fetching the recordings. The test stages regular files from the runfiles tree and verifies every hash with Linux's `/usr/bin/sha256sum` in either mode. Missing or changed recordings fail the test.
