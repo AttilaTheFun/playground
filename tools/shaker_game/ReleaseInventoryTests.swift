@@ -36,7 +36,9 @@ private func inventory(options: [String] = [], image: ReleaseInventory.File = .i
     for path in ReleaseInventory.required.union(old).union(other).union(retained.keys) {
         let url = site.appendingPathComponent(path)
         try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data((path == guide ? "" : "abc").utf8).write(to: url)
+        let data = path == "app/audio.wasm" ? Data([0, 97, 115, 109, 1, 0, 0, 0, 0, 2, 1, 120])
+            : Data((path == guide ? "" : "abc").utf8)
+        try data.write(to: url)
     }
     try edit(site)
     try pack(site, to: archive, options: options)
@@ -48,12 +50,12 @@ private func inventory(options: [String] = [], image: ReleaseInventory.File = .i
 @Test func siteComparisonIncludesTheHomepageAndExamples() throws {
     let current = try inventory()
     let rows = current.site.split(separator: "\n").map(String.init)
-    #expect(rows.count == 28 && rows == rows.sorted())
+    #expect(rows.count == 32 && rows == rows.sorted())
     #expect(rows.contains("orbit/index.html\t3\t\(abc)"))
     #expect(rows.contains("play/index.html\t3\t\(abc)"))
     #expect(rows.contains("assets/meridian.webp\t3\t\(abc)"))
     let identical = try current.changes(since: current.site)
-    #expect(identical.summary == "28 files (81 bytes) → 28 files (81 bytes). 0 added, 0 removed, 0 changed, 28 unchanged.")
+    #expect(identical.summary == "32 files (102 bytes) → 32 files (102 bytes). 0 added, 0 removed, 0 changed, 32 unchanged.")
     let header = "Path\tChange\tOld bytes\tOld SHA-256\tNew bytes\tNew SHA-256\n"
     #expect(identical.table == header)
 
@@ -66,7 +68,7 @@ private func inventory(options: [String] = [], image: ReleaseInventory.File = .i
         return row
     }.sorted().joined(separator: "\n") + "\n"
     let changes = try current.changes(since: baseline)
-    #expect(changes.summary == "28 files (75 bytes) → 28 files (81 bytes). 1 added, 1 removed, 2 changed, 25 unchanged.")
+    #expect(changes.summary == "32 files (96 bytes) → 32 files (102 bytes). 1 added, 1 removed, 2 changed, 29 unchanged.")
     #expect(changes.table == header +
         "assets/docs.json\tchanged\t0\t\(empty)\t3\t\(abc)\n" +
         "assets/meridian.webp\tadded\t-\t-\t3\t\(abc)\n" +
@@ -84,6 +86,18 @@ private func inventory(options: [String] = [], image: ReleaseInventory.File = .i
         row + "page\t\(Int.max)\t\(abc)\n",
     ] {
         #expect(throws: ValidationError.self) { try current.changes(since: invalid) }
+    }
+}
+
+@Test func audioAnalysisAndPlaybackFilesMustShipWithTheEditor() throws {
+    for path in ["app/audio_worker.js", "app/audio.wasm", "app/AuditionEngineWeb.js", "app/AuditionPianoWeb.js"] {
+        #expect(throws: ValidationError.self) { try inventory(options: ["--exclude=./" + path]) }
+        #expect(throws: ValidationError.self) {
+            try inventory { try Data().write(to: $0.appendingPathComponent(path)) }
+        }
+    }
+    #expect(throws: ValidationError.self) {
+        try inventory { try Data("<!doctype html>".utf8).write(to: $0.appendingPathComponent("app/audio.wasm")) }
     }
 }
 

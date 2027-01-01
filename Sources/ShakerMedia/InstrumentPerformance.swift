@@ -28,6 +28,9 @@ public struct InstrumentPerformance: Sendable {
         }
     }
 
+    /// A completed take remains playable and exportable at either limit.
+    public enum RecordingLimit: Equatable, Sendable { case duration, noteCount }
+
     public static let octaves = 0...8
     public static let pitches = 12...125
     public static let limit = 60.0
@@ -35,6 +38,7 @@ public struct InstrumentPerformance: Sendable {
 
     public private(set) var octave = 4
     public private(set) var isRecording = false
+    public private(set) var reachedLimit: RecordingLimit?
     /// In attack order. Notes still being recorded have zero duration until
     /// their last input releases them or the take finishes.
     public private(set) var take = [Note]()
@@ -142,18 +146,34 @@ public struct InstrumentPerformance: Sendable {
 
     /// Arm without replacing the previous take until a new note sounds.
     public mutating func record() {
+        reachedLimit = nil
         isRecording = true
     }
 
-    /// Call finish when this reaches the time limit, even if no more input arrives.
+    /// Time since the first attack, in seconds.
     public func elapsed(at time: Double) -> Double {
         guard let origin, time.isFinite else { return position }
         return min(Self.limit, max(position, time - origin))
     }
 
+    /// Call from the transport clock, including during rests. Reaching a
+    /// minute closes every open note even without another key event.
+    @discardableResult
+    public mutating func advanceRecording(to time: Double) -> Double {
+        guard isRecording, origin != nil else { return 0 }
+        let now = elapsed(at: time)
+        position = now
+        if now >= Self.limit { finish(at: time) }
+        return now
+    }
+
     /// End all recorded notes without interrupting live playing.
     public mutating func finish(at time: Double) {
         let end = elapsed(at: time)
+        if origin != nil {
+            if end >= Self.limit { reachedLimit = .duration }
+            else if take.count == Self.noteLimit { reachedLimit = .noteCount }
+        }
         for index in recording.values {
             take[index].duration = end - take[index].start
         }
@@ -168,6 +188,7 @@ public struct InstrumentPerformance: Sendable {
     }
 
     public mutating func clearTake() {
+        reachedLimit = nil
         disarm()
         take.removeAll()
     }

@@ -115,6 +115,35 @@ import Testing
     #expect(performance.held == [65, 61])
 }
 
+@Test func instrumentClockFinishesAnUnreleasedChordWithoutAnotherEvent() throws {
+    var performance = InstrumentPerformance()
+    performance.record()
+    #expect(performance.advanceRecording(to: 90) == 0)
+    #expect(performance.isRecording)
+    performance.press("A", at: 101)
+    performance.press(pointer: 1, pitch: 65, at: 103)
+    performance.release("A", at: 104)
+    #expect(performance.advanceRecording(to: 160.75) == 59.75)
+    #expect(performance.advanceRecording(to: 140) == 59.75)
+    #expect(performance.isRecording)
+    #expect(performance.advanceRecording(to: 161.2) == 60)
+    #expect(performance.reachedLimit == .duration)
+    #expect(!performance.isRecording)
+    #expect(performance.openNotes.isEmpty)
+    #expect(performance.held == [65])
+    #expect(performance.take.map(\.duration) == [3, 58])
+    let swift = try performance.swiftSource()
+    performance.panic(at: 163)
+    #expect(performance.held.isEmpty)
+    #expect(try performance.swiftSource() == swift)
+    #expect(performance.reachedLimit == .duration)
+    performance.record()
+    #expect(performance.reachedLimit == nil)
+    performance.panic(at: 190)
+    #expect(performance.reachedLimit == nil)
+    #expect(try performance.swiftSource() == swift)
+}
+
 @Test func instrumentRecordingCapsTimeWithoutStoppingThePlayer() {
     var performance = InstrumentPerformance()
     performance.record()
@@ -138,6 +167,7 @@ import Testing
     #expect(!performance.isRecording)
     #expect(performance.take.count == InstrumentPerformance.noteLimit)
     #expect(performance.take.last?.duration == 1.0 / 64)
+    #expect(performance.reachedLimit == .noteCount)
     #expect(performance.press("A", at: 20) == 60)
     #expect(performance.take.count == InstrumentPerformance.noteLimit)
 }
