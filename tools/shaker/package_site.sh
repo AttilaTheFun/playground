@@ -35,8 +35,8 @@
 #      binaries) in app/toolchain/.
 #   4. Bundles the editable Examples.zip built with the app. The browser
 #      compiles the selected product's saved sources when the user runs it.
-#      Retains the published orbit/ directory from the pinned v0.75.1 site.
-#      Set SHAKER_SITE_0751_ARCHIVE to the original archive for offline use.
+#      Retains the published orbit/ directory from the pinned v0.76.1 site.
+#      Set SHAKER_SITE_0761_ARCHIVE to the original archive for offline use.
 #   5. Writes the archive: the site at its root, with a .nojekyll, every file
 #      under 95 MB (stage_bundle.sh splits a binary that would not be).
 #   6. Checks that exact archive and writes the site inventory
@@ -154,7 +154,7 @@ cp "$WORK/toolchain/manifest.json" "$WORK/toolchain/bundle.bin.gz" \
     "$WORK/toolchain"/swift-frontend.wasm*.gz "$WORK/toolchain"/wasm-ld.wasm*.gz \
     "$WORK/site/app/toolchain/"
 test -s "$WORK/site/app/assets/Examples.zip"
-BASELINE=0.75.1
+BASELINE=0.76.1
 "$INVENTORY" stage --site "$WORK/site" --baseline "$ROOT/tools/shaker_game/site-$BASELINE.tsv"
 touch "$WORK/site/.nojekyll"
 if find "$WORK/site" -type f -size +95M | grep -q .; then
@@ -184,7 +184,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         echo
         echo '### Shared Swift source player and Examples'
         echo 'The 16 player and runtime files match pages.sha256. The Examples archive matches the app build.'
-        echo 'All 42 files under orbit/ match the published v0.75.1 site.'
+        echo 'All 42 files under orbit/ match the published v0.76.1 site.'
         echo
         echo '```'
         sha256sum "$OUT" | cut -d' ' -f1 | sed 's/^/shaker-site.tar.gz SHA-256  /'
