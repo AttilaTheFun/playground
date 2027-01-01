@@ -32,9 +32,15 @@ swift_test(
     deps = [":ShakerSourceLinks"],
 )
 
+filegroup(
+    name = "world_sources",
+    srcs = glob(["Sources/ShakerWorld/*.swift"]),
+    visibility = ["//apple/shaker_ios_application:__pkg__"],
+)
+
 swift_library(
     name = "ShakerWorld",
-    srcs = glob(["Sources/ShakerWorld/*.swift"]),
+    srcs = [":world_sources"],
     features = ["swift.enable_v6"],
     module_name = "ShakerWorld",
     visibility = ["//visibility:public"],
@@ -53,21 +59,6 @@ swift_test(
     srcs = glob(["tests/ShakerWorldTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerWorld"],
-)
-
-swift_test(
-    name = "OrbitTests",
-    srcs = [
-        "//Examples/Orbit:headless",
-        "//web/shaker_web_application:OrbitSourceArchive.swift",
-    ] + glob([
-        "tests/OrbitArtTests/*.swift",
-        "tests/OrbitFlightTests/*.swift",
-        "tests/OrbitMusicTests/*.swift",
-        "tests/OrbitPilotTests/*.swift",
-    ]),
-    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = [":ShakerGeometry", ":ShakerScene", ":ShakerWorld"],
 )
 
 swift_library(
@@ -231,15 +222,44 @@ swift_test(
 filegroup(
     name = "browser_project_sources",
     srcs = [
+        "Sources/ShakerWorkspace/CreativeTemplate.swift",
+        "Sources/ShakerWorkspace/DesignDocument.swift",
+        "Sources/ShakerWorkspace/EditableSource.swift",
+        "Sources/ShakerWorkspace/EditableSourceScanner.swift",
+        "Sources/ShakerWorkspace/GuestEditorRegistrations.swift",
         "Sources/ShakerWorkspace/PackageSummary.swift",
+        "Sources/ShakerWorkspace/ProjectArchive.swift",
+        "Sources/ShakerWorkspace/ProjectExport.swift",
+        "Sources/ShakerWorkspace/ProjectExportPrivacy.swift",
+        "Sources/ShakerWorkspace/ProjectMediaOptions.swift",
         "Sources/ShakerWorkspace/ProjectPreview.swift",
         "Sources/ShakerWorkspace/ProjectQuickOpen.swift",
+        "Sources/ShakerWorkspace/ProjectTemplate.swift",
+        "Sources/ShakerWorkspace/ResourceAccessor.swift",
+        "Sources/ShakerWorkspace/StudioDocument.swift",
+        "Sources/ShakerWorkspace/StudioDocumentCompanion.swift",
+        "Sources/ShakerWorkspace/StudioDocumentScanner.swift",
+        "Sources/ShakerWorkspace/StudioDocumentTitles.swift",
+        "Sources/ShakerWorkspace/StudioSourceStamp.swift",
+        "Sources/ShakerWorkspace/WasmEditorSession.swift",
     ],
-    visibility = ["//web/shaker_web_application:__pkg__"],
+    visibility = [
+        "//android/shaker_android_application:__pkg__",
+        "//web/shaker_web_application:__pkg__",
+    ],
+)
+
+swift_library(
+    name = "ShakerEditorDescription",
+    srcs = glob(["Sources/ShakerEditorDescription/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerEditorDescription",
+    visibility = ["//visibility:public"],
 )
 
 swift_library(
     name = "ShakerWorkspace",
+    deps = [":ShakerEditorDescription", "//Sources/ShakerMedia"],
     srcs = glob(["Sources/ShakerWorkspace/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     module_name = "ShakerWorkspace",
@@ -250,7 +270,7 @@ swift_test(
     name = "ShakerWorkspaceTests",
     srcs = glob(["tests/ShakerWorkspaceTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = [":ShakerWorkspace"],
+    deps = [":ShakerWorkspace", ":ShakerEditorDescription", "//Sources/ShakerMedia"],
 )
 
 cc_library(
@@ -298,9 +318,8 @@ swift_test(
         ":shaker",
         "tests/fixtures/unresponsive-worker.sh",
         "tests/remix/Refusals.json",
-        "tests/remix/Templates.json",
-        "//web/shaker_web_application:templates",
-        "//shared/sample_sources:Counter.swift",
+        "//tests/fixtures/swiftui:Diagnostics.json",
+        "//tests/fixtures/swiftui:inputs",
     ],
     srcs = glob(["tests/ShakerMCPTests/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
@@ -350,11 +369,18 @@ swift_test(
     deps = [":ShakerMCP", ":ShakerWorkspace"],
 )
 
+swift_test(
+    name = "ShakerEditorBuilderTests",
+    srcs = glob(["tests/ShakerEditorBuilderTests/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    deps = ["//shared/compiler:ShakerEditorBuilder", ":ShakerWorkspace"],
+)
+
 swift_binary(
     name = "shaker",
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
-    deps = ["@shaker_ftls//:FTLS", "@isomer//shared/wasm_host:wasmkit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+    deps = ["//shared/compiler:ShakerEditorBuilder", "@shaker_ftls//:FTLS", "@isomer//shared/wasm_host:wasmkit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
 )
 
 swift_library(
@@ -405,14 +431,13 @@ swift_test(
     deps = [":Furniture", ":ShakerGeometry", ":ShakerMaterials", ":ShakerScene", ":ShakerRendering"],
 )
 
-exports_files(["web/ViewportHost.js", "web/SwiftPreview.js"], visibility = ["//Examples/Orbit:__pkg__"])
-exports_files(["LICENSE"], visibility = ["//Examples/Orbit:__pkg__", "//studio:__pkg__"])
+exports_files(["LICENSE"], visibility = ["//studio:__pkg__"])
 
 # Only this explicit list can reach the standalone Pages player.
 filegroup(
     name = "player_files",
     srcs = [
-        "//Examples/Slalom:Main.swift",
+        "web/remix/Main.swift",
         "LICENSE",
         "web/remix/ftls.json",
         "web/remix/index.html",
@@ -447,36 +472,52 @@ filegroup(
     visibility = ["//studio:__pkg__"],
 )
 
-filegroup(
-    name = "snowshift_sources",
-    srcs = [
-        "Examples/Snowshift/Astra.swift",
-        "Examples/Snowshift/Controller.swift",
-        "Examples/Snowshift/Effects.swift",
-        "Examples/Snowshift/Mountain.swift",
-        "Examples/Snowshift/Moves/Backflip.swift",
-        "Examples/Snowshift/Renderer.swift",
-        "Examples/Snowshift/Ride.swift",
-        "Examples/Snowshift/SnowRun.swift",
-        "Examples/Snowshift/SnowshiftView.swift",
-        "Examples/Snowshift/TouchPad.swift",
+# The standalone Wasm test builds the playable scene from the shipped package.
+exports_files(
+    [
+        "Examples/Sources/Slalom/Course.swift",
+        "Examples/Sources/Slalom/SlalomScene.swift",
+        "Examples/Tests/SlalomGameTests/SlalomTests.swift",
     ],
-    visibility = ["//studio:__pkg__"],
+    visibility = ["//tests/e2e/slalom:__pkg__"],
 )
 
 swift_test(
     name = "SnowshiftTests",
     srcs = [
-        "Examples/Snowshift/Moves/Backflip.swift",
-        "Examples/Snowshift/Ride.swift",
-        "Examples/Snowshift/TouchPad.swift",
+        "//studio:snowshift_logic",
         "tests/SnowshiftTests/RideTests.swift",
     ],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
 )
 
+# Rebuild saved Studio poses from the same model declarations as the apps.
+# No SwiftUI host or editor macros are needed to export the static pose.
+swift_library(
+    name = "studio_room_model",
+    srcs = glob(["Examples/Sources/LivingRoom/*.swift"], exclude = ["Examples/Sources/LivingRoom/App.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "LivingRoom",
+    visibility = ["//tools/studio_context:__pkg__"],
+    deps = [":Furniture", ":ShakerGeometry", ":ShakerMaterials", ":ShakerScene"],
+)
+
+swift_library(
+    name = "studio_watch_model",
+    srcs = glob(["Examples/Sources/PocketWatch/*.swift"], exclude = ["Examples/Sources/PocketWatch/App.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "PocketWatch",
+    visibility = ["//tools/studio_context:__pkg__"],
+    deps = [":ShakerAnimation", ":ShakerGeometry", ":ShakerMaterials", ":ShakerScene"],
+)
+
 filegroup(
     name = "starter_sources",
-    srcs = ["Examples/StarterPackage.swift.fixture"],
+    srcs = [
+        "Examples/Editor.swift",
+        "Examples/Package.swift",
+        "Examples/Package.resolved",
+        "Examples/README.md",
+    ] + glob(["Examples/Sources/**", "Examples/Tests/**"]) + glob(["Examples/Resources/**"], allow_empty = True),
     visibility = ["//shared/app:__pkg__"],
 )
