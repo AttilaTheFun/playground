@@ -384,6 +384,8 @@ private extension Editor {
                         if (source?.includes('.reconstruct(') && !source.includes('.resource(')) {
                             window.freezeRenders++;
                             Worker.prototype.postMessage = send;
+                            window.continueFreeze = () => send.call(this, message, ...rest);
+                            return;
                         }
                     }
                     return send.call(this, message, ...rest);
@@ -392,8 +394,12 @@ private extension Editor {
             })()
             """#)
         try click("button,span", text: "Freeze")
+        try wait("!!window.continueFreeze && document.body.innerText.includes('Freezing…')",
+                 for: "visible progress while waiting for the worker")
+        _ = try page.evaluate("window.continueFreeze(); true")
         try wait("window.freezeRenders === 1 && \(code)?.includes('frozen: .resource(')",
                  for: "worker writing the processed WAV", timeout: 35)
+        try wait("!document.body.innerText.includes('Freezing…')", for: "finishing the freeze")
         try click(#"[aria-label="Undo"]"#)
         try wait("\(code) === \(try literal(live)) && document.body.innerText.includes('Download WAV')",
                  for: "Undo restoring the whole live chain")

@@ -100,7 +100,13 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
         let imported = try #require(folder.media)
         let recipe = try #require(folder.text)
         #expect(folder.unusedImport == nil)
+        await folder.saveMedia(.flatten, original: before)
+        #expect(folder.contentError?.contains("No result was applied") == true)
+        #expect(folder.text == recipe)
+        #expect(!folder.mediaBusy)
         await folder.saveMedia(.flatten, original: imported)
+        #expect(folder.contentError == nil)
+        #expect(!folder.mediaBusy)
         let original = try #require(folder.unusedImport)
         let paths = folder.paths
         let full = try await BrowserPackage.archive(folder)
