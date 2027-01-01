@@ -7,8 +7,8 @@ extension SpectralSound {
         func curve(_ name: String, _ points: [Point]) -> String {
             guard !points.isEmpty else { return "" }
             var rows = [String]()
-            for start in stride(from: 0, to: points.count, by: 4) {
-                let group = points[start..<min(start + 4, points.count)]
+            for start in stride(from: 0, to: points.count, by: 5) {
+                let group = points[start..<min(start + 5, points.count)]
                 rows.append(group.map { "\($0.time): \($0.value)" }.joined(separator: ", "))
             }
             let indent = "\n                        "

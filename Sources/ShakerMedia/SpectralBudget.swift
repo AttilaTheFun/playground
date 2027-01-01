@@ -17,8 +17,18 @@ extension SpectralSound {
         let rate = Double(sampleRate)
         var banks = [[BudgetChoice]]()
 
-        for tone in partials {
+        for input in partials {
             try Task.checkCancellation()
+            var tone = input
+            func quantized(_ points: [Point], precision: Double) -> [Point] {
+                points.map { point in
+                    let frame = (point.time * rate).rounded()
+                    let time = (frame * 100_000 / rate).rounded() / 100_000
+                    return Point(time, (point.value * precision).rounded() / precision)
+                }
+            }
+            tone.envelope = quantized(tone.envelope, precision: 1_000)
+            tone.pitch = quantized(tone.pitch, precision: 10_000_000)
             let weight = 0.5 * tone.gain * tone.gain
             let variants = try BudgetChoice.curves(tone.envelope, rate: rate)
             banks.append(variants.map { curve, area in
@@ -99,7 +109,7 @@ private struct BudgetChoice {
                 let curve = kept.map { Point(sampleTime($0.frame, rate), $0.value) }
                 output.append((curve, area))
             }
-            count = (count * 3 + 1) / 2
+            count = count < 18 ? count + 1 : (count * 3 + 1) / 2
         }
         output.append((points, saving(samples, samples)))
         return output

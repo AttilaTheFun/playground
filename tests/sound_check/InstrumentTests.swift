@@ -1,7 +1,10 @@
 import Foundation
 import Testing
 
-@Test func everyQualityRebuildsEveryRecording() throws {
+// Each setting owns an independent scratch directory. Let Swift Testing run
+// the three settings concurrently without sharing an output or skipping a file.
+@Test(arguments: ["compact", "balanced", "detailed"])
+func everyQualityRebuildsEveryRecording(quality: String) throws {
     try withScratch { scratch in
         let manifest = try String(contentsOfFile: "tools/sound_check/Instruments.tsv", encoding: .utf8)
         let groups = ["train", "test", "confirm"]
@@ -33,9 +36,7 @@ import Testing
         try #require(instruments.count == 10)
         for group in groups {
             try #require(names[group] == instruments)
-            for quality in ["compact", "balanced", "detailed"] {
-                try benchmark(scratch.appendingPathComponent(group), detail: quality, names: instruments, exact: false)
-            }
+            try benchmark(scratch.appendingPathComponent(group), detail: quality, names: instruments, exact: false)
         }
     }
 }

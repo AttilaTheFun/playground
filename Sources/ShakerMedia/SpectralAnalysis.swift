@@ -16,7 +16,9 @@ public extension SpectralSound {
     enum Detail: String, CaseIterable, Sendable {
         case compact, balanced, detailed
 
-        /// Maximum oscillator count per channel.
+        /// Starting oscillator budget per channel. A concentrated strike
+        /// can use up to twelve more for its attack and ringing resonances,
+        /// for at most 36 voices in Compact or Balanced and 44 in Detailed.
         public var voices: Int {
             switch self { case .compact: 24; case .balanced: 24; case .detailed: 32 }
         }
@@ -56,7 +58,14 @@ public extension SpectralSound {
             return
         }
         if detail == .compact { self = try compacted() }
-        self = try resolvingBass(input, residuals: residuals, detail: detail)
+        self = try resolvingResonances(input, residuals: residuals, detail: detail)
+        self = try polishing(input, detail: detail)
+        self = try compactRinging(input, detail: detail)
+        self = try restoringStrike(input, detail: detail)
+        self = try restoringPresence(input, detail: detail)
+        self = try addingBreath(input, detail: detail)
+        self = try smoothingBoundaries(input)
+        self = try extendingRelease(input, detail: detail)
     }
 }
 
@@ -119,9 +128,18 @@ struct SpectralChannel {
         // Budget editable controls rather than growing the source in
         // proportion to the number of Fourier windows or the sample rate.
         let total = sound.channels == 2 ? 1_664 : 3_328
-        let points = min(224, total / max(1, candidates.count))
-        for track in candidates {
+        // Short clips have enough observations for a joint refit. Reserve
+        // a contour for each quiet harmonic, then spend the rest in
+        // proportion to the cube root of its energy. Compact makes its
+        // own choice later against the serialized source size.
+        let weights = candidates.map { pow($0.power, 0.33) }
+        let pooled = weights.reduce(0, +)
+        let surplus = total - 18 * candidates.count
+        for (track, budget) in zip(candidates, weights) {
             try Task.checkCancellation()
+            let points = detail != .compact && Double(signal.count) <= rate * 3 && pooled > 0
+                ? min(224, 18 + Int(Double(surplus) * budget / pooled))
+                : min(224, total / max(1, candidates.count))
             let start = max(onset, track.first - size / 2)
             // The last complete window can finish up to one hop before
             // the recording ends. Continue its tones through that tail.
@@ -130,7 +148,10 @@ struct SpectralChannel {
             guard end > start else { continue }
             // Leave room for short harmonics when a clip is too small to
             // represent a fine pitch curve for every voice.
-            let pitch = detail == .compact ? min(max(13, signal.count / 2_800), points / 2) : points / 2
+            let weight = min(1.0, sqrt(track.power * Double(hop) / energy * 4))
+            let pitch = detail == .compact ? min(
+                5 + Int(Double(max(8, signal.count / 2_800)) * weight), points / 2
+            ) : points / 2
             let tone = track.oscillator(rate: rate, hop: hop, start: start, end: end, channel: channel, limit: pitch)
             try extract(tone, range: start...end, sound: &sound, limit: points - tone.pitch.count)
         }

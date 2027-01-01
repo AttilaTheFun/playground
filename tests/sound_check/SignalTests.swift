@@ -33,9 +33,11 @@ import Testing
         for file in [silence, impulse] {
             let score = try compare(file, file)
             #expect(score.exact && score.differentSamples == 0 && score.score == 1)
+            #expect(score.addedNoise.score == 1 && score.match == 1)
         }
         #expect(try compare(silence, impulse).score == 0)
         #expect(try compare(impulse, silence).score == 0)
+        #expect(try compare(impulse, silence).match == 0)
         let moved = try compare(impulse, shifted)
         #expect(!moved.exact && moved.differentSamples == 2 && moved.score == 0)
         let invalid = scratch.appendingPathComponent("broken.wav")
