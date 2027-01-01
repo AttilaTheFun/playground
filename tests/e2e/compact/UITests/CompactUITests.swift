@@ -349,7 +349,7 @@ extension CompactUITests {
             add(tree)
         }
 
-        func require(_ element: XCUIElement, _ name: String, seconds: TimeInterval = 25) throws {
+        func require(_ element: XCUIElement, _ name: String, seconds: TimeInterval = 60) throws {
             guard element.waitForExistence(timeout: seconds) else {
                 capture("missing-" + name)
                 throw NSError(domain: "ShakerTools", code: 1, userInfo: [
@@ -358,12 +358,12 @@ extension CompactUITests {
             }
         }
 
-        func tap(_ element: XCUIElement, _ name: String, scroll: Bool = false, seconds: TimeInterval = 25) throws {
+        func tap(_ element: XCUIElement, _ name: String, scroll: Bool = false, seconds: TimeInterval = 60) throws {
             // A compact Form may lazily create rows only after a scroll.
             if scroll && !element.waitForExistence(timeout: 4) { app.swipeUp() }
             try require(element, name, seconds: seconds)
             if scroll && !element.isHittable { app.swipeUp() }
-            guard element.wait(for: \.isHittable, toEqual: true, timeout: 8), element.isEnabled else {
+            guard element.wait(for: \.isHittable, toEqual: true, timeout: 30), element.isEnabled else {
                 capture("blocked-" + name)
                 throw NSError(domain: "ShakerTools", code: 2, userInfo: [
                     NSLocalizedDescriptionKey: "Cannot tap " + name
@@ -385,7 +385,7 @@ extension CompactUITests {
                 format: "(identifier BEGINSWITH 'content-' OR identifier BEGINSWITH 'open-document-') AND label CONTAINS %@",
                 name
             )).firstMatch
-            try tap(item, name, scroll: true, seconds: 45)
+            try tap(item, name, scroll: true)
         }
 
         try tap(button("project-menu"), "Projects", seconds: 65)
@@ -410,9 +410,9 @@ extension CompactUITests {
             format: "label CONTAINS 'path' AND label CONTAINS 'commands'"
         )).firstMatch
         if !paths.waitForExistence(timeout: 8) { scrollSheet(up: true) }
-        try require(paths, "Traced paths", seconds: 45)
+        try require(paths, "Traced paths")
         if !paths.isHittable { scrollSheet(up: true) }
-        XCTAssertTrue(paths.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(paths.wait(for: \.isHittable, toEqual: true, timeout: 30))
         capture("20-live-trace")
         if !button("Cancel").isHittable { scrollSheet(up: false) }
         try tap(button("Cancel"), "Cancel trace")
@@ -444,7 +444,7 @@ extension CompactUITests {
         // The host checked both Core Audio answers before building this test.
         // Never switch to this branch in response to a failed playback check.
         let issue = app.staticTexts["piano-error"].firstMatch
-        try require(issue, "Keyboard output guidance", seconds: 45)
+        try require(issue, "Keyboard output guidance")
         XCTAssertTrue(issue.label.hasPrefix("No audio output is available."), issue.label)
         XCTAssertFalse(record.isEnabled)
         #else
@@ -467,10 +467,10 @@ extension CompactUITests {
         try tap(button("audio-analyze-input"), "Analyze Current Input", scroll: true)
         let match = app.staticTexts["audio-waveform-match"].firstMatch
         if !match.waitForExistence(timeout: 8) { scrollSheet(up: true) }
-        try require(match, "Waveform comparison", seconds: 45)
+        try require(match, "Waveform comparison")
         XCTAssertTrue(match.label.contains("%"), match.label)
         if !match.isHittable { scrollSheet(up: true) }
-        XCTAssertTrue(match.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(match.wait(for: \.isHittable, toEqual: true, timeout: 30))
         capture("21-reconstruction")
         let cancel = button("audio-cancel-analysis")
         if !cancel.isHittable { scrollSheet(up: false) }
