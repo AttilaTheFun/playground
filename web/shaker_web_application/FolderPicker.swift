@@ -12,6 +12,7 @@ public protocol BrowserProjectService {
     func choose() -> Bool
     func chooseZIP() -> Bool
     func chooseMedia(image: Bool) -> Bool
+    func chooseOffice(format: String) -> Bool
     func playMedia(base64: String) async throws
     func stopMedia()
     func processAudio(id: String, input: String, preview: Bool) async throws -> String
@@ -54,16 +55,29 @@ enum BrowserProjectHost {
     // Open synchronously while the browser still recognizes the user gesture.
     static func pickMedia(image: Bool) -> (@MainActor () async throws -> Data?)? {
         guard let picker = service, picker.chooseMedia(image: image) else { return nil }
+        return selectedFile(picker) { size in
+            guard (1...MediaDocument.resourceByteLimit).contains(size) else { throw MediaFailure.limit }
+        }
+    }
+
+    static func pickOffice(format: OfficeFormat) -> (@MainActor () async throws -> Data?)? {
+        guard let picker = service, picker.chooseOffice(format: format.rawValue) else { return nil }
+        return selectedFile(picker) { try OfficeFileIssue.checkSize($0, format: format) }
+    }
+
+    private static func selectedFile(
+        _ picker: any BrowserProjectService, check: @escaping (Int) throws -> Void
+    ) -> @MainActor () async throws -> Data? {
         return {
             defer { picker.releaseSelection() }
             let listing = try await picker.listing()
             guard !listing.isEmpty else { return nil }
             let entries = try JSONDecoder().decode([BrowserSelection.Entry].self, from: Data(listing.utf8))
-            guard entries.count == 1, let file = entries.first,
-                  (1...MediaDocument.resourceByteLimit).contains(file.size) else { throw MediaFailure.limit }
+            guard entries.count == 1, let file = entries.first else { throw BrowserSelection.Failure.invalid }
+            try check(file.size)
             let text = try await picker.read(index: 0)
             guard let bytes = Data(base64Encoded: text), bytes.count == file.size else {
-                throw MediaFailure.invalidSource
+                throw BrowserSelection.Failure.encoding
             }
             return bytes
         }

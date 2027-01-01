@@ -5,8 +5,10 @@ swift_test(
     srcs = [
         "AudioBrowserTests.swift",
         "Chrome.swift",
+        "DeckBrowserTests.swift",
         "Editor.swift",
         "EditorBrowserTests.swift",
+        "OfficeBrowserTests.swift",
         "Site.swift",
         "StageSite.swift",
     ],

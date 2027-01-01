@@ -331,6 +331,14 @@ import AppKit
 
     func changeMedia(_ next: MediaDocument) {
         guard let item, item.mode == .media else { return }
+        if next.hasNewPictures {
+            guard let save = assetHandler else {
+                message = "Add a Resources folder to the target before importing pictures."
+                return
+            }
+            save(.storePictures(next))
+            return
+        }
         do {
             if let originalMedia {
                 guard let package else { throw MediaFailure.invalidResource }

@@ -95,7 +95,8 @@ struct BrowserSelection {
 /// Existing numeric slots never move, even when the recipe is undone.
 struct BrowserPublication: Encodable, Sendable {
     let paths: [String]
-    let value: String
+    /// One value for each new slot at the end of paths, in the same order.
+    let values: [String]
     let slot: Int?
     let source: String?
     let expected: [Int: String]
@@ -701,7 +702,7 @@ final class BrowserFolder: Equatable {
             checked[slot] = encoded
         }
         let bytes = Data(try recipe.swiftSource().utf8)
-        try await publish(path: path, bytes: bytes, checked: checked)
+        try await publish([(path, bytes)], checked: checked)
         revision = UUID()
         return path
     }
@@ -709,11 +710,12 @@ final class BrowserFolder: Equatable {
     /// Recheck the bounded inventory and preflight the resulting archive.
     /// An append and any associated recipe edit use one checked publication.
     @MainActor
-    private func publish(path: String, bytes: Data, checked: [Int: String],
+    private func publish(_ additions: [(path: String, bytes: Data)], checked: [Int: String],
                          edit: (slot: Int, text: String)? = nil) async throws {
-        try ProjectExport.checkForPrivateMaterial(bytes, name: path)
+        guard !additions.isEmpty else { throw BrowserSelection.Failure.invalid }
+        for file in additions { try ProjectExport.checkForPrivateMaterial(file.bytes, name: file.path) }
         if let edit { try ProjectExport.checkForPrivateMaterial(Data(edit.text.utf8), name: paths[edit.slot]) }
-        let newer = paths + [path]
+        let newer = paths + additions.map { $0.path }
         guard newer.count <= 2_048 else { throw BrowserSelection.Failure.large }
         let items = try Self.tree(newer)
         let values = try await read(Array(paths.indices))
@@ -729,10 +731,13 @@ final class BrowserFolder: Equatable {
             }
             return .init(path: "Project/" + paths[i], size: size)
         }
-        entries.append(.init(path: "Project/" + path, size: bytes.count))
+        entries += additions.map { .init(path: "Project/" + $0.path, size: $0.bytes.count) }
         _ = try BrowserSelection(entries, archive: true)
-        let value = try BrowserSelection.Source(index: paths.count, path: path, size: bytes.count).storedValue(bytes)
-        let publication = BrowserPublication(paths: newer, value: value, slot: edit?.slot,
+        let encoded = try additions.enumerated().map { i, file in
+            try BrowserSelection.Source(index: paths.count + i, path: file.path, size: file.bytes.count)
+                .storedValue(file.bytes)
+        }
+        let publication = BrowserPublication(paths: newer, values: encoded, slot: edit?.slot,
                                              source: edit?.text, expected: checked)
         guard try await sources.publish(id, publication) else { throw EditableSource.Failure.stale }
         adopt(newer, items)
@@ -754,18 +759,7 @@ final class BrowserFolder: Equatable {
     func saveMedia(_ action: MediaAssetAction, original: MediaDocument) async {
         guard let content, media == original, let directory = mediaDirectory else { return }
         do {
-            let suffix: String
-            switch original {
-            case .image: suffix = ".bmp"
-            case .audio: suffix = ".wav"
-            }
-            let prefix: String
-            switch action {
-            case .importSource: prefix = "Import-"
-            case .flatten, .freeze: prefix = "Render-"
-            }
-            let path = directory + "/" + prefix + UUID().uuidString.lowercased() + suffix
-            let asset = try MediaAsset(action, document: original, path: path)
+            let asset = try MediaPublication(action, document: original, folder: directory)
             let source = try asset.document.swiftSource()
             guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
             try await replaceContent(content, slot: selected, value: source, redo: false, asset: asset)
@@ -775,6 +769,14 @@ final class BrowserFolder: Equatable {
     @MainActor
     func editMedia(_ edited: MediaDocument, original: MediaDocument) async {
         guard let content, media == original, edited != original else { return }
+        if edited.hasNewPictures {
+            guard mediaDirectory != nil else {
+                contentError = "Add a Resources folder to the target before importing pictures."
+                return
+            }
+            await saveMedia(.storePictures(edited), original: original)
+            return
+        }
         do {
             let source = try edited.swiftSource()
             guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
@@ -839,7 +841,7 @@ final class BrowserFolder: Equatable {
 
     @MainActor
     private func replaceContent(_ snapshot: BrowserContent, slot: Int, value: String, redo: Bool,
-                                asset: MediaAsset? = nil) async throws {
+                                asset: MediaPublication? = nil) async throws {
         guard !writingContent, saved, let previous = snapshot.files[slot], snapshot.members.contains(paths[slot])
         else { throw EditableSource.Failure.stale }
         if previous.utf8.elementsEqual(value.utf8) { return }
@@ -858,14 +860,16 @@ final class BrowserFolder: Equatable {
             next.resources = snapshot.resources
         }
         if let asset {
-            next.resources.append(.init(slot: paths.count, path: asset.path, encoded: asset.bytes.base64EncodedString()))
+            for (i, file) in asset.files.enumerated() {
+                next.resources.append(.init(slot: paths.count + i, path: file.path, encoded: file.bytes.base64EncodedString()))
+            }
         }
         let entry = next.entries.first(where: { $0.id == inspecting })
         let updatedMedia = try entry.flatMap { media == nil ? nil : try next.resolve(next.recipe($0)) }
         var checked = snapshot.files
         for resource in snapshot.resources { checked[resource.slot] = resource.encoded }
         if let asset {
-            try await publish(path: asset.path, bytes: asset.bytes, checked: checked, edit: (slot, value))
+            try await publish(asset.files.map { ($0.path, $0.bytes) }, checked: checked, edit: (slot, value))
         } else {
             guard try await sources.replaceChecked(id, slot, checked, value) else { throw EditableSource.Failure.stale }
         }
@@ -1014,6 +1018,7 @@ struct BrowserContent {
         let line = 1 + source[..<text.startIndex].filter(\.isNewline).count
         if text.hasPrefix("#Editor(\"Image\")") { return (.image, line) }
         if text.hasPrefix("#Editor(\"Audio\")") { return (.audio, line) }
+        if text.hasPrefix("#Editor(\"Deck\")") { return (.deck, line) }
         return nil
     }
 

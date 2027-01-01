@@ -40,11 +40,11 @@ private func inProjects(_ work: (URL) throws -> Void) throws {
                 #expect(folder.paths.first == "Package.swift")
                 let summary = try #require(folder.summary)
                 for library in summary.libraries.keys {
-                    let requiresSwiftPM = [.workshop, .album, .albumWithSource].contains(kind)
+                    let requiresSwiftPM = [.workshop, .album, .albumWithSource, .deck].contains(kind)
                     #expect(summary.canBuildEmbeddedLibrary(library) == !requiresSwiftPM)
                 }
                 #expect(throws: (any Error).self) { try kind.create(at: file) }
-                if [.workshop, .album, .albumWithSource].contains(kind) {
+                if [.workshop, .album, .albumWithSource, .deck].contains(kind) {
                     let manifest = try String(contentsOf: file.appendingPathComponent("Package.swift"), encoding: .utf8)
                     let version = ProjectTemplate.buildVersion
                     let rule = version.hasSuffix(".0") ? "from" : "exact"
@@ -58,6 +58,14 @@ private func inProjects(_ work: (URL) throws -> Void) throws {
                     let content = try ProjectContent.read(folder)
                     #expect(content.configuration.allowsSource == (kind == .albumWithSource))
                     #expect(content.items.contains { $0.name == "Sun Ring" })
+                }
+                if kind == .deck {
+                    #expect(folder.summary?.products.map(\.name) == ["Slides"])
+                    let content = try ProjectContent.read(folder)
+                    #expect(!content.configuration.allowsSource)
+                    let presentation = try #require(content.items.first { $0.name == "Presentation" })
+                    #expect(content.media(presentation) == .deck(.starter))
+                    #expect(ProjectMediaCreation.locations(in: folder).map(\.target) == ["Slides"])
                 }
                 if kind == .toolkit {
                     #expect(folder.summary?.products.map(\.name) == ["MyApp", "MyCLI", "ProjectLibrary"])

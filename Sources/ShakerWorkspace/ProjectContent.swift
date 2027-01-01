@@ -261,6 +261,7 @@ public struct ProjectContent: Sendable {
                 switch recipe {
                 case .image(let image): pair = (.image, image.frozen != nil)
                 case .audio(let audio): pair = (.audio, audio.frozen != nil)
+                case .deck: pair = (.deck, false)
                 }
                 guard config.editors.contains(pair.0) else { continue }
                 add(path, file.line, Self.displayName(path), .media, pair.0, reference: "media", frozen: pair.1)

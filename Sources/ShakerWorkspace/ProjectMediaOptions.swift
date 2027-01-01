@@ -17,7 +17,7 @@ public enum ProjectMediaOptions {
     }
 
     public enum Source: Hashable, Sendable {
-        case gradient, tone, resource(String)
+        case gradient, tone, deck, resource(String)
     }
 
     public enum Issue: LocalizedError, Equatable {
@@ -28,7 +28,7 @@ public enum ProjectMediaOptions {
             case .name: "Enter a document name using letters, numbers, spaces, hyphens or underscores."
             case .duplicate: "That filename already exists in the target. Choose a different name."
             case .target: "Choose a source folder in a target that declares ShakerEditor and ShakerMedia."
-            case .editor: "Enable the image or audio editor in Editor.swift and save your changes."
+            case .editor: "Enable the corresponding editor in Editor.swift and save your changes."
             case .resource: "Choose a BMP or WAV packaged by the selected target."
             case .stale: "The project changed. Refresh its files before creating a document."
             }
@@ -76,6 +76,7 @@ public enum ProjectMediaOptions {
         var choices = [Source]()
         if configuration.editors.contains(.image) { choices.append(.gradient) }
         if configuration.editors.contains(.audio) { choices.append(.tone) }
+        if configuration.editors.contains(.deck) { choices.append(.deck) }
         for path in location.resources {
             let isImage = path.lowercased().hasSuffix(".bmp")
             if configuration.editors.contains(isImage ? .image : .audio) { choices.append(.resource(path)) }
@@ -107,6 +108,7 @@ public enum ProjectMediaOptions {
         switch source {
         case .gradient: .image(ImageRecipe())
         case .tone: .audio(AudioRecipe())
+        case .deck: .deck(.starter)
         case .resource(let file):
             file.lowercased().hasSuffix(".bmp")
                 ? .image(ImageRecipe(source: .resource(file)))

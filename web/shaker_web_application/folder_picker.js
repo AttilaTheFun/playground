@@ -107,6 +107,10 @@ export function createFolderPicker() {
         choose() { return choose(false); },
         chooseZIP() { return choose(true); },
         chooseMedia(image) { return choose(false, image ? ".bmp,image/bmp" : ".wav,audio/wav"); },
+        chooseOffice(format) {
+            if (format === "image") return choose(false, ".png,.jpg,.jpeg,image/png,image/jpeg");
+            return false;
+        },
         downloadMedia(image, text) {
             download(image ? "Image.bmp" : "Audio.wav", decoded(text, image ? "image/bmp" : "audio/wav"));
         },
@@ -449,24 +453,31 @@ function folderSources() {
         // index and Swift source together. A concurrent append loses its
         // slot and must retry after refreshing the folder.
         async publishMember(folder, publication) {
-            const {paths, value, slot, source, expected} = JSON.parse(publication);
-            if (slot !== undefined && typeof expected[slot] !== "string") return false;
+            const {paths, values, slot, source, expected} = JSON.parse(publication);
+            if (!Array.isArray(values) || !values.length || !values.every(value => typeof value === "string")) return false;
+            const first = paths.length - values.length;
+            if (first < 0 || (slot !== undefined &&
+                (!Number.isInteger(slot) || slot < 0 || slot >= first ||
+                 typeof expected[slot] !== "string" || typeof source !== "string"))) return false;
+            const inputs = Object.entries(expected).map(([key, value]) => [Number(key), value]);
+            if (!inputs.every(([key]) => Number.isInteger(key) && key >= 0 && key < first)) return false;
+            // Queue all comparisons first. IndexedDB runs requests in order.
+            // Only the last check may write, and every picture and the Swift
+            // source are in this same transaction, including quota failures.
             return transaction("readwrite", (store, finish) => {
-                const index = paths.length - 1;
-                const inputs = Object.entries(expected).map(([key, value]) => [Number(key), value]);
-                inputs.push([index, undefined]);
+                for (let i = first; i < paths.length; i++) inputs.push([i, undefined]);
                 let matches = true;
                 const previous = store.get([folder, "paths"]);
                 previous.onsuccess = () => {
-                    if (previous.result !== undefined && previous.result !== JSON.stringify(paths.slice(0, -1))) matches = false;
+                    if (previous.result !== undefined && previous.result !== JSON.stringify(paths.slice(0, first))) matches = false;
                 };
                 for (const [key, text] of inputs) {
                     const request = store.get([folder, key]);
                     request.onsuccess = () => {
                         if (request.result !== text) matches = false;
-                        if (key !== index) return;
+                        if (key !== paths.length - 1) return;
                         if (matches) {
-                            store.add(value, [folder, index]);
+                            values.forEach((value, i) => store.add(value, [folder, first + i]));
                             store.put(JSON.stringify(paths), [folder, "paths"]);
                             if (slot !== undefined) store.put(source, [folder, slot]);
                         }

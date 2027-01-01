@@ -11,6 +11,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
     case workshop = "Design Workshop"
     case album = "Creative Album"
     case albumWithSource = "Creative Album with Swift Source"
+    case deck = "Slide Deck"
 
     /// The app stamp and desktop host have one version. A release must
     /// request that exact tag, even if an earlier draft was superseded.
@@ -26,7 +27,7 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
     import ShakerEditorDescription
 
     let editors = EditorConfiguration(
-        editors: [.source, .studio, .image, .audio, .circuit, .fabrication],
+        editors: [.source, .studio, .image, .audio, .deck, .circuit, .fabrication],
         navigator: .files
     )
 
@@ -38,10 +39,46 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
         case .library: "A library with a resource and a test."
         case .console: "An interactive program that reads a line of text."
         case .workshop: "Lay out an indicator board and model a mounting plate in millimetres."
+        case .deck: "Design and present slides with text, shapes, pictures and speaker notes."
         case .album: "Edit images, sounds and a 3D model in a visual workspace."
         case .albumWithSource: "Switch between visual tools and the Swift behind each document."
         case .toolkit: "An app and a command that share a library and its resources."
         }
+    }
+
+    private static func officeFiles(named name: String, module: String, editor: String,
+                                    file: String, model: MediaDocument) throws -> [String: Data] {
+        let manifest = """
+        // swift-tools-version: 6.2
+        import PackageDescription
+
+        let package = Package(
+            name: "\(name)",
+            platforms: [.macOS(.v14), .iOS(.v17)],
+            products: [.library(name: "\(module)", targets: ["\(module)"])],
+            dependencies: [\(shakerDependency)],
+            targets: [
+                .target(name: "\(module)", dependencies: [
+                    .product(name: "ShakerEditor", package: "shaker"),
+                    .product(name: "ShakerMedia", package: "shaker"),
+                ], path: ".", exclude: ["Editor.swift"], sources: ["Sources/\(module)"],
+                   resources: [.copy("Resources/\(module)")])
+            ]
+        )
+
+        """
+        let editors = """
+        import ShakerEditorDescription
+
+        let editors = EditorConfiguration(editors: [.\(editor)], navigator: .content)
+
+        """
+        return [
+            "Package.swift": Data(manifest.utf8),
+            "Editor.swift": Data(editors.utf8),
+            "Sources/\(module)/\(file).swift": Data(try model.swiftSource().utf8),
+            "Resources/\(module)/Credits.txt": Data("\(file) — an original Shaker example.\n".utf8),
+        ]
     }
 
     /// Editing the designs does not run a compiler or download the library.
@@ -113,6 +150,10 @@ public enum ProjectTemplate: String, CaseIterable, Sendable {
               !name.utf8.contains(where: { [34, 47, 58, 92].contains($0) })
         else { throw Failure.invalidName }
         if self == .workshop { return Self.workshopFiles(named: name) }
+        if self == .deck {
+            return try Self.officeFiles(named: name, module: "Slides", editor: "deck",
+                                        file: "Presentation", model: .deck(.starter))
+        }
         if self == .album || self == .albumWithSource {
             return try (self == .album ? CreativeTemplate.contentOnly : .full).files(named: name)
         }

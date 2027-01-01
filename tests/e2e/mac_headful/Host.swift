@@ -67,17 +67,20 @@ private struct NavigationCommands: Commands {
             Button("Open Editor Workspace") { openWindow(id: "editor-test") }
             // Like the command trial, deliver only a document owned by
             // this disposable host through the app's normal open queue.
-            Button("Open Test Album") {
-                let runner = Bundle.main.bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
-                let project = runner.appendingPathComponent("Audio.shaker", isDirectory: true)
-                if project.resolvingSymlinksInPath().path == project.path {
-                    ShakerActions.shared.openDocument(project)
-                }
-            }
+            Button("Open Test Album") { openFixture("Audio.shaker") }
+            Button("Open Test Deck") { openFixture("Talk.shaker") }
             ProjectNavigationButtons.quickOpen(panes)
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) { ProjectNavigationButtons.reveal(panes) }
+    }
+
+    @MainActor private func openFixture(_ name: String) {
+        let runner = Bundle.main.bundleURL.deletingLastPathComponent().resolvingSymlinksInPath()
+        let project = runner.appendingPathComponent(name, isDirectory: true)
+        if project.resolvingSymlinksInPath().path == project.path {
+            ShakerActions.shared.openDocument(project)
+        }
     }
 }
 

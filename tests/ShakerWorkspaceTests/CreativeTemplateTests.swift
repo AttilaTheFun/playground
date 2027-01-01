@@ -82,6 +82,7 @@ func creativeTemplateProvidesEditableContentAndBundledMedia(_ variant: CreativeT
             switch snapshot.document {
             case .image(let input): #expect(try input.render().width == 360)
             case .audio(let input): #expect(try input.render().sampleRate == 44_100)
+            case .deck: Issue.record("The album starts with one image and one sound.")
             }
         }
         let exported = try ProjectBundle.files(in: ProjectExport.sourceZIP(folder))
@@ -98,7 +99,8 @@ func creativeTemplateProvidesEditableContentAndBundledMedia(_ variant: CreativeT
         #expect(choice.target == "CreativeAlbum")
         #expect(choice.directory == "Sources/CreativeAlbum")
         #expect(choice.resources == ["Resources/CreativeAlbum/Chime.wav", "Resources/CreativeAlbum/Daybreak.bmp"])
-        #expect(try ProjectMediaCreation.sources(at: choice, in: folder).count == 4)
+        let choices = try ProjectMediaCreation.sources(at: choice, in: folder)
+        #expect(choices == [.gradient, .tone, .deck] + choice.resources.map(ProjectMediaOptions.Source.resource))
         #endif
         #if os(macOS) || os(Linux)
         do {
@@ -271,3 +273,41 @@ func creativeTemplateProvidesEditableContentAndBundledMedia(_ variant: CreativeT
         #expect(!manager.fileExists(atPath: destination.path))
     }
 }
+
+#if canImport(Darwin) || canImport(Glibc)
+@Test func presentationPublishesPicturesBeforeOneSourceChange() throws {
+    try withCreativePackage { _, grant in
+        let target = grant.url.deletingLastPathComponent().appendingPathComponent("Talk.shaker")
+        _ = try ProjectTemplate.deck.create(at: target)
+        let folder = try #require(try SwiftPackageFolder(opening: target, includingResources: true))
+        let input = "Sources/Slides/Presentation.swift"
+        let original = try folder.open(input).original
+        #expect(ProjectMediaSave.destination(for: input, in: folder) == "Resources/Slides")
+        let a = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAF0lEQVR4nAXBAQEAAACCIJ433UAkQ8EBOtIFezr++0YAAAAASUVORK5CYII="))
+        let b = try #require(Data(base64Encoded:
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEUlEQVR4nGP4z8DA8J8BSgAAGfQC/vIq8iEAAAAASUVORK5CYII="))
+        let deck = try Deck(slides: [Slide(elements: [Deck().picture(a), Deck().picture(b), Deck().picture(a)])])
+        let prepared = try ProjectMediaSave(.storePictures(.deck(deck)), document: .deck(.starter),
+                                            sourcePath: input, in: folder)
+        let paths = prepared.snapshot.paths
+        try #require(paths.count == 2)
+        #expect(paths.allSatisfy { $0.hasPrefix("Resources/Slides/Picture-") })
+        #expect(!prepared.source.contains("iVBOR"))
+        var file = try prepared.package.open(input)
+        #expect(file.original == original)
+        file.draft = Data(prepared.source.utf8)
+        try file.save()
+        let saved = try prepared.package.refreshed()
+        let opened = try ProjectMedia(MediaDocument(swiftSource: prepared.source), in: saved)
+        #expect(opened.document == prepared.snapshot.document)
+        file = try saved.open(input)
+        file.draft = original
+        try file.save()
+        let exported = try ProjectBundle.files(in: ProjectExport.sourceZIP(saved.refreshed()))
+        #expect(exported[input] == original)
+        #expect(exported[paths[0]] == a)
+        #expect(exported[paths[1]] == b)
+    }
+}
+#endif

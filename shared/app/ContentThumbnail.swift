@@ -1,6 +1,7 @@
 #if canImport(ShakerEditor) && canImport(ShakerWorkspace) && canImport(ShakerMedia) && canImport(ShakerOffline)
 import Foundation
 import ImageIO
+import ShakerMedia
 import ShakerWorkspace
 import SwiftUI
 
@@ -27,7 +28,9 @@ struct ContentThumbnail: View {
         Color.secondary.opacity(0.09)
             .aspectRatio(1.6, contentMode: .fit)
             .overlay {
-                if let result, result.key == key, let image = result.image {
+                if case .deck(let deck) = content.media(document.primary), let first = deck.slides.first {
+                    SlidePreview(deck: deck, slide: first).allowsHitTesting(false)
+                } else if let result, result.key == key, let image = result.image {
                     image.resizable().scaledToFit()
                 } else if let result, result.key == key, let peaks = result.waveform, !peaks.isEmpty {
                     ZStack(alignment: .bottomTrailing) {

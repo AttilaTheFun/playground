@@ -6,6 +6,7 @@ public enum MediaAssetAction: Equatable, Sendable {
     case freeze, flatten
     /// The original 24-bit BMP or uncompressed WAV, before applying any effects.
     case importSource(Data)
+    case storePictures(MediaDocument)
 }
 
 public extension RGBImage {
@@ -44,6 +45,7 @@ public struct MediaAsset: Sendable {
                                        encode: (Input.Output) -> Data) throws -> (MediaRecipe<Input>, Data) {
             try reference.validateReference([])
             switch action {
+            case .storePictures: throw MediaFailure.invalidSource
             case .importSource(let data):
                 guard data.count <= MediaDocument.resourceByteLimit else { throw MediaFailure.limit }
                 let imported = try recipe.replacing(source: reference)
@@ -62,6 +64,7 @@ public struct MediaAsset: Sendable {
         }
         self.path = path
         switch current {
+        case .deck: throw MediaFailure.invalidSource
         case .image(let input):
             let (recipe, data) = try output(input, .resource(path)) { $0.bmp() }
             document = .image(recipe)
@@ -72,5 +75,49 @@ public struct MediaAsset: Sendable {
             bytes = data
         }
         guard bytes.count <= MediaDocument.resourceByteLimit else { throw MediaFailure.limit }
+    }
+}
+
+/// Everything a host needs to publish one edit. Pictures use fresh paths
+/// unrelated to the names supplied by an imported Office package.
+public struct MediaPublication: Sendable {
+    public let document: MediaDocument
+    public let files: [MediaResource]
+
+    public init(_ action: MediaAssetAction, document current: MediaDocument, folder: String) throws {
+        switch action {
+        case .storePictures(let proposed):
+            let previous = Set(current.resourcePaths)
+            guard proposed.resourcePaths.allSatisfy(previous.contains) else { throw MediaFailure.invalidResource }
+            switch (current, proposed) {
+            case (.deck, .deck(let deck)):
+                let result = try deck.storingPictures(in: folder)
+                document = .deck(result.deck)
+                files = result.files
+            default: throw MediaFailure.invalidSource
+            }
+        case .importSource, .freeze, .flatten:
+            let suffix: String
+            switch current {
+            case .image: suffix = ".bmp"
+            case .audio: suffix = ".wav"
+            case .deck: throw MediaFailure.invalidSource
+            }
+            let prefix = if case .importSource = action { "Import-" } else { "Render-" }
+            let path = folder + "/" + prefix + UUID().uuidString.lowercased() + suffix
+            let asset = try MediaAsset(action, document: current, path: path)
+            document = asset.document
+            files = [MediaResource(path: asset.path, bytes: asset.bytes)]
+        }
+        guard !files.isEmpty else { throw MediaFailure.invalidResource }
+    }
+}
+
+public extension MediaDocument {
+    var hasNewPictures: Bool {
+        switch self {
+        case .deck(let deck): deck.hasNewPictures
+        case .audio, .image: false
+        }
     }
 }

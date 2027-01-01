@@ -5,6 +5,7 @@ import Foundation
 public enum MediaDocument: Equatable, Sendable {
     case image(ImageRecipe)
     case audio(AudioRecipe)
+    case deck(Deck)
 
     public static let resourceByteLimit = 4 * 1024 * 1024
 
@@ -13,6 +14,7 @@ public enum MediaDocument: Equatable, Sendable {
         switch self {
         case .image(let image): image.resourcePaths
         case .audio(let audio): audio.resourcePaths
+        case .deck(let deck): deck.resourcePaths
         }
     }
 
@@ -20,6 +22,7 @@ public enum MediaDocument: Equatable, Sendable {
         switch self {
         case .image(let image): image.resourcePath
         case .audio(let audio): audio.resourcePath
+        case .deck: nil
         }
     }
 
@@ -27,6 +30,7 @@ public enum MediaDocument: Equatable, Sendable {
         switch self {
         case .image(let image): .image(try image.resolving(read))
         case .audio(let audio): .audio(try audio.resolving(read))
+        case .deck(let deck): .deck(try deck.resolving(read))
         }
     }
 
@@ -54,6 +58,7 @@ public enum MediaDocument: Equatable, Sendable {
         switch self {
         case .image(let recipe): try recipe.swiftSource()
         case .audio(let recipe): try recipe.swiftSource()
+        case .deck(let deck): try deck.swiftSource()
         }
     }
 
@@ -64,6 +69,8 @@ public enum MediaDocument: Equatable, Sendable {
         try reader.expect("import ShakerMedia")
         if reader.take("#Editor(\"Image\")") {
             self = .image(try reader.recipe())
+        } else if reader.take("#Editor(\"Deck\")") {
+            self = .deck(try reader.deck())
         } else {
             try reader.expect("#Editor(\"Audio\")")
             self = .audio(try reader.recipe())

@@ -67,6 +67,11 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
         4 * 1024 * 1024
     )
 
+    override suspend fun chooseOffice(format: String): String = when (format) {
+        "image" -> choose(arrayOf("image/png", "image/jpeg"), 4 * 1024 * 1024)
+        else -> ""
+    }
+
     private suspend fun choose(types: Array<String>, limit: Int): String = suspendCoroutine { pending ->
         main.post {
             if (choosing != null) {
