@@ -326,6 +326,12 @@ private extension Piano {
         } catch {
             guard !Task.isCancelled else { return }
             output.close()
+            #if os(iOS) || os(macOS)
+            if let missing = error as? PianoOutputUnavailable {
+                issue = missing.localizedDescription
+                return
+            }
+            #endif
             issue = "Couldn’t start the keyboard. Check the audio output and try again."
         }
     }
