@@ -24,19 +24,28 @@ extension DocumentEditor {
         // paragraph. Newly written paragraphs flow when the user applies.
         flow = !paragraph.text.contains(where: \.isNewline)
         onPaper = true
+        paperFocus = UUID()
         issue = nil
         panel = .write
     }
 
     func leavePaper() {
         onPaper = false
+        paperFocus = nil
         frozenPages = []
         expanded = false
     }
 
-    var paperInput: Binding<String>? {
+    struct PaperInput {
+        let text: Binding<String>
+        let request: UUID?
+        let takeFocus: @MainActor (UUID) -> Bool
+    }
+
+    var paperInput: PaperInput? {
         guard onPaper, let draft, draft.at.paragraph(in: draft.working) != nil else { return nil }
-        return Binding(get: {
+        let target = draft.at
+        let text = Binding<String>(get: {
             guard let active = self.draft else { return "" }
             return active.at.paragraph(in: active.working)?.text ?? ""
         }, set: { value in
@@ -45,6 +54,11 @@ extension DocumentEditor {
             self.draft?.working = active.at.replacing(paragraph, in: active.working)
             issue = nil
         })
+        return PaperInput(text: text, request: paperFocus) { token in
+            guard paperFocus == token, onPaper, self.draft?.at == target, point == target else { return false }
+            paperFocus = nil
+            return true
+        }
     }
 
     func applyDraft(_ draft: Draft) {
@@ -98,7 +112,7 @@ extension ShakerMedia.Document.Paragraph {
 /// A local native text control receives focus only after a deliberate edit.
 /// The original paper stays still beneath it while the paragraph grows.
 struct DocumentInlineField: View {
-    let text: Binding<String>
+    let input: DocumentEditor.PaperInput
     let box: CGRect
     let sheet: CGSize
     let fontSize: CGFloat
@@ -109,7 +123,7 @@ struct DocumentInlineField: View {
         let height = min(sheet.height, max(84, min(box.height + 36, 220)))
         let x = max(width / 2, min(box.midX, sheet.width - width / 2))
         let y = max(height / 2, min(box.minY + height / 2 - 7, sheet.height - height / 2))
-        return TextEditor(text: text)
+        return TextEditor(text: input.text)
             .font(.system(size: min(28, max(16, fontSize))))
             .focused($focused)
             .frame(width: max(1, width - 8), height: max(1, height - 8))
@@ -121,7 +135,15 @@ struct DocumentInlineField: View {
             }
             .accessibilityIdentifier("document-inline-input")
             .position(x: x, y: y)
-            .onAppear { focused = true }
+            // The inspector's old text editor is leaving the hierarchy as
+            // this one appears. Give SwiftUI a turn to attach the new field.
+            // Only this edit can claim the request, once, even after resize.
+            .task(id: input.request) { @MainActor in
+                guard let token = input.request else { return }
+                await Task.yield()
+                guard !Task.isCancelled, input.takeFocus(token) else { return }
+                if !focused { focused = true }
+            }
     }
 }
 #endif

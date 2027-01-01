@@ -37,6 +37,7 @@ import SwiftUI
     @State var expanded = false
     @State var fitWidth = false
     @State var onPaper = false
+    @State var paperFocus: UUID?
     @State var pageCache = Article.LayoutCache()
     @State var frozenPages = [Article.Page]()
     @State var flow = false
