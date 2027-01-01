@@ -85,7 +85,7 @@ extension DeckEditor {
     }
 
     private func accept(_ operation: Deck.Edit, _ candidate: Review) {
-        if commit(operation, original: candidate.original, at: candidate.at) { review = nil }
+        commit(operation, original: candidate.original, at: candidate.at)
     }
 }
 #endif

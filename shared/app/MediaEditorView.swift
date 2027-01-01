@@ -29,15 +29,18 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
     let editing: EditorBinding<MediaDocument>
     let saveAsset: MediaAssetHandler?
     let input: PendingEditorInput?
+    let deckHost: DeckCommit.Host?
 
     init(editing: EditorBinding<MediaDocument>) {
         self.init(editing: editing, saveAsset: nil)
     }
 
-    init(editing: EditorBinding<MediaDocument>, saveAsset: MediaAssetHandler?, input: PendingEditorInput? = nil) {
+    init(editing: EditorBinding<MediaDocument>, saveAsset: MediaAssetHandler?,
+         input: PendingEditorInput? = nil, deckHost: DeckCommit.Host? = nil) {
         self.editing = editing
         self.saveAsset = saveAsset
         self.input = input
+        self.deckHost = deckHost
     }
 
     @ViewBuilder var body: some View {
@@ -59,7 +62,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
                 if case .deck(let current) = editing.wrappedValue { current } else { deck }
             }, set: { next in
                 if case .deck = editing.wrappedValue { editing.wrappedValue = .deck(next) }
-            }))
+            }), host: deckHost)
         case .image(let recipe):
             MediaImageEditor(editing: .init(get: {
                 if case .image(let current) = editing.wrappedValue { current } else { recipe }
