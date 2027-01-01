@@ -229,6 +229,9 @@ private struct Failure: Error, CustomStringConvertible {
             default: NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
             }
             try await wait("No stop on \(event)") { output.stops > before }
+            // The real mixer suppresses clicks with an 8 ms release.
+            // At 44.1 kHz all samples after the first 353 must be silent.
+            stream.render(frames: 353) { _, _, _ in }
             guard !sounding() else { throw Failure("Piano held after \(event)") }
             output.log("Stopped voices on \(event)")
         }
