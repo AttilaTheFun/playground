@@ -12,7 +12,7 @@ import ShakerWorkspace
 @MainActor struct PackageToolMenu<Input: MediaInput>: View {
     let access: PackageToolAccess
     let model: MediaRecipe<Input>
-    let use: @MainActor (Data) -> Void
+    let use: @MainActor (Data) -> Bool
     @State private var selected: ToolCatalog.Entry?
 
     private var choices: [ToolCatalog.Entry] {
@@ -24,7 +24,6 @@ import ShakerWorkspace
         if let selected {
             PackageToolReview(entry: selected, access: access, model: model, use: use,
                               close: { self.selected = nil })
-                .onChange(of: model) { _, _ in self.selected = nil }
         } else if !choices.isEmpty {
             Menu("Package Tools") {
                 ForEach(choices) { choice in
@@ -41,7 +40,7 @@ import ShakerWorkspace
     let entry: ToolCatalog.Entry
     let access: PackageToolAccess
     let model: MediaRecipe<Input>
-    let use: @MainActor (Data) -> Void
+    let use: @MainActor (Data) -> Bool
     let close: @MainActor () -> Void
 
     private enum Step { case inspect, preview, apply }
@@ -121,7 +120,19 @@ import ShakerWorkspace
             guard let work else { return }
             await perform(work)
         }
+        .onChange(of: model) { _, _ in invalidate() }
+        .onChange(of: access.revision) { _, _ in invalidate() }
         .onDisappear { work = nil }
+    }
+
+    // Keep the reason for refusing the preview visible until Close, even
+    // if the project changes immediately before the edit reaches its binding.
+    private func invalidate() {
+        work = nil
+        result = nil
+        module = nil
+        message = nil
+        changed = true
     }
 
     private func start(_ step: Step) {
@@ -164,16 +175,15 @@ import ShakerWorkspace
                 guard let module, let result else { return }
                 try await access.approved(module)
                 guard current() else { return }
-                use(result.bytes)
+                guard use(result.bytes) else { throw ToolModule.Failure.changed }
                 close()
             }
         } catch {
             guard current() else { return }
-            result = nil
             if error as? ToolModule.Failure == .changed {
-                changed = true
-                module = nil
+                invalidate()
             } else {
+                result = nil
                 message = error.localizedDescription
             }
         }
