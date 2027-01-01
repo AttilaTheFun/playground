@@ -163,6 +163,7 @@ export function createFolderPicker() {
                 let worker;
                 function finish(result) {
                     if (audioJobs.get(id)?.cancel !== finish) return;
+                    audioJobs.get(id).signal(-1);
                     audioJobs.delete(id);
                     input = "";
                     clearTimeout(timer);
@@ -171,18 +172,41 @@ export function createFolderPicker() {
                     else reject(Error("Audio processing stopped"));
                 }
                 const timer = setTimeout(finish, 60_000);
-                audioJobs.set(id, { preview, cancel: finish });
+                // The Swift reader sleeps until a new fraction or termination.
+                // Retain only the newest value while it handles a prior event.
+                let latest = 0, waiting;
+                const job = {
+                    preview, cancel: finish,
+                    signal(value) {
+                        latest = value;
+                        waiting?.(value);
+                        waiting = undefined;
+                    },
+                    next(after) {
+                        if (latest > after) return Promise.resolve(latest);
+                        if (waiting) return Promise.resolve(-1);
+                        return new Promise(resolve => { waiting = resolve; });
+                    },
+                };
+                audioJobs.set(id, job);
                 processor().then(module => {
                     // New requests can replace this one while the module
                     // compiles, or in this same turn when it's already cached.
                     if (audioJobs.get(id)?.cancel !== finish) return;
                     worker = new Worker("./audio_worker.js", { type: "module" });
-                    worker.onmessage = ({ data }) => finish(data);
+                    worker.onmessage = ({ data }) => {
+                        if (audioJobs.get(id) !== job) return;
+                        const value = data?.progress;
+                        if (Number.isFinite(value) && value >= 0 && value <= 1) {
+                            if (value > latest) job.signal(value);
+                        } else finish(data);
+                    };
                     worker.onerror = worker.onmessageerror = () => finish();
-                    worker.postMessage({ module, input });
+                    worker.postMessage({ module, input, report: !preview });
                 }).catch(() => finish());
             });
         },
+        nextAudioProgress(id, after) { return audioJobs.get(id)?.next(after) ?? Promise.resolve(-1); },
         cancelAudio(id) { audioJobs.get(id)?.cancel(); },
         // Browser counterpart of ImageIO thumbnails. Swift validates each
         // header, chooses the pixel size, and owns the returned object URL.

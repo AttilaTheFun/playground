@@ -1,4 +1,4 @@
-// A private Swift DSP instance, separate from the page's UI and compiler.
+// A private Swift media processor, separate from the page's UI and compiler.
 // No preopened directories, project APIs or user code.
 import { MemFS, WASI } from "./toolchain_driver.js";
 
@@ -9,7 +9,12 @@ self.onmessage = ({ data }) => {
         const bytes = new TextEncoder().encode(data.input);
         if (!bytes.length || bytes.length > limit) throw RangeError();
         const wasi = new WASI({ fs: new MemFS(), preopens: [] });
-        const instance = new WebAssembly.Instance(data.module, { wasi_snapshot_preview1: wasi.imports });
+        const instance = new WebAssembly.Instance(data.module, {
+            wasi_snapshot_preview1: wasi.imports,
+            shaker: { progress(value) {
+                if (data.report && Number.isFinite(value)) postMessage({ progress: value });
+            } },
+        });
         const api = instance.exports;
         wasi.memory = api.memory;
         api._initialize();

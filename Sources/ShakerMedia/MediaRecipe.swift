@@ -136,8 +136,16 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
 
     public func freeze() throws -> Self {
         guard !isFrozen else { return self }
-        let snapshot = try (resolved ?? source).materializing(effects)
+        return try freezing((resolved ?? source).materializing(effects))
+    }
+
+    /// The host has already materialized this exact recipe in an isolated
+    /// worker. Keep its original resource grant for a subsequent Unfreeze.
+    @_spi(ShakerAnalysis)
+    public func freezing(_ snapshot: Input) throws -> Self {
+        guard !isFrozen else { throw MediaFailure.frozen }
         guard snapshot.isSnapshot else { throw MediaFailure.invalidSource }
+        try snapshot.validateRecipe([])
         var copy = Self(source: source, effects: effects, frozen: snapshot, resolved: resolved)
         copy.checkedSnapshot = true
         return copy

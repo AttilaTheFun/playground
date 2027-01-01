@@ -818,14 +818,30 @@ final class BrowserFolder: Equatable {
     @MainActor
     func saveMedia(_ action: MediaAssetAction, original: MediaDocument) async {
         guard media == original, let directory = mediaDirectory else { return }
+        let expected = revision
+        let editor = inspecting
+        let owner = path
         do {
-            let owner = path
-            let asset = try MediaPublication(action, document: original, folder: directory)
-            try await publishMedia(asset.document.swiftSource(), revision: revision, asset: asset)
+            #if os(WASI)
+            let asset = try await BrowserProjectHost.publication(action, document: original, folder: directory)
+            #else
+            let job = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                return try MediaPublication(action, document: original, folder: directory)
+            }
+            let asset = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+            #endif
+            try Task.checkCancellation()
+            guard owner == path, inspecting == editor, expected == revision, media == original else { return }
+            try await publishMedia(asset.document.swiftSource(), revision: expected, asset: asset)
             if case .importSource = action {
                 recentImport = ProjectMediaImport(asset, action: action, sourcePath: owner)
             }
-        } catch { contentError = error.localizedDescription }
+        } catch {
+            if !Task.isCancelled, expected == revision, inspecting == editor, path == owner {
+                contentError = error.localizedDescription
+            }
+        }
     }
 
     @MainActor

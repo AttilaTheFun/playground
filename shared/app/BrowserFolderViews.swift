@@ -360,6 +360,7 @@ struct BrowserFolderPage: View {
                 guard active() else { return }
                 Task { @MainActor in await folder.editMedia(next, original: media) }
             }), saveAsset: saveAsset(media), input: mediaInput, deckHost: deckHost(media))
+            .availableTools(folder.content?.configuration)
             .id(folder.selected)
             .disabled(folder.writingContent)
         } else if let document = folder.design {
