@@ -256,7 +256,7 @@ jobs:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
         run: tools/ci/container_build.sh
       - name: The iPhone and Mac apps built and tested, on Linux
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.TESTS == 'true' }}
+        if: env.TESTS == 'true'
         env:
           ISOMER_PLATFORMS: apple
         run: tools/ci/container_build.sh
@@ -266,25 +266,25 @@ jobs:
       # iPhone's and the Mac's on Linux; the web and Android pictured here,
       # the iPhone and the Mac in juicebox.
       - name: The proof's web and Android apps built
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         env:
           ISOMER_PLATFORMS: web android
           PROOF_ANDROID_ABI: arm64-v8a
         run: tools/ci/proof.sh --stage build --platform web,android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-linux"
       - name: The proof's iPhone and Mac apps built, on Linux
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         env:
           ISOMER_PLATFORMS: apple
         run: tools/ci/proof.sh --stage build --platform ios,macos --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-build-apple"
       # Apple's macOS in this container, which sees the checkout: before
       # Android, so that the simulator and Waydroid never share the job's
-      # memory (Bazel's server stopped for the same reason). The one fails
-      # without stopping the other. proof.py crops with Pillow, which
+      # memory (Bazel's server stopped for the same reason). The first
+      # failure ends the job. proof.py crops with Pillow, which
       # juicebox's Python has from the image after ci:22; until then the
       # wheel is Nimbus' file, by its SHA-256.
       # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
       - name: The iPhone and the Mac pictured (juicebox)
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         env:
           # pillow-11.3.0-cp39-cp39-macosx_11_0_arm64.whl, as on pypi.org.
           PILLOW_SHA256: 7aee118e30a4cf54fdd873bd3a29de51e29105ab11f9aad8c32123f58c8f8081
@@ -297,12 +297,17 @@ jobs:
             echo "$PILLOW_SHA256  $RUNNER_TEMP/pillow.whl" | sha256sum -c -
             unzip -q "$RUNNER_TEMP/pillow.whl" -d .ci/python
           fi
-          failed=0
           for platform in ios macos; do
             juicebox-ci run --timeout 1500 -- env -u RUNNER_TEMP PYTHONPATH=.ci/python tools/ci/proof.sh --stage shoot --platform "$platform" \
-              --kind "$PROOF_KIND" --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || failed=1
+              --kind "$PROOF_KIND" --apps .ci/proof-apps --review ".ci/proof-parts/proof-part-$platform" || {
+              # What the failed pictures showed, kept with the logs.
+              if [ -d .ci/proof-parts/proof-part-ios/ios-failures ]; then
+                mkdir -p "$RUNNER_TEMP/execution-logs"
+                cp -R .ci/proof-parts/proof-part-ios/ios-failures "$RUNNER_TEMP/execution-logs/"
+              fi
+              exit 1
+            }
           done
-          exit $failed
       # The published Apple apps, built there with its Xcode (unsigned, stamped
       # and signed below), and at a release the iPhone app for the simulator,
       # each with the compiler it carries staged. In a folder of their own:
@@ -313,7 +318,7 @@ jobs:
       # (artwork/shaker_icon/README.md).
       # RUNNER_TEMP is a folder of this container, which macOS doesn't have.
       - name: The published Apple apps, built (juicebox)
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.APPLE == 'true' }}
+        if: env.APPLE == 'true'
         run: |
           tools/ci/stage_shaker_compilers.sh ios-device
           if [ "$SIMULATOR" = true ]; then tools/ci/stage_shaker_compilers.sh ios-simulator; fi
@@ -364,7 +369,7 @@ jobs:
           juicebox-ci run --timeout 600 -- env -u RUNNER_TEMP .ci/signed-check --preflight \
             --zip .ci/apple-packages/*.zip --fixture tools/signed_check/Guest.swift.fixture
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && inputs.run == 'packages' }}
+        if: inputs.run == 'packages'
         with:
           name: packages
           path: |
@@ -378,10 +383,10 @@ jobs:
         if: env.APPLE == 'true'
         run: '"$RUNNER_TEMP/check-host" --ended'
       - name: The web pictured, in Chrome
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         run: tools/ci/proof.sh --stage shoot --platform web --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-web"
       - name: Android pictured, on Android 13
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         run: tools/ci/proof.sh --stage shoot --platform android --kind "$PROOF_KIND" --apps "$APPS" --review "$PARTS/proof-part-android"
 
       # The packages: Android's and the site, and the Apple apps' (above).
@@ -402,10 +407,10 @@ jobs:
       # tolerance, built with no token in Bazel's environment; it never fails
       # the job).
       - name: The proof
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         run: tools/ci/proof.sh --stage compare --kind "$PROOF_KIND" --parts "$PARTS" --proof "$RUNNER_TEMP/proof"
       - name: The proof's comparison
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -417,7 +422,7 @@ jobs:
             echo "::warning::the proof's comparison wasn't made: proof-diff didn't build"
           fi
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && (env.ALPHA != 'true' || steps.version_line.outcome == 'success') && env.PROOF == 'true' }}
+        if: env.PROOF == 'true'
         with:
           name: proof
           path: ${{ runner.temp }}/proof
