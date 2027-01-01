@@ -48,6 +48,9 @@ import SwiftUI
     @FocusState var gridFocused: Bool
     @FocusState var formulaFocused: Bool
     @State var entrySelection: TextSelection?
+    #if canImport(AppKit) || canImport(UIKit)
+    @State private var formulaRequest: UUID?
+    #endif
     @State private var overGrid = false
 
     init(editing: EditorBinding<Spreadsheet>) { self.init(editing: editing, pendingInput: nil) }
@@ -215,6 +218,9 @@ import SwiftUI
             let sheet = index
             let text = input
             let entry = Binding<String>(get: { draft?.input ?? text }, set: { value in
+                // A native TextField can write its current value back while
+                // moving focus or selection. Only edits start a draft.
+                guard value != (draft?.input ?? text) else { return }
                 if draft == nil { draft = Draft(original: original, sheet: sheet, address: address, input: value) }
                 else { draft?.input = value }
             })
@@ -239,9 +245,27 @@ import SwiftUI
                     .onSubmit { _ = advance(1, 0) }
                     .accessibilityLabel("Cell value or formula")
                     .accessibilityIdentifier("spreadsheet-formula")
-                    // Selection offsets belong to this cell. A focus report
-                    // from the previous field must not move its new caret.
+                    #if canImport(AppKit) || canImport(UIKit)
+                    // Let the grid or the old field finish resigning first.
+                    // Claim focus once, then position the native editor's caret.
+                    .task(id: formulaRequest) { @MainActor in
+                        guard let token = formulaRequest else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled, formulaRequest == token, current == address, index == sheet else { return }
+                        formulaFocused = true
+                        await Task.yield()
+                        guard !Task.isCancelled, formulaRequest == token else { return }
+                        formulaRequest = nil
+                        guard current == address, index == sheet, formulaFocused else { return }
+                        let value = draft?.input ?? text
+                        entrySelection = draft == nil
+                            ? TextSelection(range: value.startIndex..<value.endIndex)
+                            : TextSelection(insertionPoint: value.endIndex)
+                    }
+                    #else
+                    // An Isomer selection report can still refer to the old cell.
                     .id(address)
+                    #endif
                 if draft != nil {
                     Button("Cancel", action: cancelInput)
                         .accessibilityIdentifier("spreadsheet-cancel")
@@ -371,10 +395,16 @@ import SwiftUI
         }
     }
 
-    private func editValue(_ text: String) {
+    private func editValue(_ text: String, replacing: Bool = false) {
         gridFocused = false
+        #if canImport(AppKit) || canImport(UIKit)
+        formulaRequest = UUID()
+        #else
         formulaFocused = true
-        entrySelection = TextSelection(range: text.startIndex..<text.endIndex)
+        entrySelection = replacing
+            ? TextSelection(insertionPoint: text.endIndex)
+            : TextSelection(range: text.startIndex..<text.endIndex)
+        #endif
     }
 
     private func cancelInput() {
@@ -442,9 +472,7 @@ import SwiftUI
                       $0.properties.generalCategory == .control || $0.properties.generalCategory == .privateUse
                   }) else { return .ignored }
             draft = Draft(original: book, sheet: index, address: current, input: key.characters)
-            gridFocused = false
-            formulaFocused = true
-            entrySelection = TextSelection(insertionPoint: key.characters.endIndex)
+            editValue(key.characters, replacing: true)
             return .handled
         }
     }
