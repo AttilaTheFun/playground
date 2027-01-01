@@ -1,0 +1,15 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+# Host contract only. SwiftPM loads the compiler plugin for project builds.
+swift_library(
+    name = "ShakerEditor",
+    srcs = [
+        "EditableModel.swift",
+        "Editor.swift",
+        "EditorEndpoint.swift",
+    ],
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerEditor",
+    visibility = ["//visibility:public"],
+    deps = ["@isomer//:swift_ui"],
+)
