@@ -444,6 +444,9 @@ def here_simulator():
 
 
 def apple_review(work):
+    # One Xcode build serves both platforms in the same CI job.
+    if HERE and os.environ.get("SHAKER_APPLE_REVIEW") == "prebuilt":
+        return os.path.join(ROOT, ".ci", "apple-review")
     helper = os.path.join(work, "apple-review")
     sh(["xcrun", "swiftc", "@tools/proof/AppleReview.rsp", "-o", helper], timeout=180)
     return helper
@@ -773,7 +776,7 @@ def macos_here(review, archive):
     def picture(key, title):
         time.sleep(2)
         filename = key + ".png"
-        shoot(os.path.join(pictures, filename))
+        steady_shot(shoot, os.path.join(pictures, filename), tries=4, pause=0.75)
         items.append((title, filename))
 
     try:

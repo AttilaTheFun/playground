@@ -1,8 +1,13 @@
 import XCTest
 
 final class CompactUITests: XCTestCase {
+    // Xcode runs this suite serially. continueAfterFailure stops the
+    // current method, but otherwise launches the entire next application.
+    @MainActor private static var contentIncomplete = false
+
     @MainActor
     func testContentAndSource() throws {
+        Self.contentIncomplete = true
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -82,6 +87,25 @@ final class CompactUITests: XCTestCase {
         let vase = shaker.buttons.matching(NSPredicate(
             format: "(identifier BEGINSWITH 'content-' OR identifier BEGINSWITH 'open-document-') AND label CONTAINS 'Falling Vase'"
         )).firstMatch
+        // On a busy simulator the input event can outlast a long press.
+        // Recover only from the project context menu, once. Never press
+        // its destructive command or turn a missing project into a pass.
+        let remove = shaker.buttons["Remove from Sidebar"].firstMatch
+        if !vase.exists, remove.exists, remove.isHittable {
+            let outside = shaker.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: 0.72))
+            guard !remove.frame.insetBy(dx: -22, dy: -22).contains(outside.screenPoint) else {
+                capture("project-menu-blocked")
+                throw NSError(domain: "CompactUI", code: 3)
+            }
+            print("Dismissing the unexpected Examples context menu and retrying the tap once.")
+            outside.tap()
+            guard remove.wait(for: \.exists, toEqual: false, timeout: 8) else {
+                capture("project-menu-still-open")
+                throw NSError(domain: "CompactUI", code: 4)
+            }
+            try visible(examples, "Examples")
+            examples.tap()
+        }
         try visible(vase, "Falling Vase", seconds: 45)
         capture("02-content")
         vase.tap()
@@ -97,8 +121,9 @@ final class CompactUITests: XCTestCase {
             let control = shaker.buttons[id].firstMatch
             try visible(control, id)
             // Allow a half point for rounding to physical display pixels.
-            XCTAssertGreaterThanOrEqual(control.frame.width, 43.5, id)
-            XCTAssertGreaterThanOrEqual(control.frame.height, 43.5, id)
+            let frame = control.frame
+            XCTAssertGreaterThanOrEqual(frame.width, 43.5, id)
+            XCTAssertGreaterThanOrEqual(frame.height, 43.5, id)
         }
         let viewport = shaker.staticTexts["Vase  ·  Orbit"].firstMatch
         XCTAssertTrue(viewport.waitForExistence(timeout: 15))
@@ -179,6 +204,7 @@ final class CompactUITests: XCTestCase {
             try visible(shaker.buttons["run-product"].firstMatch, "Return from " + product)
             try check(shaker.textViews["editor"].firstMatch, "Source after " + product, value: original)
         }
+        Self.contentIncomplete = false
     }
 }
 
@@ -187,6 +213,7 @@ extension CompactUITests {
     /// Files storage and switching products without a template-specific hook.
     @MainActor
     func testThreeProducts() throws {
+        if Self.contentIncomplete { throw XCTSkip("Preserve the failed content proof and stop here.") }
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
@@ -205,7 +232,7 @@ extension CompactUITests {
         }
 
         func waitFor(_ element: XCUIElement, _ name: String, seconds: TimeInterval = 18) throws {
-            guard element.waitForExistence(timeout: seconds) else {
+            guard element.exists || element.waitForExistence(timeout: seconds) else {
                 save(name + "-missing")
                 throw NSError(domain: "ShakerProducts", code: 1, userInfo: [
                     NSLocalizedDescriptionKey: "Missing " + name
@@ -216,7 +243,8 @@ extension CompactUITests {
         func press(_ identifier: String, seconds: TimeInterval = 18) throws {
             let button = app.buttons[identifier].firstMatch
             try waitFor(button, identifier, seconds: seconds)
-            guard button.wait(for: \.isHittable, toEqual: true, timeout: 8), button.isEnabled else {
+            guard button.isHittable || button.wait(for: \.isHittable, toEqual: true, timeout: 8),
+                  button.isEnabled else {
                 save(identifier + "-blocked")
                 throw NSError(domain: "ShakerProducts", code: 2, userInfo: [
                     NSLocalizedDescriptionKey: "Disabled " + identifier
