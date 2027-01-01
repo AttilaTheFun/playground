@@ -184,6 +184,22 @@ export function createFolderPicker() {
             });
         },
         cancelAudio(id) { audioJobs.get(id)?.cancel(); },
+        // Browser counterpart of ImageIO thumbnails. Swift validates each
+        // header, chooses the pixel size, and owns the returned object URL.
+        async previewPicture(bytes, width, height, shrink) {
+            if (bytes.length > 4194304 || width < 1 || width > 2048 || height < 1 || height > 2048) return "";
+            const source = new Blob([bytes], { type: bytes[0] === 137 ? "image/png" : "image/jpeg" });
+            if (!shrink) return URL.createObjectURL(source);
+            const bitmap = await createImageBitmap(source, {
+                resizeWidth: width, resizeHeight: height, resizeQuality: "high", imageOrientation: "none",
+            });
+            try {
+                const canvas = new OffscreenCanvas(width, height);
+                canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+                return URL.createObjectURL(await canvas.convertToBlob({ type: "image/png" }));
+            } finally { bitmap.close(); }
+        },
+        releasePicture(url) { URL.revokeObjectURL(url); },
         async listing() {
             files = await pending;
             if (!files) return "";

@@ -13,6 +13,8 @@ public protocol BrowserProjectService {
     func chooseZIP() -> Bool
     func chooseMedia(image: Bool) -> Bool
     func chooseOffice(format: String) -> Bool
+    func previewPicture(bytes: [UInt8], width: Int32, height: Int32, shrink: Bool) async throws -> String
+    func releasePicture(url: String)
     func playMedia(base64: String) async throws
     func stopMedia()
     func processAudio(id: String, input: String, preview: Bool) async throws -> String

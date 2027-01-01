@@ -15,24 +15,39 @@ private struct SlidePhoto: View {
     let data: Data
     let width: CGFloat
     let height: CGFloat
-    @State private var picture: Image?
-    @State private var unavailable = false
+    let maximum: CGFloat
+    @Environment(\.displayScale) private var scale
+    @Environment(\.slidePictures) private var pictures
+    @State private var result: Result?
+
+    private struct Result {
+        let data: Data
+        let picture: SlidePicture?
+    }
 
     var body: some View {
+        let pixels = min(maximum, max(width, height)) * scale
+        let request = SlidePictureRequest(data, pixels: pixels)
         ZStack {
-            if let picture { picture.resizable().frame(width: width, height: height) }
-            else if unavailable { Image(systemName: "photo.badge.exclamationmark") }
-        }
-        .task(id: data) {
-            guard !Task.isCancelled else { return }
-            if let source = CGImageSourceCreateWithData(data as CFData, nil),
-               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) {
-                picture = Image(decorative: image, scale: 1)
-                unavailable = false
-            } else {
-                picture = nil
-                unavailable = true
+            if let result, result.data == data {
+                if let picture = result.picture {
+                    #if os(WASI)
+                    AsyncImage(url: picture.url) { image in
+                        image.resizable()
+                    } placeholder: {
+                        Color.clear
+                    }
+                    .frame(width: width, height: height)
+                    #else
+                    Image(decorative: picture.image, scale: 1).resizable().frame(width: width, height: height)
+                    #endif
+                } else { Image(systemName: "photo.badge.exclamationmark") }
             }
+        }
+        .task(id: request) {
+            let picture = await pictures?.picture(for: request)
+            guard !Task.isCancelled else { return }
+            result = Result(data: data, picture: picture)
         }
     }
 }
@@ -49,12 +64,13 @@ private struct SlideRule: Shape {
 /// Each line already has the breaks and run positions used for print.
 private struct SlideTextLayout: View {
     let spans: [OfficeTextLayout.Span]
+    let thumbnail: Bool
     let scale: CGFloat
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(spans.indices, id: \.self) { index in
-                SlideTextSpan(span: spans[index], scale: scale)
+                SlideTextSpan(span: spans[index], scale: scale, thumbnail: thumbnail)
             }
         }
     }
@@ -65,6 +81,7 @@ private struct SlideTextLayout: View {
 private struct SlideTextSpan: View {
     let span: OfficeTextLayout.Span
     let scale: CGFloat
+    let thumbnail: Bool
 
     var body: some View {
         let run = span.run
@@ -77,24 +94,32 @@ private struct SlideTextSpan: View {
             .underline(run.underline == true)
             .strikethrough(run.strike == true)
             .foregroundColor(Color.slide(run.color ?? 0))
-        // Use the intrinsic text size during layout itself. A newly opened
-        // editor can have the same geometry as one that just closed, so it
-        // cannot depend on a size-change notification to fit the first frame.
-        label.hidden()
-            .overlay {
-                GeometryReader { proxy in
-                    let size = proxy.size
-                    let fit = min(1, width / max(0.1, size.width), height / max(0.1, size.height))
-                    label.scaleEffect(fit)
-                        .fixedSize()
-                        .position(x: size.width * fit / 2, y: size.height / 2)
-                }
+        Group {
+            if thumbnail {
+                // A tiny fixed-size preview needs no measurement callback
+                // per run. The full canvas still fits the actual glyphs.
+                label.lineLimit(1).minimumScaleFactor(0.5)
+            } else {
+                // Use the intrinsic text size during layout itself. A newly opened
+                // editor can have the same geometry as one that just closed, so it
+                // cannot depend on a size-change notification to fit the first frame.
+                label.hidden()
+                    .overlay {
+                        GeometryReader { proxy in
+                            let size = proxy.size
+                            let fit = min(1, width / max(0.1, size.width), height / max(0.1, size.height))
+                            label.scaleEffect(fit)
+                                .fixedSize()
+                                .position(x: size.width * fit / 2, y: size.height / 2)
+                        }
+                    }
+                    .fixedSize()
             }
-            .fixedSize()
-            .frame(width: width, height: height, alignment: .leading)
-            .background(run.highlight.map(Color.slide) ?? Color.clear)
-            .position(x: CGFloat(span.x) * scale + width / 2,
-                      y: CGFloat(span.y) * scale + height / 2)
+        }
+        .frame(width: width, height: height, alignment: .leading)
+        .background(run.highlight.map(Color.slide) ?? Color.clear)
+        .position(x: CGFloat(span.x) * scale + width / 2,
+                  y: CGFloat(span.y) * scale + height / 2)
     }
 
     private func typeface(for run: TextRun) -> Font {
@@ -112,6 +137,8 @@ private struct SlideTextSpan: View {
 private struct SlideObjectView: View {
     let element: SlideElement
     let scale: CGFloat
+    let maximum: CGFloat
+    let thumbnail: Bool
 
     private var width: CGFloat { max(0.1, CGFloat(element.width) * scale) }
     private var height: CGFloat { max(0.1, CGFloat(element.height) * scale) }
@@ -122,7 +149,7 @@ private struct SlideObjectView: View {
         let weight = CGFloat(element.strokeWidth) * scale
         switch element.kind {
         case .image:
-            if let data = element.image { SlidePhoto(data: data, width: width, height: height) }
+            if let data = element.image { SlidePhoto(data: data, width: width, height: height, maximum: maximum) }
         case .line:
             SlideRule().stroke(Color.slide(element.stroke ?? element.color), lineWidth: weight)
                 .frame(width: width, height: height)
@@ -147,7 +174,7 @@ private struct SlideObjectView: View {
                 // rectangle before placing it back inside the painted frame.
                 let left = CGFloat(element.textInsets.left) * scale
                 let top = CGFloat(element.textInsets.top) * scale
-                SlideTextLayout(spans: OfficeTextLayout(element).spans, scale: scale)
+                SlideTextLayout(spans: OfficeTextLayout(element).spans, thumbnail: thumbnail, scale: scale)
                     .offset(x: -left, y: -top)
                     .frame(width: CGFloat(element.textWidth) * scale, height: CGFloat(element.textHeight) * scale)
                     .clipped()
@@ -167,6 +194,7 @@ private struct SlideObjectView: View {
 struct SlidePreview: View {
     let deck: Deck
     let slide: Slide
+    var thumbnail: CGSize?
     var selected: Int?
     var select: ((Int?) -> Void)?
     var change: ((Int, SlideElement) -> Void)?
@@ -180,28 +208,37 @@ struct SlidePreview: View {
     @State private var drag: Drag?
 
     var body: some View {
-        GeometryReader { proxy in
-            let scale = max(0.0001, min(proxy.size.width / CGFloat(deck.width), proxy.size.height / CGFloat(deck.height)))
-            let canvas = artwork(scale)
-                .frame(width: CGFloat(deck.width) * scale, height: CGFloat(deck.height) * scale)
-                .clipped()
-            Group {
-                if select != nil {
-                    canvas.contentShape(Rectangle())
-                        .gesture(gesture(scale: Double(scale)))
-                        .accessibilityIdentifier("deck-canvas")
-                } else { canvas }
+        Group {
+            if let thumbnail {
+                canvas(in: thumbnail)
+            } else {
+                GeometryReader { proxy in canvas(in: proxy.size) }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .onChange(of: slide) { _, _ in drag = nil }
+    }
+
+    private func canvas(in size: CGSize) -> some View {
+        let scale = max(0.0001, min(size.width / CGFloat(deck.width), size.height / CGFloat(deck.height)))
+        let canvas = artwork(scale)
+            .frame(width: CGFloat(deck.width) * scale, height: CGFloat(deck.height) * scale)
+            .clipped()
+        return Group {
+            if select != nil {
+                canvas.contentShape(Rectangle())
+                    .gesture(gesture(scale: Double(scale)))
+                    .accessibilityIdentifier("deck-canvas")
+            } else { canvas }
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private func artwork(_ scale: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             Color.slide(slide.background)
             ForEach(slide.elements.indices, id: \.self) { index in
-                SlideObjectView(element: display(index), scale: scale)
+                SlideObjectView(element: display(index), scale: scale,
+                                maximum: CGFloat(max(deck.width, deck.height)) * scale, thumbnail: thumbnail != nil)
             }
             if let selected, slide.elements.indices.contains(selected) {
                 outline(display(selected), scale: scale)

@@ -94,6 +94,7 @@ import SwiftUI
         .onChange(of: source) { _, latest in
             if !busy { selection = selection.clamped(to: latest) }
         }
+        .modifier(SlidePictureScope())
         .onDisappear { cancelOpening() }
     }
 

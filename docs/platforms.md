@@ -19,6 +19,8 @@ below describe the platform choices that affect the editor and runtime.
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | Apple and Linux | Swift source links share one reviewed file. Apple platforms use the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Linux | Read-only source is paged to keep long text responsive. Page boundaries preserve UTF-8. The link or file contains all saved bytes. |
 | `MediaEditorPreview.swift`, `LinuxWAVSelection.swift` | Linux | The Linux renderer does not present SwiftUI’s file importer. Enter a full WAV path and choose **Open** to review the recording before confirming the action. The panel reads one regular file up to 4 MiB and keeps the original unchanged. |
+| `SlidePicture.swift`, `SlidePreviewLinux.swift`, `folder_picker.js` | Apple, Linux and web | Slide and document editors keep a bounded cache of display copies. Apple uses ImageIO thumbnails. Linux uses GdkPixbuf and the browser uses ImageBitmap to resample pixels until portable ImageIO supports downsampling. Closing the editor clears the cache. The project and its exports keep the original picture. |
+| `SlidePreviewLinux.swift` | Linux | Resizing slide pictures in memory requires the GdkPixbuf runtime (`libgdk_pixbuf-2.0.so.0`) with PNG and JPEG support. If it is missing or decoding fails, Shaker leaves the resized preview unavailable and keeps the original picture unchanged. |
 
 Settings uses a window on Mac, a sheet on mobile and the full window on
 web and Linux. On Mac, the SwiftUI shell provides the package editor and

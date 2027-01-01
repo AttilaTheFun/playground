@@ -130,8 +130,7 @@ extension DeckEditor {
                     commit(.insertSlide(layout))
                 } label: {
                     HStack(spacing: 9) {
-                        SlidePreview(deck: deck, slide: deck.slide(layout: layout))
-                            .frame(width: 78, height: 46)
+                        SlidePreview(deck: deck, slide: deck.slide(layout: layout), thumbnail: CGSize(width: 78, height: 46))
                             .overlay { Rectangle().stroke(Color.secondary.opacity(0.35)) }
                         Text(verbatim: layout.rawValue).font(.subheadline).multilineTextAlignment(.leading)
                         Spacer()

@@ -450,8 +450,8 @@ struct BrowserFolderPage: View {
                             HStack {
                                 if entry.media == .deck, case .deck(let deck) = try? content.recipe(entry),
                                    let first = deck.slides.first {
-                                    SlidePreview(deck: deck, slide: first)
-                                        .frame(width: 112, height: 66)
+                                    SlidePreview(deck: deck, slide: first, thumbnail: CGSize(width: 112, height: 66))
+                                        .modifier(SlidePictureScope())
                                         .allowsHitTesting(false)
                                 } else {
                                     Image(systemName: entry.symbol)
