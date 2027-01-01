@@ -29,6 +29,66 @@ function checkImage(source) {
   }
 }
 
+// A guest can use fresh randomness each time it runs. Keep the first Tint
+// proof untouched, then vary just the returned pixels for one more preview.
+// The app must commit that exact reply and never request a second transform.
+async function keepPreview({page, text, review, inspect, preview, grants, writes}) {
+  await review();
+  await inspect();
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (message.phase === "tool") {
+        Worker.prototype.postMessage = post;
+        const receive = this.onmessage;
+        this.onmessage = function (event) {
+          const data = event.data;
+          const headerLength = new DataView(data.buffer, data.byteOffset).getUint32(0, true);
+          const bmp = data.subarray(4 + headerLength);
+          const pixels = bmp.subarray(54);
+          if (bmp[0] !== 66 || bmp[1] !== 77 || pixels.length !== 48 * 32 * 3) throw Error("Expected 48×32 BMP");
+          window.previewPixels = Array.from(crypto.getRandomValues(pixels));
+          return receive.call(this, event);
+        };
+      }
+      return post.apply(this, arguments);
+    };
+  });
+  await preview();
+  const sent = await grants();
+  const before = await writes();
+  const pixels = Buffer.from(await page.evaluate(() => window.previewPixels));
+  // BMP stores BGR triples from bottom to top. Reversing the whole buffer
+  // gives the mirrored RGB image after the recipe's single retained effect.
+  const mirrored = Buffer.from(pixels).reverse(), input = Buffer.alloc(pixels.length);
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 48; x++) {
+      const p = (48 * y + x) * 3;
+      mirrored.copy(input, (48 * y + 47 - x) * 3, p, p + 3);
+    }
+  }
+  const saved = async (count, expected) => {
+    await page.waitForFunction(n => window.writes.length >= n, before.length + count);
+    const edits = await writes();
+    assert.equal(edits.length, before.length + count);
+    const value = edits.at(-1).value;
+    const rgb = [...value.matchAll(/\.rgb\(width: 48, height: 32, base64: "([^"]+)"\)/g)];
+    assert.deepEqual(rgb.map(x => x[1]), expected.map(bytes => bytes.toString("base64")));
+    assert.deepEqual(await grants(), sent, "applying, freezing and flattening must reuse the preview");
+    return value;
+  };
+  await text("Use Result").click();
+  assert.match(await saved(1, [input]), /\.mirror,/);
+  await text("Freeze").click();
+  assert.match(await saved(2, [input, mirrored]), /frozen: \.rgb/);
+  await text("Flatten…").click();
+  await text("Flatten").click();
+  const flattened = await saved(3, [mirrored]);
+  assert.match(flattened, /effects: \[\],\s+frozen: nil/);
+  await text("Freeze").waitFor();
+  return flattened;
+}
+
 async function check() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
@@ -161,6 +221,8 @@ async function check() {
     const undone = await writes();
     assert.deepEqual(undone, [applied[0], { key: applied[0].key, value: source }]);
     await capture("undo");
+    const flattened = await keepPreview({page, text, review, inspect, preview, grants, writes});
+    const committed = await writes();
 
     // Slot 0 holds Editor.swift and slot 3 holds Sunset.swift in this ZIP.
     await review();
@@ -180,10 +242,10 @@ async function check() {
     await inspect();
     await preview();
     await capture("phone-preview");
-    await peerSave(3, source, source.replace("first: 16711680", "first: 255"));
+    await peerSave(3, flattened, source);
     await text("Use Result").click();
     await changed.waitFor();
-    assert.deepEqual(await writes(), undone, "the peer's recipe cannot be overwritten");
+    assert.deepEqual(await writes(), committed, "the peer's recipe cannot be overwritten");
     await capture("source-changed");
     if (process.argv[5]) {
       await page.setViewportSize({ width: 1280, height: 900 });
@@ -204,7 +266,7 @@ async function check() {
       await capture("swift-folder");
     }
     assert.deepEqual(errors, []);
-    console.log("Palette ZIP passed discovery, inspect, preview, 1536 pixels, apply, undo and stale review.");
+    console.log("Palette ZIP passed discovery, inspect, preview, 1536 pixels, apply, undo, random preview through freeze/flatten and stale review.");
   } catch (error) {
     await capture("failure");
     console.error(errors, (await page.locator("body").innerText()).slice(-900));
