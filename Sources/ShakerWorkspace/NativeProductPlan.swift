@@ -15,6 +15,7 @@ public struct NativeProductPlan: Sendable {
     public let usesMacros: Bool
     public let files: [String: Data]
     public let project: URL
+    private let inventories: [(root: String, prefix: String, paths: [String])]
 
     public enum Issue: LocalizedError, Sendable {
         case unsupported, dependency(String), localPackage(String, at: URL), changed, missing(String), cancelled, failed(Int32)
@@ -62,6 +63,66 @@ public struct NativeProductPlan: Sendable {
         dependencies = graph.releases.sorted()
         self.localPackages = graph.packages.dropFirst().map { $0.folder.root }
         usesMacros = graph.packages.contains { $0.usesMacros }
+        inventories = graph.packages.map {
+            ($0.folder.root.path + "/", $0.prefix, $0.folder.paths + $0.inventory.resourcePaths)
+        }
+    }
+
+    /// Include marks from every indexed target, even if a different product
+    /// is selected. Only staged paths have reviewable bytes in this plan.
+    public func pendingFiles(in review: PreviewReview) -> [String] {
+        guard !review.isEmpty else { return [] }
+        let marked = Set(review.paths)
+        var result = [String: String]()
+        for package in inventories {
+            for path in package.paths {
+                let source = package.root + path
+                guard marked.contains(source) else { continue }
+                // A nested package may also appear in the outer inventory.
+                // Prefer the path whose bytes actually enter this build.
+                let staged = package.prefix + path
+                if result[source] == nil || files[staged] != nil { result[source] = staged }
+            }
+        }
+        return result.values.sorted()
+    }
+
+    public struct ReviewPage: Sendable {
+        public let text: String
+        public let isHex: Bool
+        public let pageCount: Int
+    }
+
+    /// Decode just the selected page of the immutable build input. A large
+    /// resource must never expand into a single unbounded text view.
+    public func reviewPage(for path: String, page: Int = 0) -> ReviewPage? {
+        guard let bytes = files[path] else { return nil }
+        let size = 8_192
+        let count = max(1, (bytes.count + size - 1) / size)
+        guard (0..<count).contains(page) else { return nil }
+        func boundary(_ index: Int) -> Int {
+            guard index < bytes.endIndex else { return bytes.endIndex }
+            // Keep a UTF-8 scalar together. Bound lookback for binary data.
+            var offset = index
+            while offset > max(bytes.startIndex, index - 3), bytes[offset] & 0xC0 == 0x80 {
+                offset -= 1
+            }
+            return offset
+        }
+        let start = bytes.startIndex + page * size
+        let slice = bytes[boundary(start)..<boundary(start + size)]
+        if let text = String(data: slice, encoding: .utf8),
+           !text.unicodeScalars.contains(where: { $0.value < 32 && ![9, 10, 13].contains($0.value) }) {
+            return ReviewPage(text: text, isHex: false, pageCount: count)
+        }
+        let digits = Array("0123456789ABCDEF".utf8)
+        var output = [UInt8]()
+        for (offset, byte) in slice.enumerated() {
+            if offset > 0 { output.append(offset.isMultiple(of: 16) ? 10 : 32) }
+            output.append(digits[Int(byte >> 4)])
+            output.append(digits[Int(byte & 15)])
+        }
+        return ReviewPage(text: String(decoding: output, as: UTF8.self), isHex: true, pageCount: count)
     }
 }
 

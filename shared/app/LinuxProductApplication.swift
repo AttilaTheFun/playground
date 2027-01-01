@@ -38,7 +38,11 @@ private struct LinuxProductWindow: View {
                 let url = URL(fileURLWithPath: args[2], isDirectory: true)
                 guard let folder = try SwiftPackageFolder(opening: url, includingResources: true)
                 else { throw NativeProductPlan.Issue.unsupported }
-                runner = try NativeProductRunner(package: folder, product: args[3])
+                let review = try NativeProductRunner(package: folder, product: args[3])
+                #if canImport(ShakerMCP)
+                review.pendingReview = { LiveEditorAgent.savedReview }
+                #endif
+                runner = review
             } catch { problem = error.localizedDescription }
         }
     }

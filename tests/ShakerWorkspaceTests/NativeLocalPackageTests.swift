@@ -108,6 +108,11 @@ private struct LocalProject {
     #expect(!plan.usesMacros)
     #expect(plan.dependencies.isEmpty)
     #expect(plan.files.count == 5)
+    let changed = "Sources/Words/Words.swift"
+    let pending = PreviewReview(paths: [project.words.appendingPathComponent(changed).path])
+    let staged = try #require(plan.files.keys.first { $0.hasSuffix(changed) })
+    #expect(plan.pendingFiles(in: pending) == [staged])
+    #expect(plan.reviewPage(for: staged)?.text == "public let greeting = \"sample\"")
     #expect(plan.files.keys.contains { $0.hasSuffix("Sources/Words/Message.txt") })
     #expect(!plan.files.keys.contains { $0.contains("Private") })
     for (path, bytes) in plan.files where path.hasSuffix("Package.swift") {
@@ -134,6 +139,8 @@ private struct LocalProject {
     let plan = try project.plan()
     #expect(plan.localPackages == [nested])
     let manifest = nested.appendingPathComponent("Package.swift")
+    let staged = try #require(plan.files.keys.first { $0.hasSuffix("/Package.swift") })
+    #expect(plan.pendingFiles(in: PreviewReview(paths: [manifest.path])) == [staged])
     let other = project.base.appendingPathComponent("Alias.swift")
     try project.files.linkItem(at: manifest, to: other)
     #expect(throws: ProjectExportError.self) { try project.plan() }

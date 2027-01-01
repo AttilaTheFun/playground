@@ -17,6 +17,8 @@ final class NativeProductRunner {
     let product: String
     private(set) var status = "Reading saved files…"
     private(set) var plan: NativeProductPlan?
+    var pendingReview: @MainActor () -> PreviewReview = { PreviewReview() }
+    private(set) var pendingFiles = [String]()
     private(set) var isActive = false
     private(set) var acceptsInput = false
     private(set) var transcript = ""
@@ -90,9 +92,15 @@ final class NativeProductRunner {
         guard !stopped, !prepared else { return }
         prepared = true
         do {
+            let before = pendingReview()
             let snapshot = try await Self.read(package, product, buildOnly, grants)
             finishReading()
             guard !stopped, !Task.isCancelled else { return }
+            // An agent may write while the files are being read. A one-time
+            // native build must never clear or authorize preview marks.
+            let after = pendingReview()
+            let marks = before == after ? before : PreviewReview(paths: before.paths + after.paths)
+            pendingFiles = snapshot.pendingFiles(in: marks)
             plan = snapshot
             status = "Review before building"
         } catch NativeProductPlan.Issue.localPackage(let name, let url) {
@@ -178,6 +186,9 @@ final class NativeProductRunner {
 struct NativeProductPanel: View {
     let runner: NativeProductRunner
     @State private var line = ""
+    @State private var filesExpanded = false
+    @State private var inspecting: String?
+    @State private var page = 0
     #if os(macOS)
     @State private var choosing = false
     #endif
@@ -198,7 +209,11 @@ struct NativeProductPanel: View {
             if let requested = runner.requestedFolder {
                 choosePackage(requested)
             } else if let plan = runner.plan {
-                review(plan)
+                if let path = inspecting, let content = plan.reviewPage(for: path, page: page) {
+                    fileView(path, content)
+                } else {
+                    review(plan)
+                }
             } else {
                 terminal
             }
@@ -243,46 +258,96 @@ struct NativeProductPanel: View {
 
     private func review(_ plan: NativeProductPlan) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Do you trust this project?", systemImage: "exclamationmark.triangle")
-                .font(.title3.bold())
-            Text(verbatim: plan.project.path).textSelection(.enabled)
-            Text("SwiftPM will build a temporary copy of the saved files with a generated manifest. Native code can access files and the network with Shaker’s permissions.")
-            if plan.usesMacros {
-                Text("Compiler macros can run code during this build.").font(.callout.bold())
-            }
-            if !plan.localPackages.isEmpty {
-                DisclosureGroup("Local packages (\(plan.localPackages.count))") {
-                    ForEach(plan.localPackages, id: \.self) { url in
-                        Text(verbatim: url.path).font(.callout.monospaced()).textSelection(.enabled)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Do you trust this project?", systemImage: "exclamationmark.triangle")
+                        .font(.title3.bold())
+                    Text(verbatim: plan.project.path).textSelection(.enabled)
+                    if !runner.pendingFiles.isEmpty {
+                        Text("Agent edits awaiting review").font(.headline)
+                            .accessibilityIdentifier("native-product-pending")
+                        ForEach(runner.pendingFiles, id: \.self) { path in
+                            if plan.files[path] != nil {
+                                fileButton(path, pending: true)
+                            } else {
+                                Text(verbatim: path + " · Outside this build").font(.callout.monospaced())
+                            }
+                        }
+                        Divider()
                     }
-                }
-            }
-            if !plan.dependencies.isEmpty {
-                Text("SwiftPM can download and execute code from these releases and their dependencies.")
-                ForEach(plan.dependencies, id: \.self) { release in
-                    Text(verbatim: release).font(.callout.monospaced()).textSelection(.enabled)
-                }
-            }
-            DisclosureGroup("Review \(plan.files.count) files including the generated manifest") {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(verbatim: String(decoding: plan.files["Package.swift"] ?? Data(), as: UTF8.self))
+                    buildDetails(plan)
+                    DisclosureGroup("Review \(plan.files.count) files including the generated manifest", isExpanded: $filesExpanded) {
                         ForEach(plan.files.keys.sorted(), id: \.self) { path in
-                            Text(verbatim: path)
+                            fileButton(path, pending: false)
                         }
                     }
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("native-product-files")
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer()
             HStack {
                 Button("Cancel") { runner.stop() }
                 Spacer()
                 Button(plan.buildOnly ? "Trust and Build Once" : "Trust, Build and Run Once") { runner.approve() }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("native-product-approve")
+            }
+        }
+    }
+
+    @ViewBuilder private func buildDetails(_ plan: NativeProductPlan) -> some View {
+        Text("SwiftPM will build a temporary copy of the saved files with a generated manifest. Native code can access files and the network with Shaker’s permissions.")
+        if plan.usesMacros {
+            Text("Compiler macros can run code during this build.").font(.callout.bold())
+        }
+        if !plan.localPackages.isEmpty {
+            DisclosureGroup("Local packages (\(plan.localPackages.count))") {
+                ForEach(plan.localPackages, id: \.self) { url in
+                    Text(verbatim: url.path).font(.callout.monospaced()).textSelection(.enabled)
+                }
+            }
+        }
+        if !plan.dependencies.isEmpty {
+            Text("SwiftPM can download and execute code from these releases and their dependencies.")
+            ForEach(plan.dependencies, id: \.self) { release in
+                Text(verbatim: release).font(.callout.monospaced()).textSelection(.enabled)
+            }
+        }
+    }
+
+    private func fileButton(_ path: String, pending: Bool) -> some View {
+        Button {
+            page = 0
+            inspecting = path
+        } label: {
+            Text(verbatim: path).font(.callout.monospaced())
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier((pending ? "native-product-pending-" : "native-product-file-") + path)
+    }
+
+    private func fileView(_ path: String, _ content: NativeProductPlan.ReviewPage) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button("Back to Review") { inspecting = nil }
+                .accessibilityIdentifier("native-product-back")
+            Text(verbatim: path).font(.headline).textSelection(.enabled)
+            if path == "Package.swift" || path.hasSuffix("/Package.swift") {
+                Text("Generated build manifest").foregroundStyle(.secondary)
+            }
+            if content.isHex { Text("Binary data in hexadecimal").foregroundStyle(.secondary) }
+            ScrollView {
+                Text(verbatim: content.text.isEmpty ? "Empty file" : content.text)
+                    .font(.callout.monospaced()).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("native-product-contents")
+            }
+            .id(page)
+            if content.pageCount > 1 {
+                HStack {
+                    Button("Previous") { page -= 1 }.disabled(page == 0)
+                    Text("Page \(page + 1) of \(content.pageCount)")
+                    Button("Next") { page += 1 }.disabled(page + 1 == content.pageCount)
+                }
             }
         }
     }

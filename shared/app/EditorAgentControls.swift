@@ -44,7 +44,9 @@ final class LiveEditorAgent {
     // written by an edit-only client.
     // An edit-only change can now outlive its window. Keep the review
     // requirement across a disconnect, project switch, or app relaunch.
-    var pendingReview: PreviewReview { PreviewReviewStore.shared.pending }
+    // Linux opens the review in a fresh process without a live editor.
+    static var savedReview: PreviewReview { PreviewReviewStore.shared.pending }
+    var pendingReview: PreviewReview { Self.savedReview }
     func needsReview(_ file: URL) -> Bool { pendingReview.contains(file) }
     func approve(_ file: URL) { PreviewReviewStore.shared.set(file, required: false) }
     func approve(_ request: PreviewReview, compiled: [URL]) -> Bool {

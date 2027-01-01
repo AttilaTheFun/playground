@@ -69,6 +69,52 @@ private func nativeProject(_ main: String = "print(1)") throws -> URL {
     #expect(throws: NativeProductPlan.Issue.self) { try NativeProductPlan(package: package, product: "Talk") }
 }
 
+@Test func nativeReviewShowsPendingEditsAcrossThePackageWithoutApprovingThem() throws {
+    let root = try nativeProject()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let package = try #require(try SwiftPackageFolder(opening: root))
+    let plan = try NativeProductPlan(package: package, product: "Talk")
+    let paths = ["Package.swift", "Sources/Unrelated/main.swift", "Sources/Words/Words.swift",
+                 "Tool/Greeting.txt", "Tool/Other.swift"]
+    let marks = paths.map { package.root.appendingPathComponent($0).path }
+    let other = package.root.path + "-other/Tool/main.swift"
+    let pending = PreviewReview(paths: marks + [other])
+    #expect(plan.pendingFiles(in: pending) == paths)
+    #expect(plan.pendingFiles(in: PreviewReview()).isEmpty)
+    #expect(pending.paths == (marks + [other]).sorted())
+    #expect(plan.reviewPage(for: "Tool/Other.swift") == nil)
+    #expect(plan.reviewPage(for: "Sources/Unrelated/main.swift") == nil)
+    #expect(plan.reviewPage(for: "../Tool/main.swift") == nil)
+}
+
+@Test func nativeReviewOpensOnlySnapshotBytesIncludingGeneratedManifestAndBinaryResources() throws {
+    let source = String(repeating: "a", count: 8_191) + "🎨\nprint(1)"
+    let root = try nativeProject(source)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let binary = "Tool/Samples/Test.txt"
+    try Data([0, 0xFF, 0xAB, 1]).write(to: root.appendingPathComponent(binary))
+    let package = try #require(try SwiftPackageFolder(opening: root))
+    let plan = try NativeProductPlan(package: package, product: "Talk")
+    // The review must remain usable even if the checkout disappears.
+    try FileManager.default.removeItem(at: root)
+    let hex = try #require(plan.reviewPage(for: binary))
+    #expect(hex.isHex && hex.text == "00 FF AB 01")
+    #expect(plan.reviewPage(for: "Tool/main.swift")?.pageCount == 2)
+    for (path, data) in plan.files where path != binary {
+        let first = try #require(plan.reviewPage(for: path))
+        var shown = ""
+        for index in 0..<first.pageCount {
+            let page = try #require(plan.reviewPage(for: path, page: index))
+            #expect(!page.isHex)
+            shown += page.text
+        }
+        #expect(Data(shown.utf8) == data)
+        #expect(plan.reviewPage(for: path, page: first.pageCount) == nil)
+        #expect(plan.reviewPage(for: path, page: .max) == nil)
+        #expect(plan.reviewPage(for: path, page: -1) == nil)
+    }
+}
+
 @Test func nativeReviewChecksOnlyExactUnaliasedReleasesAndRetainsNoBuildConfiguration() throws {
     let fm = FileManager.default
     let root = try nativeProject()

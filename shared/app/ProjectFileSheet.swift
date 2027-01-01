@@ -1859,6 +1859,9 @@ struct ProjectFileSheet: View {
         if let package {
             do {
                 let runner = try NativeProductRunner(package: package, product: product)
+                #if canImport(ShakerMCP)
+                runner.pendingReview = { [agent] in agent.pendingReview }
+                #endif
                 let paths = package.summary?.sourcePaths(for: product, in: package.paths) ?? []
                 let next = ProjectInstance(title: product, paths: paths,
                     content: AnyView(NativeProductPanel(runner: runner)), onStop: { runner.stop() })
