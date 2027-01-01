@@ -95,9 +95,21 @@ jobs:
         with:
           cache-write: "true"
       - name: Every target built, and the tests that draw nothing
+        id: checks
         env:
           ISOMER_EXECUTION_LOGS: ${{ runner.temp }}/execution-logs
         run: tools/ci/container_build.sh pr
+      - name: Keep Linux editor timeout screenshots
+        if: ${{ failure() && steps.checks.outcome == 'failure' }}
+        run: |
+          logs="$(bazel info bazel-testlogs)"
+          for suite in linux_media_test linux_creative_mcp_test; do
+            for file in "$logs/tests/e2e/$suite/test.outputs"/shaker-*.png; do
+              [[ -f "$file" && ! -L "$file" ]] || continue
+              mkdir -p "$RUNNER_TEMP/execution-logs/$suite"
+              cp "$file" "$RUNNER_TEMP/execution-logs/$suite/"
+            done
+          done
       # The iPhone and Mac apps on Linux: Nimbus serves Xcode's SDK to its
       # own runners alone. The Mac's compiler staged first (a Mac app built
       # on Linux carries a Mac's).
