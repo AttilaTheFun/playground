@@ -15,7 +15,7 @@ extension SpectralChannel {
             values[start..<min(start + block, values.count)].reduce(0) { $0 + $1 * $1 }
         }
         for start in starts { powers.append(measure(signal, at: start)) }
-        guard powers.reduce(0,+) > energy * 0.001 else { return }
+        guard powers.reduce(0, +) > energy * 0.001 else { return }
         var windows = [size / 8, size / 4, size / 2, size].map { SpectralWindow(size: $0, padding: 2) }
         for _ in 0..<limit {
             try Task.checkCancellation()
@@ -27,7 +27,7 @@ extension SpectralChannel {
                 let n = windows[i].size
                 for shift in [-n / 8, 0, n / 8] {
                     let at = center + shift
-                    guard signal.indices.contains(at) else { continue }
+                    guard (onset...release).contains(at) else { continue }
                     windows[i].measure(signal, at: at)
                     let peaks = windows[i].peaks(rate: rate, floor: 0, limit: 2)
                     for peak in peaks where peak.fraction > 0.07 && peak.frequency < 0.49 * rate {
@@ -59,7 +59,7 @@ extension SpectralChannel {
     /// This also handles a recording that starts in the middle of an impact.
     private func attack(at center: Int, width: Int, hertz: Double) -> Attack? {
         let radius = width / 2
-        let first = max(0, center - radius), last = min(signal.count - 1, center + radius)
+        let first = max(onset, center - radius), last = min(release, center + radius)
         let hz = (hertz * 100).rounded() / 100
         let angular = 2 * Double.pi * hz / rate
         let stepSine = sin(angular), stepCosine = cos(angular)

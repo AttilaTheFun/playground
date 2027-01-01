@@ -128,7 +128,9 @@ struct SpectralChannel {
                                         limit: points / 2)
             try extract(tone, range: start...end, sound: &sound, limit: points - tone.pitch.count)
         }
-        if detail != .compact {
+        // A short burst of broadband noise can have high-energy bins by
+        // chance. Only follow transients when a sustained tone was found.
+        if detail != .compact, sound.partials.count > initial {
             try attacks(into: &sound, available: slots - (sound.partials.count - initial))
         }
     }
