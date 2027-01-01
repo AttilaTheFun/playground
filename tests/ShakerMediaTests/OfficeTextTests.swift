@@ -22,19 +22,19 @@ struct OfficeTextTests {
 
 extension OfficeTextTests {
     @Test func editingKeepsTheStylesOutsideTheChange() throws {
-        var runs = [
+        var item = SlideElement(kind: .text, x: 4, y: 8, width: 320, height: 100, runs: [
             TextRun("North 🦦", bold: true), TextRun(" and ", italic: true),
             TextRun("Café", color: 0x101030, link: "https://example.org")
-        ]
-        let end = runs[2]
-        runs = TextRun.replacing(runs, with: "North 🦦 or Café")
-        #expect(runs == [TextRun("North 🦦", bold: true), TextRun(" or ", italic: true), end])
-        runs = TextRun.replacing(runs, with: "North 🦦s or Café")
-        #expect(runs == [TextRun("North 🦦s", bold: true), TextRun(" or ", italic: true), end])
-        runs = TextRun.replacing(runs, with: "")
-        #expect(runs == [TextRun("", bold: true)])
-        runs = TextRun.replacing(runs, with: "West")
-        #expect(runs == [TextRun("West", bold: true)])
+        ])
+        let end = item.runs[2]
+        item.replaceText("North 🦦 or Café")
+        #expect(item.runs == [TextRun("North 🦦", bold: true), TextRun(" or ", italic: true), end])
+        item.replaceText("North 🦦s or Café")
+        #expect(item.runs == [TextRun("North 🦦s", bold: true), TextRun(" or ", italic: true), end])
+        item.replaceText("")
+        #expect(item.runs == [TextRun("", bold: true)])
+        item.replaceText("West")
+        #expect(item.runs == [TextRun("West", bold: true)])
         #expect(TextRun.replacing([], with: "…") == [TextRun("…")])
         #expect(TextRun.replacing([TextRun("", italic: true), TextRun("")], with: "…") == [TextRun("…", italic: true)])
     }

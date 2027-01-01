@@ -1,0 +1,53 @@
+import Foundation
+import ShakerMedia
+import Testing
+
+@Test func deckSourceKeepsRunsAndWarningsAndRefusesLossyEdits() throws {
+    let first = TextRun("A \"quote\"\\\nδ", font: "Geneva", size: 14.5, bold: false, italic: true, underline: true,
+                        strike: false, color: 0x0A03FF, highlight: 0xAA5566, link: "https://example.org/read")
+    let item = SlideElement(kind: .text, x: -4, y: 12, width: 280, height: 56,
+                            bold: true, font: "Georgia", underline: true, strike: true,
+                            runs: [first, TextRun("\r\na\u{2028}b\u{85}c")])
+    let deck = Deck(slides: [.init(elements: [item])], warnings: ["Header", "One \"graphic\""])
+    let swift = try deck.swiftSource()
+    #expect(try Deck(swiftSource: swift) == deck)
+    #expect(!swift.contains("text:"))
+    #expect(swift.contains("bold: false"))
+    #expect(swift.contains("TextRun("))
+    for edit in [
+        swift.replacingOccurrences(of: "bold: true", with: "text: \"old\", bold: true"),
+        swift.replacingOccurrences(of: "font: \"Geneva\"", with: "font: \"Geneva\", font: \"Arial\""),
+        swift.replacingOccurrences(of: "https://example.org/read", with: "file:///tmp/read"),
+        swift.replacingOccurrences(of: "Header", with: #"\(read())"#),
+        swift + " // Keep my work"
+    ] {
+        #expect(throws: (any Error).self) { try Deck(swiftSource: edit) }
+    }
+}
+
+@Test func deckSourceNamesOneImmutablePictureAndResolvesItOnce() throws {
+    let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xb3UAAAAASUVORK5CYII="))
+    let photo = try Deck().picture(png)
+    let original = Deck(slides: [Slide(elements: [photo, photo]), Slide(elements: [photo])])
+    let result = try original.storingPictures(in: "Resources/Slides")
+    let file = try #require(result.files.first)
+    #expect(result.files.count == 1 && file.bytes == png && file.path.hasSuffix(".png"))
+    let source = try result.deck.swiftSource()
+    #expect(!source.contains(png.base64EncodedString()))
+    let unresolved = try Deck(swiftSource: source)
+    #expect(unresolved.resourcePaths == [file.path])
+    var requests = [String]()
+    let resolved = try unresolved.resolving { path in
+        requests.append(path)
+        return file.bytes
+    }
+    #expect(requests == [file.path])
+    #expect(resolved == result.deck)
+    #expect(try result.deck.storingPictures(in: "Resources/Slides").files.isEmpty)
+    #expect(throws: (any Error).self) { try unresolved.resolving { _ in Data() } }
+    for path in ["Resources/../logo.png", "logo.png", "Resources/Logo.swift", "/foo.jpg", "Resources//logo.jpg"] {
+        #expect(throws: (any Error).self) {
+            try Deck(swiftSource: source.replacingOccurrences(of: file.path, with: path))
+        }
+    }
+}

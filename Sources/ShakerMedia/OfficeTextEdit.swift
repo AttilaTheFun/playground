@@ -73,3 +73,12 @@ public extension TextRun {
         return (result, lower..<upper, last)
     }
 }
+
+public extension SlideElement {
+    /// Keep the surrounding styles and links intact when typing in a text
+    /// box. Assigning to text directly is still available for plain text.
+    mutating func replaceText(_ value: String) {
+        if runs.isEmpty { text = value }
+        else { runs = TextRun.replacing(runs, with: value) }
+    }
+}

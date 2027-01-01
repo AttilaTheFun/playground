@@ -2,6 +2,22 @@ import Foundation
 @_spi(Office) import ShakerMedia
 import Testing
 
+@Test func officeXMLReportsSeparateSizeAndComplexityBudgets() {
+    func check(_ data: Data, expected: String) {
+        do {
+            _ = try OfficeXML.parse(data)
+            Issue.record("Accepted oversized XML")
+        } catch {
+            #expect(error.localizedDescription.contains(expected))
+            #expect(error.localizedDescription.contains("bytes"))
+        }
+    }
+    check(Data(repeating: 32, count: (8 << 20) + 1), expected: "8,388,609 bytes")
+    // 100,001 elements plus 100,000 attributes, well under the byte limit.
+    let xml = "<r>" + String(repeating: "<c a='1'/>", count: 100_000) + "</r>"
+    check(Data(xml.utf8), expected: "200,000 elements and attributes")
+}
+
 @Test func officeXMLReadsQualifiedAttributesAndDirectText() throws {
     let xml = """
     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

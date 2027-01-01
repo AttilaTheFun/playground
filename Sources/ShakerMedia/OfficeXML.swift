@@ -9,10 +9,10 @@ import Foundation
     public let text: String
 
     public static func parse(_ data: Data) throws -> Self {
-        guard data.count <= 8 * 1024 * 1024 else { throw Failure.limit }
+        guard data.count <= 8 * 1024 * 1024 else { throw Failure.size(data.count) }
         guard let input = String(validating: data, as: UTF8.self),
               input.unicodeScalars.allSatisfy({ allowed($0.value) }) else { throw Failure.invalid }
-        var reader = Reader(bytes: Array(input.utf8))
+        var reader = Reader(bytes: Array(input.utf8), itemLimit: 200_000)
         return try reader.document()
     }
 
@@ -40,19 +40,31 @@ import Foundation
     }
 
     private enum Failure: LocalizedError {
-        case invalid, limit
+        case invalid, size(Int), complexity(Int, Int), depth, attributes, name
         var errorDescription: String? {
             switch self {
             case .invalid: "An Office XML part is malformed or uses unsupported markup."
-            case .limit: "An Office XML part is too large or deeply nested."
+            case .size(let bytes):
+                "An Office XML part is \(officeCount(bytes)) bytes. Keep each part within 8 MiB."
+            case .complexity(let bytes, let limit):
+                "An Office XML part (\(officeCount(bytes)) bytes) exceeds \(officeCount(limit)) elements and attributes combined. Simplify the content or split it into smaller files."
+            case .depth: "An Office XML part is nested more than 64 levels deep."
+            case .attributes: "An Office XML element has more than 256 attributes."
+            case .name: "An Office XML name is longer than 512 bytes."
             }
         }
     }
 
     private struct Reader {
         let bytes: [UInt8]
+        let itemLimit: Int
         var index = 0
-        var remaining = 200_000 // Elements and attributes combined.
+        var items = 0
+
+        mutating func countItem() throws {
+            guard items < itemLimit else { throw Failure.complexity(bytes.count, itemLimit) }
+            items += 1
+        }
 
         var next: UInt8 { index < bytes.count ? bytes[index] : 0 }
 
@@ -78,7 +90,7 @@ import Foundation
                 repeat { index += 1 } while initial(next) || (48...57).contains(next) || next == 45 || next == 46
                 if part == 1 || !take(":") { break }
             }
-            guard index - start <= 512 else { throw Failure.limit }
+            guard index - start <= 512 else { throw Failure.name }
             return String(decoding: bytes[start..<index], as: UTF8.self)
         }
 
@@ -144,8 +156,8 @@ import Foundation
         mutating func attributes() throws -> [String: String] {
             var result = [String: String]()
             while space(), next != 47, next != 62, next != 63 {
-                guard remaining > 0, result.count < 256 else { throw Failure.limit }
-                remaining -= 1
+                guard result.count < 256 else { throw Failure.attributes }
+                try countItem()
                 let key = try name()
                 space()
                 guard result[key] == nil, take("=") else { throw Failure.invalid }
@@ -184,8 +196,8 @@ import Foundation
         }
 
         mutating func element(depth: Int) throws -> OfficeXML {
-            guard depth <= 64, remaining > 0 else { throw Failure.limit }
-            remaining -= 1
+            guard depth <= 64 else { throw Failure.depth }
+            try countItem()
             guard take("<") else { throw Failure.invalid }
             let qualified = try name()
             let attributes = try attributes()
