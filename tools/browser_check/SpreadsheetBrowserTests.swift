@@ -60,6 +60,11 @@ private extension OfficeBrowser {
         try page.send("Input.insertText", ["text": "9"])
         try editor.wait("\(field).value === '9'", for: "replacement instead of appending to 40")
         try hit("cancel")
+        // Cancel removes its button, moves focus back to the grid and
+        // restores the saved value. Wait for that frame before clicking.
+        try editor.wait("""
+            !\(node("cancel")) && \(formula)?.value === '40' && \(field) !== \(formula)
+            """, for: "Cancel restoring the saved quantity and leaving the field")
         #expect(try page.evaluate("window.savedSources.length") as? Int == 0)
         try hit("formula")
         try editor.wait("\(field).value === '40'", for: "focused quantity")
@@ -102,14 +107,15 @@ private extension OfficeBrowser {
         try page.send("Emulation.setDeviceMetricsOverride", [
             "width": 667, "height": 375, "deviceScaleFactor": 1, "mobile": false,
         ])
-        // Opening a panel must not squeeze the entire grid out of view.
+        // Keep the selected cell reachable alongside Files. After the
+        // touch check that cell is B4 and the first row can be offscreen.
         try editor.wait("""
             ((cell, control) => {
                 if (!cell || !control) return false;
                 const box = cell.getBoundingClientRect(), panel = control.getBoundingClientRect();
                 return panel.right <= 667 && panel.left > box.right &&
                     cell.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
-            })(\(node("cell-A1")), \(node("import-xlsx")))
+            })(\(node("cell-B4")), \(node("import-xlsx")))
             """, for: "visible worksheet and Files in a short window")
         try page.send("Emulation.setDeviceMetricsOverride", [
             "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false,
