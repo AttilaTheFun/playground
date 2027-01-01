@@ -67,18 +67,36 @@ struct PicturesTests {
     }
 
     @Test func eachApplePlatformUsesThePackagedAppAndItsOwnProofFolder() throws {
-        let ready = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let jobs = try Pictures.applePictures(kind: "full", ready: ready)
-        #expect(jobs.map(\.0) == ["ios", "macos"])
+        var jobs = [(String, Process)]()
+        try Pictures.shootApple(kind: "full") { step in
+            #expect(step.count == 1)
+            jobs.append(contentsOf: step)
+        }
+        #expect(jobs.map(\.0) == ["macos", "ios"])
         for (platform, process) in jobs {
-            #expect(process.environment?["SHAKER_PHONE_READY"] == ready.path)
             let args = try #require(process.arguments)
             #expect(Array(args.suffix(11)) == ["tools/ci/proof.sh", "--stage", "shoot",
                                               "--platform", platform, "--kind", "full",
                                               "--apps", ".ci/proof-apps", "--review",
                                               ".ci/proof-parts/proof-part-" + platform])
         }
-        #expect(throws: Pictures.Failure.arguments) { try Pictures.applePictures(kind: "other", ready: ready) }
+        #expect(throws: Pictures.Failure.arguments) { try Pictures.applePictures(kind: "other") }
+    }
+
+    @Test func reportCacheAndAnonymousMemoryIndividually() {
+        let stats = "anon 2097152\nfile 5242880\nkernel 1048576\nshmem 5000\nfile_mapped 54543\nanon xx\n"
+        #expect(Pictures.memoryBreakdown(stats) == ["anon=2 MiB", "file=5 MiB", "kernel=1 MiB", "shmem=0 MiB"])
+    }
+
+    @Test func skipTheSimulatorIfMacProofFails() {
+        var started: [String] = []
+        #expect(throws: Pictures.Failure.stopped) {
+            try Pictures.shootApple(kind: "full") { step in
+                started.append(contentsOf: step.map(\.0))
+                throw Pictures.Failure.stopped
+            }
+        }
+        #expect(started == ["macos"])
     }
 
     @Test func cancellationAfterBothStartedStopsBoth() throws {

@@ -33,7 +33,12 @@ enum PicturesMain {
     private static func coordinate(_ jobs: [(String, Process)]) throws {
         let wake = DispatchSemaphore(value: 0)
         var signals: [any DispatchSourceSignal] = []
-        defer { for source in signals { source.cancel() } }
+        defer {
+            for source in signals { source.cancel() }
+            // A subsequent child must start with normal signal dispositions.
+            signal(SIGINT, SIG_DFL)
+            signal(SIGTERM, SIG_DFL)
+        }
         try Pictures.join(jobs, wake: wake) {
             signals = [SIGINT, SIGTERM].map { number in
                 signal(number, SIG_IGN)
@@ -54,9 +59,7 @@ enum PicturesMain {
                 try overlap(Array(args.dropFirst()), env: env)
             case "shoot-apple":
                 guard args.count == 2 else { throw Pictures.Failure.arguments }
-                let ready = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                defer { try? FileManager.default.removeItem(at: ready) }
-                try coordinate(Pictures.applePictures(kind: args[1], ready: ready))
+                try Pictures.shootApple(kind: args[1], run: coordinate)
             case "apple":
                 try Pictures.stage(in: URL(fileURLWithPath: ".ci"))
                 Pictures.report("Apple apps staged")
