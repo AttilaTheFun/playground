@@ -139,7 +139,7 @@ extension SpectralSound {
     }
 }
 
-private extension PCMBuffer {
+extension PCMBuffer {
     /// AddedNoise measures diffuse energy over a longer interval. Also
     /// reject a new tone in silence, or one that raises the level more
     /// than 1 dB above the recording in a 20 ms window.
