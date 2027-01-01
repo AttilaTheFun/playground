@@ -34,8 +34,8 @@ public struct VectorHandle: Equatable, Sendable {
 }
 
 public extension VectorImage {
-    /// Hit test in image coordinates. Exact ties prefer the selected handle,
-    /// then the frontmost path. A caller can impose a hit radius in view units.
+    /// Hit test in image coordinates. Where contours meet, prefer the selected
+    /// handle, then other handles on its path, then the frontmost path.
     func nearestHandle(to point: SIMD2<Double>, preferring selected: VectorHandle? = nil) -> VectorHandle? {
         var best: VectorHandle?
         var distance = Double.infinity
@@ -43,7 +43,8 @@ public extension VectorImage {
             guard let position else { return }
             let d = position - point
             let squared = d.x * d.x + d.y * d.y
-            if squared < distance || (squared == distance && handle == selected) {
+            let visible = handle.path == selected?.path && best?.path != selected?.path
+            if squared < distance || (squared == distance && (handle == selected || visible)) {
                 best = handle
                 distance = squared
             }

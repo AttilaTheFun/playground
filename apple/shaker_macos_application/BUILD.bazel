@@ -44,6 +44,7 @@ swift_library(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerToolRunner",
         "//:ShakerEditorDescription",
         "//Sources/ShakerEditor",
         "//Sources/ShakerTools",
@@ -150,6 +151,7 @@ swift_library(
     deps = [
         "//:ShakerSourceLinks",
         "//:ShakerWorkspace",
+        "//:ShakerToolRunner",
         "//:ShakerEditorDescription",
         "//Sources/ShakerEditor",
         "//Sources/ShakerTools",
