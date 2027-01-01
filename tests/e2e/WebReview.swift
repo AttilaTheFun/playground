@@ -205,19 +205,45 @@ private extension Editor {
                 && !!document.querySelector('[data-testid="audition-waveform"]')
             """
         try wait(finished, for: "initial note", timeout: 45)
-        try click("button,span", text: "Compact")
-        try wait(finished, for: "compact reconstruction", timeout: 45)
+        try click("button,span", text: "Balanced")
+        try wait(finished + """
+                && !!document.querySelector('[data-testid="audition-version-2"]')
+            """, for: "balanced reconstruction", timeout: 45)
         try click("button,span", text: "Detailed")
         try capture("reconstruction", "Chime reconstructed from a WAV", when: finished + """
-                && !!document.querySelector('[data-testid="audition-version-2"]')
+                && !!document.querySelector('[data-testid="audition-version-3"]')
                 && document.body.innerText.includes('%')
             """, timeout: 45, in: output, cell: &cell)
         try click(#"[data-testid="audio-instrument"]"#)
-        try capture("keyboard", "Play the reconstructed sound and record a take", when: """
+        try wait("""
             !!document.querySelector('[data-testid="piano-root"]')
                 && !!document.querySelector('[data-testid="take-state"]')
                 && !!document.querySelector('[data-testid="piano-key-KeyA"]')
                 && !document.querySelector('[data-testid="piano-error"]')
-            """, timeout: 45, in: output, cell: &cell)
+            """, for: "tuning the reconstructed sound", timeout: 45)
+
+        func press(_ letter: String, down: Bool) throws {
+            try page.send("Input.dispatchKeyEvent", [
+                "type": down ? "rawKeyDown" : "keyUp",
+                "code": "Key" + letter.uppercased(), "key": letter,
+            ])
+        }
+        let state = #"document.querySelector('[data-testid="take-state"]')?.innerText"#
+        let notes = #"document.querySelector('[data-testid="piano-notes"]')?.innerText"#
+        let chord = ["a", "d", "g"]
+        try press("r", down: true)
+        try press("r", down: false)
+        try wait("\(state) === 'Ready'", for: "arming the recorder")
+        for key in chord { try press(key, down: true) }
+        try wait("\(state) === 'Recording' && ['C4','E4','G4'].every(note => \(notes)?.includes(note))",
+                 for: "the held chord")
+        for key in chord { try press(key, down: false) }
+        try press("r", down: true)
+        try press("r", down: false)
+        try wait("\(state) === 'Take' && !\(notes)?.includes('C4')", for: "finishing the take")
+        try capture("keyboard", "A chord recorded with the reconstructed sound", when: """
+            document.querySelector('[data-testid="take-time"]')?.innerText.includes('3 notes')
+                && !document.querySelector('[data-testid="piano-error"]')
+            """, in: output, cell: &cell)
     }
 }
