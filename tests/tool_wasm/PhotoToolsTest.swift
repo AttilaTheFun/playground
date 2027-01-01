@@ -38,7 +38,18 @@ import Testing
             throw Failure("\(name) exited \(tool.terminationStatus)")
         }
     }
-    let compiler = root.appendingPathComponent("shared/compiler/toolchain/shaker_toolchain")
+    // Model linux/shaker_linux_application/package.sh. The test executable
+    // already links the same toolchain runtime. Use only its declared
+    // runfiles, with no dependence on a system Swift installation.
+    let runtimes = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        .filter { $0.lastPathComponent.hasPrefix("_solib_") }
+        .flatMap { try fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
+        .filter { fm.fileExists(atPath: $0.appendingPathComponent("libswiftCore.so").path) }
+    try #require(runtimes.count == 1)
+    try fm.createSymbolicLink(at: work.appendingPathComponent("lib"), withDestinationURL: runtimes[0])
+    let compiler = work.appendingPathComponent("shaker_toolchain")
+    let built = root.appendingPathComponent("shared/compiler/toolchain/shaker_toolchain")
+    try fm.createSymbolicLink(at: compiler, withDestinationURL: built)
     try run("shaker", [
         "build-tool", "--package", package.path, "--module", "PhotoTools", "--tool", "Tint",
         "--source", "Sources/PhotoTools/Tint.swift", "--source", "Sources/PhotoTools/TintControls.swift",
