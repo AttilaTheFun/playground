@@ -77,6 +77,59 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
     try await test(root, TestSources().storage)
 }
 
+@MainActor @Test func omitOneImportFromTheZIPWithoutBreakingUndoOrOtherTabs() async throws {
+    try await withFolder { root, _ in
+        let storage = TestSources()
+        var sources = storage.storage
+        sources.publish = { id, publication in
+            guard var files = storage.files[id], let slot = publication.slot, let value = publication.source,
+                  publication.expected.allSatisfy({ files[$0.key] == $0.value }),
+                  publication.paths.count == files.count + publication.values.count else { return false }
+            files[slot] = value
+            storage.files[id] = files + publication.values
+            return true
+        }
+        let folder = try await BrowserFolder.create(named: "Marks", template: .album, in: root, sources: sources)
+        #expect(await folder.select(folder.selected, waitForIndex: true))
+        let entry = try #require(folder.content?.entries.first { $0.media == .image })
+        await folder.inspect(entry)
+        let before = try #require(folder.media)
+        let pixels = try ImageInput.initial.render([]).bmp()
+        await folder.saveMedia(.importSource(pixels), original: before)
+        let imported = try #require(folder.media)
+        let recipe = try #require(folder.text)
+        #expect(folder.unusedImport == nil)
+        await folder.saveMedia(.flatten, original: imported)
+        let original = try #require(folder.unusedImport)
+        let paths = folder.paths
+        let full = try await BrowserPackage.archive(folder)
+        var files = try ProjectArchive.files(in: full)
+        #expect(files.removeValue(forKey: original.path) == pixels)
+        let copy = try await BrowserPackage.archive(folder, omitting: original)
+        #expect(try ProjectArchive.files(in: copy) == files)
+        #expect(try await BrowserPackage.archive(folder) == full)
+        #expect(folder.paths == paths)
+        await folder.undoContent()
+        #expect(folder.unusedImport == nil && folder.media == imported)
+        await #expect(throws: ProjectMediaImport.Issue.changed) { try await BrowserPackage.archive(folder, omitting: original) }
+        await folder.undoContent()
+        let other = try #require(folder.paths.firstIndex(of: "Sources/CreativeAlbum/Chime.swift"))
+        let old = try await sources.read(folder.id, other)
+        #expect(try await sources.replace(folder.id, other, old, recipe))
+        await #expect(throws: ProjectMediaImport.Issue.inUse) { try await BrowserPackage.archive(folder, omitting: original) }
+        let dynamic = "let file = Bundle.module.urls(forResourcesWithExtension: nil, subdirectory: nil)"
+        #expect(try await sources.replace(folder.id, other, recipe, dynamic))
+        await #expect(throws: ProjectMediaImport.Issue.unknown(folder.paths[other])) {
+            try await BrowserPackage.archive(folder, omitting: original)
+        }
+        #expect(try await sources.replace(folder.id, other, dynamic, old))
+        let slot = try #require(paths.firstIndex(of: original.path))
+        #expect(try await sources.replace(folder.id, slot, pixels.base64EncodedString(), "AA=="))
+        await #expect(throws: ProjectMediaImport.Issue.changed) { try await BrowserPackage.archive(folder, omitting: original) }
+        #expect(try await sources.read(folder.id, slot) == "AA==")
+    }
+}
+
 @MainActor @Test func folderImportKeepsPathsAndRestoresTheSelectedLocalFile() async throws {
     try await withFolder { root, storage in
         let contents = ["// manifest", mainApp, "// helper", "// ignored", "// ignored", "// ignored"]

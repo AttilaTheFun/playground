@@ -83,6 +83,7 @@ struct BrowserFolderPage: View {
     @State private var running = false
     @State private var diagnostics: String?
     @State private var exportError: String?
+    @State private var omissionError: String?
     @State private var exporting = false
     @State private var confirmReload = false
     @State private var retry: (action: BrowserProgram.Action, onWeb: Bool)?
@@ -308,8 +309,17 @@ struct BrowserFolderPage: View {
             }
             Divider()
             visualEditor
+            if let original = folder.unusedImport {
+                Divider()
+                Button("Download ZIP Without Original") { download(omitting: original) }
+                    .disabled(exporting || !folder.saved || folder.writingContent)
+                Text("Only this download omits \(original.name). Your project keeps the original.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let omissionError { Text(omissionError).font(.callout).foregroundStyle(.red) }
+            }
             contentError
         }
+        .onChange(of: folder.revision) { _ in omissionError = nil }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -631,7 +641,7 @@ struct BrowserFolderPage: View {
                 editorOptions
             }
             if folder.manifest != nil {
-                Button(action: download) { Image(systemName: "square.and.arrow.down") }
+                Button { download() } label: { Image(systemName: "square.and.arrow.down") }
                     .accessibilityLabel("Download Swift ZIP")
                     .help("Download the saved Swift package to open in Xcode or SwiftPM")
                     .disabled(exporting || !folder.saved)
@@ -665,16 +675,18 @@ struct BrowserFolderPage: View {
         }
     }
 
-    private func download() {
+    private func download(omitting original: ProjectMediaImport? = nil) {
         guard !exporting, let service = BrowserProjectHost.service else { return }
         exporting = true
+        omissionError = nil
         Task { @MainActor in
             defer { exporting = false }
             do {
-                let archive = try await BrowserPackage.archive(folder)
+                let archive = try await BrowserPackage.archive(folder, omitting: original)
                 if active() { service.downloadZIP(name: "Project.zip", base64: archive.base64EncodedString()) }
             } catch {
-                exportError = error.localizedDescription
+                if original != nil { omissionError = error.localizedDescription }
+                else { exportError = error.localizedDescription }
             }
         }
     }

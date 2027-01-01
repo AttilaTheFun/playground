@@ -204,6 +204,11 @@ final class BrowserFolder: Equatable {
     }
     private(set) var studio: StudioDocument?
     private(set) var media: MediaDocument?
+    private var recentImport: ProjectMediaImport?
+    var unusedImport: ProjectMediaImport? {
+        guard let media, let recentImport, recentImport.unused(by: media, at: path) else { return nil }
+        return recentImport
+    }
     var hasContent: Bool {
         content?.entries.isEmpty == false || package?.products.isEmpty == false
     }
@@ -777,8 +782,12 @@ final class BrowserFolder: Equatable {
     func saveMedia(_ action: MediaAssetAction, original: MediaDocument) async {
         guard media == original, let directory = mediaDirectory else { return }
         do {
+            let owner = path
             let asset = try MediaPublication(action, document: original, folder: directory)
             try await publishMedia(asset.document.swiftSource(), revision: revision, asset: asset)
+            if case .importSource = action {
+                recentImport = ProjectMediaImport(asset, action: action, sourcePath: owner)
+            }
         } catch { contentError = error.localizedDescription }
     }
 
