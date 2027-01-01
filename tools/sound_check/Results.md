@@ -30,7 +30,7 @@ The previous [90% study](FirstStudy.md) measured whole-file error alone. The new
 LC_ALL=C sha256sum Sources/ShakerMedia/{AddedNoise,ReconstructionScore,ResonanceFit,Spectral*}.swift | LC_ALL=C sort -k2 | sha256sum
 ~~~
 
-Expected digest is `488dbbc1cb2de2b7807c294afc0e4ae7e811c3f69665e98bbc4a7c9a8d4bf4ec`.
+Expected digest is `278c497f687079a7bcfb22cf2c8eb5e7f2fcbc816288b33c939d2bd307e19845`.
 
 ## Per-note results
 
