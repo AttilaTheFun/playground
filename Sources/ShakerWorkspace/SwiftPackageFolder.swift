@@ -12,6 +12,9 @@ public struct PackageInventory: Equatable, Sendable {
     public static let entryLimit = ProjectExport.entryLimit
     public private(set) var resourcePaths: Set<String> = []
     public private(set) var directories: Set<String> = []
+    /// The sidebar can omit links and devices. Removing a file requires
+    /// knowing that there are no skipped aliases or sources in this tree.
+    fileprivate(set) var hasSpecialEntries = false
     /// On failure expose the Swift index alone. A partial listing would
     /// depend on enumeration order and could show full folders as empty.
     public private(set) var omission: Omission?
@@ -197,7 +200,7 @@ public struct SwiftPackageFolder: Sendable {
                     guard names.insert(path).inserted else { throw IndexError.ambiguousName }
                 case .typeRegular:
                     inventory?.record(path, isDirectory: false)
-                default: continue
+                default: inventory?.hasSpecialEntries = true
                 }
             }
             if let failure { throw failure }
