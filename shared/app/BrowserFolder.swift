@@ -756,19 +756,35 @@ final class BrowserFolder: Equatable {
     }
 
     @MainActor
+    func publishMedia(_ source: String, revision expected: UUID, asset: MediaPublication? = nil,
+                      sheet: WorkbookEdit? = nil) async throws {
+        guard revision == expected, let content else { throw EditableSource.Failure.stale }
+        guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
+        let editor = inspecting
+        do {
+            try await replaceContent(content, slot: selected, value: source, redo: false, asset: asset, sheet: sheet)
+        } catch EditableSource.Failure.stale {
+            // A second tab saved during review. Keep the review and put
+            // Refresh beside it until the user chooses the saved version.
+            if revision == expected, editor != nil, inspecting == editor {
+                contentError = "Refresh closes the editor and loads the saved version."
+            }
+            throw EditableSource.Failure.stale
+        }
+    }
+
+    @MainActor
     func saveMedia(_ action: MediaAssetAction, original: MediaDocument) async {
-        guard let content, media == original, let directory = mediaDirectory else { return }
+        guard media == original, let directory = mediaDirectory else { return }
         do {
             let asset = try MediaPublication(action, document: original, folder: directory)
-            let source = try asset.document.swiftSource()
-            guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
-            try await replaceContent(content, slot: selected, value: source, redo: false, asset: asset)
+            try await publishMedia(asset.document.swiftSource(), revision: revision, asset: asset)
         } catch { contentError = error.localizedDescription }
     }
 
     @MainActor
     func editMedia(_ edited: MediaDocument, original: MediaDocument) async {
-        guard let content, media == original, edited != original else { return }
+        guard media == original, edited != original else { return }
         if edited.hasNewPictures {
             guard mediaDirectory != nil else {
                 contentError = "Add a Resources folder to the target before importing pictures."
@@ -780,12 +796,10 @@ final class BrowserFolder: Equatable {
         do {
             if case .spreadsheet(let book) = edited {
                 let sheet = try WorkbookEdit(book)
-                try await replaceContent(content, slot: selected, value: sheet.source, redo: false, sheet: sheet)
+                try await publishMedia(sheet.source, revision: revision, sheet: sheet)
                 return
             }
-            let source = try edited.swiftSource()
-            guard source.utf8.count <= 8_388_608 else { throw MediaFailure.limit }
-            try await replaceContent(content, slot: selected, value: source, redo: false)
+            try await publishMedia(edited.swiftSource(), revision: revision)
         } catch { contentError = error.localizedDescription }
     }
 
@@ -847,7 +861,7 @@ final class BrowserFolder: Equatable {
     /// A workbook contains no file references. When saving an edit, the
     /// validated model and its exact Swift source are already available.
     /// Opening, Undo and external changes still parse the stored source.
-    private struct WorkbookEdit {
+    struct WorkbookEdit {
         let source: String
         let book: Spreadsheet
 

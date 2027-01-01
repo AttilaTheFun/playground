@@ -8,6 +8,7 @@ import SwiftUI
 /// drag or an import, makes a single change through the host's undo path.
 @MainActor struct DeckEditor: Editor {
     let editing: EditorBinding<Deck>
+    let host: DeckCommit.Host?
 
     enum Panel: Equatable { case format, layouts, insert, layers, files }
     struct Draft {
@@ -29,15 +30,25 @@ import SwiftUI
     @State var words: WordDraft?
     @State var review: Review?
     @State var pending: Task<Void, Never>?
+    @State private var queue = DeckCommit()
+    @State private var committing: Task<Void, Never>?
     @State var issue: String?
     @State var presenting = false
 
-    init(editing: EditorBinding<Deck>) { self.editing = editing }
+    init(editing: EditorBinding<Deck>) { self.init(editing: editing, host: nil) }
+
+    init(editing: EditorBinding<Deck>, host: DeckCommit.Host?) {
+        self.editing = editing
+        self.host = host
+    }
 
     var deck: Deck { editing.wrappedValue }
     var focus: Deck.Selection { selection.clamped(to: deck) }
     var page: Int { focus.slide }
     var slide: Slide { deck.slides[page] }
+    // Relative commands follow the previous result's selection. Keep that
+    // target stable while allowing more edits to the current object.
+    var applying: Bool { committing != nil }
     private var busy: Bool { draft != nil || words != nil || review != nil || pending != nil }
 
     var body: some View {
@@ -51,7 +62,7 @@ import SwiftUI
                     let wide = size.size.width >= 774
                     VStack(spacing: 8) {
                         bar(compact: size.size.width < 520)
-                            .disabled(busy)
+                            .disabled(busy || applying)
                         if let issue {
                             Text(verbatim: issue).font(.callout).foregroundColor(.red)
                                 .accessibilityIdentifier("deck-issue")
@@ -80,10 +91,16 @@ import SwiftUI
             }
         }
         .modifier(SlidePictureScope())
+        .disabled(applying && busy)
         .onChange(of: deck) { _, newValue in
             selection = selection.clamped(to: newValue)
         }
-        .onDisappear { cancelOpening() }
+        .onDisappear {
+            committing?.cancel()
+            queue = DeckCommit()
+            committing = nil
+            cancelOpening()
+        }
     }
 
     private func bar(compact: Bool) -> some View {
@@ -99,7 +116,7 @@ import SwiftUI
             Spacer(minLength: 0)
             Button(compact ? "Files" : "Import & Export") { show(.files) }
                 .accessibilityIdentifier("deck-files")
-            Button("Present") { presenting = true }
+            Button("Present") { if !applying { presenting = true } }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("deck-present")
         }
@@ -128,6 +145,7 @@ import SwiftUI
                     .padding(12)
             } else {
                 SlidePreview(deck: model, slide: slide, selected: focus.element, select: { index in
+                    guard !applying else { return }
                     selection = .init(slide: current, element: index)
                     panel = .format
                     issue = nil
@@ -135,6 +153,7 @@ import SwiftUI
                     commit(.replace(updated), original: model, at: .init(slide: current, element: index))
                 })
                 .id(current)
+                .allowsHitTesting(!applying)
                 .padding(12)
             }
         }
@@ -188,6 +207,7 @@ import SwiftUI
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .disabled(applying)
             .accessibilityLabel("Slide \(i + 1)")
             .accessibilityIdentifier("deck-slide-\(i + 1)")
             .id(i)
@@ -221,12 +241,13 @@ import SwiftUI
     }
 
     func show(_ target: Panel) {
+        guard !applying else { return }
         panel = panel == target ? .format : target
         issue = nil
     }
 
     func jump(_ index: Int) {
-        guard deck.slides.indices.contains(index), !busy else { return }
+        guard deck.slides.indices.contains(index), !busy, !applying else { return }
         selection = .init(slide: index)
         panel = .format
         issue = nil
@@ -234,30 +255,41 @@ import SwiftUI
 
     /// Compare against the exact revision used for any long-running edit.
     /// A result can only replace that revision, including after an MCP edit.
-    @discardableResult
-    func commit(_ edit: Deck.Edit, original: Deck? = nil, at position: Deck.Selection? = nil) -> Bool {
-        let latest = deck
-        if let original, latest != original {
-            issue = "This presentation changed. Cancel and try again with the latest slides."
-            return false
-        }
-        do {
-            let next = try latest.applying(edit, at: position ?? focus)
-            if next.deck != latest {
-                // The host stores imported pictures separately. Measure the
-                // path-based source here as well, even for a large first import.
-                let stored = next.deck.hasNewPictures
-                    ? try next.deck.storingPictures(in: "Resources/Slides").deck : next.deck
-                _ = try stored.swiftSource()
-                editing.wrappedValue = next.deck
+    func commit(_ edit: Deck.Edit, original: Deck? = nil, at position: Deck.Selection? = nil) {
+        queue.enqueue(edit, original: original, at: position)
+        publishEdits()
+    }
+
+    func format(_ update: @escaping (inout SlideElement) -> Void, in original: Deck, at position: Deck.Selection) {
+        guard deck == original else { issue = DeckCommit.Failure.changed.localizedDescription; return }
+        queue.format(update, in: original, at: position)
+        publishEdits()
+    }
+
+    private func publishEdits() {
+        guard committing == nil else { return }
+        let edits = queue
+        let snapshot = deck
+        let target = focus
+        let revision = host?.revision()
+        let finishing = busy
+        committing = Task { @MainActor in
+            defer { if !Task.isCancelled { committing = nil } }
+            do {
+                try await edits.drain(from: snapshot, at: target, revision: revision, host: host,
+                                      current: { deck }, write: { editing.wrappedValue = $0 }) { position in
+                    selection = position
+                    if finishing {
+                        draft = nil
+                        words = nil
+                        review = nil
+                    }
+                    issue = nil
+                    if !busy { panel = .format }
+                }
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
             }
-            selection = next.selection
-            issue = nil
-            panel = .format
-            return true
-        } catch {
-            issue = error.localizedDescription
-            return false
         }
     }
 }

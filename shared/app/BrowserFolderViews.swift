@@ -322,12 +322,32 @@ struct BrowserFolderPage: View {
         }
     }
 
+    private func deckHost(_ media: MediaDocument) -> DeckCommit.Host? {
+        guard case .deck = media, let target = folder.inspecting else { return nil }
+        return DeckCommit.Host(revision: {
+            active() && folder.inspecting == target ? folder.revision.uuidString : nil
+        }, publish: { deck in
+            guard let previous = folder.media else { throw DeckCommit.Failure.changed }
+            let revision = folder.revision
+            let directory = folder.mediaDirectory
+            let (source, asset) = try await officeFileWork { () -> (String, MediaPublication?) in
+                guard deck.hasNewPictures else { return (try deck.swiftSource(), nil) }
+                guard let directory else { throw DeckCommit.Failure.resources }
+                let publication = try MediaPublication(.storePictures(.deck(deck)), document: previous, folder: directory)
+                return (try publication.document.swiftSource(), publication)
+            }
+            try Task.checkCancellation()
+            guard active(), folder.inspecting == target else { throw DeckCommit.Failure.changed }
+            try await folder.publishMedia(source, revision: revision, asset: asset)
+        })
+    }
+
     @ViewBuilder private var visualEditor: some View {
         if let media = folder.media {
             MediaEditorView(editing: Binding(get: { folder.media ?? media }, set: { next in
                 guard active() else { return }
                 Task { @MainActor in await folder.editMedia(next, original: media) }
-            }), saveAsset: saveAsset(media), input: mediaInput)
+            }), saveAsset: saveAsset(media), input: mediaInput, deckHost: deckHost(media))
             .id(folder.selected)
             .disabled(folder.writingContent)
         } else if let document = folder.design {

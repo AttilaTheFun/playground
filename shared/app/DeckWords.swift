@@ -54,7 +54,7 @@ extension DeckEditor {
                 .accessibilityIdentifier("deck-words-cancel")
             Spacer()
             Button("Apply") {
-                if commit(.replace(draft.value), original: draft.deck, at: draft.at) { words = nil }
+                commit(.replace(draft.value), original: draft.deck, at: draft.at)
             }
             .disabled(draft.deck != deck || !draft.validLinks)
             .buttonStyle(.borderedProminent)
