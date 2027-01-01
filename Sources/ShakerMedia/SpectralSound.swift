@@ -190,7 +190,7 @@ public struct SpectralSound: Equatable, Sendable {
 
     /// Use the same oscillator for estimating an envelope, subtracting the
     /// resulting partial from the analysis signal and final playback.
-    func emit(_ partial: Partial, receive: (Int, Double) -> Void) {
+    func emit(_ partial: Partial, receive: (Int, Double) throws -> Void) rethrows {
         let rate = Double(sampleRate), range = interval(partial.envelope)
         var level = Curve(partial.envelope, rate: rate)
         var ratio = Curve(partial.pitch, rate: rate)
@@ -204,7 +204,7 @@ public struct SpectralSound: Equatable, Sendable {
             for frame in range {
                 let cycles = Double(frame - range.lowerBound) * hertz / rate + offset
                 let value = partial.wave.sample(cycles: cycles)
-                receive(frame, value * partial.gain * level.at(frame) * gain)
+                try receive(frame, value * partial.gain * level.at(frame, directRamp: true) * gain)
             }
             return
         }
@@ -213,7 +213,7 @@ public struct SpectralSound: Equatable, Sendable {
         for frame in range {
             let gain = min(1, max(0, (0.5 - frequency) * 200))
             let value = partial.wave == .sine ? sin(phase) : partial.wave.sample(cycles: phase / (2 * .pi))
-            receive(frame, value * partial.gain * level.at(frame) * gain)
+            try receive(frame, value * partial.gain * level.at(frame) * gain)
             let next = base * ratio.at(frame + 1)
             phase += .pi * (frequency + next)
             if phase >= 2 * .pi { phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
@@ -237,7 +237,7 @@ public struct SpectralSound: Equatable, Sendable {
             self.right = Int(((curve.first?.time ?? 0) * rate).rounded())
         }
 
-        mutating func at(_ frame: Int) -> Double {
+        mutating func at(_ frame: Int, directRamp: Bool = false) -> Double {
             while frame >= right && index < points.count {
                 left = right
                 value = points[index].value
@@ -248,6 +248,13 @@ public struct SpectralSound: Equatable, Sendable {
                 } else {
                     slope = 0
                 }
+            }
+            // For a new fixed-shape oscillator, evaluate unit ramps as
+            // exact frame ratios from the silent edge. Subtracting from
+            // one can round a half-LSB the other way on long releases.
+            if directRamp && index < points.count && right > left {
+                if value == 0 && points[index].value == 1 { return Double(frame - left) / Double(right - left) }
+                if value == 1 && points[index].value == 0 { return Double(right - frame) / Double(right - left) }
             }
             return value + Double(frame - left) * slope
         }
