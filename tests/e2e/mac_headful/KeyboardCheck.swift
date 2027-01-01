@@ -9,8 +9,8 @@ import Foundation
         init(_ message: String) { description = message }
     }
 
-    private enum Key {
-        case reveal, quickOpen, left, right, up, down, enter
+    enum Key {
+        case reveal, quickOpen, left, right, up, down, enter, tab, four, five, seven
 
         var event: (UInt16, String, NSEvent.ModifierFlags) {
             switch self {
@@ -21,11 +21,15 @@ import Foundation
             case .up: (126, "\u{f700}", [.numericPad, .function])
             case .down: (125, "\u{f701}", [.numericPad, .function])
             case .enter: (36, "\r", [])
+            case .tab: (48, "\t", [])
+            case .four: (21, "4", [])
+            case .five: (23, "5", [])
+            case .seven: (26, "7", [])
             }
         }
     }
 
-    private static func press(_ key: Key, in window: NSWindow) throws {
+    static func press(_ key: Key, in window: NSWindow) throws {
         guard NSApp.keyWindow === window else { throw Failure("No key window for \(key)") }
         let (code, characters, flags) = key.event
         for kind in [NSEvent.EventType.keyDown, .keyUp] {
