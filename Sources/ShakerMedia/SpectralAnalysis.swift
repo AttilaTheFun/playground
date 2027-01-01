@@ -12,17 +12,16 @@ public extension MediaRecipe where Input == AudioInput {
 }
 
 public extension SpectralSound {
-    /// A higher budget follows more partials and retains finer changes in
-    /// pitch, amplitude and the noise spectrum. All three use the same synth.
+    /// A concise patch, a moderate analysis or an extended bank of voices.
     enum Detail: String, CaseIterable, Sendable {
         case compact, balanced, detailed
 
         /// Maximum oscillator count per channel.
         public var voices: Int {
-            switch self { case .compact: 6; case .balanced: 16; case .detailed: 32 }
+            switch self { case .compact: 24; case .balanced: 24; case .detailed: 32 }
         }
         var tolerance: Double {
-            switch self { case .compact: 0.045; case .balanced: 0.016; case .detailed: 0.006 }
+            switch self { case .compact: 0.014; case .balanced: 0.012; case .detailed: 0.008 }
         }
     }
 
@@ -32,6 +31,10 @@ public extension SpectralSound {
     init(analyzing input: PCMBuffer, detail: Detail = .balanced) throws {
         self.init(sampleRate: input.sampleRate, frames: input.frameCount, channels: input.channels, partials: [])
         guard frames >= 16 else { throw MediaFailure.shortAudio }
+        if let exact = try Self.simpleWave(input) ?? Self.steadyTones(input, detail: detail) {
+            self = exact
+            return
+        }
         var residuals = [SpectralChannel]()
         for channel in 0..<channels {
             try Task.checkCancellation()
@@ -48,6 +51,12 @@ public extension SpectralSound {
         if noise.isEmpty { noiseCorrelation = 0 }
         guard !partials.isEmpty || !noise.isEmpty else { throw MediaFailure.silentAudio }
         try validate()
+        if let exact = try Self.refineSweep(input, approximation: self) {
+            self = exact
+            return
+        }
+        if detail == .compact { self = try compacted() }
+        self = try resolvingBass(input, residuals: residuals, detail: detail)
     }
 }
 
@@ -96,7 +105,7 @@ struct SpectralChannel {
         var window = 64
         while window * 2 <= samples.count && window * 30 < rate { window *= 2 }
         size = window
-        hop = window / 4
+        hop = window / 8
     }
 
     mutating func extractTones(into sound: inout SpectralSound) throws {
@@ -104,9 +113,13 @@ struct SpectralChannel {
         // A maximum-length channel plus nine full-length noise bands
         // can fit 31 tones within the renderer's work budget.
         let count = SpectralSound.renderLimit / sound.channels / signal.count - 9
-        let candidates = try tracks().prefix(max(0, count))
-        // Reserve enough space for the residual bands in each channel.
-        let points = min(192, (SpectralSound.pointLimit / sound.channels - 1_024) / max(1, candidates.count))
+        let initial = sound.partials.count
+        let slots = max(0, min(count, detail.voices))
+        let candidates = try tracks().prefix(slots)
+        // Budget editable controls rather than growing the source in
+        // proportion to the number of Fourier windows or the sample rate.
+        let total = sound.channels == 2 ? 1_664 : 3_328
+        let points = min(224, total / max(1, candidates.count))
         for track in candidates {
             try Task.checkCancellation()
             let start = max(onset, track.first - size / 2)
@@ -115,9 +128,16 @@ struct SpectralChannel {
             let finish = track.first + (track.peaks.count - 1) * hop + size / 2
             let end = finish + hop > signal.count ? release : min(release, finish)
             guard end > start else { continue }
-            let tone = track.oscillator(rate: rate, hop: hop, start: start, end: end, channel: channel,
-                                        limit: points / 2)
+            // Leave room for short harmonics when a clip is too small to
+            // represent a fine pitch curve for every voice.
+            let pitch = detail == .compact ? min(max(13, signal.count / 2_800), points / 2) : points / 2
+            let tone = track.oscillator(rate: rate, hop: hop, start: start, end: end, channel: channel, limit: pitch)
             try extract(tone, range: start...end, sound: &sound, limit: points - tone.pitch.count)
+        }
+        // A short burst of broadband noise can have high-energy bins by
+        // chance. Only follow transients when a sustained tone was found.
+        if sound.partials.count > initial {
+            try attacks(into: &sound, available: slots - (sound.partials.count - initial))
         }
     }
 
@@ -199,8 +219,8 @@ struct SpectralChannel {
                 sound.emit(tone) { index, value in reference[index - first] = value }
             }
         }
-        let step = max(1, Int(rate * 0.001))
-        let radius = min(range.count / 2, max(step * 2, Int(rate * 0.005)))
+        let step = max(1, Int(rate * (detail == .detailed ? 0.00075 : 0.001)))
+        let radius = min(range.count / 2, max(step * 2, Int(rate * 0.006)))
         var levels = [TracePoint]()
         for center in sampleFrames(first: first, last: last, step: step) {
             let edge = min(center - first, last - center)
@@ -225,7 +245,7 @@ struct SpectralChannel {
             benefit += value * (2 * signal[i] - value)
             reference[i - first] = value
         }
-        guard benefit > energy * 0.0001 else { return }
+        guard benefit > energy * 0.0002 else { return }
         for i in range { signal[i] -= reference[i - first] }
         sound.partials.append(tone)
     }

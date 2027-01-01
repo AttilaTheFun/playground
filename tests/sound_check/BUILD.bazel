@@ -1,0 +1,49 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+load(":recordings.bzl", "recordings")
+
+_LINUX_ARM64 = [
+    "@platforms//os:linux",
+    "@platforms//cpu:aarch64",
+]
+
+swift_test(
+    name = "signals_test",
+    srcs = ["Benchmark.swift", "SignalTests.swift"],
+    data = ["//tools/sound_check"],
+    exec_compatible_with = _LINUX_ARM64,
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["block-network"],
+    target_compatible_with = _LINUX_ARM64,
+    deps = ["//Sources/ShakerMedia"],
+)
+
+# Avoid even resolving the external audio files on other platforms.
+config_setting(
+    name = "linux_arm64",
+    constraint_values = _LINUX_ARM64,
+)
+
+recordings(
+    name = "samples",
+    testonly = True,
+    srcs = select({
+        ":linux_arm64": ["@sound_samples//:recordings"],
+        "//conditions:default": [],
+    }),
+    target_compatible_with = _LINUX_ARM64,
+)
+
+swift_test(
+    name = "instruments_test",
+    size = "large",
+    srcs = ["Benchmark.swift", "InstrumentTests.swift"],
+    data = [
+        ":samples",
+        "//tools/sound_check",
+        "//tools/sound_check:Instruments.tsv",
+    ],
+    exec_compatible_with = _LINUX_ARM64,
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    tags = ["block-network"],
+    target_compatible_with = _LINUX_ARM64,
+)

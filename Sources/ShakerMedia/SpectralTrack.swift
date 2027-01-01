@@ -58,7 +58,7 @@ struct SpectralTrack {
             let difference = peak.amplitude * (peak.cycles - phase - t * (slope + t * curve))
             error += difference * difference
         }
-        return error < weight * 0.0004 ? (phase, slope, curve) : nil
+        return error < weight * 0.00001 ? (phase, slope, curve) : nil
     }
 
     func oscillator(rate: Double, hop: Int, start: Int, end: Int, channel: Int, limit: Int) -> SpectralSound.Partial {
@@ -86,6 +86,9 @@ struct SpectralTrack {
                 ]
             }
             cycles = fit.phase + initial * (fit.slope + initial * fit.curvature)
+        } else if let trace = contour(rate: rate, hop: hop, start: start, end: end, frequency: frequency, limit: limit) {
+            cycles = trace.cycles
+            pitch = trace.pitch
         } else if peaks.count >= 2 {
             // Recover vibrato and bends from the local phase derivative.
             var values = [TracePoint]()

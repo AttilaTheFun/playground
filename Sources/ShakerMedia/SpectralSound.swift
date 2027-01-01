@@ -1,6 +1,6 @@
 import Foundation
 
-/// A sound made from independently editable sine waves and filtered noise.
+/// A sound made from independently editable oscillators and filtered noise.
 /// All times are in seconds from the beginning of the sound. Channels are
 /// zero-based. No part of this model needs the analyzed file at playback.
 public struct SpectralSound: Equatable, Sendable {
@@ -28,21 +28,26 @@ public struct SpectralSound: Equatable, Sendable {
         public var gain: Double
         public var phase: Double
         public var channel: Int
-        /// Normalized amplitude. Silent outside its time range. An empty
-        /// envelope plays at the specified gain throughout the sound.
+        /// Normalized amplitude from −1 to 1. Negative values invert phase.
+        /// Silent outside its time range. An empty envelope plays at the
+        /// specified gain throughout the sound.
         public var envelope: [Point]
         /// Ratio applied to the base frequency. End values extend in time.
         /// For example, 1 to 2 over one second glides up an octave.
         public var pitch: [Point]
+        /// Phase zero is a rising sine crossing, the triangle's trough
+        /// or the start of the positive half of a square wave.
+        public var wave: Waveform
 
         public init(frequency: Double, gain: Double, phase: Double = 0, channel: Int = 0,
-                    envelope: [Point] = [], pitch: [Point] = []) {
+                    envelope: [Point] = [], pitch: [Point] = [], wave: Waveform = .sine) {
             self.frequency = frequency
             self.gain = gain
             self.phase = phase
             self.channel = channel
             self.envelope = envelope
             self.pitch = pitch
+            self.wave = wave
         }
     }
 
@@ -117,17 +122,17 @@ public struct SpectralSound: Equatable, Sendable {
                 previous = frame
             }
         }
-        func checkLevel(_ envelope: [Point], channel: Int, gain: Double) throws {
+        func checkLevel(_ envelope: [Point], channel: Int, gain: Double, signed: Bool = false) throws {
             guard envelope.count != 1, (0..<channels).contains(channel), (0...4).contains(gain)
             else { throw MediaFailure.invalidSpectrum }
-            try check(envelope, in: 0...1)
+            try check(envelope, in: signed ? -1...1 : 0...1)
             work -= interval(envelope).count
             guard work >= 0 else { throw MediaFailure.limit }
         }
         for tone in partials {
             guard (1...nyquist).contains(tone.frequency), abs(tone.phase) <= 2 * .pi
             else { throw MediaFailure.invalidSpectrum }
-            try checkLevel(tone.envelope, channel: tone.channel, gain: tone.gain)
+            try checkLevel(tone.envelope, channel: tone.channel, gain: tone.gain, signed: true)
             try check(tone.pitch, in: 0.001...1_000)
         }
         for band in noise {
@@ -186,16 +191,30 @@ public struct SpectralSound: Equatable, Sendable {
 
     /// Use the same oscillator for estimating an envelope, subtracting the
     /// resulting partial from the analysis signal and final playback.
-    func emit(_ partial: Partial, receive: (Int, Double) -> Void) {
+    func emit(_ partial: Partial, receive: (Int, Double) throws -> Void) rethrows {
         let rate = Double(sampleRate), range = interval(partial.envelope)
         var level = Curve(partial.envelope, rate: rate)
         var ratio = Curve(partial.pitch, rate: rate)
-        let base = partial.frequency * pow(2, semitones / 12) / rate
+        let hertz = partial.frequency * pow(2, semitones / 12)
+        let base = hertz / rate
+        if partial.wave != .sine && partial.pitch.isEmpty {
+            // A running phase can slip to the wrong side of a square edge
+            // even when the period is an exact integer number of frames.
+            let gain = min(1, max(0, (0.5 - base) * 200))
+            let offset = partial.phase / (2 * .pi)
+            for frame in range {
+                let cycles = Double(frame - range.lowerBound) * hertz / rate + offset
+                let value = partial.wave.sample(cycles: cycles)
+                try receive(frame, value * partial.gain * level.at(frame, directRamp: true) * gain)
+            }
+            return
+        }
         var phase = partial.phase
         var frequency = base * ratio.at(range.lowerBound)
         for frame in range {
             let gain = min(1, max(0, (0.5 - frequency) * 200))
-            receive(frame, sin(phase) * partial.gain * level.at(frame) * gain)
+            let value = partial.wave == .sine ? sin(phase) : partial.wave.sample(cycles: phase / (2 * .pi))
+            try receive(frame, value * partial.gain * level.at(frame) * gain)
             let next = base * ratio.at(frame + 1)
             phase += .pi * (frequency + next)
             if phase >= 2 * .pi { phase.formTruncatingRemainder(dividingBy: 2 * .pi) }
@@ -219,7 +238,7 @@ public struct SpectralSound: Equatable, Sendable {
             self.right = Int(((curve.first?.time ?? 0) * rate).rounded())
         }
 
-        mutating func at(_ frame: Int) -> Double {
+        mutating func at(_ frame: Int, directRamp: Bool = false) -> Double {
             while frame >= right && index < points.count {
                 left = right
                 value = points[index].value
@@ -231,7 +250,25 @@ public struct SpectralSound: Equatable, Sendable {
                     slope = 0
                 }
             }
+            // For a new fixed-shape oscillator, evaluate unit ramps as
+            // exact frame ratios from the silent edge. Subtracting from
+            // one can round a half-LSB the other way on long releases.
+            if directRamp && index < points.count && right > left {
+                if value == 0 && points[index].value == 1 { return Double(frame - left) / Double(right - left) }
+                if value == 1 && points[index].value == 0 { return Double(right - frame) / Double(right - left) }
+            }
             return value + Double(frame - left) * slope
+        }
+    }
+}
+
+extension Waveform {
+    func sample(cycles: Double) -> Double {
+        let phase = cycles - floor(cycles)
+        switch self {
+        case .sine: return sin(2 * .pi * phase)
+        case .triangle: return 1 - 4 * abs(phase - 0.5)
+        case .square: return phase < 0.5 ? 1 : -1
         }
     }
 }

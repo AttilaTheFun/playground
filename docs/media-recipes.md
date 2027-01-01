@@ -38,11 +38,13 @@ Choose the recipe in **Content** to render the result. **Freeze** locks editing 
 2. Choose **Analyze WAV…** and pick a file. On Linux, enter its full path and confirm the selection. This reads the recording locally without adding it to the project. To keep the WAV in the project, import it first and choose **Analyze Current Input**.
 3. Switch between **Original** and **Synth** and press **Play**. The comparison uses the dry input so you can hear what the reconstruction changed. **Cancel** leaves your recipe alone.
 4. Choose **Use Synth** to replace just the input in one undoable edit. The same effects now run on the synth. The original file stays unchanged.
-5. Use **Transpose** for all tones or choose a **Component** to change an individual frequency or level. **Noise level** controls all noise bands. In **Swift Source**, edit the amplitude envelopes, pitch curves, filter cutoffs and starting phases. Keep the file as a single literal recipe to switch back to the visual editor.
+5. Use **Transpose** for all tones or choose a **Component** to change its waveform, frequency or level. **Noise level** controls all noise bands. In **Swift Source**, edit the amplitude envelopes, pitch curves, filter cutoffs and starting phases. Keep the file as a single literal recipe to switch back to the visual editor.
 
-Shaker measures overlapping windows of each channel with a fast Fourier transform. It follows peaks over time to estimate sine oscillators, then fits filtered noise to the remaining sound. **Compact** allows up to 6 tones per channel, **Balanced** up to 16 and **Detailed** up to 32. Higher detail usually creates more source. The synth keeps the original duration, sample rate and channel count.
+**Compact** starts with a small, editable patch. For most recordings it aims for 10% of decoded PCM size, with a 4 KiB minimum allowance. It normally stops at 48 KiB, or 96 KiB for long bass resonances. **Balanced** retains more of each curve. Both allow up to 24 tones per channel. **Detailed** allows 32 and can produce a Swift file almost as large as a short recording. Compare the displayed size and sound at each setting. More detail does not guarantee a better match.
 
-The frequency comparison measures differences in energy across time, frequency bands and channels. Analysis and the frequency comparison ignore a steady recording offset (DC). A constant channel stays silent. Even a close match can have different phase or texture. Listen before accepting, especially for speech, dense mixtures and sharp attacks. A recording may be the better choice. The sound model never embeds the selected waveform or its file path.
+Shaker looks for simple waveforms and stationary tones, measures overlapping windows of each channel with a fast Fourier transform, then follows peaks over time. It can fit very short strikes and slower, beating bass notes separately. Filtered noise represents the remaining texture. The model keeps the duration, sample rate and channel count. It stores neither the waveform nor a path to the input.
+
+The **waveform match** compares every decoded 16-bit sample before effects. At 90%, the squared error adds up to one tenth of the input energy. Only zero differences earn the exact label. The frequency comparison looks at the energy across time, frequency bands and channels. That comparison ignores a steady recording offset. The waveform score includes it. An inverted recording can sound the same and score zero. Listen before accepting, especially for speech, noise and overlapping instruments. You can always keep the WAV. See the [measurement and reference sounds](../tools/sound_check/README.md).
 
 ### Reuse a sound in an app
 
@@ -78,7 +80,7 @@ func editableSound(from wav: Data) throws -> String {
 
 For a library function, return `try recipe.swiftFactory(named: "Latch")` instead. For an existing unfrozen recipe with any references resolved, `try recipe.resynthesized()` keeps its effects.
 
-Curves use ordered pairs of seconds and values. For example, `SpectralSound.curve([0: 0, 0.01: 1, 0.2: 0])` rises from silence to full level in 10 ms and fades to silence by 200 ms. Times must increase. Amplitude values range from zero to one. Pitch values multiply a tone's base frequency. Transposition accepts −24 to +24 semitones and leaves the noise bands and duration alone.
+Curves use ordered pairs of seconds and values. For example, `SpectralSound.curve([0: 0, 0.01: 1, 0.2: 0])` rises from silence to full level in 10 ms and fades to silence by 200 ms. Times must increase. Tone amplitudes range from −1 to 1. A negative value reverses the oscillator’s polarity, letting two close pitches beat. Noise amplitudes range from 0 to 1. Pitch values multiply a tone's base frequency. Transposition accepts −24 to +24 semitones and leaves the noise bands and duration alone.
 
 On stereo sounds, `noiseCorrelation` controls how much noise the two channels share. A value of 1 uses the same excitation on both sides, 0 generates independent noise and −1 reverses the polarity on the right. Each side still has its own volume curves and filters.
 

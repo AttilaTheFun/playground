@@ -3,6 +3,9 @@ import Foundation
 /// Two objective differences between equal-length sounds, before effects.
 /// These are measurements of samples and band energy, not perceptual scores.
 public struct SpectralComparison: Sendable, Equatable, Codable {
+    /// Phase-sensitive comparison of every sample at its original position.
+    public let waveform: ReconstructionScore
+
     /// RMS of the difference divided by the original RMS. A value of one
     /// means the error has as much power as the original. Zero is exact.
     public let relativeError: Double
@@ -24,9 +27,13 @@ public struct SpectralComparison: Sendable, Equatable, Codable {
     }
 
     public init(original: PCMBuffer, reproduction: PCMBuffer) throws {
-        guard original.sampleRate == reproduction.sampleRate,
-              original.channels == reproduction.channels,
-              original.frameCount == reproduction.frameCount else { throw MediaFailure.invalidAudio }
+        waveform = try ReconstructionScore(original: original, reproduction: reproduction)
+        guard waveform.originalEnergy > 0 else { throw MediaFailure.silentAudio }
+        relativeError = sqrt(Double(waveform.errorEnergy) / Double(waveform.originalEnergy))
+        if waveform.exact {
+            bandDifference = 0
+            return
+        }
         let rate = original.sampleRate
         var size = 128
         while size * 40 < rate { size *= 2 }
@@ -34,17 +41,14 @@ public struct SpectralComparison: Sendable, Equatable, Codable {
         let bins = [0] + bounds.filter { $0 * 2 < rate }.map { $0 * size / rate } + [size / 2 + 1]
         var before = SpectralWindow(size: size, padding: 1)
         var after = SpectralWindow(size: size, padding: 1)
-        var difference = 0.0, combined = 0.0, error = 0.0, signal = 0.0
+        var difference = 0.0, combined = 0.0
         for channel in 0..<original.channels {
             var a = [Double](), b = [Double]()
             a.reserveCapacity(original.frameCount)
             b.reserveCapacity(original.frameCount)
             for i in stride(from: channel, to: original.samples.count, by: original.channels) {
-                let x = Double(original.samples[i]), y = Double(reproduction.samples[i])
-                signal += x * x
-                error += (x - y) * (x - y)
-                a.append(x)
-                b.append(y)
+                a.append(Double(original.samples[i]))
+                b.append(Double(reproduction.samples[i]))
             }
             removeRecordingOffset(&a, rate: rate)
             removeRecordingOffset(&b, rate: rate)
@@ -60,8 +64,7 @@ public struct SpectralComparison: Sendable, Equatable, Codable {
                 }
             }
         }
-        guard signal > 0, combined > 0 else { throw MediaFailure.silentAudio }
-        relativeError = sqrt(error / signal)
+        guard combined > 0 else { throw MediaFailure.silentAudio }
         bandDifference = difference / combined
     }
 }

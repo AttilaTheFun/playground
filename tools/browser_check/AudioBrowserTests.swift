@@ -144,8 +144,11 @@ private extension Editor {
         try chooseWAV(file)
         try wait("\(ready) && document.body.innerText.includes('1 tone')", for: "WAV review")
         try holdAudioWorker()
-        try click("button,span", text: "Compact")
-        try wait("window.audioProbe.held && !(\(ready))", for: "hiding the previous result")
+        try wait(#"document.body.innerText.includes("waveform match") || document.body.innerText.includes("Every sample matches")"#, for: "score")
+        let size = #"document.querySelector('[data-testid="audio-source-size"]')"#
+        try wait("\(size)?.innerText.includes('% of decoded PCM')", for: "standalone Swift size")
+        try click("button,span", text: "Detailed")
+        try wait("window.audioProbe.held && !(\(ready)) && !(\(size))", for: "hiding the previous result")
         try click("button,span", text: "Balanced")
         try wait("window.audioProbe.terminated && \(ready)", for: "replacing the pending detail level")
         #expect(try page.evaluate(code) as? String == original)
@@ -193,6 +196,14 @@ private extension Editor {
         try click(#"[aria-label="Redo"]"#)
         try wait("\(code) === \(try literal(edited)) && document.body.innerText.includes('Download WAV')",
                  for: "Redo after a discarded analysis")
+        try click("button,span", text: "Square")
+        try wait("\(code)?.includes('wave: .square')", for: "changing the oscillator")
+        let square = try #require(page.evaluate(code) as? String)
+        guard case .audio(let changed) = try MediaDocument(swiftSource: square),
+              case .synthesized(let patch) = changed.source else { throw Failure("Expected a square oscillator") }
+        #expect(patch.partials.first?.wave == .square && changed.effects == recipe.effects)
+        try click(#"[aria-label="Undo"]"#)
+        try wait("\(code) === \(try literal(edited))", for: "restoring the original oscillator")
         try click(#"[data-testid="close-editor"]"#)
         _ = try page.evaluate("window.beforeReload = true")
         try page.send("Page.reload")

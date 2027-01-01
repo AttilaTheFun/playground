@@ -21,7 +21,8 @@ extension SpectralSound {
         }
         let waves = partials.map { partial in
             ".init(frequency: \(partial.frequency), gain: \(partial.gain), phase: \(partial.phase), channel: \(partial.channel)"
-            + curve("envelope", partial.envelope) + curve("pitch", partial.pitch) + ")"
+            + curve("envelope", partial.envelope) + curve("pitch", partial.pitch)
+            + (partial.wave == .sine ? "" : ", wave: .\(partial.wave.rawValue)") + ")"
         }
         let bands = noise.map { band in
             ".init(low: \(band.low), high: \(band.high), gain: \(band.gain), channel: \(band.channel)"
@@ -68,9 +69,16 @@ extension RecipeReader {
             let channel: Int = try number()
             let amplitude = try curve("envelope", budget: &budget)
             let pitch = try curve("pitch", budget: &budget)
+            var wave = Waveform.sine
+            if take(",") {
+                try expect("wave:")
+                guard let value = Waveform.allCases.first(where: { take("." + $0.rawValue) })
+                else { throw MediaFailure.invalidSource }
+                wave = value
+            }
             try expect(")")
             tones.append(.init(frequency: hz, gain: gain, phase: phase, channel: channel,
-                               envelope: amplitude, pitch: pitch))
+                               envelope: amplitude, pitch: pitch, wave: wave))
             if !take(",") { try expect("]"); break }
         }
         try expect(",")

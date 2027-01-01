@@ -41,7 +41,8 @@ extension BrowserProjectHost {
               case .audio(let recipe) = try MediaDocument(swiftSource: source),
               case .synthesized(let sound) = recipe.source else { throw MediaFailure.invalidSource }
         return try AudioReconstruction(original: PCMBuffer(wav: wav), sound: sound,
-                                       reproduction: PCMBuffer(wav: result), comparison: comparison)
+                                       reproduction: PCMBuffer(wav: result), comparison: comparison,
+                                       sourceBytes: source.utf8.count)
     }
 
     static func renderAudio(_ recipe: AudioRecipe) async throws -> PCMBuffer {

@@ -60,7 +60,7 @@ struct AudioAnalysisButtons: View {
     let request: AudioAnalysisRequest
     let editing: EditorBinding<AudioRecipe>
     let dismiss: () -> Void
-    @State private var detail = SpectralSound.Detail.balanced
+    @State private var detail = SpectralSound.Detail.compact
     @State private var listenToOriginal = false
     @State private var result: AudioReconstruction?
     @State private var errorMessage: String?
@@ -100,7 +100,15 @@ struct AudioAnalysisButtons: View {
                         Text(level.rawValue.capitalized).tag(level)
                     }
                 }.pickerStyle(.segmented)
-                Text("Up to \(detail.voices) tones per channel. Higher detail can produce more Swift code.")
+                if let result {
+                    let pcmBytes = result.original.samples.count * MemoryLayout<Int16>.size
+                    let ratio = 100 * Double(result.sourceBytes) / Double(pcmBytes)
+                    Text("Swift patch · \(result.sourceBytes) bytes · \(mediaNumber(ratio))% of decoded PCM")
+                        .font(.caption).accessibilityIdentifier("audio-source-size")
+                }
+                Text(detail == .compact
+                    ? "Compact keeps the strongest parts of the sound in a smaller Swift file."
+                    : "Up to \(detail.voices) tones per channel. More detail can produce more Swift code.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
                 if let result {
@@ -124,6 +132,12 @@ struct AudioAnalysisButtons: View {
         }
     }
 
+    private func waveformLabel(_ waveform: ReconstructionScore) -> String {
+        if waveform.exact { return "100% · Every sample matches" }
+        if waveform.score > 0.9999 { return "Over 99.99% waveform match" }
+        return "\(mediaNumber(waveform.score * 100))% waveform match"
+    }
+
     @ViewBuilder private func comparison(_ review: AudioReconstruction) -> some View {
         Picker("Listen to", selection: $listenToOriginal) {
             Text("Original").tag(true)
@@ -133,17 +147,21 @@ struct AudioAnalysisButtons: View {
         Text(review.sound.summary).font(.headline)
         let measurement = review.comparison
         VStack(alignment: .leading, spacing: 6) {
-            switch measurement.bandMatch {
-            case .close: Text("Close frequency match").bold()
-            case .similar: Text("Similar frequency balance").bold()
-            case .loose:
-                Text("Loose frequency match").bold()
-                Text(detail == .detailed
-                    ? "Compare by ear. Cancel to keep your current input."
-                    : "Try Detailed or cancel to keep your current input.")
+            Text(waveformLabel(measurement.waveform)).bold().accessibilityIdentifier("audio-waveform-match")
+            if !measurement.waveform.exact {
+                Text("The score compares each sample in time. Noise can sound similar even with a low score.")
+                    .font(.caption).foregroundStyle(.secondary)
+                switch measurement.bandMatch {
+                case .close: Text("Close frequency match")
+                case .similar: Text("Similar frequency balance")
+                case .loose: Text("Loose frequency match")
+                }
+                Text("Energy across frequency bands differs by \(mediaNumber(measurement.bandDifference * 100))%.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if detail != .detailed, measurement.waveform.score < 0.9 {
+                    Text("Try Detailed and compare by ear.").font(.footnote)
+                }
             }
-            Text("Energy across frequency bands differs by \(mediaNumber(measurement.bandDifference * 100))%. Speech, noise and complex sounds can still sound different.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         Divider()
         Text("Compare both inputs before effects. Use Synth writes editable Swift and keeps your effects. The original WAV stays untouched.")
