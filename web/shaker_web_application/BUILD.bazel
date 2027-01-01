@@ -6,6 +6,12 @@ load("@isomer//swift_ffi/rules:swift_wasm_reactor.bzl", "swift_wasm_reactor")
 # The web Shaker — the iOS Shaker's concept as a static site: the app
 # itself is Isomer SwiftUI compiled to wasm, and it compiles + runs the
 # user's Swift in the browser (docs/shaker_web.md).
+filegroup(
+    name = "tool_worker",
+    srcs = ["guest_editor.js", "guest_editor_worker.js"],
+    visibility = ["//tests/tool_wasm:__pkg__"],
+)
+
 # The web app's @main, for the Android app too (it builds the same shell
 # against Isomer's Android SwiftUI, with its host in Kotlin).
 exports_files(
