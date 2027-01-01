@@ -18,6 +18,7 @@ private struct Failure: Error, CustomStringConvertible {
 @MainActor private final class Playback {
     let player = AuditionEngine()
     let piano = PianoOutput()
+    var offline: PianoStream?
     var frames = 0
     var playerError: String?
     var stops = 0
@@ -34,6 +35,7 @@ private struct Failure: Error, CustomStringConvertible {
         stops += 1
         player.stop()
         piano.stop()
+        offline?.send(.stop)
     }
 }
 
@@ -105,6 +107,15 @@ private struct Failure: Error, CustomStringConvertible {
         try session.setCategory(.soloAmbient, mode: .default)
         let samples = (0..<44_100).map { Int16(120 * sin(Double($0) * .pi * 880 / 44_100)) }
         let audio = try PCMBuffer(sampleRate: 44_100, channels: 1, samples: samples)
+        let levels = try await AuditionLevels.prepare([audio, audio])
+        guard levels.playback == [audio, audio], levels.peaks.count == 512 else {
+            throw Failure("Incorrect waveform levels")
+        }
+        output.log("Waveform levels prepared off the main thread")
+        if ProcessInfo.processInfo.arguments.contains("--session-only") {
+            try await testSessionOnly(audio)
+            return
+        }
         output.log("Opening player")
         playerOpen = true
         try await wait("No mixed playback session") {
@@ -152,6 +163,69 @@ private struct Failure: Error, CustomStringConvertible {
         pianoOpen = false
         try await wait("Initial session category was not restored") { session.category == .soloAmbient }
         output.log("Closing the last view restored the original session")
+    }
+
+    /// For a CI host already known to have no output device. Drive the
+    /// production mixer directly, without opening an AVAudioEngine output.
+    private func testSessionOnly(_ audio: PCMBuffer) async throws {
+        output.log("Session-only check. No hardware playback requested.")
+        let session = AVAudioSession.sharedInstance()
+        let original = session.category, options = session.categoryOptions
+        playerOpen = true
+        try await wait("Missing mixed playback session") {
+            session.category == .playback && session.categoryOptions.contains(.mixWithOthers)
+        }
+        pianoOpen = true
+        try await Task.sleep(for: .milliseconds(150))
+        playerOpen = false
+        try await Task.sleep(for: .milliseconds(150))
+        guard session.category == .playback, session.categoryOptions.contains(.mixWithOthers) else {
+            throw Failure("Closing one pane deactivated the other")
+        }
+        output.log("Overlapping views retained mixed playback")
+
+        let voice = try SampleInstrument(buffer: audio, rootFrequency: 440)
+        let stream = try PianoStream([voice], level: 0.5)
+        output.offline = stream
+        defer { output.offline = nil; stream.retire() }
+        func sounding() -> Bool {
+            var heard = false
+            stream.render(frames: 256) { _, left, right in
+                if left != 0 || right != 0 { heard = true }
+            }
+            return heard
+        }
+        func strike() throws {
+            guard stream.send(.strike(pitch: 69, slot: 0, voice: 69, at: stream.now, elapsed: 0, hold: nil)),
+                  sounding() else { throw Failure("Piano did not start") }
+        }
+        let engine = AVAudioEngine()
+        let observer = AuditionLifecycle.watch(engine) { output.stop() }
+        defer { observer.cancel() }
+        try strike()
+        let initial = output.stops
+        startupEvents()
+        try await Task.sleep(for: .milliseconds(150))
+        guard output.stops == initial, sounding() else { throw Failure("Setup cut off first attack") }
+        output.log("Piano mixed the first key through setup, interruption ended and unrelated engine events")
+        for event in ["disconnect", "unavailable", "interruption", "engine"] {
+            try strike()
+            let before = output.stops
+            switch event {
+            case "disconnect": route(.oldDeviceUnavailable)
+            case "unavailable": route(.noSuitableRouteForCategory)
+            case "interruption": interruption(.began)
+            default: NotificationCenter.default.post(name: .AVAudioEngineConfigurationChange, object: engine)
+            }
+            try await wait("No stop on \(event)") { output.stops > before }
+            guard !sounding() else { throw Failure("Piano held after \(event)") }
+            output.log("Stopped voices on \(event)")
+        }
+        pianoOpen = false
+        try await wait("Initial category and options were not restored") {
+            session.category == original && session.categoryOptions == options
+        }
+        output.log("Closing the last pane restored the category and options")
     }
 
     private func checkEngine() async throws {
