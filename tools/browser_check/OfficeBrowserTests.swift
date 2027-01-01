@@ -1,11 +1,6 @@
 import Foundation
 import Testing
 
-/// Each workflow uses its own profile, downloads and local database. Keep
-/// Office at one concurrent Chromium instance as we add more editors.
-@Suite(.serialized)
-struct OfficeBrowserTests {}
-
 struct OfficeBrowser {
     let editor: Editor
     let work: URL
@@ -18,7 +13,6 @@ struct OfficeBrowser {
     func node(_ key: String) -> String { "document.querySelector(\"\(control(key))\")" }
 
     func create(_ template: String, named name: String) throws {
-        try editor.wait(#"document.querySelector('[aria-label="Choose Product"]')"#, for: "starter package")
         try editor.click(#"[aria-label="Project Options"]"#)
         try editor.click("span,button", text: "New Project…")
         try editor.click(#"input[placeholder="Untitled"]"#)

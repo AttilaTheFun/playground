@@ -2,7 +2,7 @@ import Foundation
 import ShakerMedia
 import Testing
 
-extension OfficeBrowserTests {
+extension EditorBrowserTests {
     @Test func presentationEditsPersistAndPresentationControlsLeaveHistoryAlone() throws {
         try withBrowserEditor { editor, work in
             let app = OfficeBrowser(editor: editor, work: work, owner: "deck", entry: "Presentation")
