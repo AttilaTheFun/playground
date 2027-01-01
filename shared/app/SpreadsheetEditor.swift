@@ -280,10 +280,11 @@ import SwiftUI
                             rows: rows, viewport: viewport, point: point, anchor: anchor, compact: compact, select: activate)
                 #if canImport(AppKit) || canImport(UIKit)
                 .focusable()
+                #elseif os(Linux) || os(Windows)
+                .onHover { overGrid = $0 }
                 #endif
                 .focused($gridFocused)
                 .onKeyPress { key in gridKey(key, rows) }
-                .onHover { overGrid = $0 }
         }
     }
 
@@ -363,8 +364,6 @@ import SwiftUI
             // A finger still selects without raising a software keyboard.
             #if os(WASI)
             let typing = BrowserProjectHost.service?.mouseActivation() == true
-            #elseif canImport(AppKit) || canImport(UIKit) || os(Android)
-            let typing = false
             #else
             let typing = overGrid
             #endif
