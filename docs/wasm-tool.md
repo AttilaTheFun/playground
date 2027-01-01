@@ -2,6 +2,49 @@
 
 A tool transforms a value. You can call it from Swift without opening a window, put its controls in a SwiftUI view, or offer a portable build to another Shaker project. A tool returns a result. The host decides whether to preview it, update a recipe or write a file.
 
+## Run a built-in tool
+
+Put the [Shaker CLI](automation.md) on your PATH. For samples, create a [Creative Album](creative-projects.md#make-a-creative-album) in the browser. Open **Daybreak** and choose **Download BMP**, then open **Chime** and choose **Download WAV**. Run these commands in the folder with `Image.bmp` and `Audio.wav`.
+
+```sh
+shaker tool list
+shaker tool run Shaker.LiveTrace Image.bmp --set colors=8 -o Daybreak.svg
+shaker tool run Shaker.ReconstructSound Audio.wav --set level=2 -o Chime.swift
+```
+
+Use a new output filename each time. Its extension selects the format. Repeat `--set` for different fields. The input must be a regular file up to 4 MiB. The editor’s [image and audio limits](media-recipes.md#implement-a-host-resolver) apply.
+
+| Tool | Settings | Output extensions |
+| --- | --- | --- |
+| [Live Trace](live-trace.md) on a BMP | `colors` from 1 (ink, default) to 16. `threshold` for ink and `smoothing` each range from 0 to 1 and default to 0.5. `minimumArea` from 0 to 65536 pixels, default 4. | `svg`, `dxf` (1 mm per pixel), `bmp`, `swift` |
+| [Reconstruct Sound](media-recipes.md#turn-a-wav-into-editable-swift) on a WAV | `level` takes 0 for Compact, 1 for Balanced (Swift, CLI and MCP default) or 2 for Detailed. A fresh editor comparison starts on Compact. | `wav`, `swift` |
+
+Both tools’ `swift` output is a self-contained `#Editor` document. Add it as a separate file to a target with `ShakerEditor` and `ShakerMedia`. To export a callable function instead, use the editor’s Swift export. The CLI reports waveform match. The editor also checks for added noise and displays the lower score as **Match**.
+
+### Give an agent one asset
+
+Start a stdio MCP server with `shaker mcp Image.bmp --asset`. Call `inspect` to see the applicable tools, then call `process_tool` with these arguments.
+
+```json
+{"id":"Shaker.LiveTrace","format":"svg","settings":{"colors":"8"}}
+```
+
+Decode the response’s `base64` field. While a `nextCursor` is present, pass it to `read_result` as `cursor` and append each decoded page. The server returns bytes without writing to the project. Finish reading before starting another transformation. Sound results also include `matchPercent` for the waveform and `exact` for sample equality.
+
+### Edit a live recipe over desktop MCP
+
+On Mac or Linux, [connect an agent to the running editor](automation.md#edit-together-in-a-desktop-window) and select **Daybreak**. Call `inspect` with `{"view":"tools"}` to get the active file's revision and enabled operations. If `live` is available, call `replace_source` with the returned revision and string values for the settings.
+
+```json
+{"revision":"<current revision>","action":"live","tool":"Shaker.LiveTrace","settings":{"colors":"8"}}
+```
+
+This appends an effect as one undoable change. To edit an existing trace, also pass its zero-based `index` as a string, such as `"0"`. If another kind of effect occupies that position, Shaker inserts the trace before it. Inspect again after an edit or file switch.
+
+Use only the listed `actions`. For `freeze`, `unfreeze` or `flatten` of the current recipe, supply just `revision` and `action`. Referenced assets stay outside this connection’s file access. When `referencesAssets` is true, use the editor itself to freeze or flatten.
+
+## Build your own tool
+
 [PhotoTools](../tests/tool_wasm/PhotoTools) is a standalone Swift package. Its [Tint](../tests/tool_wasm/PhotoTools/Sources/PhotoTools/Tint.swift) tool blends an image toward grayscale. Start in a trusted Shaker checkout on macOS or Linux with Swift 6.4 and Bazel.
 
 ```sh
