@@ -20,7 +20,7 @@ All 12 synthetic controls reproduced **every decoded sample exactly** at all thr
 
 The previous [90% study](FirstStudy.md) measured whole-file error alone. The new fit separates brief impacts from ringing tones and limits filtered noise to energy measured between peaks. This avoids turning a slightly mistuned harmonic into a long burst of noise. A second fit adjusts the oscillators together. For short sounds Compact also compares what it can save by trimming the quiet ends of each oscillator.
 
-In this version the fit also checks for rapid changes in loudness at the start of a note and at the end of a ringing tone. The editor calls Detailed “Regular”. Listen for the breath before the flute settles, the first impact on a piano string and the stereo position of a sustained note. A waveform score alone cannot tell you which version sounds best.
+In this version the fit also checks for rapid changes in loudness at the start of a note and at the end of a ringing tone. Listen for the breath before the flute settles, the first impact on a piano string and the stereo position of a sustained note. A waveform score alone cannot tell you which version sounds best.
 
 The G2 upright piano was the only miss in Balanced and Detailed. Compact missed six notes. The table below marks them so you can check the tradeoff before using a smaller instrument.
 

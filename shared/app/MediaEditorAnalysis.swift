@@ -281,7 +281,7 @@ struct AudioAnalysisButtons: View {
         }
         Text(detail == .compact
             ? "Compact keeps the strongest parts of the sound in a smaller Swift file."
-            : "Up to \(detail.voices + 12) tones per channel. Detailed is the regular Listening Lab sound.")
+            : "Up to \(detail.voices + 12) tones per channel.")
             .font(.caption).foregroundStyle(.secondary)
         if let errorMessage { Text(verbatim: errorMessage).foregroundStyle(.red) }
         if let result { comparison(result, width: width) }
@@ -350,7 +350,7 @@ struct AudioAnalysisButtons: View {
         let versions = available.compactMap { results[$0] }
         let selected = available.firstIndex(of: detail).map { $0 + 1 } ?? 0
         let current = listenToOriginal ? 0 : selected
-        let labels = ["Original"] + available.map { $0 == .detailed ? "Regular" : $0.rawValue.capitalized }
+        let labels = ["Original"] + available.map { $0.rawValue.capitalized }
         let buffers = [review.original] + versions.map(\.reproduction)
         let scores: [Double?] = [nil] + versions.map { $0.comparison.waveform.match }
         let choose: (Int) -> Void = { version in
