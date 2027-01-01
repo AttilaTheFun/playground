@@ -7,38 +7,49 @@ extension SpectralChannel {
     /// only when subtracting the actual rendered oscillator saves energy.
     mutating func attacks(into sound: inout SpectralSound, available: Int) throws {
         guard available > 0, size >= 256, signal.count >= size, energy > 0 else { return }
-        // Use the remaining voice budget for brief resonances. Balanced
-        // keeps its smaller search budget for interactive use.
-        let limit = detail == .balanced ? min(available, 5) : available
-        let block = size / 32
-        var powers = [Double]()
-        let starts = Array(stride(from: 0, to: signal.count, by: block))
+        // A steady residual spanning one window contributes about 1/32
+        // of its energy to each interval. Search for sharper attacks if
+        // any one interval carries more than four times that share.
+        let fineStep = size / 32
+        let fine = stride(from: 0, to: signal.count, by: fineStep).map { start in
+            signal[start..<min(start + fineStep, signal.count)].reduce(0) { $0 + $1 * $1 }
+        }
+        let residual = fine.reduce(0, +)
+        guard residual > energy * 0.001 else { return }
+        let strike = (fine.max() ?? 0) > residual / 8
+        let block = strike ? fineStep : 2 * fineStep
+        let limit: Int
+        if detail == .balanced { limit = min(available, 5) }
+        else { limit = strike ? available : min(available, 12) }
+        var powers = strike ? fine : stride(from: 0, to: fine.count, by: 2).map {
+            fine[$0] + ($0 + 1 < fine.count ? fine[$0 + 1] : 0)
+        }
         func measure(_ values: [Double], at start: Int) -> Double {
             values[start..<min(start + block, values.count)].reduce(0) { $0 + $1 * $1 }
         }
-        for start in starts { powers.append(measure(signal, at: start)) }
-        guard powers.reduce(0, +) > energy * 0.001 else { return }
         var windows = [size / 8, size / 4, size / 2, size].map { SpectralWindow(size: $0, padding: 2) }
         for _ in 0..<limit {
             try Task.checkCancellation()
             guard let index = powers.indices.max(by: { powers[$0] < powers[$1] }),
                   powers[index] > energy * 0.0002 else { return }
-            let center = min(signal.count - 1, starts[index] + block / 2)
+            let center = min(signal.count - 1, index * block + block / 2)
             var best: Attack?
             for i in windows.indices {
                 let n = windows[i].size
-                for shift in [-n / 4, -n / 8, 0, n / 8, n / 4] {
+                let radius = n / 2
+                // A strike can rise much faster than its resonance decays.
+                let shapes = strike
+                    ? [(radius / 4, radius), (radius / 2, radius), (radius, radius), (radius, radius / 2)]
+                    : [(radius, radius)]
+                let range = strike ? 2 : 1
+                for position in -range...range {
+                    let shift = position * (n / 8)
                     let at = center + shift
                     guard (onset...release).contains(at) else { continue }
                     windows[i].measure(signal, at: at)
                     let peaks = windows[i].peaks(rate: rate, floor: 0, limit: 2)
                     for peak in peaks where peak.fraction > 0.07 && peak.frequency < 0.49 * rate {
-                        // A strike rises much faster than its resonance
-                        // decays. Try several shapes at the measured pitch,
-                        // including a symmetric peak and a faster release.
-                        let radius = n / 2
-                        for (rise, fall) in [(radius / 4, radius), (radius / 2, radius),
-                                             (radius, radius), (radius, radius / 2)] {
+                        for (rise, fall) in shapes {
                             if let hit = attack(at: at, rise: rise, fall: fall, hertz: peak.frequency),
                                hit.benefit > max(energy * 0.00025, best?.benefit ?? 0) { best = hit }
                         }
@@ -52,7 +63,7 @@ extension SpectralChannel {
             sound.emit(best.tone) { i, value in signal[i] -= value }
             sound.partials.append(best.tone)
             for k in (best.first / block)...(best.last / block) {
-                powers[k] = measure(signal, at: starts[k])
+                powers[k] = measure(signal, at: k * block)
             }
         }
     }
