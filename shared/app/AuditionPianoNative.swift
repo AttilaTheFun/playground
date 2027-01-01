@@ -27,9 +27,15 @@ import ShakerMedia
         #endif
         try Task.checkCancellation()
         fade = instruments.map(\.release).max() ?? 0.32
-        device = try PianoDevice(PianoStream(instruments, level: level))
+        let stream = try PianoStream(instruments, level: level)
+        device = try PianoDevice(stream)
         #if os(Linux)
         keyboard.start { code, down, _ in action(code, 0, down) }
+        #else
+        device?.onStop { [weak self, weak stream] in
+            guard let stream, self?.device?.stream === stream else { return }
+            _ = action("Blur", 0, false)
+        }
         #endif
     }
 
