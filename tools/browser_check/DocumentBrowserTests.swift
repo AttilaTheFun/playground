@@ -28,6 +28,18 @@ private extension OfficeBrowser {
         try create("Document", named: "Notes Lab")
         try preview("garden")
         try observeSaves()
+        // Opening the inline editor is the focus request. No extra click
+        // inside the page or the old inspector should be needed to type.
+        try hit("write-on-page")
+        try editor.wait("""
+            document.activeElement?.tagName === "TEXTAREA" &&
+            \(node("inline-input"))?.contains(document.activeElement)
+            """, for: "the new on-page field to own keyboard focus")
+        try page.send("Input.insertText", ["text": "Draft"])
+        try editor.wait("document.activeElement?.value?.includes('Draft')", for: "typing in the page")
+        try hit("cancel")
+        try editor.wait(node("write-on-page"), for: "the inspector after cancelling a draft")
+        #expect(try page.evaluate("window.savedSources.length") as? Int == 0)
         try choose(file)
         try preview("Lighthouse")
         try hit("import-cancel")

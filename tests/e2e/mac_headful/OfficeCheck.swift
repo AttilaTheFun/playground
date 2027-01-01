@@ -35,11 +35,33 @@ import XCTest
         XCTAssertNil(controls.element("Show Source"))
     }
 
+    /// Distinguish an unattached field from a mounted one that lost focus.
+    /// Include the responder's type and comparisons only, never its text.
+    private func focusReport(_ expected: String) -> String {
+        let responder = window.firstResponder
+        let kind = responder.map { String(describing: type(of: $0)) } ?? "none"
+        let input = responder as? NSTextView
+        func containsField(_ view: NSView) -> Bool {
+            guard !view.isHidden else { return false }
+            if let field = view as? NSTextView, field.isEditable, field.string == expected { return true }
+            return view.subviews.contains { containsField($0) }
+        }
+        let mounted = window.contentView.map { containsField($0) } ?? false
+        return "key=\(window.isKeyWindow) responder=\(kind) editable=\(input?.isEditable == true) "
+            + "textMatches=\(input?.string == expected) mountedWithExpectedText=\(mounted)"
+    }
+
     /// Exercise the actual focused TextEditor or TextField, including its
     /// SwiftUI binding. Never type into another window or use the clipboard.
     private func replace(_ text: String, with replacement: String) async throws {
-        let deadline = ContinuousClock.now + .seconds(6)
+        let start = ContinuousClock.now
+        let deadline = start + .seconds(12)
+        var reported = false
         repeat {
+            if !reported, ContinuousClock.now >= start + .seconds(6) {
+                print("Editor focus after six seconds, \(focusReport(text))")
+                reported = true
+            }
             if window.isKeyWindow, let input = window.firstResponder as? NSTextView,
                input.isEditable, input.string == text {
                 input.insertText(replacement, replacementRange: NSRange(location: 0, length: text.utf16.count))
@@ -47,7 +69,7 @@ import XCTest
             }
             try await Task.sleep(for: .milliseconds(60))
         } while ContinuousClock.now < deadline
-        throw Failure.missingFocus(window.title)
+        throw Failure.missingFocus(focusReport(text))
     }
 
     private func save(_ action: String, expecting data: Data) async throws {

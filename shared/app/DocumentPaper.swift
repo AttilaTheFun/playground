@@ -10,7 +10,7 @@ struct DocumentPaper: View {
     let pages: [ShakerMedia.Document.Page]
     let index: Int
     let selected: DocumentPosition?
-    let input: Binding<String>?
+    let input: DocumentEditor.PaperInput?
     let select: (DocumentPosition, Bool) -> Void
     @State private var lastTap: Tap?
 
@@ -37,7 +37,7 @@ struct DocumentPaper: View {
                                      width: frame.width * scale, height: frame.height * scale)
                     if let input {
                         let first = page.blockIndices.firstIndex(of: selected.block) ?? 0
-                        DocumentInlineField(text: input, box: box, sheet: sheet,
+                        DocumentInlineField(input: input, box: box, sheet: sheet,
                                             fontSize: CGFloat(page.slide.elements[first].fontSize) * scale)
                     } else {
                         RoundedRectangle(cornerRadius: 2)
