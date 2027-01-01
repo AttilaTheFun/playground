@@ -350,8 +350,6 @@ extension CompactUITests {
 }
 
 extension CompactUITests {
-    /// Exercise the installed app's Creative Album. Both inputs are generated
-    /// locally by New Project. Neither preview needs a picker or a microphone.
     // In both of these scenes the preview fills the card with color. A
     // placeholder is neutral except for the small cube in its center.
     @MainActor private static func renderedPreview(_ card: CGRect, in screen: UIImage) -> Bool {
@@ -376,6 +374,8 @@ extension CompactUITests {
         }
     }
 
+    /// Exercise the installed app's Creative Album. Both inputs are generated
+    /// locally by New Project. Neither preview needs a picker or a microphone.
     @MainActor
     func testVisualTools() throws {
         if Self.contentIncomplete { throw XCTSkip("Preserve the failed project proof and stop here.") }
