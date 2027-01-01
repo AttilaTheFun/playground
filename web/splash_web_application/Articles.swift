@@ -210,6 +210,8 @@ struct Article: View {
                 "Shaker installs alongside Playground. On desktop, Shaker can copy your projects. On the web, open Shaker in the same browser profile on the same site. Keep your originals. The new iOS and Android apps do not automatically import Playground projects."
             )
             Destination("Open the web app →", site.url("app/"))
+            heading("Licenses")
+            Destination("Shaker Folio font license and other notices", site.url("ShakerThirdPartyNotices.txt"))
         }
     }
 
