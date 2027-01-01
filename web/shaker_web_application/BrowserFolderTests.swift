@@ -57,8 +57,9 @@ private final class TestSources {
                 self.files[folder]?[slot] = text
                 return true
             },
-            replaceChecked: { folder, slot, files, text in
-                guard files.allSatisfy({ self.files[folder]?[$0.key].utf8.elementsEqual($0.value.utf8) == true }) else {
+            replaceChecked: { folder, slot, revision, text in
+                guard self.files[folder]?.count == revision.count,
+                      revision.expected.allSatisfy({ self.files[folder]?[$0.key].utf8.elementsEqual($0.value.utf8) == true }) else {
                     return false
                 }
                 self.files[folder]?[slot] = text
@@ -923,6 +924,53 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
         await folder.editMedia(.image(edited), original: .image(recipe))
         #expect(folder.text == audio)
         #expect(try await BrowserPackage.archive(folder) == archive)
+    }
+}
+
+@MainActor @Test func freezingDrawingRespectsProjectLimitBeforeWriting() async throws {
+    let source = "Sources/Demo/Art.swift"
+    let x = Double.leastNormalMagnitude
+    let commands: [VectorCommand] = [.move(x, x)]
+        + Array(repeating: .quad(x, x, x, x), count: VectorImage.commandLimit - 2) + [.close]
+    let vector = VectorImage(width: 1, height: 1, paths: [.init(fill: 0xffffff, commands: commands)])
+    let recipe = ImageRecipe(source: .vector(vector))
+    let frozen = try MediaDocument.image(recipe.freeze())
+    let before = try MediaDocument.image(recipe).swiftSource()
+    let after = try frozen.swiftSource()
+    let manifest = Data("import PackageDescription\nlet package = Package(name: \"Art\")".utf8)
+    let room = 16 * 1024 * 1024 - manifest.count - after.utf8.count
+    for extra in 0...1 {
+        try await withFolder { root, storage in
+            let package = try BrowserPackage(files: [
+                "Package.swift": manifest,
+                source: Data(before.utf8),
+                "Resources/Photo.png": Data(repeating: 0, count: room + extra),
+            ])
+            let copied = try await package.copy(in: root, sources: storage, initialFile: source)
+            // A restored tab must also count immutable bytes outside the active recipe.
+            let folder = extra == 0 ? copied :
+                try #require(BrowserFolder.restore(id: copied.id, in: root, sources: storage))
+            #expect(await folder.select(folder.selected, waitForIndex: true))
+            await folder.inspect(try #require(folder.content?.entries.first))
+            let revision = folder.revision
+            let slot = folder.selected
+            await folder.editMedia(frozen, original: .image(recipe))
+            let canUndo = folder.canUndo
+            if extra == 0 {
+                #expect(canUndo)
+                let saved = try await storage.read(folder.id, slot)
+                let equal = saved.utf8.elementsEqual(after.utf8)
+                #expect(equal)
+                await folder.undoContent()
+            } else {
+                #expect(folder.revision == revision)
+                #expect(!canUndo)
+                #expect(folder.contentError?.contains("16 MiB") == true)
+            }
+            let saved = try await storage.read(folder.id, slot)
+            let unchanged = saved.utf8.elementsEqual(before.utf8) && folder.text?.utf8.elementsEqual(before.utf8) == true
+            #expect(unchanged)
+        }
     }
 }
 
