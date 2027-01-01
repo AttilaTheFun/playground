@@ -54,6 +54,36 @@ async function checkMeasuredWrite(page, peer) {
   assert.deepEqual(states, [false, ["live", "AA=="], true, ["frozen", "AA=="]]);
 }
 
+// The picker must compare all source and resource bytes, even when the
+// browser needs the older Base64 decoder. A decoded prefix is insufficient.
+async function checkReviewedTool(page) {
+  const result = await page.evaluate(async () => {
+    const { createFolderPicker } = await import("./folder_picker.js");
+    const storage = createFolderPicker(), id = "folder-reviewed-tool";
+    const module = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+    const encoded = "AGFzbQEAAAA=";
+    const verify = (text = "Café", asset = "AP8=") =>
+      storage.verifyTool(id, 2, JSON.stringify({0: text, 1: asset}), module);
+    await storage.createSources(id, JSON.stringify(["Café", "AP8=", encoded]));
+    const checks = [];
+    try {
+      for (const fallback of [false, true]) {
+        if (fallback) Object.defineProperty(module, "toBase64", { value: undefined });
+        checks.push(await verify(), await verify("Cafe\u0301"), await verify("Café", "AAI="));
+        for (const changed of ["AGFzbQEAAAE=", "AGFzbQEAAAB=", "AGFzbQEAAA*=", "AGFzbQEAAAA"]) {
+          if (!await storage.replaceSource(id, 2, encoded, changed)) throw Error("Module missing");
+          checks.push(await verify());
+          if (!await storage.replaceSource(id, 2, changed, encoded)) throw Error("Module changed");
+        }
+        checks.push(await verify());
+      }
+    } finally { await storage.removeSources(id); }
+    return checks;
+  });
+  const expected = [true, false, false, false, false, false, false, true];
+  assert.deepEqual(result, [...expected, ...expected]);
+}
+
 async function exercise(browser, root, dev) {
   const desktop = { width: 1220, height: 800 };
   const context = await browser.newContext({ viewport: desktop, hasTouch: true, serviceWorkers: "block" });
@@ -121,6 +151,7 @@ async function exercise(browser, root, dev) {
       await peer.getByText("Examples", { exact: true }).first().waitFor();
       await checkExamples(page, peer);
       await checkMeasuredWrite(page, peer);
+      await checkReviewedTool(page);
       await page.bringToFront();
     }
     await choose();
