@@ -26,11 +26,33 @@ struct LinuxMediaTests {
         }
 
         try ui.open(project.root)
-        ui.click(390, 427) // Cover in Content
+        ui.click(360, try ui.label("Cover", 332...390, 412...445))
         try ui.wait("the fitted four-color preview", until: fitted)
-        ui.click(116, 778) // Re-edit the crop before contrast
-        ui.drag(373, 250, to: 486, 270)
+        ui.click(116, try ui.label("Existing crop", 55...201, 762...806, action: true))
+        _ = try ui.label("Apply Crop", 1030...1124, 182...222, action: true)
+        // The controls above the canvas use system text metrics. Find the
+        // top of the fixture's red quadrant. The 480 × 288 image fits into
+        // 500 × 300 points, so these offsets select the same source pixels.
+        var top: Int32 = 0
+        try ui.wait("the crop canvas") {
+            for y: Int32 in 210...246 {
+                let color = try ui.pixel(400, y)
+                if color.red > 75 && color.green < 40 && color.blue < 40 {
+                    top = y
+                    return true
+                }
+            }
+            return false
+        }
+        ui.drag(373, top + 28, to: 486, top + 48)
         try #require(try project.image.text() == source, "The draft was saved before Apply Crop")
+        // A click in the empty space beneath the crop fields must not dismiss
+        // the editor or drop the pending rectangle.
+        ui.click(116, 778)
+        _ = try ui.label("Apply Crop after clicking empty space", 1030...1124, 182...222, action: true)
+        try ui.press("Escape")
+        _ = try ui.label("Apply Crop after Escape", 1030...1124, 182...222, action: true)
+        try #require(try project.image.text() == source)
         ui.click(1063, 199)
         let edited = source.replacingOccurrences(
             of: "32, y: 27, width: 416, height: 234", with: "140, y: 46, width: 308, height: 215")

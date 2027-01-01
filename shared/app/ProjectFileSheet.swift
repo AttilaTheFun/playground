@@ -1141,6 +1141,9 @@ struct ProjectFileSheet: View {
                 .disabled(creative.savingAsset)
                 CreativeEditor(session: creative)
             }
+            // The full-screen editor owns its whole canvas. A click between
+            // controls must not discard an in-progress crop or another draft.
+            .interactiveDismissDisabled()
         }
         #endif
         #endif

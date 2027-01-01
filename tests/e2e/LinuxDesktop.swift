@@ -88,6 +88,33 @@ struct LinuxDesktop {
         }
     }
 
+    /// Locate the rendered label in its own band. The template list and the
+    /// editor use system fonts, so row heights differ across Linux images.
+    /// Avoid brittle top-edge clicks and don't type into a sheet still opening.
+    func label(_ name: String, _ xs: ClosedRange<Int32>, _ ys: ClosedRange<Int32>,
+               action: Bool = false) throws -> Int32 {
+        var centre: Int32 = 0
+        try wait(name) {
+            let frame = try #require(XGetImage(display, XDefaultRootWindow(display), xs.lowerBound, ys.lowerBound,
+                                               UInt32(xs.count), UInt32(ys.count), UInt.max, ZPixmap))
+            defer { XDestroyImage(frame) }
+            var rows = [Int32]()
+            for y in ys {
+                var count = 0
+                for x in xs {
+                    let rgb = XGetPixel(frame, x - xs.lowerBound, y - ys.lowerBound)
+                    let r = Int(rgb >> 16 & 255), g = Int(rgb >> 8 & 255), b = Int(rgb & 255)
+                    if action ? b > 190 && b > r + 95 && g > 70 : max(r, g, b) < 100 { count += 1 }
+                }
+                if count >= 2 { rows.append(y) }
+            }
+            guard rows.count >= 4, let first = rows.first, let last = rows.last else { return false }
+            centre = (first + last) / 2
+            return true
+        }
+        return centre
+    }
+
     func click(_ x: Int32, _ y: Int32) {
         XTestFakeMotionEvent(display, 0, x, y, 0)
         XTestFakeButtonEvent(display, 1, 1, 45)

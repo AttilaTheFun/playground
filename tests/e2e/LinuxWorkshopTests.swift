@@ -12,7 +12,9 @@ extension LinuxMediaTests {
         ui.click(268, 110) // New Project
         ui.click(366, 195)
         try ui.type("bench")
-        ui.click(390, 533) // Design Workshop
+        let workshop = try ui.label("Design Workshop", 316...484, 515...558)
+        ui.click(390, workshop)
+        _ = try ui.label("Design Workshop checkmark", 845...866, 515...578, action: true)
         ui.click(831, 143) // Create
         try ui.wait("the new Design Workshop package") { FileManager.default.fileExists(atPath: board.path) }
         for (path, bytes) in expected {
@@ -32,8 +34,7 @@ extension LinuxMediaTests {
             let start = try ui.pixel(402, 386), end = try ui.pixel(432, 344)
             return shifted ? start.red < 60 && end.red > 205 : start.red > 205 && end.red < 60
         }
-        Thread.sleep(forTimeInterval: 0.5)
-        ui.click(390, 427) // Mounting Plate
+        ui.click(390, try ui.label("Mounting Plate", 332...450, 412...445))
         try ui.wait("the initial plate") { try plateVisible(false) }
         ui.click(1070, 237) // Width in millimetres
         try ui.press("Control_L", "a")
@@ -48,7 +49,7 @@ extension LinuxMediaTests {
         try checkExport("Part", files: ["MountingPlate.dxf", "MountingPlate.stl"], from: platePath, in: root, on: ui)
 
         ui.click(100, 109) // Back to Project
-        ui.click(393, 486) // Signal Indicator
+        ui.click(393, try ui.label("Signal Indicator", 332...450, 472...509))
         try ui.wait("the initial PCB") { try boardVisible(false) }
         ui.drag(423, 385, to: 451, 343) // R1 from (26, 10) to (28, 7) mm
         try ui.wait("the moved resistor") { try boardVisible(true) && board.text() == moved }
@@ -69,10 +70,10 @@ extension LinuxMediaTests {
         try #require(files == expected)
         let copy = try ProjectBundle.create(at: ui.home.appendingPathComponent("copy.shaker"), files: files)
         try ui.open(copy)
-        ui.click(390, 427)
+        ui.click(390, try ui.label("Exported Mounting Plate", 332...450, 412...445))
         try ui.wait("the exported plate") { try plateVisible(true) }
         ui.click(100, 109)
-        ui.click(393, 486)
+        ui.click(393, try ui.label("Exported Signal Indicator", 332...450, 472...509))
         try ui.wait("the exported PCB") { try boardVisible(true) }
         print("Created a Workshop, saved both edits, verified Undo and Redo, exported five files and reopened the Swift project.")
     }

@@ -73,7 +73,7 @@ import Testing
             ui.click(520, 490) // Invert
         }
 
-        ui.click(390, 427) // Cover
+        ui.click(360, try ui.label("Cover", 332...390, 412...445))
         let saved = try image.text()
         let beginning = try check(image, saved, ui.quadrants, [4, 2, 1, 6])
         let inverted = saved.replacingOccurrences(of: ".contrast(1.03),", with: ".contrast(1.03),\n            .invert,")
@@ -103,7 +103,7 @@ import Testing
         let medium = [false, true, true], large = [true, false, false], small = [false, false, true]
         ui.click(90, 109) // Back to Project
         try client.expectIdle()
-        ui.click(360, 485) // Ring
+        ui.click(350, try ui.label("Ring", 332...390, 472...509))
         let shape = try ring.text()
         let ringStart = try check(ring, shape, silhouette, medium)
         // The UI can see Torus.swift. Only the second site and its model
