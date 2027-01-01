@@ -323,3 +323,104 @@ extension CompactUITests {
         save("19-inputs")
     }
 }
+
+extension CompactUITests {
+    /// Exercise the installed app's Creative Album. Both inputs are generated
+    /// locally by New Project. Neither preview needs a picker or a microphone.
+    @MainActor
+    func testVisualTools() throws {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication(bundleIdentifier: "com.LoganShire.Shaker")
+        app.launchEnvironment["TZ"] = "UTC"
+        app.launch()
+
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = name + "-tree"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+
+        func require(_ element: XCUIElement, _ name: String, seconds: TimeInterval = 25) throws {
+            guard element.waitForExistence(timeout: seconds) else {
+                capture("missing-" + name)
+                throw NSError(domain: "ShakerTools", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Missing " + name
+                ])
+            }
+        }
+
+        func tap(_ element: XCUIElement, _ name: String, scroll: Bool = false, seconds: TimeInterval = 25) throws {
+            // A compact Form may lazily create rows only after a scroll.
+            if scroll && !element.waitForExistence(timeout: 4) { app.swipeUp() }
+            try require(element, name, seconds: seconds)
+            if scroll && !element.isHittable { app.swipeUp() }
+            guard element.wait(for: \.isHittable, toEqual: true, timeout: 8), element.isEnabled else {
+                capture("blocked-" + name)
+                throw NSError(domain: "ShakerTools", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "Cannot tap " + name
+                ])
+            }
+            element.tap()
+        }
+
+        func button(_ id: String) -> XCUIElement { app.buttons[id].firstMatch }
+        func open(_ name: String) throws {
+            let item = app.buttons.matching(NSPredicate(
+                format: "(identifier BEGINSWITH 'content-' OR identifier BEGINSWITH 'open-document-') AND label CONTAINS %@",
+                name
+            )).firstMatch
+            try tap(item, name, scroll: true, seconds: 45)
+        }
+
+        try tap(button("project-menu"), "Projects", seconds: 65)
+        try tap(button("new-project"), "New Project")
+        let template = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "Creative Album")
+        ).firstMatch
+        try tap(template, "Creative Album", scroll: true)
+        // The toolkit test uses the default name in the same simulator.
+        let name = app.textFields["create-package-name"].firstMatch
+        try require(name, "Album name")
+        let original = try XCTUnwrap(name.value as? String)
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: original.count) + "Studio.shaker")
+        XCTAssertEqual(name.value as? String, "Studio.shaker")
+        try tap(button("create-package"), "Create Album")
+
+        try open("Daybreak")
+        try require(button("Export BMP…"), "Rendered Daybreak")
+        try tap(button("image-live-trace"), "Live Trace", scroll: true)
+        let paths = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS 'paths' AND label CONTAINS 'commands'"
+        )).firstMatch
+        if !paths.waitForExistence(timeout: 8) { app.swipeUp() }
+        try require(paths, "Traced paths", seconds: 45)
+        if !button("Cancel").isHittable { app.swipeDown() }
+        capture("20-live-trace")
+        try tap(button("Cancel"), "Cancel trace")
+        try require(button("image-live-trace"), "Return to Daybreak")
+        try tap(button("Close"), "Close Daybreak")
+
+        try open("Chime")
+        try require(button("audio-play-keyboard"), "Rendered Chime")
+        try tap(button("audio-analyze-input"), "Analyze Current Input", scroll: true)
+        let match = app.staticTexts["audio-waveform-match"].firstMatch
+        if !match.waitForExistence(timeout: 8) { app.swipeUp() }
+        try require(match, "Waveform comparison", seconds: 45)
+        XCTAssertTrue(match.label.contains("%"), match.label)
+        if !match.isHittable { app.swipeUp() }
+        XCTAssertTrue(match.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        capture("21-reconstruction")
+        let cancel = button("audio-cancel-analysis")
+        if !cancel.isHittable { app.swipeDown() }
+        try tap(cancel, "Cancel reconstruction")
+        try require(button("audio-play-keyboard"), "Return to Chime")
+        try tap(button("Close"), "Close Chime")
+    }
+}
