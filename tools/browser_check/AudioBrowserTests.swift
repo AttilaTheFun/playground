@@ -46,6 +46,29 @@ private extension Editor {
             """#)
     }
 
+    /// Keep a preview and all three analysis requests in one JS turn.
+    /// Cancellation from Swift cannot arrive until that turn has ended.
+    func checkRapidSwitching(source: String, wav: Data) throws {
+        let statuses = try page.evaluate("""
+            (async () => {
+                const picker = (await import("./folder_picker.js")).createFolderPicker();
+                const render = {source: \(try literal(source))};
+                const wav = \(try literal(wav.base64EncodedString()));
+                const invoke = (id, job, preview) =>
+                    picker.processAudio(id, JSON.stringify(job), preview)
+                          .then(result => Object.keys(JSON.parse(result))[0], () => "stopped");
+                const jobs = [invoke("preview", {render}, true)];
+                for (const detail of ["compact", "balanced", "detailed"]) {
+                    jobs.push(invoke(detail, {analyze: {wav, detail}}, false));
+                }
+                picker.cancelAudio("compact");
+                picker.cancelAudio("balanced");
+                return await Promise.all(jobs);
+            })()
+            """)
+        #expect(statuses as? [String] == ["rendered", "stopped", "stopped", "analyzed"])
+    }
+
     func chooseWAV(_ file: URL) throws {
         try page.send("Page.setInterceptFileChooserDialog", ["enabled": true])
         try click("button,span", text: "Analyze WAV…")
@@ -111,6 +134,7 @@ private extension Editor {
         #expect(synth.partials.count == 1 && abs(first.frequency - 436.29) < 0.01)
         #expect(recipe.effects == [.gain(0.8), .fadeOut(0.55)])
         #expect(recipe.resourcePaths.isEmpty && !edited.contains("base64") && !edited.contains(file.lastPathComponent))
+        try checkRapidSwitching(source: edited, wav: Data(contentsOf: file))
         try click(#"[aria-label="Undo"]"#)
         try wait("\(code) === \(try literal(original))", for: "Undo restoring resource")
         try click(#"[aria-label="Redo"]"#)
