@@ -46,6 +46,7 @@ swift_library(
         "DeckCheck.swift",
         "EditorControlTests.swift",
         "KeyboardCheck.swift",
+        "OfficeCheck.swift",
     ],
     alwayslink = True,
     module_name = "EditorControlTests",

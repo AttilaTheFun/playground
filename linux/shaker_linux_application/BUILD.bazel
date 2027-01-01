@@ -77,9 +77,11 @@ sh_binary(
 swift_test(
     name = "package_tests",
     srcs = [
+        "DocumentEditingTests.swift",
         "OfficeFileTests.swift",
         "PackageTests.swift",
         "WAVSelectionTests.swift",
+        "//shared/app:DocumentEditing.swift",
         "//shared/app:OfficeFiles.swift",
         "//shared/app:LinuxWAVSelection.swift",
         "//shared/app:LocalPackages.swift",

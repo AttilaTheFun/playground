@@ -70,7 +70,7 @@ extension OfficePDFTests {
         var decomposed = box
         decomposed.text = "Α\u{0313}"
         #expect(OfficeTextLayout(decomposed).spans.first?.run.text.unicodeScalars.first?.value == 0x1F08)
-        let english = try Deck.starter.pdf()
+        let english = try Document.starter.pdf()
         #expect(!String(decoding: english, as: UTF8.self).contains("/FontFile2 "))
     }
 }

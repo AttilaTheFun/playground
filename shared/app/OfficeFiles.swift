@@ -7,11 +7,12 @@ import Glibc
 #endif
 
 enum OfficeFormat: String, Sendable, CaseIterable {
-    case image, pptx, pdf
+    case image, pptx, docx, pdf
 
     var editor: String {
         switch self {
         case .pptx, .image, .pdf: "deck"
+        case .docx: "document"
         }
     }
 
@@ -19,6 +20,7 @@ enum OfficeFormat: String, Sendable, CaseIterable {
         switch self {
         case .image: "a PNG or JPEG"
         case .pptx: "a PowerPoint presentation"
+        case .docx: "a Word document"
         case .pdf: "a PDF file"
         }
     }

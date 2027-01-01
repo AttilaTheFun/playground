@@ -6,6 +6,7 @@ swift_test(
         "AudioBrowserTests.swift",
         "Chrome.swift",
         "DeckBrowserTests.swift",
+        "DocumentBrowserTests.swift",
         "Editor.swift",
         "EditorBrowserTests.swift",
         "OfficeBrowserTests.swift",

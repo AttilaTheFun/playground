@@ -11,9 +11,11 @@ public struct EditorConfiguration: Equatable, Sendable {
         self.navigator = navigator
     }
 
-    public static let standard = Self(editors: [.source, .studio, .image, .audio, .deck, .circuit, .fabrication])
+    public static let standard = Self(editors: [.source, .studio, .image, .audio, .deck, .document, .circuit, .fabrication])
     public var allowsSource: Bool { editors.contains(.source) }
-    public var allowsNewMedia: Bool { editors.contains(.image) || editors.contains(.audio) || editors.contains(.deck) }
+    public var allowsNewMedia: Bool {
+        editors.contains { [.image, .audio, .deck, .document].contains($0) }
+    }
 
     /// Retain the author's preferred order. A single model can have more
     /// than one representation (for instance a waveform and a piano roll).
@@ -57,6 +59,8 @@ public struct EditorRegistration: Hashable, Identifiable, Sendable {
                                        accepts: .conforming(to: "CircuitLayout"), symbol: "cpu")
     public static let fabrication = editor("Part Design", product: "Shaker", type: "FabricationEditor",
                                            accepts: .conforming(to: "FabricationPart"), symbol: "hexagon")
+    public static let document = editor("Document", product: "Shaker", type: "DocumentEditor",
+                                        accepts: .type("Document"), symbol: "doc.richtext")
     public static let deck = editor("Deck", product: "Shaker", type: "DeckEditor",
                                     accepts: .type("Deck"), symbol: "rectangle.on.rectangle.angled")
     public static let audio = editor("Audio", product: "Shaker", type: "AudioEditor",
@@ -132,6 +136,7 @@ extension EditorConfiguration {
             if take("fabrication") { return .fabrication }
             if take("audio") { return .audio }
             if take("deck") { return .deck }
+            if take("document") { return .document }
             if take("image") { return .image }
             try require("editor")
             try require("(")

@@ -22,6 +22,12 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
 
     @ViewBuilder var body: some View {
         switch editing.wrappedValue {
+        case .document(let document):
+            DocumentEditor(editing: .init(get: {
+                if case .document(let current) = editing.wrappedValue { current } else { document }
+            }, set: { next in
+                if case .document = editing.wrappedValue { editing.wrappedValue = .document(next) }
+            }))
         case .deck(let deck):
             DeckEditor(editing: .init(get: {
                 if case .deck(let current) = editing.wrappedValue { current } else { deck }

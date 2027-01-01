@@ -155,6 +155,7 @@ import SwiftUI
         case .gradient: "Image · Gradient"
         case .tone: "Audio · Tone"
         case .deck: "Deck · Presentation"
+        case .document: "Document · Pages"
         case .resource(let path):
             (path.lowercased().hasSuffix(".bmp") ? "Image · " : "Audio · ") + String(path.split(separator: "/").last ?? "")
         }
