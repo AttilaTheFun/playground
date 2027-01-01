@@ -66,7 +66,20 @@ extension DocumentWordTests {
         #expect(throws: (any Error).self) { try Document.importingWord(OfficeArchive.write(bad)) }
         bad = parts
         bad["word/vbaProject.bin"] = Data()
-        #expect(throws: DocumentFailure.invalidWord) { try Document.importingWord(OfficeArchive.write(bad)) }
+        #expect(throws: DocumentFailure.wordMacros) { try Document.importingWord(OfficeArchive.write(bad)) }
+        bad = parts
+        let types = String(decoding: try #require(parts["[Content_Types].xml"]), as: UTF8.self)
+        bad["[Content_Types].xml"] = Data(types.replacingOccurrences(
+            of: "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+            with: "application/vnd.ms-word.document.macroEnabled.main+xml").utf8)
+        #expect(throws: DocumentFailure.wordMacros) { try Document.importingWord(OfficeArchive.write(bad)) }
+        bad = parts
+        let macro = """
+            <Relationship Id="rMacro" Target="opaque.bin"
+             Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject"/>
+            """
+        bad[key] = Data(rels.replacingOccurrences(of: "</Relationships>", with: macro + "</Relationships>").utf8)
+        #expect(throws: DocumentFailure.wordMacros) { try Document.importingWord(OfficeArchive.write(bad)) }
         bad = parts
         bad[key] = Data(rels.replacingOccurrences(of: "https://example.invalid", with: "file:///missing")
             .replacingOccurrences(of: "Target=\"media/picture1.png\"",

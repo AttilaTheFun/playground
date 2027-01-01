@@ -21,6 +21,7 @@ swift_test(
         "LinuxDeckTests.swift",
         "LinuxDesktop.swift",
         "LinuxMediaTests.swift",
+        "LinuxOfficeTests.swift",
         "LinuxWorkshopTests.swift",
     ],
     data = ["//linux/shaker_linux_application:shaker_linux_application_bin"],

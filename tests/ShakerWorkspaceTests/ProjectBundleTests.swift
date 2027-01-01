@@ -40,11 +40,11 @@ private func inProjects(_ work: (URL) throws -> Void) throws {
                 #expect(folder.paths.first == "Package.swift")
                 let summary = try #require(folder.summary)
                 for library in summary.libraries.keys {
-                    let requiresSwiftPM = [.workshop, .album, .albumWithSource, .deck].contains(kind)
+                    let requiresSwiftPM = [.workshop, .album, .albumWithSource, .deck, .document].contains(kind)
                     #expect(summary.canBuildEmbeddedLibrary(library) == !requiresSwiftPM)
                 }
                 #expect(throws: (any Error).self) { try kind.create(at: file) }
-                if [.workshop, .album, .albumWithSource, .deck].contains(kind) {
+                if [.workshop, .album, .albumWithSource, .deck, .document].contains(kind) {
                     let manifest = try String(contentsOf: file.appendingPathComponent("Package.swift"), encoding: .utf8)
                     let version = ProjectTemplate.buildVersion
                     let rule = version.hasSuffix(".0") ? "from" : "exact"

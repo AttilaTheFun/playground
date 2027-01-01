@@ -2,7 +2,7 @@ import Foundation
 
 public extension Document {
     /// A WordprocessingML document with editable paragraphs, lists and tables.
-    /// Pictures are self-contained. HTTP(S) links are passive relationships.
+    /// Pictures are self-contained. Web and email links are passive relationships.
     func docx() throws -> Data {
         try validate()
         try requirePictures()
@@ -34,6 +34,7 @@ private struct WordWriter {
     var numberID = 1
     var continuingNumbers = false
     var imageCount = 0
+    var bookmarkID = 0
 
     private static let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     private static let xml = #"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#
@@ -186,7 +187,12 @@ private struct WordWriter {
             xml += "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"\(p.kind == .bullet ? 1 : numberID)\"/></w:numPr>"
         }
         xml += "<w:jc w:val=\"\(p.alignment.rawValue)\"/></w:pPr>"
+        if let name = p.bookmark {
+            bookmarkID += 1
+            xml += #"<w:bookmarkStart w:id="\#(bookmarkID)" w:name="\#(OfficeXML.escape(name))"/>"#
+        }
         for run in p.runs { xml += span(run) }
+        if p.bookmark != nil { xml += #"<w:bookmarkEnd w:id="\#(bookmarkID)"/>"# }
         return xml + "</w:p>"
     }
 
@@ -220,6 +226,9 @@ private struct WordWriter {
         flush()
         xml += "</w:r>"
         guard let link = run.link else { return xml }
+        if case .bookmark(let name) = run.destination {
+            return #"<w:hyperlink w:anchor="\#(OfficeXML.escape(name))">\#(xml)</w:hyperlink>"#
+        }
         let id = relate("hyperlink", link, external: true)
         return "<w:hyperlink r:id=\"\(id)\">\(xml)</w:hyperlink>"
     }

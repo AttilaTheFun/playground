@@ -38,15 +38,20 @@ public struct Document: Equatable, Sendable {
         public var runs: [TextRun]
         public var kind: Kind
         public var alignment: SlideElement.Alignment
+        /// Named Word destination at the start of this paragraph.
+        public var bookmark: String?
 
-        public init(_ runs: [TextRun], kind: Kind = .body, alignment: SlideElement.Alignment = .left) {
+        public init(_ runs: [TextRun], kind: Kind = .body,
+                    alignment: SlideElement.Alignment = .left, bookmark: String? = nil) {
             self.runs = runs
             self.kind = kind
+            self.bookmark = bookmark
             self.alignment = alignment
         }
 
-        public init(_ text: String, kind: Kind = .body, alignment: SlideElement.Alignment = .left) {
-            self.init([TextRun(text)], kind: kind, alignment: alignment)
+        public init(_ text: String, kind: Kind = .body,
+                    alignment: SlideElement.Alignment = .left, bookmark: String? = nil) {
+            self.init([TextRun(text)], kind: kind, alignment: alignment, bookmark: bookmark)
         }
 
         /// Assigning plain text replaces the paragraph's inline formatting.
@@ -112,11 +117,24 @@ public struct Document: Equatable, Sendable {
             guard warning.utf8.count <= bytes, TextRun(warning).isValid else { throw DocumentFailure.limit }
             bytes -= warning.utf8.count
         }
+        var bookmarks = Set<String>(), references = Set<String>()
         func check(_ paragraph: Paragraph) throws {
+            if let name = paragraph.bookmark {
+                guard OfficeLink.validBookmark(name), bookmarks.insert(name).inserted else {
+                    throw DocumentFailure.bookmark
+                }
+                bytes -= name.utf8.count
+                guard bytes >= 0 else { throw DocumentFailure.limit }
+            }
             guard paragraph.runs.count <= runs else { throw DocumentFailure.limit }
             runs -= paragraph.runs.count
             for run in paragraph.runs {
                 guard run.isValid else { throw DocumentFailure.style }
+                switch run.destination {
+                case .bookmark(let name): references.insert(name)
+                case .slide, .cell: throw DocumentFailure.style
+                default: break
+                }
                 bytes -= run.text.utf8.count + (run.font?.utf8.count ?? 0) + (run.link?.utf8.count ?? 0)
                 guard bytes >= 0 else { throw DocumentFailure.limit }
             }
@@ -149,21 +167,25 @@ public struct Document: Equatable, Sendable {
                 }
             }
         }
+        guard references.isSubset(of: bookmarks) else { throw DocumentFailure.missingBookmark }
     }
 }
 
 public enum DocumentFailure: LocalizedError, Equatable {
-    case page, limit, style, image, table, layout, invalidWord
+    case page, limit, style, image, table, layout, invalidWord, wordMacros, bookmark, missingBookmark
 
     public var errorDescription: String? {
         switch self {
         case .page: "Choose a page size between 1 and 22 inches with room inside the margins."
         case .limit: "Keep the document within 512 KiB of text, 2,048 blocks and 8,192 formatted runs."
-        case .style: "Check the text, font name, point size, RGB colors and HTTP or HTTPS links."
+        case .style: "Check the text, font, size, colors and links. Use a web link, mailto address or #bookmark:Name."
+        case .bookmark: "Use a unique bookmark name up to 40 characters with letters, numbers and underscores. Start with a letter or underscore."
+        case .missingBookmark: "A link points to a missing bookmark. Remove or change that link before deleting its destination."
         case .image: "Choose a PNG or JPEG up to 4 MiB. Keep all pictures within 5 MiB."
         case .table: "Use rectangular tables with 1 to 16 columns and at most 2,048 cells overall."
         case .layout: "Keep the document within 200 pages. Each text line and table row must fit on a page."
         case .invalidWord: "This file is missing a readable Word document part."
+        case .wordMacros: "This Word file allows macros. Save a copy as a DOCX without macros and open the copy."
         }
     }
 }

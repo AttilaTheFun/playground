@@ -1019,6 +1019,7 @@ struct BrowserContent {
         if text.hasPrefix("#Editor(\"Image\")") { return (.image, line) }
         if text.hasPrefix("#Editor(\"Audio\")") { return (.audio, line) }
         if text.hasPrefix("#Editor(\"Deck\")") { return (.deck, line) }
+        if text.hasPrefix("#Editor(\"Document\")") { return (.document, line) }
         return nil
     }
 

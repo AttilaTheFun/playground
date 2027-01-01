@@ -104,6 +104,7 @@ private extension Document.Paragraph {
         }
         if kind != .body { input += ", kind: .\(kind.rawValue)" }
         if alignment != .left { input += ", alignment: .\(alignment.rawValue)" }
+        if let bookmark { input += ", bookmark: \(quoted(bookmark))" }
         return ".init(" + input + ")"
     }
 }
@@ -186,9 +187,10 @@ extension RecipeReader {
         budget -= runs.count
         guard budget >= 0 else { throw DocumentFailure.limit }
         var paragraph = Document.Paragraph(runs)
-        try officeFields(["kind:", "alignment:"]) { field, r in
+        try officeFields(["kind:", "alignment:", "bookmark:"]) { field, r in
             if field == "kind:" { paragraph.kind = try r.officeEnum() }
-            else { paragraph.alignment = try r.officeEnum() }
+            else if field == "alignment:" { paragraph.alignment = try r.officeEnum() }
+            else { paragraph.bookmark = try r.officeString(limit: 160) }
         }
         return paragraph
     }

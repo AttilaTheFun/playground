@@ -25,7 +25,7 @@ enum ContentProjection: Sendable {
         if let recipe = content.media(document.primary) {
             let resolved = try recipe.resourcePaths.isEmpty ? recipe : ProjectMedia(recipe, in: folder).document
             switch resolved {
-            case .deck: return nil // The card renders the first slide directly.
+            case .deck, .document: return nil // Cards draw their previews directly.
             case .audio(let audio):
                 let output = try audio.render()
                 try Task.checkCancellation()

@@ -51,7 +51,7 @@ private func withArtwork(_ run: (URL, SwiftPackageFolder, Creation.Location) thr
 @Test func newMediaBelongsToTheDeclaredTargetAndOpensInTheEditor() throws {
     try withArtwork { root, package, location in
         let samples: [(String, Creation.Source)] = [
-            ("Sea View", .gradient), ("Tone", .tone), ("Talk", .deck),
+            ("Sea View", .gradient), ("Tone", .tone), ("Talk", .deck), ("Letter", .document),
             ("Foto.swift", .resource(artwork)), ("Écho", .resource(sound)),
         ]
         var current = package

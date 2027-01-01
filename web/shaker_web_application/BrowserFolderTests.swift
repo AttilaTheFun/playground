@@ -874,7 +874,7 @@ func withFolder(_ test: (URL, BrowserSources) async throws -> Void) async throws
             try #require(folder.content != nil)
             if enabled {
                 let location = try #require(folder.mediaLocations.first)
-                #expect(try folder.mediaOptions(at: location) == [.gradient, .tone, .deck])
+                #expect(try folder.mediaOptions(at: location) == [.gradient, .tone, .deck, .document])
             } else {
                 #expect(folder.mediaLocations.isEmpty)
             }

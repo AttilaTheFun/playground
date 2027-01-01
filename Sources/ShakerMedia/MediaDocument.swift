@@ -6,6 +6,7 @@ public enum MediaDocument: Equatable, Sendable {
     case image(ImageRecipe)
     case audio(AudioRecipe)
     case deck(Deck)
+    case document(Document)
 
     public static let resourceByteLimit = 4 * 1024 * 1024
 
@@ -15,6 +16,7 @@ public enum MediaDocument: Equatable, Sendable {
         case .image(let image): image.resourcePaths
         case .audio(let audio): audio.resourcePaths
         case .deck(let deck): deck.resourcePaths
+        case .document(let document): document.resourcePaths
         }
     }
 
@@ -22,7 +24,7 @@ public enum MediaDocument: Equatable, Sendable {
         switch self {
         case .image(let image): image.resourcePath
         case .audio(let audio): audio.resourcePath
-        case .deck: nil
+        case .deck, .document: nil
         }
     }
 
@@ -31,6 +33,7 @@ public enum MediaDocument: Equatable, Sendable {
         case .image(let image): .image(try image.resolving(read))
         case .audio(let audio): .audio(try audio.resolving(read))
         case .deck(let deck): .deck(try deck.resolving(read))
+        case .document(let doc): .document(try doc.resolving(read))
         }
     }
 
@@ -59,6 +62,7 @@ public enum MediaDocument: Equatable, Sendable {
         case .image(let recipe): try recipe.swiftSource()
         case .audio(let recipe): try recipe.swiftSource()
         case .deck(let deck): try deck.swiftSource()
+        case .document(let doc): try doc.swiftSource()
         }
     }
 
@@ -71,6 +75,8 @@ public enum MediaDocument: Equatable, Sendable {
             self = .image(try reader.recipe())
         } else if reader.take("#Editor(\"Deck\")") {
             self = .deck(try reader.deck())
+        } else if reader.take("#Editor(\"Document\")") {
+            self = .document(try reader.document())
         } else {
             try reader.expect("#Editor(\"Audio\")")
             self = .audio(try reader.recipe())

@@ -31,7 +31,7 @@ public enum CreativeTemplate: CaseIterable, Sendable {
         import ShakerEditorDescription
 
         let editors = EditorConfiguration(
-            editors: [\(self == .full ? ".source, " : "").image, .audio, .deck, .studio],
+            editors: [\(self == .full ? ".source, " : "").image, .audio, .deck, .document, .studio],
             navigator: .content
         )
 

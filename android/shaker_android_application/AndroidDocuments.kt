@@ -27,6 +27,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     private var saving: ByteArray? = null
     private var officeResult: Continuation<Boolean>? = null
     private val pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    private val docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     private var playing: AudioTrack? = null
 
     override fun examplesZIP(): String = runCatching {
@@ -72,6 +73,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     override suspend fun chooseOffice(format: String): String = when (format) {
         "image" -> choose(arrayOf("image/png", "image/jpeg"), 4 * 1024 * 1024)
         "pptx" -> choose(arrayOf(pptx), 32 * 1024 * 1024)
+        "docx" -> choose(arrayOf(docx), 32 * 1024 * 1024)
         else -> ""
     }
 
@@ -97,6 +99,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
     private val bitmap = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("image/bmp")) { save(it) }
     private val sound = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { save(it) }
     private val slides = activity.registerForActivityResult(ActivityResultContracts.CreateDocument(pptx)) { save(it) }
+    private val word = activity.registerForActivityResult(ActivityResultContracts.CreateDocument(docx)) { save(it) }
     private val pdf = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { save(it) }
 
     private fun save(uri: android.net.Uri?) {
@@ -150,6 +153,7 @@ class AndroidDocuments(activity: ComponentActivity, private val compiler: Androi
         val picker = when (name.substringAfterLast('.').lowercase()) {
             "pdf" -> pdf
             "pptx" -> slides
+            "docx" -> word
             else -> return@suspendCoroutine result.resume(false)
         }
         export(name, Base64.decode(base64, Base64.DEFAULT), picker, result)

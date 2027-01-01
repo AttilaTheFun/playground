@@ -14,6 +14,7 @@ export function createFolderPicker() {
     window.addEventListener("keydown", navigateProject, true);
     const types = {
         pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         pdf: "application/pdf"
     };
     const audioJobs = new Map();
@@ -117,7 +118,7 @@ export function createFolderPicker() {
             return choose(false, "." + format + "," + types[format]);
         },
         downloadOffice(name, text) {
-            const match = name.match(/^[^./\\][^/\\]*\.(pdf|pptx)$/i);
+            const match = name.match(/^[^./\\][^/\\]*\.(pdf|pptx|docx)$/i);
             if (!match) return false;
             try {
                 download(name, decoded(text, types[match[1].toLowerCase()]));

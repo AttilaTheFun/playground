@@ -35,14 +35,17 @@ private struct WordRelationship {
         let root = try OfficeXML.parse(data)
         guard root.name == "Relationships" else { throw DocumentFailure.invalidWord }
         var result = [String: Self]()
+        var seen = Set<String>()
         for child in root.children where child.name == "Relationship" {
-            guard let id = child.attributes["Id"], id.utf8.count <= 512, result[id] == nil,
+            guard let id = child.attributes["Id"], !id.isEmpty, id.utf8.count <= 512, seen.insert(id).inserted,
                   let type = child.attributes["Type"]?.split(separator: "/").last,
                   let path = child.attributes["Target"] else { throw DocumentFailure.invalidWord }
             let external = child.attributes["TargetMode"] == "External"
             let kind = String(type)
+            if kind == "vbaProject" { throw DocumentFailure.wordMacros }
             if external {
-                guard kind == "hyperlink", TextRun("", link: path).isValid else { continue }
+                guard OfficeLink.relationship(child.attributes["Type"], is: "hyperlink"),
+                      OfficeLink(path)?.isExternal == true else { continue }
                 result[id] = Self(kind: kind, target: path)
             } else if ["officeDocument", "styles", "numbering", "header", "footer", "image", "theme"].contains(kind) {
                 result[id] = Self(kind: kind, target: try OfficeArchive.resolve(path, relativeTo: source))
@@ -134,12 +137,16 @@ private struct WordReader {
     mutating func read() throws -> Document {
         let root = try WordRelationship.read(part("_rels/.rels"), source: "")
         let documents = root.values.filter { $0.kind == "officeDocument" }
-        guard documents.count == 1, let path = documents.first?.target,
-              !parts.keys.contains(where: { $0.lowercased().hasSuffix("vbaproject.bin") })
-        else { throw DocumentFailure.invalidWord }
+        guard documents.count == 1, let path = documents.first?.target else { throw DocumentFailure.invalidWord }
+        if parts.keys.contains(where: { $0.lowercased().hasSuffix("vbaproject.bin") }) {
+            throw DocumentFailure.wordMacros
+        }
         let types = try OfficeXML.parse(part("[Content_Types].xml"))
-        guard types.name == "Types", types.children.contains(where: {
-            $0.attributes["PartName"] == "/" + path &&
+        let primary = types.children.filter { $0.attributes["PartName"] == "/" + path }
+        if primary.contains(where: { $0.attributes["ContentType"]?.lowercased().contains("macroenabled") == true }) {
+            throw DocumentFailure.wordMacros
+        }
+        guard types.name == "Types", primary.contains(where: {
             $0.attributes["ContentType"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
         }) else { throw DocumentFailure.invalidWord }
         let main = try OfficeXML.parse(part(path))
@@ -152,18 +159,58 @@ private struct WordReader {
         try readLists()
         var doc = Document(blocks: [])
         if let section = body.child("sectPr") { try readSection(section, into: &doc) }
+        let outside = "Bookmarks outside paragraphs were omitted."
+        var pending: String?
         for block in content(of: body) {
+            if pending != nil && block.name != "p" {
+                pending = nil
+                issues.insert(outside)
+            }
             switch block.name {
             case "p":
-                doc.blocks += try paragraph(block)
+                var blocks = try paragraph(block)
+                if let name = pending {
+                    if let index = blocks.firstIndex(where: { if case .paragraph = $0 { true } else { false } }),
+                       case .paragraph(var paragraph) = blocks[index], paragraph.bookmark == nil {
+                        paragraph.bookmark = name
+                        blocks[index] = .paragraph(paragraph)
+                    } else { issues.insert(outside) }
+                    pending = nil
+                }
+                doc.blocks += blocks
             case "tbl":
                 doc.blocks.append(.table(try readTable(block)))
-            case "sectPr", "bookmarkStart", "bookmarkEnd": break
+            case "sectPr", "bookmarkEnd": break
+            case "bookmarkStart":
+                if let name = block.attr("name"), OfficeLink.validBookmark(name) { pending = name }
+                else { issues.insert(outside) }
             default: issues.insert("Unsupported document objects were left out.")
             }
             guard doc.blocks.count <= Document.blockLimit else { throw DocumentFailure.limit }
         }
+        if pending != nil { issues.insert(outside) }
         if doc.blocks.isEmpty { doc.blocks = [.paragraph(.init(""))] }
+        // Resolve only bookmarks present in the final body and table cells,
+        // including headings that occur later in the file.
+        var targets = Set<String>()
+        var ambiguous = Set<String>()
+        doc.editParagraphs { paragraph in
+            guard let name = paragraph.bookmark else { return }
+            if !targets.insert(name).inserted {
+                ambiguous.insert(name)
+                paragraph.bookmark = nil
+                issues.insert("Duplicate Word bookmarks and links to them were omitted.")
+            }
+        }
+        doc.editParagraphs { paragraph in
+            for i in paragraph.runs.indices {
+                if case .bookmark(let name) = paragraph.runs[i].destination,
+                   !targets.contains(name) || ambiguous.contains(name) {
+                    paragraph.runs[i].link = nil
+                    issues.insert("Links to missing or ambiguous bookmarks became ordinary text.")
+                }
+            }
+        }
         doc.warnings = issues.sorted()
         try doc.validate()
         return doc
@@ -276,7 +323,12 @@ private struct WordReader {
                 let id = p.child("pPr")?.child("pStyle")?.val ?? defaultParagraph
                 let base = styleNodes[id] == nil ? defaults : try style(id)
                 separator = !label.isEmpty
-                for item in content(of: p) {
+                let items = content(of: p).flatMap { node -> [OfficeXML] in
+                    guard node.name == "hyperlink" else { return [node] }
+                    issues.insert("Links in headers and footers became plain text.")
+                    return node.children
+                }
+                for item in items {
                     if item.name == "fldSimple" {
                         pageField(item.attr("instr") ?? "", into: &doc)
                     } else if item.name == "r" {
@@ -352,6 +404,7 @@ private struct WordReader {
             // inline break or picture. It occupies no space in Word.
             if !beforeObject || para.runs.contains(where: { !$0.text.isEmpty }) {
                 result.append(.paragraph(para))
+                para.bookmark = nil
             }
             para.runs.removeAll()
         }
@@ -359,13 +412,30 @@ private struct WordReader {
         for child in content(of: p) {
             var link: String?
             switch child.name {
-            case "pPr", "bookmarkStart", "bookmarkEnd", "proofErr": continue
+            case "pPr", "bookmarkEnd", "proofErr": continue
+            case "bookmarkStart":
+                if let name = child.attr("name"), OfficeLink.validBookmark(name), para.bookmark == nil {
+                    para.bookmark = name
+                    if !para.runs.isEmpty { issues.insert("Inline bookmarks were moved to the start of their paragraph.") }
+                } else { issues.insert("Additional or unsupported bookmarks were omitted.") }
+                continue
             case "hyperlink":
-                if let id = child.attributes["r:id"], let rel = relations[id], rel.kind == "hyperlink" {
-                    link = rel.target
-                } else { issues.insert("Unsupported link destinations were removed but their text was retained.") }
+                if child.attr("docLocation") == nil {
+                    let id = child.attributes["r:id"]
+                    let anchor = child.attr("anchor")
+                    if let id, anchor == nil, let rel = relations[id], rel.kind == "hyperlink" {
+                        link = rel.target
+                    } else if id == nil, let anchor, OfficeLink.validBookmark(anchor) {
+                        link = "#bookmark:" + anchor
+                    }
+                }
+                if link == nil { issues.insert("Unsupported link destinations were removed but their text was retained.") }
             case "r": break
-            case "fldSimple": issues.insert("Fields were replaced with their saved text.")
+            case "fldSimple":
+                issues.insert("Fields were replaced with their saved text.")
+                if child.attr("instr")?.uppercased().contains("HYPERLINK") == true {
+                    issues.insert("Hyperlink field destinations were omitted.")
+                }
             case "ins", "moveTo": issues.insert("Tracked changes were flattened to their final text.")
             case "del", "moveFrom":
                 issues.insert("Tracked changes were flattened to their final text.")
@@ -407,9 +477,15 @@ private struct WordReader {
                     case "drawing":
                         if !span.text.isEmpty { try emit() }
                         flush(beforeObject: true)
+                        if link != nil || item.descendant("hlinkClick") != nil {
+                            issues.insert("Links on pictures were omitted.")
+                        }
                         if let image = try picture(item, alignment: alignment) { result.append(.image(image)) }
                         wrote = true
                     case "fldChar", "instrText":
+                        if item.text.uppercased().contains("HYPERLINK") {
+                            issues.insert("Hyperlink field destinations were omitted.")
+                        }
                         issues.insert("Fields were replaced with their saved text.")
                         wrote = true
                     default: issues.insert("Unsupported inline objects were left out.")
@@ -420,6 +496,7 @@ private struct WordReader {
         }
         flush()
         if result.isEmpty { result.append(.paragraph(para)) }
+        else if para.bookmark != nil { issues.insert("Bookmarks without paragraph text were omitted.") }
         return result
     }
 
@@ -481,6 +558,7 @@ private struct WordReader {
                         if value == nil { value = p } else {
                             runsLeft -= 1
                             guard runsLeft >= 0 else { throw DocumentFailure.limit }
+                            if p.bookmark != nil { issues.insert("Additional bookmarks in table cells were omitted.") }
                             value?.runs.append(TextRun("\n"))
                             value?.runs.append(contentsOf: p.runs)
                         }
@@ -530,4 +608,22 @@ private struct WordReader {
         "darkCyan": 0x008080, "darkGreen": 0x008000, "darkMagenta": 0x800080, "darkRed": 0x800000,
         "darkYellow": 0x808000, "darkGray": 0x808080, "lightGray": 0xC0C0C0,
     ]
+}
+
+private extension Document {
+    mutating func editParagraphs(_ edit: (inout Paragraph) -> Void) {
+        for index in blocks.indices {
+            switch blocks[index] {
+            case .paragraph(var paragraph):
+                edit(&paragraph)
+                blocks[index] = .paragraph(paragraph)
+            case .table(var table):
+                for r in table.rows.indices {
+                    for c in table.rows[r].indices { edit(&table.rows[r][c]) }
+                }
+                blocks[index] = .table(table)
+            default: continue
+            }
+        }
+    }
 }

@@ -64,7 +64,7 @@ public struct MediaAsset: Sendable {
         }
         self.path = path
         switch current {
-        case .deck: throw MediaFailure.invalidSource
+        case .deck, .document: throw MediaFailure.invalidSource
         case .image(let input):
             let (recipe, data) = try output(input, .resource(path)) { $0.bmp() }
             document = .image(recipe)
@@ -94,6 +94,10 @@ public struct MediaPublication: Sendable {
                 let result = try deck.storingPictures(in: folder)
                 document = .deck(result.deck)
                 files = result.files
+            case (.document, .document(let doc)):
+                let result = try doc.storingPictures(in: folder)
+                document = .document(result.document)
+                files = result.files
             default: throw MediaFailure.invalidSource
             }
         case .importSource, .freeze, .flatten:
@@ -101,7 +105,7 @@ public struct MediaPublication: Sendable {
             switch current {
             case .image: suffix = ".bmp"
             case .audio: suffix = ".wav"
-            case .deck: throw MediaFailure.invalidSource
+            case .deck, .document: throw MediaFailure.invalidSource
             }
             let prefix = if case .importSource = action { "Import-" } else { "Render-" }
             let path = folder + "/" + prefix + UUID().uuidString.lowercased() + suffix
@@ -117,6 +121,7 @@ public extension MediaDocument {
     var hasNewPictures: Bool {
         switch self {
         case .deck(let deck): deck.hasNewPictures
+        case .document(let doc): doc.hasNewPictures
         case .audio, .image: false
         }
     }

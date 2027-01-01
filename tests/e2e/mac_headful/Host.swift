@@ -69,6 +69,7 @@ private struct NavigationCommands: Commands {
             // this disposable host through the app's normal open queue.
             Button("Open Test Album") { openFixture("Audio.shaker") }
             Button("Open Test Deck") { openFixture("Talk.shaker") }
+            Button("Open Test Document") { openFixture("Notes.shaker") }
             ProjectNavigationButtons.quickOpen(panes)
         }
         SidebarCommands()
