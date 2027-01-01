@@ -1,5 +1,11 @@
 load("@rules_swift//swift:swift.bzl", "swift_test")
 
+filegroup(
+    name = "chrome_sources",
+    srcs = ["Chrome.swift", "Editor.swift", "Site.swift"],
+    visibility = ["//tests/tool_wasm:__pkg__"],
+)
+
 swift_test(
     name = "editor_browser_test",
     srcs = [

@@ -393,9 +393,33 @@ swift_test(
 
 swift_binary(
     name = "shaker",
+    visibility = ["//tests/tool_wasm:__pkg__"],
     srcs = glob(["Sources/shaker/*.swift"]),
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = ["//shared/compiler:ShakerEditorBuilder", "@shaker_ftls//:FTLS", "@isomer//shared/wasm_host:wasmkit", "@swiftpkg_swift_argument_parser//:ArgumentParser", ":ShakerMCP", ":ShakerWorkspace", ":Physics", ":Destruction", ":ShakerAutomation", ":ShakerGLTF", ":ShakerScene", ":ShakerGeometry", ":ShakerRendering", ":ShakerOffline", ":ShakerDocument"],
+)
+
+# The same compiler plugin a developer builds with SwiftPM. Only a test
+# running on the compiler host needs an executable copy.
+swift_binary(
+    name = "ShakerEditorMacros",
+    srcs = glob(["Sources/ShakerEditorMacros/*.swift"]),
+    features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
+    module_name = "ShakerEditorMacros",
+    tags = ["manual"],
+    visibility = ["//tests/tool_wasm:__pkg__"],
+    deps = [
+        "@swiftpkg_swift_syntax//:SwiftCompilerPlugin",
+        "@swiftpkg_swift_syntax//:SwiftSyntax",
+        "@swiftpkg_swift_syntax//:SwiftSyntaxBuilder",
+        "@swiftpkg_swift_syntax//:SwiftSyntaxMacros",
+    ],
+)
+
+filegroup(
+    name = "tool_description_sources",
+    srcs = glob(["Sources/ShakerEditorDescription/*.swift"]),
+    visibility = ["//tests/tool_wasm:__pkg__"],
 )
 
 swift_library(

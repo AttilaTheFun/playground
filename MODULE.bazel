@@ -288,6 +288,7 @@ use_repo(
     "swiftpkg_swift_argument_parser",
     "swiftpkg_swift_protobuf",
     "swiftpkg_swift_sql",
+    "swiftpkg_swift_syntax",
     "swiftpkg_shireworks_kit",
 )
 
