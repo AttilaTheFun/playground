@@ -33,7 +33,7 @@ export function createFolderPicker() {
         return audioModule;
     }
     window.addEventListener("pagehide", () => {
-        for (const stop of audioJobs.values()) stop();
+        for (const job of audioJobs.values()) job.cancel();
         stopMedia();
     });
     let pending, files, stopWatching;
@@ -134,22 +134,26 @@ export function createFolderPicker() {
                 for (const job of audioJobs.values()) {
                     if (job.preview === preview) job.cancel();
                 }
-                const worker = new Worker("./audio_worker.js", { type: "module" });
+                let worker;
                 function finish(result) {
                     if (audioJobs.get(id)?.cancel !== finish) return;
                     audioJobs.delete(id);
                     input = "";
                     clearTimeout(timer);
-                    worker.terminate();
+                    worker?.terminate();
                     if (typeof result === "string") resolve(result);
                     else reject(Error("Audio processing stopped"));
                 }
                 const timer = setTimeout(finish, 60_000);
                 audioJobs.set(id, { preview, cancel: finish });
-                worker.onmessage = ({ data }) => finish(data);
-                worker.onerror = worker.onmessageerror = () => finish();
                 processor().then(module => {
-                    if (audioJobs.get(id)?.cancel === finish) worker.postMessage({ module, input });
+                    // New requests can replace this one while the module
+                    // compiles, or in this same turn when it's already cached.
+                    if (audioJobs.get(id)?.cancel !== finish) return;
+                    worker = new Worker("./audio_worker.js", { type: "module" });
+                    worker.onmessage = ({ data }) => finish(data);
+                    worker.onerror = worker.onmessageerror = () => finish();
+                    worker.postMessage({ module, input });
                 }).catch(() => finish());
             });
         },

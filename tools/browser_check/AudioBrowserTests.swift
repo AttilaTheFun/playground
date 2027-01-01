@@ -17,27 +17,30 @@ import Testing
 }
 
 private extension Editor {
-    /// Hold one real worker before the FFT starts. A slow machine and a
-    /// fast one must both exercise Cancel while the result is pending.
+    /// Hold a real result at the worker boundary until cancellation. Waiting
+    /// for it also lets Chromium finish fetching both worker scripts.
     func holdAudioWorker() throws {
         _ = try page.evaluate(#"""
             (() => {
                 const send = Worker.prototype.postMessage;
-                const end = Worker.prototype.terminate;
                 window.audioProbe = {held: false, terminated: false};
                 Worker.prototype.postMessage = function(message, ...rest) {
-                    if (message?.module instanceof WebAssembly.Module && typeof message.input === 'string') {
-                        const worker = this;
+                    if (message?.module instanceof WebAssembly.Module && typeof message.input === 'string'
+                        && JSON.parse(message.input).analyze) {
                         Worker.prototype.postMessage = send;
-                        Worker.prototype.terminate = function() {
-                            if (worker === this) {
+                        const receive = this.onmessage;
+                        const end = this.terminate;
+                        this.onmessage = event => {
+                            if (!JSON.parse(event.data)?.analyzed) throw Error("Expected an audio analysis");
+                            this.terminate = () => {
+                                this.terminate = end;
+                                end.call(this);
+                                // Replay a late delivery to the old owner.
+                                receive.call(this, event);
                                 window.audioProbe.terminated = true;
-                                Worker.prototype.terminate = end;
-                            }
-                            return end.call(this);
+                            };
+                            window.audioProbe.held = true;
                         };
-                        window.audioProbe.held = true;
-                        return;
                     }
                     return send.call(this, message, ...rest);
                 };
@@ -54,19 +57,50 @@ private extension Editor {
                 const picker = (await import("./folder_picker.js")).createFolderPicker();
                 const render = {source: \(try literal(source))};
                 const wav = \(try literal(wav.base64EncodedString()));
-                const invoke = (id, job, preview) =>
-                    picker.processAudio(id, JSON.stringify(job), preview)
-                          .then(result => Object.keys(JSON.parse(result))[0], () => "stopped");
-                const jobs = [invoke("preview", {render}, true)];
-                for (const detail of ["compact", "balanced", "detailed"]) {
-                    jobs.push(invoke(detail, {analyze: {wav, detail}}, false));
+                async function invoke(id, job, preview) {
+                    try {
+                        const result = await picker.processAudio(id, JSON.stringify(job), preview);
+                        return Object.keys(JSON.parse(result))[0];
+                    } catch (error) {
+                        if (error.message !== "Audio processing stopped") throw error;
+                        return "stopped";
+                    }
                 }
-                picker.cancelAudio("compact");
-                picker.cancelAudio("balanced");
-                return await Promise.all(jobs);
+                const Original = window.Worker;
+                let started = 0;
+                window.Worker = class extends Original {
+                    constructor(url, options) {
+                        super(url, options);
+                        if (new URL(url, location.href).pathname.endsWith("/audio_worker.js")) started++;
+                    }
+                };
+                try {
+                    const jobs = [invoke("preview", {render}, true)];
+                    for (const detail of ["compact", "balanced", "detailed"]) {
+                        jobs.push(invoke(detail, {analyze: {wav, detail}}, false));
+                    }
+                    picker.cancelAudio("compact");
+                    picker.cancelAudio("balanced");
+                    const before = started;
+                    const results = await Promise.all(jobs);
+                    // Page teardown can also happen before a cached module's
+                    // promise resumes. Neither kind of job should start.
+                    const pending = [
+                        invoke("preview", {render}, true),
+                        invoke("compact", {analyze: {wav, detail: "compact"}}, false),
+                    ];
+                    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+                    return {results, hidden: await Promise.all(pending), before, started};
+                } finally {
+                    window.Worker = Original;
+                }
             })()
             """)
-        #expect(statuses as? [String] == ["rendered", "stopped", "stopped", "analyzed"])
+        let report = try #require(statuses as? [String: Any])
+        #expect(report["results"] as? [String] == ["rendered", "stopped", "stopped", "analyzed"])
+        #expect(report["hidden"] as? [String] == ["stopped", "stopped"])
+        #expect(report["before"] as? Int == 0)
+        #expect(report["started"] as? Int == 2)
     }
 
     func chooseWAV(_ file: URL) throws {
@@ -134,7 +168,7 @@ private extension Editor {
         #expect(synth.partials.count == 1 && abs(first.frequency - 436.29) < 0.01)
         #expect(recipe.effects == [.gain(0.8), .fadeOut(0.55)])
         #expect(recipe.resourcePaths.isEmpty && !edited.contains("base64") && !edited.contains(file.lastPathComponent))
-        try checkRapidSwitching(source: edited, wav: Data(contentsOf: file))
+        try wait("document.body.innerText.includes('Download WAV')", for: "initial synth render")
         try click(#"[aria-label="Undo"]"#)
         try wait("\(code) === \(try literal(original))", for: "Undo restoring resource")
         try click(#"[aria-label="Redo"]"#)
@@ -157,7 +191,8 @@ private extension Editor {
         try wait("window.audioProbe.terminated && !(\(ready)) && \(code) === \(try literal(original))",
                  for: "Undo invalidating an analysis")
         try click(#"[aria-label="Redo"]"#)
-        try wait("\(code) === \(try literal(edited))", for: "Redo after a discarded analysis")
+        try wait("\(code) === \(try literal(edited)) && document.body.innerText.includes('Download WAV')",
+                 for: "Redo after a discarded analysis")
         try click(#"[data-testid="close-editor"]"#)
         _ = try page.evaluate("window.beforeReload = true")
         try page.send("Page.reload")
@@ -166,5 +201,6 @@ private extension Editor {
         try click(chime, text: "Chime")
         try wait("\(code) === \(try literal(edited)) && document.body.innerText.includes('Download WAV')",
                  for: "playing from synthesized Swift after reload", timeout: 35)
+        try checkRapidSwitching(source: edited, wav: Data(contentsOf: file))
     }
 }
