@@ -139,9 +139,9 @@ For MCP, start the stdio server with that single input and explicitly authorize 
 
 Use `inspect` to list settings. Call `process_tool` with `{"id":"PhotoTools.Tint","format":"bmp","settings":{"amount":"1"}}`. The response contains Base64 data. When `nextCursor` is present, pass it to `read_result` as `cursor`. A new successful transformation retires the old result.
 
-## Try it in the Image editor
+## Package the tool for another project
 
-The project using the tool can be a separate package. Its `Editor.swift` must register the tool and enable the corresponding Image or Audio editor. The following example generates a small library called Palette with one image recipe, a red-to-blue gradient with a mirror effect. It uses the same registration as PhotoTools. For a standalone SwiftPM build, place Palette beside a checkout named `shaker`. The browser can edit the recipe without resolving SwiftPM dependencies.
+The project using the tool can be a separate package. Its `Editor.swift` must register the tool and enable the corresponding Image or Audio editor. The following example generates a small library called Palette with one image recipe, a red-to-blue gradient with a mirror effect. It uses the same registration as PhotoTools. For a standalone SwiftPM build, place Palette beside a checkout named `shaker`.
 
 ```sh
 bazel build -c opt //tests/tool_wasm:fixture
@@ -152,24 +152,14 @@ cp "$work/Tint.wasm" "$work/Palette/Resources/PhotoTools/Tint.wasm"
   --module-file "$work/Tint.wasm" --output "$work/Palette.zip"
 ```
 
-On desktop, open the Palette directory. Shaker looks for `Resources/PhotoTools/Tint.wasm`. You can also pack the client directly with an external module. The directory copy above demonstrates the desktop lookup.
-
-In the browser, choose **Project Options → Open Swift ZIP…** and select `Palette.zip`. **Open…** on a folder copies only Swift files. Ordinary native source exports omit Wasm modules. If the project is already open as a folder, keep your edits and open the packed ZIP as a separate project.
-
-1. In Palette, select **Content → Sunset**, then **Package Tools → Fade to Gray**. Discovery reads the registration without running the tool.
-2. Choose **Inspect Controls** to run the isolated inspector. It gets no image. Set Amount to 1.
-3. Choose **Preview** to send the image before effects and the current settings to the tool. Preview leaves the project unchanged.
-4. Choose **Use Result** to replace the recipe input. The mirror effect stays and original asset files remain intact. **Undo** restores the exact Swift source.
-
 `tool pack` runs an isolated inspection to check the approved module's ID and input type. It includes the saved project's usual source export and one reviewed module. A conflicting copy, changed registration or existing output file stops the export. The browser accepts up to 2,048 files and 16 MiB total, including the module. Review the package contents before sharing.
 
-To replay this flow offline with Chromium and Playwright Core, run the following after packaging. It checks all 1,536 pixels, Undo, a second tab changing the registration or source, phone layout and the folder import instructions.
+Run the same transformation with Palette's registration. Shaker looks up `Resources/PhotoTools/Tint.wasm` in that package. The result should match the first bitmap byte for byte.
 
 ```sh
-bazel build -c opt //web/shaker_web_application:shaker_web_application_site
-node web/shaker_web_application/browser_tool_test.cjs \
-  "$out/web/shaker_web_application/shaker_web_application_site" \
-  "$work/Palette.zip" "$work/screens" "$work/Palette"
+"$out/shaker" tool run PhotoTools.Tint "$work/input.bmp" \
+  --package "$work/Palette" --set amount=1 --output "$work/palette.bmp"
+cmp "$work/output.bmp" "$work/palette.bmp"
 ```
 
 ## Limits for portable providers
