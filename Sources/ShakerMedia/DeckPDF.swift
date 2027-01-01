@@ -26,13 +26,13 @@ struct OfficePDF {
         var pages = [Int]()
         var images = [Data: Int]()
         var pngBudget = 128 * 1024 * 1024
-        for slide in slides {
+        for (page, slide) in slides.enumerated() {
             var content = "1 0 0 -1 0 \(pdfNumber(height)) cm\n"
             content += "\(pdfColor(slide.background)) rg 0 0 \(pdfNumber(width)) \(pdfNumber(height)) re f\n"
             var pageFonts = Set<PDFFont>()
             var pageImages = Set<Int>()
             var fillAlphas = Set<Int>()
-            for element in slide.elements {
+            for (index, element) in slide.elements.enumerated() {
                 content += "q \(element.pdfTransform) cm\n"
                 if element.kind == .image {
                     let view = PDFViewport(element, page: (width, height))
@@ -45,7 +45,12 @@ struct OfficePDF {
                     if let existing = images[data] {
                         id = existing
                     } else {
-                        id = try writer.image(data, remainingBytes: &pngBudget)
+                        let name = "object \(index + 1) on page \(page + 1)"
+                        do {
+                            id = try writer.image(data, name: name, remainingBytes: &pngBudget)
+                        } catch PDFError.invalidImage {
+                            throw OfficePicture.Invalid(name: name)
+                        }
                         images[data] = id
                     }
                     pageImages.insert(id)

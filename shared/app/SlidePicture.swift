@@ -1,10 +1,11 @@
 #if canImport(ShakerMedia) && canImport(ShakerEditor)
 import Foundation
 import ImageIO
+@_spi(Office) import ShakerMedia
 import SwiftUI
 
 /// SwiftUI owns a display copy. The unmodified PNG or JPEG always remains
-/// in the document for edits, saves, and export.
+/// in the document for edits and saves.
 final class SlidePicture: Sendable {
     typealias Store = SlidePictureCache<SlidePicture>
 
@@ -26,7 +27,11 @@ final class SlidePicture: Sendable {
     static func preview(_ data: Data, _ size: SlidePictureSize) async -> Store.Render? {
         guard !Task.isCancelled else { return nil }
         #if os(WASI)
-        return await browserPreview(data, size)
+        // Browser image elements and createImageBitmap can both apply
+        // camera orientation, even with imageOrientation set to "none".
+        // Render the same stored pixel order as the native editors.
+        guard let copy = try? OfficePicture.export(data, name: "preview") else { return nil }
+        return await browserPreview(copy, size)
         #else
         let cost = size.width * size.height * 4
         #if os(Linux)

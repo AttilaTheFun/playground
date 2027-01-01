@@ -80,7 +80,7 @@ private struct WordWriter {
                 body += paragraph(p)
                 continuingNumbers = p.kind == .number
                 continue
-            case .image(let image): body += picture(image)
+            case .image(let image): body += try picture(image)
             case .pageBreak: body += #"<w:p><w:r><w:br w:type="page"/></w:r></w:p>"#
             case .table(let value): body += table(value)
             }
@@ -256,11 +256,11 @@ private struct WordWriter {
         return xml + "</w:tbl>"
     }
 
-    mutating func picture(_ image: Document.Picture) -> String {
+    mutating func picture(_ image: Document.Picture) throws -> String {
         imageCount += 1
         let name = "picture\(imageCount)." + (image.data.first == 0x89 ? "png" : "jpg")
         let id = relate("image", "media/" + name)
-        parts["word/media/" + name] = image.data
+        parts["word/media/" + name] = try OfficePicture.export(image.data, name: "picture \(imageCount)")
         let size = image.fitted(width: document.width - 2 * document.margin, height: document.height - 2 * document.margin)
         let extent = "cx=\"\(max(1, Int((size.width * 12700).rounded())))\" cy=\"\(max(1, Int((size.height * 12700).rounded())))\""
         return """

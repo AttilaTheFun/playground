@@ -43,12 +43,14 @@ func officeCount(_ count: some BinaryInteger) -> String {
         return c
     }
 
+    static func checksum(_ bytes: some Sequence<UInt8>) -> UInt32 {
+        var crc = UInt32.max
+        for byte in bytes { crc = crcTable[Int((crc ^ UInt32(byte)) & 255)] ^ (crc >> 8) }
+        return ~crc
+    }
+
     private static func crc32(_ data: Data) -> UInt32 {
-        data.withUnsafeBytes { bytes in
-            var crc = UInt32.max
-            for byte in bytes { crc = crcTable[Int((crc ^ UInt32(byte)) & 255)] ^ (crc >> 8) }
-            return ~crc
-        }
+        data.withUnsafeBytes { checksum($0) }
     }
 
     // Part names are package-relative URI paths. Preserve escaped names for

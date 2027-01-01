@@ -1,7 +1,7 @@
 import Foundation
 
 extension Deck {
-    /// Export editable DrawingML objects. Picture bytes stay in the package.
+    /// Export editable DrawingML objects. Export copies omit photo metadata.
     public func pptx() throws -> Data {
         try validate()
         guard !slides.contains(where: { $0.elements.contains { $0.kind == .image && $0.image == nil } })
@@ -81,7 +81,7 @@ private struct PowerPointWriter {
             let n = index + 1
             links.append(("slide", "slides/slide\(n).xml"))
             ids += #"<p:sldId id="\#(256 + index)" r:id="rId\#(links.count)"/>"#
-            writeSlide(slide, n)
+            try writeSlide(slide, n)
             // A dense slide may exceed the XML reader's element/attribute limit
             // even when the run count fits Deck. Check large parts with the
             // actual reader, without reparsing ordinary slides.
@@ -156,16 +156,21 @@ private struct PowerPointWriter {
             """
     }
 
-    private mutating func writeSlide(_ slide: Slide, _ n: Int) {
+    private mutating func writeSlide(_ slide: Slide, _ n: Int) throws {
         var links = [("slideLayout", "../slideLayouts/slideLayout1.xml")]
         var shapes = ""
         for (index, element) in slide.elements.enumerated() {
             let id = index + 2
             if let bytes = element.image, element.kind == .image {
                 let ext = bytes.first == 0x89 ? "png" : "jpg"
-                let name = images[bytes] ?? "image\(images.count + 1).\(ext)"
-                images[bytes] = name
-                parts["ppt/media/" + name] = bytes
+                let name: String
+                if let existing = images[bytes] {
+                    name = existing
+                } else {
+                    name = "image\(images.count + 1).\(ext)"
+                    images[bytes] = name
+                    parts["ppt/media/" + name] = try OfficePicture.export(bytes, name: "object \(id - 1) on slide \(n)")
+                }
                 links.append(("image", "../media/" + name))
                 shapes += """
                     <p:pic><p:nvPicPr><p:cNvPr id="\(id)" name="Picture \(id)"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>\

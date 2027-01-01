@@ -370,7 +370,11 @@ private func jpegWithMetadata(length: Int) throws -> Data {
     let original = Deck(slides: slides)
     var parts = try OfficeArchive.read(original.pptx())
     #expect(parts.keys.filter { $0.hasPrefix("ppt/media/") }.count == 1)
+    let (_, plain) = try presentationPictures()
+    #expect(parts["ppt/media/image1.jpg"] == plain)
     // Some editors emit separate image parts containing identical bytes.
+    // Restore the large metadata on both parts to exercise the import budget.
+    parts["ppt/media/image1.jpg"] = image
     parts["ppt/media/copy.jpg"] = image
     let name = "ppt/slides/_rels/slide100.xml.rels"
     let rels = String(decoding: try #require(parts[name]), as: UTF8.self)
@@ -378,7 +382,9 @@ private func jpegWithMetadata(length: Int) throws -> Data {
     let first = try Deck.importingPowerPoint(OfficeArchive.write(parts))
     #expect(first.deck == original)
     let second = try Deck.importingPowerPoint(first.deck.pptx())
-    #expect(second.deck == first.deck)
+    var expected = original
+    for i in expected.slides.indices { expected.slides[i].elements[0].image = plain }
+    #expect(second.deck == expected)
 }
 
 @Test func powerpointEnforcesBothUniqueAndIndividualPictureLimits() throws {
