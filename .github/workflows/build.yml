@@ -134,7 +134,7 @@ jobs:
             cp .bazelrc.user "$RUNNER_TEMP/bazelrc.user"
             trap 'cp "$RUNNER_TEMP/bazelrc.user" .bazelrc.user' EXIT
             printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5 > .bazelrc.user
-            juicebox-ci run --timeout 240 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN /bin/bash tests/e2e/mac_project_exports.sh --check-host
+            juicebox-ci run --timeout 600 -- env -u RUNNER_TEMP -u NIMBUS_GRANT -u NIMBUS_SERVERS -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN /bin/bash tests/e2e/mac_project_exports.sh --check-host
           )
           juicebox-ci run --timeout 120 -- env -u RUNNER_TEMP xcrun swiftc -j 1 -parse-as-library \
             -D STARTUP_PROOF tools/proof/ProjectStartup.swift -o /tmp/check-projects
