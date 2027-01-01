@@ -151,6 +151,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             case .saturation(let v): MediaSlider("Saturation", v, 0...2) { effect.wrappedValue = .saturation($0) }
             case .invert: Text("Invert")
             case .mirror: Text("Mirror")
+            case .trace: Text("Live Trace")
             case .rotateRight: Text("Rotate Right")
             }
         }
@@ -228,6 +229,7 @@ typealias MediaAssetHandler = @MainActor (MediaAssetAction) -> Void
             case .fadeIn(let v): MediaSlider("Fade in (s)", v, 0.01...max(5, v)) { effect.wrappedValue = .fadeIn($0) }
             case .fadeOut(let v): MediaSlider("Fade out (s)", v, 0.01...max(5, v)) { effect.wrappedValue = .fadeOut($0) }
             case .reverse: Text("Reverse")
+            case .reconstruct: Text("Reconstruct Sound")
             case let .trim(a, b):
                 VStack {
                     MediaSlider("Start", a, 0...b, fraction: true) { effect.wrappedValue = .trim(start: $0, end: b) }

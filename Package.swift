@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v13), .iOS(.v16)],
     products: [
         .library(name: "ShakerMedia", targets: ["ShakerMedia"]),
+        .library(name: "ShakerTools", targets: ["ShakerTools"]),
         .library(name: "ShakerEditor", targets: ["ShakerEditor"]),
         .library(name: "ShakerEditorDescription", targets: ["ShakerEditorDescription"]),
         .library(name: "ShakerWorld", targets: ["ShakerWorld"]),
@@ -34,6 +35,10 @@ let package = Package(
     ],
     targets: [
         .target(name: "ShakerMedia", exclude: ["BUILD.bazel"]),
+        .target(name: "ShakerTools", dependencies: ["ShakerEditor", "ShakerEditorDescription", "ShakerMedia"],
+                exclude: ["BUILD.bazel"]),
+        .testTarget(name: "ShakerToolsTests", dependencies: ["ShakerTools", "ShakerEditor", "ShakerMedia", "ShakerEditorDescription", "ShakerGeometry"],
+                    path: "tests/ShakerToolsTests", exclude: ["BUILD.bazel"]),
         .testTarget(name: "ShakerMediaTests", dependencies: ["ShakerMedia"], path: "tests/ShakerMediaTests", exclude: ["BUILD.bazel"]),
         .macro(
             name: "ShakerEditorMacros",

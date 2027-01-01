@@ -9,7 +9,7 @@ public enum MediaDocument: Equatable, Sendable {
     case document(Document)
     case spreadsheet(Spreadsheet)
 
-    public static let resourceByteLimit = 4 * 1024 * 1024
+    public static let resourceByteLimit = MediaBytes.resourceLimit
 
     /// The authored input followed by the derived asset, if present.
     public var resourcePaths: [String] {
@@ -210,8 +210,7 @@ struct RecipeReader {
         try expect(")")
         try expect("}")
         let model = MediaRecipe(source: source, effects: effects, frozen: frozen)
-        try model.validate()
-        return model
+        return try model.checked()
     }
 }
 
@@ -223,6 +222,7 @@ extension ImageInput: RecipeSyntax {
         case let .resource(path): ".resource(\"\(path)\")"
         case let .gradient(w, h, a, b): ".gradient(width: \(w), height: \(h), first: \(a), last: \(b))"
         case let .rgb(w, h, data): ".rgb(width: \(w), height: \(h), base64: \"\(data)\")"
+        case .vector(let vector): ".vector(\(vector.literal(indent: "        ")))"
         }
     }
 
@@ -234,11 +234,17 @@ extension ImageInput: RecipeSyntax {
         case .invert: ".invert"
         case .mirror: ".mirror"
         case .rotateRight: ".rotateRight"
+        case .trace(let settings): ".trace(\(settings.literal))"
         case let .crop(x, y, w, h): ".crop(x: \(x), y: \(y), width: \(w), height: \(h))"
         }
     }
 
     fileprivate static func read(from r: inout RecipeReader) throws -> Self {
+        if r.take(".vector(") {
+            let vector = try r.vectorImage()
+            try r.expect(")")
+            return .vector(vector)
+        }
         if r.take(".resource(") {
             let path = try r.blob(limit: 2048)
             try r.expect(")")
@@ -273,6 +279,11 @@ extension ImageInput: RecipeSyntax {
         if r.take(".saturation") { return .saturation(try r.scalar()) }
         if r.take(".mirror") { return .mirror }
         if r.take(".rotateRight") { return .rotateRight }
+        if r.take(".trace(") {
+            let settings = try r.traceSettings()
+            try r.expect(")")
+            return .trace(settings)
+        }
         if r.take(".crop(") {
             try r.expect("x:")
             let x: Int = try r.number()
@@ -311,6 +322,7 @@ extension AudioInput: RecipeSyntax {
         case .fadeIn(let value): ".fadeIn(\(value))"
         case .fadeOut(let value): ".fadeOut(\(value))"
         case .reverse: ".reverse"
+        case .reconstruct(let detail): ".reconstruct(.\(detail.rawValue))"
         case let .trim(a, b): ".trim(start: \(a), end: \(b))"
         }
     }
@@ -351,6 +363,12 @@ extension AudioInput: RecipeSyntax {
         if r.take(".fadeIn") { return .fadeIn(try r.scalar()) }
         if r.take(".fadeOut") { return .fadeOut(try r.scalar()) }
         if r.take(".reverse") { return .reverse }
+        if r.take(".reconstruct(") {
+            guard let detail = SpectralSound.Detail.allCases.first(where: { r.take("." + $0.rawValue) })
+            else { throw MediaFailure.invalidSource }
+            try r.expect(")")
+            return .reconstruct(detail)
+        }
         try r.expect(".trim(")
         try r.expect("start:")
         let start: Double = try r.number()

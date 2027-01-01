@@ -180,6 +180,34 @@ private nonisolated struct Suffix: PortableTool {
     #endif
 }
 
+@Test(.timeLimit(.minutes(1))) @MainActor func progressBurstsKeepOnlyTheLatestPendingValue() async {
+    let runner = ToolPreview<Amplify>()
+    let (finish, done) = AsyncStream<Void>.makeStream()
+    var progress = [Double]()
+    var outputs = [Double]()
+    await runner.run(Amplify(), input: 1, process: { _, _, report in
+        // A burst while the UI is busy can wake a reader once, and leave
+        // one new value buffered. It must never queue a task per report.
+        await MainActor.run {
+            for i in 0...10_000 { report(Double(i) / 10_000) }
+            report(.nan)
+        }
+        for await _ in finish { break }
+        return 7
+    }) { phase in
+        switch phase {
+        case .ready(let result): outputs.append(result)
+        case .running(let fraction?):
+            progress.append(fraction)
+            if fraction == 1 { done.finish() }
+        default: break
+        }
+    }.value
+    #expect(progress.last == 1)
+    #expect(progress.count <= 2)
+    #expect(outputs == [7])
+}
+
 @Test @MainActor func supersededPreviewsCannotPublishEvenIfTheyIgnoreCancellation() async throws {
     let (entered, announce) = AsyncStream<Void>.makeStream()
     let (held, release) = AsyncStream<Void>.makeStream()

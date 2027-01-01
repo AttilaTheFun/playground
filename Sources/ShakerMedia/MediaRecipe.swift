@@ -1,34 +1,15 @@
 import Foundation
 
-public enum MediaFailure: LocalizedError, Equatable {
-    case invalidSource, invalidEffect, frozen, invalidImage, invalidAudio, limit
-    case invalidResource, missingResource, embeddingLimit
-    case invalidSpectrum, silentAudio, shortAudio, invalidSoundName
-
-    public var errorDescription: String? {
-        switch self {
-        case .invalidSource: "Use a single ShakerMedia recipe with literal parameters."
-        case .invalidEffect: "Check the effect’s parameters and position."
-        case .frozen: "Unfreeze this recipe before editing."
-        case .invalidSpectrum: "Check the oscillator, noise band and envelope values. Times must increase within the sound."
-        case .silentAudio: "There’s no audible signal to analyze. Choose another sound."
-        case .shortAudio: "Choose a sound with at least 16 sample frames."
-        case .invalidSoundName: "Start the name with A–Z. Use up to 64 letters (A–Z, a–z) and numbers."
-        case .invalidImage: "Choose an uncompressed 24-bit BMP or a valid RGB image."
-        case .invalidAudio: "Choose a mono or stereo WAV at 8–96 kHz with 8-, 16-, 24- or 32-bit PCM or 32- or 64-bit float samples."
-        case .invalidResource: "Use a relative BMP or WAV path in the package’s Resources directory."
-        case .missingResource: "Open the complete package with its original media resource."
-        case .embeddingLimit: "Only BMP or WAV data up to 64 KiB can be embedded in Swift. For larger files, open a writable package with a Resources folder in Shaker."
-        case .limit: "This asset exceeds the editor’s size or effect limit."
-        }
-    }
-}
-
 public protocol MediaInput: Equatable, Sendable {
     associatedtype Effect: Equatable & Sendable
     associatedtype Output: Sendable
     static var initial: Self { get }
     var embedded: Bool { get }
+    /// A self-contained render, including a vector drawing or an oscillator bank.
+    var isSnapshot: Bool { get }
+    /// Prefer an editable Swift value to a raster or recording for this chain.
+    func keepsModel(after effects: [Effect]) -> Bool
+    func materializing(_ effects: [Effect]) throws -> Self
     func render(_ effects: [Effect]) throws -> Output
     func validateRecipe(_ effects: [Effect]) throws
     static func storing(_ output: Output) -> Self
@@ -39,6 +20,9 @@ public protocol MediaInput: Equatable, Sendable {
 }
 
 public extension MediaInput {
+    var isSnapshot: Bool { embedded }
+    func keepsModel(after effects: [Effect]) -> Bool { false }
+    func materializing(_ effects: [Effect]) throws -> Self { .storing(try render(effects)) }
     func validateRecipe(_ effects: [Effect]) throws { _ = try render(effects) }
     var resourcePath: String? { nil }
     func validateReference(_ effects: [Effect]) throws { throw MediaFailure.invalidResource }
@@ -60,6 +44,14 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
     // Canonical decoded input for this host snapshot. Never serialized in source.
     private let resolved: Input?
     private let resolvedFrozen: Input?
+    // The source, effect order, resolved inputs and snapshot are immutable.
+    // Validation is local to that exact value. Never serialize this bit.
+    private var checkedSnapshot = false
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.source == rhs.source && lhs.effects == rhs.effects && lhs.frozen == rhs.frozen
+            && lhs.resolved == rhs.resolved && lhs.resolvedFrozen == rhs.resolvedFrozen
+    }
 
     public init(source: Input = .initial, effects: [Input.Effect] = [], frozen: Input? = nil) {
         self.init(source: source, effects: effects, frozen: frozen, resolved: nil)
@@ -86,15 +78,14 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
         let input = try source.resourcePath.map(load)
         let output = try frozen?.resourcePath.map(load)
         let recipe = Self(source: source, effects: effects, frozen: frozen, resolved: input, resolvedFrozen: output)
-        try recipe.validate()
-        return recipe
+        return try recipe.checked()
     }
 
     public func render() throws -> Input.Output {
         if let frozen {
             let output = resolvedFrozen ?? frozen
             if output.resourcePath != nil { throw MediaFailure.missingResource }
-            guard output.embedded else { throw MediaFailure.invalidSource }
+            guard output.isSnapshot else { throw MediaFailure.invalidSource }
             return try output.render([])
         }
         return try (resolved ?? source).render(effects)
@@ -104,6 +95,25 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
     /// host has already resolved. This does not reload the original file.
     public func renderInput() throws -> Input.Output {
         try (resolved ?? source).render([])
+    }
+
+    /// The argument a tool at this position receives, without downstream effects.
+    public func beforeEffect(at index: Int) throws -> Self {
+        guard effects.indices.contains(index) || index == effects.count else { throw MediaFailure.invalidEffect }
+        return try replacing(effects: Array(effects.prefix(index)))
+    }
+
+    /// Prepare only the resolved media for an isolated renderer. No project
+    /// paths, directory permissions or handles cross the worker boundary.
+    public func selfContained() throws -> Self {
+        let copy = Self(source: resolved ?? source, effects: effects, frozen: resolvedFrozen ?? frozen)
+        guard copy.resourcePaths.isEmpty else { throw MediaFailure.missingResource }
+        return copy
+    }
+
+    public var keepsModel: Bool {
+        if let snapshot = resolvedFrozen ?? frozen { return snapshot.isSnapshot && !snapshot.embedded }
+        return (resolved ?? source).keepsModel(after: effects)
     }
 
     public func replacing(source: Input) throws -> Self {
@@ -122,13 +132,21 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
 
     public func freeze() throws -> Self {
         guard !isFrozen else { return self }
-        return Self(source: source, effects: effects, frozen: Input.storing(try render()), resolved: resolved)
+        let snapshot = try (resolved ?? source).materializing(effects)
+        guard snapshot.isSnapshot else { throw MediaFailure.invalidSource }
+        var copy = Self(source: source, effects: effects, frozen: snapshot, resolved: resolved)
+        copy.checkedSnapshot = true
+        return copy
     }
 
     public func unfreeze() -> Self { Self(source: source, effects: effects, frozen: nil, resolved: resolved) }
 
     public func flatten() throws -> Self {
-        Self(source: Input.storing(try render()))
+        if let snapshot = resolvedFrozen ?? frozen {
+            guard snapshot.isSnapshot else { throw MediaFailure.missingResource }
+            return Self(source: snapshot)
+        }
+        return Self(source: try (resolved ?? source).materializing(effects))
     }
 
     private func validateReferences() throws {
@@ -136,35 +154,40 @@ public struct MediaRecipe<Input: MediaInput>: Sendable, Equatable {
         if let frozen, let path = frozen.resourcePath {
             try frozen.validateReference([])
             guard path != source.resourcePath else { throw MediaFailure.invalidResource }
-        } else if frozen?.embedded == false { throw MediaFailure.invalidSource }
+        } else if frozen?.isSnapshot == false { throw MediaFailure.invalidSource }
+    }
+
+    /// Verify imported results once. Re-opening with different resource bytes
+    /// always constructs another value and performs the comparison again.
+    func checked() throws -> Self {
+        try validate()
+        var copy = self
+        if frozen != nil, source.resourcePath == nil || resolved != nil,
+           frozen?.resourcePath == nil || resolvedFrozen != nil {
+            copy.checkedSnapshot = true
+        }
+        return copy
     }
 
     func validate() throws {
+        if checkedSnapshot { return }
         try validateReferences()
         // Indexing a Swift file never requests access to its resources.
         if source.resourcePath != nil, resolved == nil {
-            if let frozen, frozen.embedded { _ = try frozen.render([]) }
+            if let frozen, frozen.isSnapshot { try frozen.validateRecipe([]) }
             return
         }
         if frozen == nil {
             try (resolved ?? source).validateRecipe(effects)
             return
         }
-        let output = try (resolved ?? source).render(effects)
+        let original = resolved ?? source
         if frozen?.resourcePath != nil, resolvedFrozen == nil { return }
-        if let frozen, (resolvedFrozen ?? frozen) != Input.storing(output) { throw MediaFailure.invalidSource }
-    }
-}
-
-extension Array where Element == UInt8 {
-    func u16(_ at: Int) -> Int { Int(self[at]) | (Int(self[at + 1]) << 8) }
-    func u32(_ at: Int) -> Int { u16(at) | (u16(at + 2) << 16) }
-    mutating func put16(_ n: Int) {
-        append(UInt8(truncatingIfNeeded: n))
-        append(UInt8(truncatingIfNeeded: n >> 8))
-    }
-    mutating func put32(_ n: Int) {
-        put16(n)
-        put16(n >> 16)
+        if let snapshot = resolvedFrozen ?? frozen {
+            let expected = snapshot.embedded
+                ? Input.storing(try original.render(effects))
+                : try original.materializing(effects)
+            guard expected == snapshot else { throw MediaFailure.invalidSource }
+        }
     }
 }
