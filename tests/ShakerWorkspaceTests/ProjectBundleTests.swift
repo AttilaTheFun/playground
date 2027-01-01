@@ -2,6 +2,25 @@ import Foundation
 import ShakerWorkspace
 import Testing
 
+@Test func templateVersionAgreesWithTheAppStampAndModuleLine() throws {
+    let environment = ProcessInfo.processInfo.environment
+    let root: URL
+    if let runfiles = environment["TEST_SRCDIR"], let workspace = environment["TEST_WORKSPACE"] {
+        root = URL(fileURLWithPath: runfiles).appendingPathComponent(workspace)
+    } else {
+        root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+    }
+    let page = try String(contentsOf: root.appendingPathComponent("web/shaker_web_application/index.html"), encoding: .utf8)
+    let module = try String(contentsOf: root.appendingPathComponent("MODULE.bazel"), encoding: .utf8)
+    let version = ProjectTemplate.buildVersion
+    let components = version.split(separator: ".")
+    try #require(components.count == 3 && components.allSatisfy { UInt($0) != nil })
+    let line = components.prefix(2).joined(separator: ".") + ".0"
+    #expect(page.contains(#"<meta name="isomer-version" content="\#(version)">"#))
+    #expect(module.contains("name = \"shaker\",\n    version = \"\(line)\""))
+}
+
 private func inProjects(_ work: (URL) throws -> Void) throws {
     let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
@@ -27,7 +46,9 @@ private func inProjects(_ work: (URL) throws -> Void) throws {
                 #expect(throws: (any Error).self) { try kind.create(at: file) }
                 if [.workshop, .album, .albumWithSource].contains(kind) {
                     let manifest = try String(contentsOf: file.appendingPathComponent("Package.swift"), encoding: .utf8)
-                    #expect(manifest.contains(#".package(url: "https://github.com/AttilaTheFun/shaker.git", exact: "0.75.1")"#))
+                    let version = ProjectTemplate.buildVersion
+                    let rule = version.hasSuffix(".0") ? "from" : "exact"
+                    #expect(manifest.contains(#".package(url: "https://github.com/AttilaTheFun/shaker.git", \#(rule): "\#(version)")"#))
                     #expect(!manifest.contains(".package(path:"))
                 }
                 if kind == .album || kind == .albumWithSource {

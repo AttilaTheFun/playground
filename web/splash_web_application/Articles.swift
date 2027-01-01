@@ -98,7 +98,7 @@ struct Article: View {
             source("Examples/Editor.swift")
             heading("Make a Creative Album")
             paragraph(
-                "Choose New Project and select Creative Album. You can edit it offline. To build it independently, open the package in Xcode or run swift test. SwiftPM fetches Shaker 0.75.1 on the first build."
+                "Choose New Project and select Creative Album. You can edit it offline. To build it independently, open the package in Xcode or run swift test. SwiftPM fetches the Shaker version in Package.swift on the first build."
             )
             paragraph(
                 "Open Daybreak to crop an image, Chime to edit a sound or Sun Ring to change a 3D model. Choose Creative Album with Swift Source when you want to edit the code too."

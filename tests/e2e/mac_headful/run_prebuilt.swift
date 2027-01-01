@@ -182,7 +182,7 @@ struct Trial {
             try command(Array(arguments.dropFirst(2)))
             env["SHAKER_EDITOR_TEST_COMMAND"] = nonce
         } else {
-            print("Offline navigation only. --check-local-command tests a built-in CLI. --trust-checkout explicitly permits building and running a trusted revision and its dependencies.")
+            print("Offline navigation and audio editing. --check-local-command tests a built-in CLI. --trust-checkout explicitly permits building and running a trusted revision and its dependencies.")
         }
 
         // rules_apple launches the executable directly on macOS 26 and later

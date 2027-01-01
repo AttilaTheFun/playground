@@ -8,12 +8,13 @@ import SwiftUI
     typealias Recipe = MediaRecipe<Input>
     let editing: EditorBinding<Recipe>
     let saveAsset: MediaAssetHandler?
+    var renderer: (@MainActor (Recipe) async throws -> Input.Output)? = nil
     @ViewBuilder let preview: (Input.Output) -> Preview
     @ViewBuilder let source: (Binding<Input>) -> Source
     @ViewBuilder let add: (Binding<[Input.Effect]>) -> Add
     @ViewBuilder let effect: (Int, Binding<Input.Effect>) -> Effect
 
-    @State private var output: Input.Output?
+    @State private var output: (model: Recipe, value: Input.Output)?
     @State private var issue: String?
     @State private var flattening: Recipe?
 
@@ -49,7 +50,11 @@ import SwiftUI
         })
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if let output { preview(output) }
+                if let output, output.model == model {
+                    preview(output.value)
+                } else if renderer != nil && issue == nil {
+                    MediaAudioPreview(audio: nil)
+                }
                 if let issue { Text(issue).foregroundStyle(.red) }
                 if let pending = flattening, pending == model {
                     VStack(alignment: .leading, spacing: 8) {
@@ -117,9 +122,14 @@ import SwiftUI
         .onChange(of: model) { _, _ in flattening = nil }
         .task(id: model) {
             do {
-                let result = try await Task.detached { try model.render() }.value
+                let result: Input.Output
+                if let renderer {
+                    result = try await renderer(model)
+                } else {
+                    result = try await Task.detached { try model.render() }.value
+                }
                 guard !Task.isCancelled else { return }
-                output = result
+                output = (model, result)
                 issue = nil
             } catch {
                 guard !Task.isCancelled else { return }

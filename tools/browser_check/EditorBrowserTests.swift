@@ -4,6 +4,10 @@ import Testing
 /// Run against the browser app before compiler staging. A project can be
 /// created, edited and reopened while the compiler is completely absent.
 @Test func quickOpenUsesNewTextBeforeTheNextFrame() throws {
+    try withBrowserEditor { editor, _ in try editor.check() }
+}
+
+func withBrowserEditor(_ body: (Editor, URL) throws -> Void) throws {
     let env = ProcessInfo.processInfo.environment
     let runfiles = try #require(env["TEST_SRCDIR"])
     let workspace = try #require(env["TEST_WORKSPACE"])
@@ -24,7 +28,7 @@ import Testing
         "width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": false,
     ])
     try page.send("Page.navigate", ["url": Site.address])
-    try Editor(page: page).check()
+    try body(Editor(page: page), work)
     #expect(!page.loaded.contains { $0.hasPrefix("toolchain/") })
 }
 

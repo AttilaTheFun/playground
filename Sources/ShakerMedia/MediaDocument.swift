@@ -82,11 +82,14 @@ private protocol RecipeSyntax: MediaInput {
 }
 
 private extension MediaRecipe where Input: RecipeSyntax {
-    func swiftSource() throws -> String {
-        try validate()
-        let list = effects.isEmpty ? "[]" : "[\n" + effects.map {
+    var effectList: String {
+        effects.isEmpty ? "[]" : "[\n" + effects.map {
             "            " + Input.literal($0) + ",\n"
         }.joined() + "        ]"
+    }
+
+    func swiftSource() throws -> String {
+        try validate()
         return """
         import ShakerEditor
         import ShakerMedia
@@ -94,7 +97,7 @@ private extension MediaRecipe where Input: RecipeSyntax {
         #Editor("\(Input.mediaName)") {
             \(Input.mediaName)Recipe(
                 source: \(source.literal),
-                effects: \(list),
+                effects: \(effectList),
                 frozen: \(frozen?.literal ?? "nil")
             )
         }
@@ -103,7 +106,35 @@ private extension MediaRecipe where Input: RecipeSyntax {
     }
 }
 
-private struct RecipeReader {
+public extension MediaRecipe where Input == AudioInput {
+    /// A standalone Swift function for a library target that depends only on
+    /// ShakerMedia. The name "Latch" produces makeLatch(). The arguments
+    /// default to the current patch and the effect order is preserved.
+    func swiftFactory(named name: String) throws -> String {
+        guard !isFrozen else { throw MediaFailure.frozen }
+        guard case .synthesized(let sound) = source else { throw MediaFailure.invalidSpectrum }
+        guard (1...64).contains(name.utf8.count), let first = name.utf8.first, (65...90).contains(first),
+              name.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) })
+        else { throw MediaFailure.invalidSoundName }
+        try validate()
+        return """
+        import ShakerMedia
+
+        public func make\(name)(
+            semitones: Double = \(sound.semitones),
+            noiseGain: Double = \(sound.noiseGain)
+        ) -> AudioRecipe {
+            AudioRecipe(
+                source: \(sound.literal(parameterized: true)),
+                effects: \(effectList)
+            )
+        }
+
+        """
+    }
+}
+
+struct RecipeReader {
     var bytes: ArraySlice<UInt8>
 
     mutating func skip() { bytes = bytes.drop(while: { [9, 10, 13, 32].contains($0) }) }
@@ -140,7 +171,7 @@ private struct RecipeReader {
         return number
     }
 
-    mutating func recipe<Input: RecipeSyntax>() throws -> MediaRecipe<Input> {
+    fileprivate mutating func recipe<Input: RecipeSyntax>() throws -> MediaRecipe<Input> {
         try expect("{")
         try expect(Input.mediaName + "Recipe(")
         try expect("source:")
@@ -250,6 +281,7 @@ extension AudioInput: RecipeSyntax {
         switch self {
         case let .resource(path): ".resource(\"\(path)\")"
         case let .tone(f, d, wave): ".tone(frequency: \(f), duration: \(d), wave: .\(wave.rawValue))"
+        case let .synthesized(sound): sound.literal()
         case let .wav(data): ".wav(base64: \"\(data)\")"
         }
     }
@@ -275,6 +307,11 @@ extension AudioInput: RecipeSyntax {
             let base64 = try r.blob()
             try r.expect(")")
             return .wav(base64: base64)
+        }
+        if r.take(".synthesized(") {
+            let patch = try r.spectralSound()
+            try r.expect(")")
+            return .synthesized(patch)
         }
         try r.expect(".tone(")
         try r.expect("frequency:")

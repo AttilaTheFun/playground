@@ -18,7 +18,9 @@ Open **Daybreak** to crop a picture, **Chime** to work with a sound or **Sun Rin
 
 New albums keep recipes in `Sources/CreativeAlbum`, the shared ring model in `Sources/AlbumModels` and tests in `Tests/CreativeAlbum`. Originals and new renders live in `Resources/CreativeAlbum`. SwiftPM copies that directory into the bundle, where `AlbumResources.read` looks up each file in the `CreativeAlbum` subdirectory of `Bundle.module`. Run `swift test` from the album folder to check the editors, model and bundled media.
 
-A Swift ZIP includes the album’s source and resources. Its manifest pins Shaker 0.75.1. SwiftPM downloads the dependency on the first external build unless it is already cached. Use SwiftPM for the editor macros.
+A Swift ZIP includes the album’s source and resources. New albums created by a release use that exact Shaker version. SwiftPM downloads the dependency on the first external build unless it is already cached. Use SwiftPM for the editor macros.
+
+In **Chime**, use **Analyze WAV…** to [turn a sample into an editable sound](media-recipes.md#turn-a-wav-into-editable-swift). Compare the original and the synth, choose **Use Synth**, then **Export Swift…** to reuse the sound in a library.
 
 On **Sun Ring**, choose **Open With → Inspector**. Increase **Tube radius (m)** to thicken the band. **Ring radius (m)** measures from the centre of the ring to the centre of its tube. Try **Overall scale (×)** at 1.25 to enlarge the entire ring by a quarter. Open the same document in **3D Studio** to see the result.
 

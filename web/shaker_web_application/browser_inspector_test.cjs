@@ -194,7 +194,9 @@ async function test() {
     const original = stored(before, image).toString();
     const edited = original.replace(".saturation(1.1),", ".saturation(1.1),\n            .rotateRight,");
     assert.notEqual(original, edited);
-    assert(stored(before, "Package.swift").toString().includes('exact: "0.75.1"'));
+    const version = await page.locator('meta[name="isomer-version"]').getAttribute("content");
+    const rule = version.endsWith(".0") ? "from" : "exact";
+    assert(stored(before, "Package.swift").toString().includes(rule + ': "' + version + '"'));
     assert.equal(stored(before, "Editor.swift").toString().includes(".source"), withSource);
 
     await entry("Chime").click();

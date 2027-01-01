@@ -269,6 +269,7 @@ swift_library(
 swift_test(
     name = "ShakerWorkspaceTests",
     srcs = glob(["tests/ShakerWorkspaceTests/*.swift"]),
+    data = ["MODULE.bazel", "//web/shaker_web_application:index.html"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     deps = [":ShakerWorkspace", ":ShakerEditorDescription", "//Sources/ShakerMedia"],
 )

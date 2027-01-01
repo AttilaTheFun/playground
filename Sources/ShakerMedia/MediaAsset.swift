@@ -4,7 +4,7 @@ import Foundation
 /// both. Flatten starts a new recipe with the rendered asset as its only input.
 public enum MediaAssetAction: Equatable, Sendable {
     case freeze, flatten
-    /// The original 24-bit BMP or 16-bit PCM WAV, before applying any effects.
+    /// The original 24-bit BMP or uncompressed WAV, before applying any effects.
     case importSource(Data)
 }
 
@@ -19,10 +19,14 @@ public extension RGBImage {
 }
 
 public extension MediaInput {
+    internal static func checkEmbeddingSize(_ data: Data) throws {
+        guard data.count <= 64 * 1024 else { throw MediaFailure.embeddingLimit }
+    }
+
     /// Explicit fallback for hosts without writable resources. Apply this cap
     /// to the decoded BMP or WAV before allocating a base64 source literal.
     static func embeddingImport(_ data: Data) throws -> Self {
-        guard data.count <= 64 * 1024 else { throw MediaFailure.embeddingLimit }
+        try checkEmbeddingSize(data)
         return try decodingResource(data)
     }
 }

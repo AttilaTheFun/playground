@@ -94,14 +94,14 @@ final class EditorControlTests: XCTestCase {
         // A macOS test-without-building launch starts in the background.
         // This disposable host needs regular app activation for real key events.
         NSApp.setActivationPolicy(.regular)
-        func showEditor(in menu: NSMenu) -> Bool {
+        func perform(_ title: String, in menu: NSMenu) -> Bool {
             menu.update()
             for (index, item) in menu.items.enumerated() {
-                if item.title == "Open Editor Workspace", item.isEnabled {
+                if item.title == title, item.isEnabled {
                     menu.performActionForItem(at: index)
                     return true
                 }
-                if let sub = item.submenu, showEditor(in: sub) { return true }
+                if let sub = item.submenu, perform(title, in: sub) { return true }
             }
             return false
         }
@@ -109,7 +109,7 @@ final class EditorControlTests: XCTestCase {
         var requested = false
         while !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
             if !requested, ContinuousClock.now - ready > .seconds(2), let menu = NSApp.mainMenu {
-                requested = showEditor(in: menu)
+                requested = perform("Open Editor Workspace", in: menu)
             }
             guard ContinuousClock.now - ready < .seconds(15) else {
                 throw MissingControl(description: "No SwiftUI window at launch. File action available: \(requested)")
@@ -203,5 +203,10 @@ final class EditorControlTests: XCTestCase {
         steps.begin("keyboard navigation")
         try await KeyboardCheck.exercise { steps.begin($0) }
         try await product("2048", source: "struct Game2048App")
+        steps.begin("audio editing")
+        try await AudioCheck.exercise(app) {
+            guard let menu = NSApp.mainMenu, perform("Open Test Album", in: menu)
+            else { throw MissingControl(description: "No test album command") }
+        }
     }
 }

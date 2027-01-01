@@ -18,6 +18,7 @@ below describe the platform choices that affect the editor and runtime.
 | `DesktopEntry.swift`, `DesktopAgentAccess.swift`, `EditorAgentControls.swift` | macOS and Linux | [MCP Setup](mac-agent.md) controls a local server that follows the active Swift file. The isolated FTLS worker previews a supported SwiftUI screen beside the editor on Mac and above it on Linux. |
 | `App.swift`, `ProjectFileSheet.swift`, `SourceLinkSheet.swift` | Apple and Linux | Swift source links share one reviewed file. Apple platforms use the system share sheet and file exporter. Linux supports copying links and saving larger files to a folder. |
 | `PlatformAdaptations.swift`, `SourceLinkSheet.swift` | Linux | Read-only source is paged to keep long text responsive. Page boundaries preserve UTF-8. The link or file contains all saved bytes. |
+| `MediaEditorPreview.swift`, `LinuxWAVSelection.swift` | Linux | The Linux renderer does not present SwiftUI’s file importer. Enter a full WAV path and choose **Open** to review the recording before confirming the action. The panel reads one regular file up to 4 MiB and keeps the original unchanged. |
 
 Settings uses a window on Mac, a sheet on mobile and the full window on
 web and Linux. On Mac, the SwiftUI shell provides the package editor and

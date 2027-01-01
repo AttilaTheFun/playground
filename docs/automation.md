@@ -223,7 +223,7 @@ GitHub URL at 0.74.1 for the bundled compiler. Existing projects pinned
 to 0.73.1 or the original template revision can also run offline. For
 other dependencies, multiple local targets, resources or unsupported APIs,
 use SwiftPM in a trusted checkout. For example, [Design Workshop](design-workshop.md)
-pins Shaker 0.75.1 for building its library with SwiftPM.
+uses the Shaker release that created it for building its library with SwiftPM.
 
 For a multi-file app, choose **2048** in the [Examples
 package](../Examples/README.md) and press ⌘R. Try changing the text in

@@ -17,3 +17,10 @@ Sources/ShakerMedia/MediaAudio.swift
 Sources/ShakerMedia/MediaDocument.swift
 Sources/ShakerMedia/MediaImage.swift
 Sources/ShakerMedia/MediaRecipe.swift
+Sources/ShakerMedia/SpectralSound.swift
+Sources/ShakerMedia/SpectralSyntax.swift
+Sources/ShakerMedia/SpectralTrack.swift
+Sources/ShakerMedia/SpectralTexture.swift
+Sources/ShakerMedia/SpectralTransform.swift
+Sources/ShakerMedia/SpectralAnalysis.swift
+Sources/ShakerMedia/SpectralComparison.swift
