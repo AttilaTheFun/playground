@@ -45,6 +45,7 @@ swift_binary(
         "//:ShakerScene",
         "//:ShakerWorkspace",
         "//Sources/ShakerEditor",
+        "//Sources/ShakerTools",
         "//Sources/ShakerMedia",
         "@isomer//shared/platform_services",
         "@isomer//shared/wasm_host:wasmkit",

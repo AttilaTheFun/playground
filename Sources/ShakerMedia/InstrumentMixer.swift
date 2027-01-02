@@ -98,14 +98,21 @@ public struct InstrumentMixer: Sendable {
 
     /// Retire pending attacks and quickly ramp down audible keys.
     public mutating func silence() {
-        let now = frame
-        voices.removeAll { $0.start >= now }
-        for i in voices.indices {
-            voices[i].off = min(frame, voices[i].off)
-            voices[i].fade = min(voices[i].fade, Double(sampleRate) * 0.008)
+        // Compact in place. Leave space for a fresh take, retaining up
+        // to 128 recent tails and the full preallocated voice capacity.
+        var keep = 0
+        for i in voices.indices where voices[i].start < frame {
+            var tail = voices[i]
+            tail.off = min(frame, tail.off)
+            tail.fade = min(tail.fade, Double(sampleRate) * 0.008)
+            voices[keep] = tail
+            keep += 1
         }
-        // Leave space for a fresh take even after repeated fast switches.
-        if voices.count > 128 { voices.removeFirst(voices.count - 128) }
+        if keep > 128 {
+            for i in 0..<128 { voices[i] = voices[keep - 128 + i] }
+            keep = 128
+        }
+        if keep < voices.count { voices.removeLast(voices.count - keep) }
     }
 
     /// Render small blocks for real-time output, without growing buffers.
@@ -176,7 +183,7 @@ public struct InstrumentMixer: Sendable {
             let index = min(last - 1, Int(position))
             let next = index + 1 < last ? index + 1 : min(first, last - 1)
             let fraction = Float(position - Double(index))
-            let envelope = min(1, t / attack, (closing - at) / voice.fade)
+            let envelope = min(1, min(t / attack, (closing - at) / voice.fade))
             let level = Float(sound.gain * envelope / 32_768)
             let a = index * channels, b = next * channels
             let l = Float(buffer.samples[a]), r = Float(buffer.samples[a + channels - 1])

@@ -44,3 +44,26 @@ func quietBreathSurvivesAPitchedAttack(rate: Int) throws {
         #expect(early.allSatisfy { breath[2 * $0] == breath[2 * $0 + 1] })
     }
 }
+
+/// A fixed 500 Hz tone with a quiet triangular burst of broadband air.
+/// In both trials the 1.4–2.9 kHz band falls from its peak to silence
+/// in eight hops. The penultimate measurement has reached zero. Its
+/// linear estimate of 1/8 is exactly on the simplification threshold.
+@Test(arguments: [48, 56])
+func breathAtOneEighthErrorDoesNotAddAKnot(amplitude: Int) throws {
+    let tone = [0, 1913, 3536, 4619, 5000, 4619, 3536, 1913,
+                0, -1913, -3536, -4619, -5000, -4619, -3536, -1913]
+    var seed: UInt32 = 42
+    var samples = [Int16]()
+    for i in 0..<1_600 {
+        seed = seed &* 1_664_525 &+ 1_013_904_223
+        let level = max(0, 936 - 2 * abs(i - 512))
+        let air = (Int(seed >> 16) - 32_768) * level * amplitude / (32_768 * 936)
+        samples.append(Int16(tone[i % tone.count] + air))
+    }
+    let input = try PCMBuffer(sampleRate: 8_000, channels: 1, samples: samples)
+    let fit = try SpectralSound(analyzing: input, detail: .balanced)
+    let breath = try #require(fit.noise.first { $0.low == 1_400 })
+    let release = Array(breath.envelope.suffix(2))
+    #expect(release == [.init(0.064, 1), .init(0.128, 0)])
+}

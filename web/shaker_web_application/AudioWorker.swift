@@ -1,18 +1,33 @@
 import Foundation
 import ShakerMedia
 
+// A single bounded scalar, with no project or DOM handles in this worker.
+@_extern(wasm, module: "shaker", name: "progress")
+private func reportProgress(_ fraction: Double)
+
 private func run(_ job: AudioJob) throws -> AudioJob.Reply {
     switch job {
     case .analyze(let wav, let name):
         guard let detail = SpectralSound.Detail(rawValue: name) else { throw MediaFailure.invalidSource }
-        let review = try AudioReconstruction.analyze(PCMBuffer(wav: wav), detail: detail)
+        let review = try AudioReconstruction.analyze(PCMBuffer(wav: wav), detail: detail) {
+            reportProgress($0)
+        }
         let recipe = AudioRecipe(source: .synthesized(review.sound))
         return .analyzed(source: try MediaDocument.audio(recipe).swiftSource(),
                          wav: review.reproduction.wav(), comparison: review.comparison)
     case .render(let source):
         guard case .audio(let recipe) = try MediaDocument(swiftSource: source),
-              case .synthesized = recipe.source, !recipe.isFrozen else { throw MediaFailure.invalidSource }
+              recipe.resourcePaths.isEmpty, !recipe.isFrozen else { throw MediaFailure.invalidSource }
         return .rendered(wav: try recipe.render().wav())
+    case .trace(let bytes, let settings):
+        guard bytes.count <= MediaDocument.resourceByteLimit else { throw MediaFailure.limit }
+        return .traced(try settings.trace(RGBImage(bmp: bytes)))
+    case .renderImage(let source):
+        guard case .image(let recipe) = try MediaDocument(swiftSource: source),
+              recipe.resourcePaths.isEmpty else { throw MediaFailure.invalidSource }
+        let drawing = try recipe.vectorImage()
+        let bmp = try (drawing?.render() ?? recipe.render()).bmp()
+        return .image(bmp: bmp, drawing: drawing)
     }
 }
 

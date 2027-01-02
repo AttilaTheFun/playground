@@ -5,6 +5,15 @@ the checks. The response file lists the tool sources and the same ZIP
 reader, writer and image dependencies used by Shaker. No SwiftPM resolution
 or downloads are needed.
 
+The compact check uses the same booted simulator for a short audio probe.
+The probe compiles Shaker’s own player, piano and waveform code. It checks
+interruptions, shared session ownership, stereo output and the last view’s
+restoration of the original category. On a host with no Core Audio devices
+and no default output, it checks the first key through the offline mixer
+and verifies that opening an unavailable device fails cleanly. The probe
+records its mode in `audio-session.log`. On every other host both playback
+clocks must advance. A failed device query stops the check.
+
 ```sh
 work=$(mktemp -d)
 xcrun swiftc @tools/proof/AppleReview.rsp -o "$work/apple-review"

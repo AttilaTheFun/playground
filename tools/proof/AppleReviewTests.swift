@@ -82,6 +82,17 @@ func macReviewUsesOnlyVerifiedSources(_ module: String) throws {
     changed()
 }
 
+@Test func onlyAnEmptyHostCanRunWithoutHardwareAudio() throws {
+    #expect(try CompactReview.sessionOnly(deviceStatus: 0, bytes: 0, outputStatus: 0, output: 0))
+    #expect(try !CompactReview.sessionOnly(deviceStatus: 0, bytes: 4, outputStatus: 0, output: 0))
+    #expect(try !CompactReview.sessionOnly(deviceStatus: 0, bytes: 0, outputStatus: 0, output: 2))
+    for (status, size, output) in [(Int32(-1), UInt32(0), Int32(0)), (0, 2, 0), (0, 0, 1)] {
+        #expect(throws: ReviewFailure.self) {
+            try CompactReview.sessionOnly(deviceStatus: status, bytes: size, outputStatus: output, output: 0)
+        }
+    }
+}
+
 @Test func compactOwnershipAndCleanupAreBoundToOneBorrowedDevice() throws {
     let id = UUID().uuidString
     let device = ["udid": id, "state": "Booted", "name": "proof-42"]

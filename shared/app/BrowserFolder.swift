@@ -189,6 +189,8 @@ final class BrowserFolder: Equatable {
     private(set) var revision = UUID()
     private(set) var content: BrowserContent?
     private(set) var writingContent = false
+    private(set) var mediaProgress: String?
+    var mediaBusy: Bool { writingContent || mediaProgress != nil }
     private(set) var contentError: String?
     private(set) var prefersContent: Bool?
     var inspecting: String? {
@@ -817,15 +819,52 @@ final class BrowserFolder: Equatable {
 
     @MainActor
     func saveMedia(_ action: MediaAssetAction, original: MediaDocument) async {
-        guard media == original, let directory = mediaDirectory else { return }
+        guard !mediaBusy, let directory = mediaDirectory else { return }
+        let stale = "The document changed. No result was applied. Try again with the current version."
+        guard media == original else {
+            contentError = stale
+            return
+        }
+        let expected = revision
+        let editor = inspecting
+        let owner = path
+        contentError = nil
+        switch action {
+        case .freeze: mediaProgress = "Freezing…"
+        case .flatten: mediaProgress = "Flattening…"
+        case .importSource: mediaProgress = "Importing…"
+        case .storePictures: mediaProgress = "Saving pictures…"
+        }
+        defer { mediaProgress = nil }
         do {
-            let owner = path
-            let asset = try MediaPublication(action, document: original, folder: directory)
-            try await publishMedia(asset.document.swiftSource(), revision: revision, asset: asset)
+            #if os(WASI)
+            let asset = try await BrowserProjectHost.publication(action, document: original, folder: directory)
+            #else
+            let job = Task.detached(priority: .userInitiated) {
+                try Task.checkCancellation()
+                return try MediaPublication(action, document: original, folder: directory)
+            }
+            let asset = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+            #endif
+            try Task.checkCancellation()
+            guard owner == path, inspecting == editor else { return }
+            guard expected == revision, media == original else {
+                contentError = stale
+                return
+            }
+            try await publishMedia(asset.document.swiftSource(), revision: expected, asset: asset)
             if case .importSource = action {
                 recentImport = ProjectMediaImport(asset, action: action, sourcePath: owner)
             }
-        } catch { contentError = error.localizedDescription }
+        } catch {
+            if !Task.isCancelled, inspecting == editor, path == owner {
+                if expected != revision || media != original {
+                    contentError = stale
+                } else if contentError == nil {
+                    contentError = error.localizedDescription
+                }
+            }
+        }
     }
 
     @MainActor

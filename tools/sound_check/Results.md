@@ -8,21 +8,26 @@ All 12 synthetic controls reproduced **every decoded sample exactly** at all thr
 
 | Recordings | Setting | At least 99% | Lowest match | Mean match | Lowest noise check | Largest Swift file |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| First five sets | Compact | 45/50 | 98.44% | 99.55% | 99.92% | 97,914 B |
-| First five sets | Balanced | 48/50 | 98.80% | 99.70% | 99.97% | 112,726 B |
+| First five sets | Compact | 45/50 | 98.54% | 99.56% | 99.95% | 97,914 B |
+| First five sets | Balanced | 50/50 | 99.00% | 99.72% | 99.97% | 112,726 B |
 | First five sets | Detailed | 50/50 | 99.02% | 99.74% | 99.93% | 130,490 B |
 | New pitches | Compact | 9/10 | 98.64% | 99.53% | 99.98% | 87,590 B |
 | New pitches | Balanced | 9/10 | 98.59% | 99.59% | 99.94% | 110,242 B |
 | New pitches | Detailed | 9/10 | 98.63% | 99.62% | 99.97% | 130,986 B |
-| All | Compact | 54/60 | 98.44% | 99.55% | 99.92% | 97,914 B |
-| All | Balanced | 57/60 | 98.59% | 99.68% | 99.94% | 112,726 B |
+| All | Compact | 54/60 | 98.54% | 99.55% | 99.95% | 97,914 B |
+| All | Balanced | 59/60 | 98.59% | 99.70% | 99.94% | 112,726 B |
 | All | Detailed | 59/60 | 98.63% | 99.72% | 99.93% | 130,986 B |
 
 The previous [90% study](FirstStudy.md) measured whole-file error alone. The new fit separates brief impacts from ringing tones and limits filtered noise to energy measured between peaks. This avoids turning a slightly mistuned harmonic into a long burst of noise. A second fit adjusts the oscillators together. For short sounds Compact also compares what it can save by trimming the quiet ends of each oscillator.
 
+In this version the fit also checks for rapid changes in loudness at the start of a note and at the end of a ringing tone. Listen for the breath before the flute settles, the first impact on a piano string and the stereo position of a sustained note. A waveform score alone cannot tell you which version sounds best.
+
+The G2 upright piano was the only miss in Balanced and Detailed. Compact missed six notes. The table below marks them so you can check the tradeoff before using a smaller instrument.
+
 ## How to verify
 
 - Only decoded PCM enters analysis. Each output is editable Swift with named oscillators and envelopes. The benchmark reads the source back, verifies that it has no resources or effects, renders it, then decodes the WAV for comparison. It does not shift, crop or level-match the audio.
+- Running all 216 exported Swift functions produced the same WAV bytes as the source reader. Chromium’s Wasm worker generated the same Swift, bytes and scores as native Swift. Rendering the saved source again in the worker reproduced all 216 WAVs byte for byte.
 - These are regression checks. The final set was reserved for an earlier evaluation and has since been heard and measured. The selection follows the [same rule](FirstStudy.md#how-we-tested) with the letter C and all five earlier pitches excluded for each instrument. The input hashes are in [Instruments.tsv](Instruments.tsv) and [AdditionalNotes.tsv](AdditionalNotes.tsv).
 - Compare the exact analyzer source with this command at the package root. It covers the oscillator bank, resonance fit and scores.
 
@@ -30,7 +35,19 @@ The previous [90% study](FirstStudy.md) measured whole-file error alone. The new
 LC_ALL=C sha256sum Sources/ShakerMedia/{AddedNoise,ReconstructionScore,ResonanceFit,Spectral*}.swift | LC_ALL=C sort -k2 | sha256sum
 ~~~
 
-Expected digest is `278c497f687079a7bcfb22cf2c8eb5e7f2fcbc816288b33c939d2bd307e19845`.
+Expected digest is `820f600dbab188ce8eb09f6cf8309bdaccfdb11dd02a3f3c86ab978b4a19a58a`.
+
+## Analysis time
+
+Elapsed milliseconds for one note, across all 60 recordings in a shared Linux container. The native benchmark and Chromium worker both used optimized builds. Host load varied during these runs. These times describe the cost of creating a model once. Playback uses the rendered result.
+
+| Setting | Native median | Native slowest | Chromium median | Chromium slowest |
+| --- | ---: | ---: | ---: | ---: |
+| Compact | 432 | 4,842 | 904 | 8,135 |
+| Balanced | 316 | 5,325 | 500 | 7,506 |
+| Detailed | 318 | 5,901 | 524 | 9,860 |
+
+Compact can take longer because it also searches for a smaller representation. On the first 50 recordings, the previous Compact fit took 48 ms at the median in native Swift and 151 ms in the browser. The new fit took 411 ms and 847 ms on those same inputs.
 
 ## Per-note results
 
@@ -71,14 +88,14 @@ Each pair shows **waveform / noise check**. Bold marks a miss. For Compact and D
 | Instrument | Compact | Swift | Constants | Balanced | Detailed | Swift | Constants |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Clarinet F3 | 99.74% / 100.00% | 9,199 (9.88%) | 1.14% | 99.78% / 100.00% | 99.79% / 100.00% | 28,726 (30.85%) | 4.27% |
-| Flute C4 | 99.90% / 99.99% | 11,821 (9.91%) | 1.22% | 99.96% / 99.99% | 99.97% / 99.99% | 34,268 (28.73%) | 4.31% |
+| Flute C4 | 99.90% / 99.99% | 11,821 (9.91%) | 1.22% | 99.96% / 99.99% | 99.97% / 99.99% | 34,255 (28.72%) | 4.30% |
 | Glockenspiel G4 | 99.55% / 99.99% | 72,598 (5.49%) | 0.93% | 99.61% / 99.99% | 99.63% / 99.99% | 81,174 (6.13%) | 1.03% |
 | Harp D4 | 99.74% / 99.96% | 55,961 (2.91%) | 0.44% | 99.75% / 99.97% | 99.78% / 99.99% | 72,309 (3.76%) | 0.56% |
 | French horn F2 | 99.91% / 99.99% | 18,386 (9.90%) | 1.30% | 99.97% / 99.99% | 99.97% / 99.99% | 47,121 (25.38%) | 3.95% |
 | Marimba B2 | 99.77% / 99.99% | 9,235 (0.98%) | 0.14% | 99.77% / 99.99% | 99.78% / 99.99% | 11,473 (1.22%) | 0.18% |
 | Oboe D4 | 99.46% / 99.99% | 11,944 (9.90%) | 1.22% | 99.84% / 99.99% | 99.85% / 99.99% | 49,897 (41.37%) | 6.36% |
 | Upright piano C4 | 99.54% / 99.99% | 79,475 (4.09%) | 0.77% | 99.60% / 99.99% | 99.62% / 99.99% | 93,290 (4.80%) | 0.93% |
-| Trumpet G3 | **98.54% / 99.99%** | 25,395 (9.99%) | 1.56% | 99.28% / 99.98% | 99.30% / 99.99% | 106,416 (41.87%) | 6.29% |
+| Trumpet G3 | **98.59% / 99.99%** | 25,179 (9.91%) | 1.53% | 99.28% / 99.98% | 99.30% / 99.99% | 106,416 (41.87%) | 6.29% |
 | Violin pizzicato A4 | 99.46% / 99.99% | 35,950 (9.16%) | 1.54% | 99.49% / 99.99% | 99.72% / 99.99% | 81,114 (20.66%) | 3.53% |
 
 ### Third pitches
@@ -100,13 +117,13 @@ Each pair shows **waveform / noise check**. Bold marks a miss. For Compact and D
 
 | Instrument | Compact | Swift | Constants | Balanced | Detailed | Swift | Constants |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Clarinet A♯2 | **98.88% / 100.00%** | 9,830 (9.98%) | 1.46% | 99.39% / 99.99% | 99.49% / 100.00% | 80,327 (81.58%) | 12.47% |
+| Clarinet A♯2 | **98.91% / 100.00%** | 9,729 (9.88%) | 1.43% | 99.39% / 99.99% | 99.49% / 100.00% | 80,327 (81.58%) | 12.47% |
 | Flute E4 | 99.69% / 99.99% | 15,586 (9.95%) | 1.23% | 99.86% / 99.99% | 99.87% / 99.99% | 47,017 (30.01%) | 4.44% |
 | Glockenspiel C7 | 99.46% / 99.99% | 46,207 (9.94%) | 1.58% | 99.52% / 99.99% | 99.60% / 99.99% | 56,833 (12.23%) | 1.93% |
 | Harp G1 | 99.07% / 99.99% | 97,914 (8.23%) | 1.60% | 99.18% / 99.99% | 99.25% / 99.99% | 115,488 (9.71%) | 1.88% |
 | French horn D2 | 99.48% / 99.99% | 21,208 (9.89%) | 1.31% | 99.85% / 99.99% | 99.91% / 99.99% | 61,180 (28.54%) | 4.45% |
 | Marimba B4 | 99.87% / 99.99% | 13,856 (4.79%) | 0.64% | 99.87% / 99.99% | 99.87% / 99.99% | 16,039 (5.55%) | 0.75% |
-| Oboe F5 | **98.59% / 99.92%** | 10,800 (10.00%) | 1.56% | 99.69% / 99.99% | 99.73% / 99.99% | 66,778 (61.82%) | 9.27% |
+| Oboe F5 | **98.73% / 99.95%** | 10,654 (9.86%) | 1.53% | 99.69% / 99.99% | 99.73% / 99.99% | 66,778 (61.82%) | 9.27% |
 | Upright piano C6 | 99.71% / 99.99% | 46,133 (4.02%) | 0.66% | 99.49% / 99.99% | 99.64% / 99.99% | 58,522 (5.10%) | 0.75% |
 | Trumpet C5 | 99.72% / 99.99% | 28,860 (9.87%) | 1.32% | 99.80% / 99.99% | 99.83% / 99.99% | 61,944 (21.18%) | 3.17% |
 | Violin pizzicato A5 | 99.57% / 99.99% | 23,045 (9.94%) | 1.29% | 99.80% / 99.99% | 99.74% / 99.99% | 51,657 (22.28%) | 3.20% |
@@ -119,9 +136,9 @@ Each pair shows **waveform / noise check**. Bold marks a miss. For Compact and D
 | Flute A3 | 99.67% / 99.98% | 12,647 (9.99%) | 1.55% | 99.87% / 99.99% | 99.87% / 99.99% | 62,782 (49.60%) | 7.48% |
 | Glockenspiel G6 | 99.62% / 99.99% | 23,913 (4.08%) | 0.51% | 99.61% / 99.99% | 99.66% / 99.99% | 31,387 (5.36%) | 0.70% |
 | Harp F4 | 99.82% / 99.99% | 34,477 (1.80%) | 0.26% | 99.83% / 99.99% | 99.85% / 99.99% | 39,801 (2.08%) | 0.31% |
-| French horn C1 | 99.19% / 99.99% | 23,610 (9.99%) | 1.61% | **98.80% / 99.99%** | 99.02% / 99.93% | 79,274 (33.55%) | 5.58% |
+| French horn C1 | 99.27% / 99.99% | 23,593 (9.99%) | 1.61% | 99.84% / 99.99% | 99.02% / 99.93% | 79,274 (33.55%) | 5.58% |
 | Marimba F5 | 99.34% / 99.99% | 24,789 (9.95%) | 1.69% | 99.53% / 99.99% | 99.53% / 99.99% | 38,530 (15.47%) | 2.59% |
 | Oboe A♯3 | 99.69% / 99.99% | 13,635 (9.99%) | 1.45% | 99.80% / 99.99% | 99.82% / 99.99% | 76,265 (55.90%) | 8.44% |
 | Upright piano G5 | 99.60% / 99.99% | 50,909 (3.07%) | 0.45% | 99.56% / 99.99% | 99.71% / 99.99% | 66,873 (4.03%) | 0.60% |
 | Trumpet A♯3 | 99.43% / 99.99% | 23,614 (9.99%) | 1.58% | 99.67% / 99.98% | 99.72% / 99.98% | 130,490 (55.19%) | 9.67% |
-| Violin pizzicato A3 | **98.44% / 99.99%** | 25,210 (10.00%) | 1.59% | **98.88% / 99.99%** | 99.11% / 99.99% | 75,656 (30.00%) | 5.13% |
+| Violin pizzicato A3 | **98.54% / 99.99%** | 25,134 (9.97%) | 1.59% | 99.00% / 99.99% | 99.11% / 99.99% | 75,656 (30.00%) | 5.13% |

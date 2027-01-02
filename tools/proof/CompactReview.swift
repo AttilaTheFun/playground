@@ -1,4 +1,7 @@
 import Foundation
+#if os(macOS)
+import CoreAudio
+#endif
 
 struct CompactReview {
     let tools: ReviewTools
@@ -75,7 +78,43 @@ struct CompactReview {
         try test(id, results: results)
     }
 
+    /// Decide on the simulator host before launching a player. The iOS
+    /// session can report a speaker even if Core Audio has no devices.
+    static func sessionOnly(deviceStatus: Int32, bytes: UInt32, outputStatus: Int32, output: UInt32) throws -> Bool {
+        guard deviceStatus == 0, outputStatus == 0, bytes.isMultiple(of: 4) else {
+            throw ReviewFailure("Could not determine the simulator host's audio devices")
+        }
+        return bytes == 0 && output == 0
+    }
+
+    #if os(macOS)
+    private func exerciseAudio(_ id: String, results: URL) throws -> Bool {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                  mScope: kAudioObjectPropertyScopeGlobal,
+                                                  mElement: kAudioObjectPropertyElementMain)
+        var output = kAudioObjectUnknown
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        let status = AudioObjectGetPropertyData(system, &address, 0, nil, &size, &output)
+        address.mSelector = kAudioHardwarePropertyDevices
+        let deviceStatus = AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size)
+        let silent = try Self.sessionOnly(deviceStatus: deviceStatus, bytes: size, outputStatus: status, output: output)
+        let mode = silent ? ["--session-only"] : []
+        let result = try tools.run("env", ["bash", "tests/ios_ui_probe/audio-session.sh", id] + mode,
+                                   seconds: 420, log: results.appendingPathComponent("audio-session.log"))
+        print(String(decoding: result, as: UTF8.self))
+        return silent
+    }
+    #endif
+
     private func test(_ id: String, results: URL) throws {
+        var buildSettings = [String]()
+        #if os(macOS)
+        if try exerciseAudio(id, results: results) {
+            print("Core Audio has no devices. Hardware playback is unverified on this host.")
+            buildSettings = ["SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) SHAKER_NO_AUDIO_HARDWARE"]
+        }
+        #endif
         let probe = tools.work.appendingPathComponent("probe")
         try ReviewFiles.directory(probe)
         for part in ["App", "UITests", "Compact.xcodeproj"] {
@@ -87,7 +126,7 @@ struct CompactReview {
             try tools.run("xcodebuild", ["test", "-project", probe.appendingPathComponent("Compact.xcodeproj").path,
                 "-scheme", "CompactUITests", "-destination", "platform=iOS Simulator,id=" + id,
                 "-parallel-testing-enabled", "NO", "-derivedDataPath", tools.work.appendingPathComponent("dd").path,
-                "-resultBundlePath", receipt.path], seconds: 1800, log: log)
+                "-resultBundlePath", receipt.path] + buildSettings, seconds: 1800, log: log)
         }
         if let text = try? String(contentsOf: log, encoding: .utf8) {
             print(text.split(separator: "\n").suffix(40).joined(separator: "\n"))

@@ -6,6 +6,7 @@ import Foundation
 struct ReleaseInventory {
     static let required: Set<String> = [
         "index.html", "quick-start/index.html", "app/index.html", "app/assets/Examples.zip",
+        "app/audio_worker.js", "app/audio.wasm", "app/AuditionEngineWeb.js", "app/AuditionPianoWeb.js",
         "documentation/projects/index.html", "examples/meridian/index.html",
     ]
     static let screenshot = "assets/meridian.webp"
@@ -204,6 +205,17 @@ struct ReleaseInventory {
     }
 
     private static func checkContent(_ data: Data, path: String) throws {
+        // The analyzer loads on demand. Opening the site alone would
+        // miss a broken audio worker or an HTML response for the module.
+        if path == "app/audio.wasm" {
+            guard data.count > 8, data.starts(with: [0, 97, 115, 109, 1, 0, 0, 0]) else {
+                throw ValidationError("Expected an audio Wasm module at \(path).")
+            }
+        }
+        if ["app/audio_worker.js", "app/AuditionEngineWeb.js", "app/AuditionPianoWeb.js"].contains(path),
+           data.isEmpty {
+            throw ValidationError("Empty audio script at \(path).")
+        }
         // Also catch renamed captures, plain or packed replay JSON, and the
         // same JSON after a saved profile's newline-delimited header.
         let signatures: [[UInt8]] = [

@@ -38,7 +38,7 @@ swift_library(
         "//shared/app:AudioReconstruction.swift",
     ],
     alwayslink = True,
-    copts = ["-parse-as-library"],
+    copts = ["-parse-as-library", "-enable-experimental-feature", "Extern"],
     features = ["swift.enable_v6", "swift.treat_warnings_as_errors"],
     tags = ["manual"],
     deps = ["//Sources/ShakerMedia"],
@@ -55,6 +55,11 @@ swift_library(
     name = "app_lib",
     srcs = [
         "AudioJob.swift",
+        # Other hosts generate bindings from every shared source, including
+        # protocols behind a WASI guard. Keep browser audio services here.
+        "AuditionEngineWeb.swift",
+        "AuditionKeyboard.swift",
+        "AuditionPianoWeb.swift",
         "BrowserAudio.swift",
         "BrowserGuest.swift",
         "BrowserPackage.swift",
@@ -76,6 +81,7 @@ swift_library(
         "//:ShakerRendering",
         "//:ShakerScene",
         "//Sources/ShakerEditor",
+        "//Sources/ShakerTools",
         "//Sources/ShakerMedia",
         "@isomer//wasm/libraries/swift_ui:image_io",
         "@isomer//shared/platform_services",
@@ -124,6 +130,8 @@ isomer_web_app(
     check_site_imports = False,
     extra_pages = [
         "@isomer//wasm/libraries/swift_ui:runtime/project_renderer.js",
+        "//shared/app:AuditionEngineWeb.js",
+        "//shared/app:AuditionPianoWeb.js",
         ":audio.wasm",
         "audio_worker.js",
         "compiler_worker.js",
