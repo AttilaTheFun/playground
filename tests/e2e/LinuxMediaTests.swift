@@ -83,6 +83,9 @@ struct LinuxMediaTests {
             ui.click(Int32(x), 152)
             try ui.wait("crop undo or redo") { try project.image.text() == text }
         }
+        // Dismissing the crop sheet can preserve the scroll used to reach
+        // the effect stack. Restore the viewport before sampling fixed pixels.
+        ui.scrollUp(850, 736, steps: 3)
         try ui.wait("the restored preview", until: fitted)
         try #require(try Data(contentsOf: project.bitmap) == original)
 
@@ -90,7 +93,6 @@ struct LinuxMediaTests {
 
         // In Compare, the original is on the left. At the same position on
         // the right, the red quadrant is black in Ink and red in Color.
-        ui.scrollUp(850, 736, steps: 3)
         let trace = try ui.label("Live Trace", 130...211, 560...605, action: true)
         try ui.click(162, trace, on: "Live Trace", expecting: "original and ink previews") {
             try ui.pixel(225, 323).red > 200 && ui.pixel(780, 323).red < 10
