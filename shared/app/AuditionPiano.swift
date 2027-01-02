@@ -406,7 +406,8 @@ private extension Piano {
     /// Change the sound beneath the same take, without adding a second
     /// attack to its event list or moving the playback clock.
     func select(_ index: Int) {
-        guard index != playingVersion, labels.indices.contains(index) else { return }
+        // The selection is available even while the audio output is tuning.
+        guard labels.indices.contains(index), !ready || index != playingVersion else { return }
         version = index
         retimbre(index)
     }
