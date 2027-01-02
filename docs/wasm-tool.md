@@ -120,7 +120,9 @@ let editors = EditorConfiguration(editors: [.source, .image], tools: [
 ])
 ```
 
-A registration identifies the provider as `PhotoTools.Tint`. For a portable build, use the provider's module name as `product`. The host looks for `Resources/PhotoTools/Tint.wasm` in the selected project, or you can explicitly select a separate file. Discovery reads literal declarations and indexed paths. It never executes a package manifest or loads arbitrary code from a dependency. Omitting `tools` enables Live Trace for the Image editor and Reconstruct Sound for the Audio editor. An explicit list replaces these defaults. Use `tools: []` to disable them.
+A registration identifies the provider as `PhotoTools.Tint`. For a portable build, use the provider's module name as `product`. The app looks for `Resources/PhotoTools/Tint.wasm` in the selected project. Include that path in the ZIP you open in the browser. The CLI and stdio MCP also accept a separate file through `--module-file`. Choose a module name that project browsers will index. Avoid `build`, `DerivedData`, `node_modules`, `Pods` and `Carthage`, which some hosts skip.
+
+Discovery reads literal declarations and indexed paths. It never executes a package manifest or loads arbitrary code from a dependency. Omitting `tools` enables Live Trace for the Image editor and Reconstruct Sound for the Audio editor. An explicit list replaces these defaults. Use `tools: []` to disable them.
 
 ## Compile the package
 

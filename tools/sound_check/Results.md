@@ -2,7 +2,7 @@
 
 The [match](README.md) is the lower of two measurements. The waveform score compares every sample. The noise check looks for added background sound in the worst stretch of up to 300 ms. The goal is 99% on **both** for each recording. A high number can still miss a change in the attack, breath or width of a note.
 
-All 12 synthetic controls reproduced **every decoded sample exactly** at all three settings. Each of the first ten recordings reached 99% at every setting. The extra pitches show where the fit still misses. All 60 are single recorded notes. There is no test of speech, chords or full mixes here.
+In Shaker 0.77, **54 of 60** recorded notes reached 99% in Compact, **59 of 60** in Balanced and **59 of 60** in Detailed. Each of the first ten recordings passed at every setting. The extra pitches exposed the misses. All 12 synthetic controls reproduced every decoded sample exactly at all three settings. This study covers single notes. Speech, chords and full mixes are outside its scope.
 
 ## Results
 
@@ -22,12 +22,13 @@ The previous [90% study](FirstStudy.md) measured whole-file error alone. The new
 
 In this version the fit also checks for rapid changes in loudness at the start of a note and at the end of a ringing tone. Listen for the breath before the flute settles, the first impact on a piano string and the stereo position of a sustained note. A waveform score alone cannot tell you which version sounds best.
 
-The G2 upright piano was the only miss in Balanced and Detailed. Compact missed six notes. The table below marks them so you can check the tradeoff before using a smaller instrument.
+The G2 upright piano was the only miss in Balanced and Detailed. This note scored 98.64% in Compact, 98.59% in Balanced and 98.63% in Detailed. The tables below mark all misses in bold.
 
 ## How to verify
 
 - Only decoded PCM enters analysis. Each output is editable Swift with named oscillators and envelopes. The benchmark reads the source back, verifies that it has no resources or effects, renders it, then decodes the WAV for comparison. It does not shift, crop or level-match the audio.
-- Running all 216 exported Swift functions produced the same WAV bytes as the source reader. Chromium’s Wasm worker generated the same Swift, bytes and scores as native Swift. Rendering the saved source again in the worker reproduced all 216 WAVs byte for byte.
+- All 216 exported Swift functions produced the same WAV bytes as the source reader. We repeated the comparison in Chromium using the Wasm worker from the optimized website package. The generated Swift, reconstructed WAVs and scores matched native Swift for every input and setting. Rendering the saved source again in the worker reproduced all 216 WAVs byte for byte.
+- To hear the difference yourself, open **Chime** in a **Creative Album** and [analyze a WAV](../../docs/media-recipes.md#turn-a-wav-into-editable-swift). Loop the beginning of a note and switch between Original and each reconstruction. These numerical tests measure the files before playback. Room acoustics, speakers and headphones can all affect what you hear.
 - These are regression checks. The final set was reserved for an earlier evaluation and has since been heard and measured. The selection follows the [same rule](FirstStudy.md#how-we-tested) with the letter C and all five earlier pitches excluded for each instrument. The input hashes are in [Instruments.tsv](Instruments.tsv) and [AdditionalNotes.tsv](AdditionalNotes.tsv).
 - Compare the exact analyzer source with this command at the package root. It covers the oscillator bank, resonance fit and scores.
 
