@@ -98,8 +98,11 @@ private struct PianoTuning: Equatable, Sendable {
             .padding(pad).frame(width: width).background(PianoPanel())
             recorder
         }
+        #if os(WASI)
+        // The browser routes shortcuts by region. On Apple platforms a
+        // stack identifier would replace the keys' and recorder's own IDs.
         .accessibilityIdentifier("piano-instrument")
-        #if os(Linux)
+        #elseif os(Linux)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { output.keyboard.focus.region = $0 }
         #endif
         #if os(macOS) || os(iOS)

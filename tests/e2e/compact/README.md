@@ -35,7 +35,9 @@ input and opens its app. Both the command and app read a library resource.
 
 A third test creates a Creative Album in the same simulator. It opens
 Daybreak, waits for Live Trace to report paths and commands, then cancels.
-It opens Chime and checks the keyboard. On a host with audio output the first
+It opens Chime and checks that Play, the playhead, Record and the first
+white key each have their own accessibility identifier, even on a host
+without audio output. On a host with audio output the first
 Play must move the playhead and the first white key must record a single note.
 If Core Audio reports both zero devices and no default output, the test checks
 the keyboard's explanation and disabled Record button. On those hosts the

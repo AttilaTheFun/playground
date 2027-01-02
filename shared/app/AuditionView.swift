@@ -66,8 +66,9 @@ import SwiftUI
                         .accessibilityIdentifier("audition-error")
                 }
             }
+            #if os(WASI)
             .accessibilityIdentifier("audition-view")
-            #if os(Linux)
+            #elseif os(Linux)
             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { keyboard.focus.region = $0 }
             #endif
             #if os(macOS) || os(iOS)
