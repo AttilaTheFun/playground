@@ -73,14 +73,9 @@ import Testing
     import {createGuestEditor} from "./guest_editor.js";
     const guest = createGuestEditor();
     const records = await (await fetch("proof.json")).json();
-    const file = new FileReader();
-    const blob = await (await fetch("Tint.wasm")).blob();
-    const data = await new Promise((resolve, reject) => {
-        file.onload = () => resolve(file.result.split(",")[1]);
-        file.onerror = () => reject(file.error);
-        file.readAsDataURL(blob);
-    });
-    window.replay = i => guest.tool("trial-" + i, data, records[i].input, 10000);
+    const data = new Uint8Array(await (await fetch("Tint.wasm")).arrayBuffer());
+    window.replay = i => guest.tool("trial-" + i, data,
+        Uint8Array.from(atob(records[i].input), c => c.charCodeAt(0)), 10000);
     </script>
     """
     try Data(html.utf8).write(to: site.root.appendingPathComponent("index.html"))

@@ -172,5 +172,78 @@ private extension Editor {
             """, timeout: 45, in: output, cell: &cell)
         try click(#"[data-testid="close-editor"]"#, timeout: 25)
         try wait(#"!document.querySelector('[data-testid="close-editor"]')"#, for: "close Studio", timeout: 25)
+        try tools(in: output, cell: &cell)
+    }
+
+    /// Use the resources shipped with a new Creative Album. Both pictures
+    /// and the instrument must come from the completed transformations.
+    func tools(in output: URL, cell: inout WebReview.Cell) throws {
+        let contents = #"[data-testid^="content-"] span, [data-testid^="content-"] div"#
+        try click(#"[aria-label="Project Options"]"#)
+        try click("span,button", text: "New Project…")
+        try click(#"input[placeholder="Untitled"]"#)
+        try page.send("Input.insertText", ["text": "Studio"])
+        try click("span,button", text: "Creative Album")
+        try click("button:enabled", text: "Create")
+        try click(contents, text: "Daybreak")
+        try click(#"[data-testid="image-live-trace"]"#)
+        try click("span,button", text: "Color")
+        try capture("live-trace", "Live Trace compares Daybreak with its editable paths", when: """
+            !!document.querySelector('[data-testid="trace-original"]')
+                && !!document.querySelector('[data-testid="trace-output"]')
+                && document.body.innerText.includes('Colors')
+                && /paths · .*commands/.test(document.body.innerText)
+            """, timeout: 45, in: output, cell: &cell)
+        try click("span,button", text: "Cancel")
+        try wait(#"!document.querySelector('[data-testid="trace-output"]')"#, for: "close trace")
+        try click(#"[data-testid="close-editor"]"#)
+        try click(contents, text: "Chime")
+        try click(#"[data-testid="audio-analyze-input"]"#)
+        let finished = """
+            !!document.querySelector('[data-testid="audio-waveform-match"]')
+                && !!document.querySelector('[data-testid="audio-use-synth"]')
+                && !!document.querySelector('[data-testid="audition-waveform"]')
+            """
+        try wait(finished, for: "initial note", timeout: 45)
+        try click("button,span", text: "Balanced")
+        try wait(finished + """
+                && !!document.querySelector('[data-testid="audition-version-2"]')
+            """, for: "balanced reconstruction", timeout: 45)
+        try click("button,span", text: "Detailed")
+        try capture("reconstruction", "Chime reconstructed from a WAV", when: finished + """
+                && !!document.querySelector('[data-testid="audition-version-3"]')
+                && document.body.innerText.includes('%')
+            """, timeout: 45, in: output, cell: &cell)
+        try click(#"[data-testid="audio-instrument"]"#)
+        try wait("""
+            !!document.querySelector('[data-testid="piano-root"]')
+                && !!document.querySelector('[data-testid="take-state"]')
+                && !!document.querySelector('[data-testid="piano-key-KeyA"]')
+                && !document.querySelector('[data-testid="piano-error"]')
+            """, for: "tuning the reconstructed sound", timeout: 45)
+
+        func press(_ letter: String, down: Bool) throws {
+            try page.send("Input.dispatchKeyEvent", [
+                "type": down ? "rawKeyDown" : "keyUp",
+                "code": "Key" + letter.uppercased(), "key": letter,
+            ])
+        }
+        let state = #"document.querySelector('[data-testid="take-state"]')?.innerText"#
+        let notes = #"document.querySelector('[data-testid="piano-notes"]')?.innerText"#
+        let chord = ["a", "d", "g"]
+        try press("r", down: true)
+        try press("r", down: false)
+        try wait("\(state) === 'Ready'", for: "arming the recorder")
+        for key in chord { try press(key, down: true) }
+        try wait("\(state) === 'Recording' && ['C4','E4','G4'].every(note => \(notes)?.includes(note))",
+                 for: "the held chord")
+        for key in chord { try press(key, down: false) }
+        try press("r", down: true)
+        try press("r", down: false)
+        try wait("\(state) === 'Take' && !\(notes)?.includes('C4')", for: "finishing the take")
+        try capture("keyboard", "A chord recorded with the reconstructed sound", when: """
+            document.querySelector('[data-testid="take-time"]')?.innerText.includes('3 notes')
+                && !document.querySelector('[data-testid="piano-error"]')
+            """, in: output, cell: &cell)
     }
 }

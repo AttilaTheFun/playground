@@ -19,9 +19,9 @@ struct CompactReview {
     static func check(summary: Data, build: Data) throws {
         struct Summary: Decodable { let result: String; let passedTests: Int }
         let report = try JSONDecoder().decode(Summary.self, from: summary)
-        guard report.result == "Passed", report.passedTests >= 2,
+        guard report.result == "Passed", report.passedTests >= 3,
               build.range(of: Data("** TEST SUCCEEDED **".utf8)) != nil else {
-            throw ReviewFailure("Xcode did not report both compact tests as passed")
+            throw ReviewFailure("Xcode did not report all three compact tests as passed")
         }
     }
 

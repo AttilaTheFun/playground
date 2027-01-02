@@ -33,6 +33,18 @@ The test also uses Choose Product to launch 2048 and Pokédex. A second test
 creates a package, builds its library, runs its command with interactive
 input and opens its app. Both the command and app read a library resource.
 
+A third test creates a Creative Album in the same simulator. It opens
+Daybreak, waits for Live Trace to report paths and commands, then cancels.
+It opens Chime and checks the keyboard. On a host with audio output the first
+Play must move the playhead and the first white key must record a single note.
+If Core Audio reports both zero devices and no default output, the test checks
+the keyboard's explanation and disabled Record button. On those hosts the
+probe checks the session and mixer offline. Playback remains unverified.
+An error reading either host property fails the check.
+
+It then analyzes Chime, checks the visible waveform percentage and cancels.
+Both previews use the template's own resources.
+
 The previous `E2E_2048_ONLY` and `E2E_WEBVIEW_BENCH` modes required the
 retired single-file projects in the sidebar. The new checks verify package
 launch and guest content. They do not measure WebView placement or compare
@@ -41,7 +53,9 @@ layout across engines.
 Review `build.log`, `summary.json` and the screenshots and accessibility trees
 in `shots/`. Attachments 01–04 cover Projects, Content, Studio and Swift source.
 Attachments 05–10 show wireframe, landscape, the edit and the restoration.
-Attachments 11–16 cover the new package, and 17–18 show 2048 and Pokédex.
+Attachments 11–16 cover the new package, 17–18 show 2048 and Pokédex,
+and 19 shows the app inputs. Attachments 20 and 21 show Live Trace and
+sound reconstruction.
 
 The local CI proof runs these same actions against its freshly installed
 archive. It lends the test runner its own disposable simulator and keeps

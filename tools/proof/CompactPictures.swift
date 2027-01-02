@@ -19,6 +19,8 @@ enum CompactPictures {
         ("14-terminal", "terminal", "Command input and output"),
         ("17-game", "game2048", "2048, built here and running"),
         ("18-index", "pokedex", "The Pokédex, built here and running"),
+        ("20-live-trace", "live-trace", "Daybreak in Live Trace"),
+        ("21-reconstruction", "reconstruction", "Chime and its waveform match"),
     ]
 
     private struct Group: Decodable {

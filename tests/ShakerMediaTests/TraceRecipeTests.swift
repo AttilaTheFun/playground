@@ -42,6 +42,22 @@ struct TraceRecipeTests {
         #expect(try moved.moving(start, to: [2, 2]) == closed)
     }
 
+    @Test func draggingWhereFourShapesMeetMovesTheVisibleHandle() throws {
+        let pixels = try RGBImage(width: 2, height: 2, pixels: [
+            255, 0, 0, 0, 255, 0,
+            0, 0, 255, 255, 255, 0
+        ])
+        let drawing = try TraceSettings(colors: 4, minimumArea: 1).trace(pixels)
+        let selected = try #require(drawing.nearestHandle(to: [0, 0]))
+        #expect(selected.path == 0)
+        #expect(drawing.nearestHandle(to: [1, 1])?.path == 3)
+        let center = try #require(drawing.nearestHandle(to: [1, 1], preferring: selected))
+        #expect(center.path == selected.path)
+        let moved = try drawing.moving(center, to: [0.5, 0.5])
+        #expect(moved.paths.dropFirst() == drawing.paths.dropFirst())
+        #expect(drawing.nearestHandle(to: [2, 2], preferring: selected)?.path == 3)
+    }
+
     @Test func liveAndFrozenPathsKeepTheBitmapUntilFlattening() throws {
         let path = "Resources/Graphics/Badge.bmp"
         let original = try RGBImage(width: 3, height: 1, pixels: [0, 0, 0, 250, 251, 252, 255, 255, 255])

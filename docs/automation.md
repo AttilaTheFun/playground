@@ -1,6 +1,8 @@
 # Headless Shaker
 
-Build `//:shaker` with Bazel or use `swift build -c release --product shaker`. The commands below use the resulting executable on PATH. Run `shaker --help` to see the commands and `shaker render --help` for image controls. Standard output carries JSON. Command errors go to standard error with a nonzero exit status. No command executes a document's source files.
+Build `//:shaker` with Bazel or use `swift build -c release --product shaker`. The commands below use the resulting executable on PATH. Run `shaker --help` to see the commands and `shaker render --help` for image controls. Scene commands print JSON. Command errors go to standard error with a nonzero exit status. Opening a document does not execute its source files.
+
+To [run a media tool](wasm-tool.md#run-a-built-in-tool), use `shaker tool list` for JSON describing the tools and `shaker tool run` to write a new file. The latter prints its path and, for sound reconstruction, the waveform match. The same guide covers processing one asset over MCP and editing an active recipe in a desktop window.
 
 To generate a project from a standalone Swift package, try [ReadingRoom](../tests/fixtures/ReadingRoom). It imports Furniture, accepts named inputs as JSON and can merge a Swift revision with an existing project.
 
@@ -371,8 +373,8 @@ error. For larger jobs run the one-shot commands directly.
 On Linux, build the CLI with `bazel build -c opt //:shaker`. The executable
 contains FTLS and WasmKit. It can run a single Swift file implementing the
 Shaker V1 game interface, including Slalom. The SwiftPM build of the CLI
-still offers scene tools and Swift editing only. Neither build falls back
-to LLVM to run a game.
+supports scene commands, Swift editing and built-in media tools, but lacks
+the game runtime. Neither build falls back to LLVM to run a game.
 
 ```sh
 shaker run tests/remix/fixtures/Slalom/Main.swift --start --frames 90 --x 180 -o gate.png

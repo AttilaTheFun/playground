@@ -33,7 +33,7 @@ public protocol BrowserGuestService {
     func receipt(id: String) async throws -> String
     func open(id: String, token: String, snapshot: String, milliseconds: Int32) async throws -> String
     func activate(token: String, id: String, value: String) async throws -> String
-    func tool(token: String, module: String, input: String, milliseconds: Int32) async throws -> String
+    func tool(token: String, module: [UInt8], input: [UInt8], milliseconds: Int32) async throws -> String
     func cancelTool(token: String)
     func cancel(id: String)
     func release(id: String)
@@ -47,8 +47,8 @@ public protocol BrowserGuestService {
         let token = UUID().uuidString
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            let result = try await service.tool(token: token, module: module.base64EncodedString(),
-                                                input: input.base64EncodedString(), milliseconds: 10_000)
+            let result = try await service.tool(token: token, module: Array(module),
+                                                input: Array(input), milliseconds: 10_000)
             try Task.checkCancellation()
             if result == "!timeout" { throw ToolModule.Failure.timedOut }
             guard !result.isEmpty, result.utf8.count <= 4 * ((ToolMessage.limit + 2) / 3),

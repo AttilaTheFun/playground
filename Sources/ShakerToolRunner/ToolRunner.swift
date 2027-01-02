@@ -8,6 +8,15 @@ import ShakerWorkspace
 /// passed review. A new isolated invocation processes every request. A
 /// cached schema is bound to the exact registration and reviewed bytes.
 public actor ToolRunner {
+    /// A package can register a provider even on hosts built without a Wasm runtime.
+    public static var hasPortableRuntime: Bool {
+        #if os(WASI) || canImport(WasmKit)
+        true
+        #else
+        false
+        #endif
+    }
+
     private var schema: (module: ToolModule, fields: [ToolSetting])?
 
     public init() {}

@@ -89,7 +89,11 @@ private struct TraceOptions: View {
                     Text("No shapes found. Try raising the threshold or lowering the minimum area.")
                 } else {
                     let nodes = output.paths.reduce(0) { $0 + $1.commands.count }
-                    Text("\(output.paths.count) paths · \(nodes) commands").font(.caption)
+                    if output.paths.count == 1 {
+                        Text("1 path · \(nodes) commands").font(.caption)
+                    } else {
+                        Text("\(output.paths.count) paths · \(nodes) commands").font(.caption)
+                    }
                 }
             }
         }

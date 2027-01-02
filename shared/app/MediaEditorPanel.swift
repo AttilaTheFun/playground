@@ -19,6 +19,9 @@ import SwiftUI
     @State private var issue: String?
     @State private var flattening: Recipe?
     @State private var baking: MediaAssetAction?
+    #if canImport(ShakerToolRunner) || os(WASI)
+    @Environment(\.packageTools) private var packageTools
+    #endif
 
     private func commit(_ current: Recipe, _ update: () throws -> Recipe) {
         guard editing.wrappedValue == current else {
@@ -73,6 +76,19 @@ import SwiftUI
                     else { ProgressView().frame(height: 340) }
                 }
                 if let issue { Text(issue).foregroundStyle(.red) }
+                #if canImport(ShakerToolRunner) || os(WASI)
+                if !model.isFrozen, let packageTools {
+                    PackageToolMenu(access: packageTools, model: model) { bytes in
+                        guard editing.wrappedValue == model else { return false }
+                        if let saveAsset {
+                            saveAsset(.importSource(bytes))
+                        } else {
+                            commit(model) { try model.replacing(source: Input.embeddingImport(bytes)) }
+                        }
+                        return true
+                    }
+                }
+                #endif
                 if let pending = flattening, pending == model {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(model.keepsModel

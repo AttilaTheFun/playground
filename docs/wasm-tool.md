@@ -2,6 +2,49 @@
 
 A tool transforms a value. You can call it from Swift without opening a window, put its controls in a SwiftUI view, or offer a portable build to another Shaker project. A tool returns a result. The host decides whether to preview it, update a recipe or write a file.
 
+## Run a built-in tool
+
+Put the [Shaker CLI](automation.md) on your PATH. For samples, create a [Creative Album](creative-projects.md#make-a-creative-album) in the browser. Open **Daybreak** and choose **Download BMP**, then open **Chime** and choose **Download WAV**. Run these commands in the folder with `Image.bmp` and `Audio.wav`.
+
+```sh
+shaker tool list
+shaker tool run Shaker.LiveTrace Image.bmp --set colors=8 -o Daybreak.svg
+shaker tool run Shaker.ReconstructSound Audio.wav --set level=2 -o Chime.swift
+```
+
+Use a new output filename each time. Its extension selects the format. Repeat `--set` for different fields. The input must be a regular file up to 4 MiB. The editor’s [image and audio limits](media-recipes.md#implement-a-host-resolver) apply.
+
+| Tool | Settings | Output extensions |
+| --- | --- | --- |
+| [Live Trace](live-trace.md) on a BMP | `colors` from 1 (ink, default) to 16. `threshold` for ink and `smoothing` each range from 0 to 1 and default to 0.5. `minimumArea` from 0 to 65536 pixels, default 4. | `svg`, `dxf` (1 mm per pixel), `bmp`, `swift` |
+| [Reconstruct Sound](media-recipes.md#turn-a-wav-into-editable-swift) on a WAV | `level` takes 0 for Compact, 1 for Balanced (Swift, CLI and MCP default) or 2 for Detailed. A fresh editor comparison starts on Compact. | `wav`, `swift` |
+
+Both tools’ `swift` output is a self-contained `#Editor` document. Add it as a separate file to a target with `ShakerEditor` and `ShakerMedia`. To export a callable function instead, use the editor’s Swift export. The CLI reports waveform match. The editor also checks for added noise and displays the lower score as **Match**.
+
+### Give an agent one asset
+
+Start a stdio MCP server with `shaker mcp Image.bmp --asset`. Call `inspect` to see the applicable tools, then call `process_tool` with these arguments.
+
+```json
+{"id":"Shaker.LiveTrace","format":"svg","settings":{"colors":"8"}}
+```
+
+Decode the response’s `base64` field. While a `nextCursor` is present, pass it to `read_result` as `cursor` and append each decoded page. The server returns bytes without writing to the project. Finish reading before starting another transformation. Sound results also include `matchPercent` for the waveform and `exact` for sample equality.
+
+### Edit a live recipe over desktop MCP
+
+On Mac or Linux, [connect an agent to the running editor](automation.md#edit-together-in-a-desktop-window) and select **Daybreak**. Call `inspect` with `{"view":"tools"}` to get the active file's revision and enabled operations. If `live` is available, call `replace_source` with the returned revision and string values for the settings.
+
+```json
+{"revision":"<current revision>","action":"live","tool":"Shaker.LiveTrace","settings":{"colors":"8"}}
+```
+
+This appends an effect as one undoable change. To edit an existing trace, also pass its zero-based `index` as a string, such as `"0"`. If another kind of effect occupies that position, Shaker inserts the trace before it. Inspect again after an edit or file switch.
+
+Use only the listed `actions`. For `freeze`, `unfreeze` or `flatten` of the current recipe, supply just `revision` and `action`. Referenced assets stay outside this connection’s file access. When `referencesAssets` is true, use the editor itself to freeze or flatten.
+
+## Build your own tool
+
 [PhotoTools](../tests/tool_wasm/PhotoTools) is a standalone Swift package. Its [Tint](../tests/tool_wasm/PhotoTools/Sources/PhotoTools/Tint.swift) tool blends an image toward grayscale. Start in a trusted Shaker checkout on macOS or Linux with Swift 6.4 and Bazel.
 
 ```sh
@@ -81,9 +124,11 @@ A registration identifies the provider as `PhotoTools.Tint`. For a portable buil
 
 ## Compile the package
 
-The compiler and macro plugin are native executables. Use trusted tools and source. The inputs below point to the toolchain and SDK in the same checkout. The SwiftPM CLI can compile a module. For local execution use the Bazel CLI, which includes WasmKit.
+The compiler and macro plugin are native executables. Use trusted tools and source. The inputs below point to the toolchain and SDK in the same checkout. The SwiftPM CLI can compile a module and run the built-in tools. It lists portable tools as unavailable. To execute them locally, use the Bazel CLI, which includes WasmKit.
 
-On Linux, keep the installed app’s `lib/` and `shaker_toolchain/` directories together if you pass its `shaker_toolchain/usr/bin` to `--swift-bin`. The CLI uses that copy of the Swift runtime for the compiler. For the source build below you need Swift installed.
+On Linux, keep the installed app’s `lib/` and `shaker_toolchain/` directories together if you pass its `shaker_toolchain/usr/bin` to `--swift-bin`. The CLI uses that copy of the Swift runtime for the compiler.
+
+For the source build below, the slim compiler looks for the Swift runtime at the standard system locations. If you installed Swift with Swiftly or in a custom directory and see a missing `libswiftCore.so`, set `--swift-bin` to the matching full toolchain’s actual `usr/bin` directory containing both `swift-frontend` and `wasm-ld`. Keep `--wasm-root` and `--shaker-sdk` as shown.
 
 ```sh
 swift build --target ShakerEditor
@@ -141,9 +186,9 @@ For MCP, start the stdio server with that single input and explicitly authorize 
 
 Use `inspect` to list settings. Call `process_tool` with `{"id":"PhotoTools.Tint","format":"bmp","settings":{"amount":"1"}}`. The response contains Base64 data. When `nextCursor` is present, pass it to `read_result` as `cursor`. A new successful transformation retires the old result.
 
-## Package the tool for another project
+## Try it in the Image editor
 
-The project using the tool can be a separate package. Its `Editor.swift` must register the tool and enable the corresponding Image or Audio editor. The following example generates a small library called Palette with one image recipe, a red-to-blue gradient with a mirror effect. It uses the same registration as PhotoTools. For a standalone SwiftPM build, place Palette beside a checkout named `shaker`.
+The project using the tool can be a separate package. Its `Editor.swift` must register the tool and enable the corresponding Image or Audio editor. The following example generates a small library called Palette with one image recipe, a red-to-blue gradient with a mirror effect. It uses the same registration as PhotoTools. For a standalone SwiftPM build, place Palette beside a checkout named `shaker`. The browser can edit the recipe without resolving SwiftPM dependencies.
 
 ```sh
 bazel build -c opt //tests/tool_wasm:fixture
@@ -154,14 +199,24 @@ cp "$work/Tint.wasm" "$work/Palette/Resources/PhotoTools/Tint.wasm"
   --module-file "$work/Tint.wasm" --output "$work/Palette.zip"
 ```
 
+On desktop, open the Palette directory. Shaker looks for `Resources/PhotoTools/Tint.wasm`. You can also pack the client directly with an external module. The directory copy above demonstrates the desktop lookup.
+
+In the browser, choose **Project Options → Open Swift ZIP…** and select `Palette.zip`. **Open…** on a folder copies only Swift files. Ordinary native source exports omit Wasm modules. If the project is already open as a folder, keep your edits and open the packed ZIP as a separate project.
+
+1. In Palette, select **Content → Sunset**, then **Package Tools → Fade to Gray**. Discovery reads the registration without running the tool.
+2. Choose **Inspect Controls** to run the isolated inspector. It gets no image. Set Amount to 1.
+3. Choose **Preview** to send the image before effects and the current settings to the tool. Preview leaves the project unchanged.
+4. Choose **Use Result** to replace the recipe input. The mirror effect stays and original asset files remain intact. **Undo** restores the exact Swift source.
+
 `tool pack` runs an isolated inspection to check the approved module's ID and input type. It includes the saved project's usual source export and one reviewed module. A conflicting copy, changed registration or existing output file stops the export. The browser accepts up to 2,048 files and 16 MiB total, including the module. Review the package contents before sharing.
 
-Run the same transformation with Palette's registration. Shaker looks up `Resources/PhotoTools/Tint.wasm` in that package. The result should match the first bitmap byte for byte.
+To replay this flow offline with Chromium and Playwright Core, run the following after packaging. It checks all 1,536 pixels, Undo, a second tab changing the registration or source, phone layout and the folder import instructions.
 
 ```sh
-"$out/shaker" tool run PhotoTools.Tint "$work/input.bmp" \
-  --package "$work/Palette" --set amount=1 --output "$work/palette.bmp"
-cmp "$work/output.bmp" "$work/palette.bmp"
+bazel build -c opt //web/shaker_web_application:shaker_web_application_site
+node web/shaker_web_application/browser_tool_test.cjs \
+  "$out/web/shaker_web_application/shaker_web_application_site" \
+  "$work/Palette.zip" "$work/screens" "$work/Palette"
 ```
 
 ## Limits for portable providers

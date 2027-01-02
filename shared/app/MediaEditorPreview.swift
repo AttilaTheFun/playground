@@ -298,25 +298,34 @@ struct MediaImportButton: View {
     @State private var choosing = false
 
     var body: some View {
-        if !image {
-            if choosing {
-                WAVPanel(title: label.hasSuffix("…") ? String(label.dropLast()) : label, load: load) {
-                    choosing = false
-                }
-            } else {
-                Button(label) { choosing = true }
+        if choosing {
+            LinuxImportPanel(title: label.hasSuffix("…") ? String(label.dropLast()) : label, image: image, load: load) {
+                choosing = false
             }
+        } else { Button(label) { choosing = true } }
+    }
+}
+
+private enum LinuxMediaReview: Sendable {
+    case picture(LinuxImageSelection)
+    case audio(LinuxWAVSelection)
+
+    var bytes: Data {
+        switch self {
+        case .picture(let value): value.data
+        case .audio(let value): value.data
         }
     }
 }
 
-private struct WAVPanel: View {
+private struct LinuxImportPanel: View {
     let title: String
+    let image: Bool
     let load: (Data) throws -> Void
     let dismiss: () -> Void
     @State private var path = ""
     @State private var opening: String?
-    @State private var selection: LinuxWAVSelection?
+    @State private var selection: LinuxMediaReview?
     @State private var issue: String?
 
     private func open() {
@@ -328,21 +337,31 @@ private struct WAVPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let selection {
-                Text(verbatim: selection.name).font(.headline).lineLimit(1)
-                Text("\(selection.sampleRate) Hz · \(selection.channels) ch · \(mediaNumber(selection.duration)) s")
-                    .font(.caption)
-                Button("Choose WAV…") {
+                switch selection {
+                case .audio(let audio):
+                    Text(verbatim: audio.name).font(.headline).lineLimit(1)
+                    Text("\(audio.sampleRate) Hz · \(audio.channels) ch · \(mediaNumber(audio.duration)) s")
+                        .font(.caption)
+                case .picture(let picture):
+                    Text(verbatim: picture.name).font(.headline).lineLimit(1)
+                    MediaImagePreview(image: picture.image)
+                }
+                Button(image ? "Choose Image…" : "Choose WAV…") {
                     self.selection = nil
                     issue = nil
                 }
             } else {
                 Text(title).font(.headline)
-                TextField("Full path to a WAV file", text: $path)
+                TextField(image ? "Full path to a BMP, PNG or JPEG" : "Full path to a WAV file", text: $path)
                     .plainTextEntry()
                     .onSubmit(open)
                     .disabled(opening != nil)
-                    .accessibilityIdentifier("media-wav-path")
+                    .accessibilityIdentifier(image ? "media-image-path" : "media-wav-path")
                 Text("Up to 4 MiB. The original file stays unchanged.").font(.caption)
+                if image {
+                    Text("24-bit BMPs keep their resolution. PNG and JPEG convert to RGB on white, up to 864 px on the long side.")
+                        .font(.caption)
+                }
             }
             if let issue { Text(issue).foregroundStyle(.red) }
             HStack {
@@ -350,7 +369,7 @@ private struct WAVPanel: View {
                 if let selection {
                     Button(title) {
                         do {
-                            try load(selection.data)
+                            try load(selection.bytes)
                             dismiss()
                         } catch { issue = error.localizedDescription }
                     }
@@ -363,12 +382,14 @@ private struct WAVPanel: View {
         }
         .task(id: opening) {
             guard let opening else { return }
-            let result = await Task.detached { try LinuxWAVSelection(path: opening) }.result
-            guard !Task.isCancelled else { return }
-            self.opening = nil
-            guard path == opening else { return }
-            do { selection = try result.get() }
-            catch { issue = error.localizedDescription }
+            defer { if !Task.isCancelled { self.opening = nil } }
+            do {
+                let result: LinuxMediaReview = try await officeFileWork { [image] in
+                    if image { return .picture(try LinuxImageSelection(path: opening)) }
+                    return .audio(try LinuxWAVSelection(path: opening))
+                }
+                if path == opening { selection = result }
+            } catch { if !Task.isCancelled { issue = error.localizedDescription } }
         }
     }
 }

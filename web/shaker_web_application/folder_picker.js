@@ -119,7 +119,42 @@ export function createFolderPicker() {
         choose() { return choose(false); },
         chooseZIP() { return choose(true); },
         mouseActivation() { return mouse; },
-        chooseMedia(image) { return choose(false, image ? ".bmp,image/bmp" : ".wav,audio/wav"); },
+        chooseMedia(image) {
+            return choose(false, image ? ".bmp,.png,.jpg,.jpeg,image/bmp,image/png,image/jpeg" : ".wav,audio/wav");
+        },
+        // Supply the editor with top-down RGB pixels. Swift owns the size
+        // choice, the BMP codec and the resource published into the project.
+        async pictureRGB(bytes, sourceWidth, sourceHeight, width, height) {
+            if (bytes.length > 4194304 || sourceWidth < 1 || sourceHeight < 1 ||
+                sourceWidth > 16384 || sourceHeight > 16384 || sourceWidth * sourceHeight > 16777216 ||
+                width < 1 || height < 1 || width > 864 || height > 864) return new Uint8Array();
+            const source = new Blob([bytes], { type: bytes[0] === 137 ? "image/png" : "image/jpeg" });
+            const bitmap = await createImageBitmap(source);
+            try {
+                const rotated = bitmap.width !== sourceWidth || bitmap.height !== sourceHeight;
+                if (rotated) {
+                    if (bitmap.width !== sourceHeight || bitmap.height !== sourceWidth) return new Uint8Array();
+                    [width, height] = [height, width];
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext("2d", { alpha: false });
+                context.fillStyle = "white";
+                context.fillRect(0, 0, width, height);
+                context.imageSmoothingQuality = "high";
+                context.drawImage(bitmap, 0, 0, width, height);
+                const { data } = context.getImageData(0, 0, width, height);
+                const result = new Uint8Array(1 + width * height * 3);
+                result[0] = rotated ? 1 : 0;
+                for (let i = 0, j = 1; i < data.length; i += 4) {
+                    result[j++] = data[i];
+                    result[j++] = data[i + 1];
+                    result[j++] = data[i + 2];
+                }
+                return result;
+            } finally { bitmap.close(); }
+        },
         chooseOffice(format) {
             if (format === "image") return choose(false, ".png,.jpg,.jpeg,image/png,image/jpeg");
             if (!Object.hasOwn(types, format) || format === "pdf") return false;
@@ -403,6 +438,19 @@ function navigateProject(event) {
     });
 }
 
+// Browser packages store canonical Base64. Compare every byte, including
+// the final partial group on browsers without typed-array Base64 support.
+function sameTool(text, bytes) {
+    if (typeof text !== "string" || text.length !== 4 * Math.ceil(bytes.length / 3)) return false;
+    if (typeof bytes.toBase64 === "function") return text === bytes.toBase64();
+    let binary;
+    try { binary = atob(text); } catch { return false; }
+    if (binary.length !== bytes.length) return false;
+    for (let i = 0; i < bytes.length; i++) if (binary.charCodeAt(i) !== bytes[i]) return false;
+    const tail = bytes.length % 3;
+    return !tail || text.endsWith(btoa(binary.slice(-tail)));
+}
+
 // Isomer's home is an in-memory snapshot per tab, so reading a file
 // there before writing it would miss a second editor's changes. Keep
 // folder source text only here. The app's home holds the names and UI
@@ -474,6 +522,26 @@ function folderSources() {
             });
             if (values.some(value => typeof value !== "string")) throw Error("Source is missing");
             return JSON.stringify(values);
+        },
+        async verifyTool(folder, slot, snapshot, module) {
+            // Read the module, manifests, recipes and their resources at
+            // exactly one revision. None of the project goes to a worker.
+            const expected = JSON.parse(snapshot);
+            const inputs = Object.entries(expected);
+            if (!inputs.length || !Number.isInteger(slot) || slot < 0 || slot in expected ||
+                !(module instanceof Uint8Array) || module.length < 8 || module.length > 32 * 1024 * 1024) return false;
+            let matches = true, stored;
+            await transaction("readonly", store => {
+                const tool = store.get([folder, slot]);
+                tool.onsuccess = () => { stored = tool.result; };
+                for (const [key, text] of inputs) {
+                    const request = store.get([folder, Number(key)]);
+                    request.onsuccess = () => {
+                        if (typeof text !== "string" || request.result !== text) matches = false;
+                    };
+                }
+            });
+            return matches && sameTool(stored, module);
         },
         async replaceSource(folder, slot, expected, source) {
             return transaction("readwrite", (store, finish) => {

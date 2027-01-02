@@ -14,7 +14,7 @@ Shaker installs Examples once as an editable package. Your copy can differ from 
 
 Choose **File → New Project…** on a Mac or **New Project** in the project menu. Choose **Creative Album** for visual editing or **Creative Album with Swift Source** to work in both representations. You can create and edit the album offline.
 
-Open **Daybreak** to crop a picture, **Chime** to work with a sound or **Sun Ring** to adjust a 3D model. **New Media…** starts another image or sound from a generator or a supported resource in the target. An album is a library. It has tests and editable content and needs no app entry point.
+Open **Daybreak** to crop a picture or [trace it into paths](live-trace.md), **Chime** to work with a sound or **Sun Ring** to adjust a 3D model. **New Media…** starts another image or sound from a generator or a supported resource in the target. You can also add slides, documents and spreadsheets. An album is a library. It has tests and editable content and needs no app entry point.
 
 New albums keep recipes in `Sources/CreativeAlbum`, the shared ring model in `Sources/AlbumModels` and tests in `Tests/CreativeAlbum`. Originals and new renders live in `Resources/CreativeAlbum`. SwiftPM copies that directory into the bundle, where `AlbumResources.read` looks up each file in the `CreativeAlbum` subdirectory of `Bundle.module`. Run `swift test` from the album folder to check the editors, model and bundled media.
 
@@ -24,7 +24,7 @@ In **Chime**, use **Analyze WAV…** to [turn a sample into an editable sound](m
 
 On **Sun Ring**, choose **Open With → Inspector**. Increase **Tube radius (m)** to thicken the band. **Ring radius (m)** measures from the centre of the ring to the centre of its tube. Try **Overall scale (×)** at 1.25 to enlarge the entire ring by a quarter. Open the same document in **3D Studio** to see the result.
 
-The source for Daybreak names an original image and lists the effects in order. **Freeze** saves the rendered output and retains the editable recipe. **Unfreeze** makes it editable again. **Flatten** asks before replacing the recipe with a reference to a rendered file. Undo restores the recipe and leaves the new file on disk. The original resource stays unchanged. See [image and audio recipes](media-recipes.md).
+The source for Daybreak names an original image and lists the effects in order. **Freeze** saves the result and retains the editable recipe. **Unfreeze** makes it editable again. **Flatten…** asks before replacing the original input and effects with their result. End the recipe with Live Trace to keep editable paths or Reconstruct Sound to keep an editable synth. Later pixel or audio effects produce a bitmap or audio samples. Undo restores the recipe. The original resource stays unchanged. See [image and audio recipes](media-recipes.md).
 
 ## Give each file the right tools
 

@@ -70,5 +70,5 @@ is reserved for a parent proof process that created its own simulator.
 The Swift command checks that the device is booted and named for the
 parent process before using it. It stops the test app on exit. The parent
 deletes the simulator. The `pictures RESULTS NEW_DIRECTORY` command
-validates the named attachments and writes the seven captures, emitting
+validates the named attachments and writes the nine captures, emitting
 their names and file identifiers as JSON for the existing review manifest.

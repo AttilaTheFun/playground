@@ -45,7 +45,11 @@ struct Coverage {
         for device in ["desktop", "phone"] {
             for theme in ["light", "dark"] { result.insert("web/\(device)/homepage-\(theme)") }
         }
-        return result.union(["ios/phone/studio", "ios/phone/terminal", "web/desktop/studio"])
+        return result.union([
+            "ios/phone/studio", "ios/phone/terminal", "web/desktop/studio",
+            "ios/phone/live-trace", "ios/phone/reconstruction",
+            "web/desktop/live-trace", "web/desktop/reconstruction", "web/desktop/keyboard",
+        ])
     }()
 
     struct Document: Decodable {

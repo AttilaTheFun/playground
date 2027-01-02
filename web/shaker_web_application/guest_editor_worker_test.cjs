@@ -27,7 +27,7 @@ async function replayTool(page, modulePath, proofPath) {
     return {header, payload};
   }
   for (const [index, {input, expected}] of proof.entries()) {
-    const output = await page.evaluate(([token, bytes, value]) => guest.tool(token, bytes, value, 10000),
+    const output = await page.evaluate(([token, bytes, value]) => guest.tool(token, unpack(bytes), unpack(value), 10000),
       ["portable-" + index, module, input]);
     assert.ok(output && output !== "!timeout", "Tool call failed at " + index);
     assert.deepEqual(decode(output), decode(expected));
@@ -103,10 +103,18 @@ async function test() {
   const open = (ms = 1500) => page.evaluate(ms => guest.open(key, "session", "e30=", ms), ms);
   const activate = token => page.evaluate(token => guest.activate(token, "n.tap", ""), token);
   const tool = (options = {}, timeout = 1500) => page.evaluate(
-    ([data, ms]) => guest.tool("value", data, "AAEC/w==", ms),
+    ([data, ms]) => guest.tool("value", unpack(data), unpack("AAEC/w=="), ms),
     [moduleBytes({ tool: true, ...options }).toString("base64"), timeout]);
   try {
     await page.goto(origin);
+    await page.evaluate(() => {
+      window.unpack = text => {
+        if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text);
+        const bytes = atob(text), result = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) result[i] = bytes.charCodeAt(i);
+        return result;
+      };
+    });
     const old = await pick();
     assert.equal(await open(), "AA==");
     assert.equal(await activate("stale"), "");
@@ -152,6 +160,29 @@ async function test() {
     await pick();
     assert.equal(await open(), "AA==");
     assert.equal(await tool(), "AAEC/w==");
+    const views = await page.evaluate(async data => {
+      const from = unpack(data), larger = new Uint8Array(from.length + 2).fill(42);
+      larger.set(from, 1);
+      const module = larger.subarray(1, -1), input = larger.subarray(1, 5);
+      const post = Worker.prototype.postMessage;
+      const native = Uint8Array.prototype.toBase64;
+      let lengths;
+      Worker.prototype.postMessage = function (message) {
+        lengths = [message.module.buffer.byteLength, message.input.buffer.byteLength];
+        return post.apply(this, arguments);
+      };
+      try {
+        if (native) Uint8Array.prototype.toBase64 = undefined;
+        const reply = await guest.tool("views", module, input, 1500);
+        const invalid = await guest.tool("bad", data, input, 1500);
+        return [reply, ...lengths, larger.length, invalid];
+      } finally {
+        Worker.prototype.postMessage = post;
+        if (native) Uint8Array.prototype.toBase64 = native;
+      }
+    }, moduleBytes({tool: true}).toString("base64"));
+    const size = moduleBytes({tool: true}).length;
+    assert.deepEqual(views, ["AGFzbQ==", size, 4, size + 2, ""], "only the selected bytes reach the worker");
     for (const options of [{ tool: false }, { memory: [1, 2, 2] }, { accepted: 0 },
       { extra: "sock_send" }, { wrongType: true }, { trap: true }]) {
       assert.equal(await tool(options), "", JSON.stringify(options));
@@ -159,8 +190,8 @@ async function test() {
     assert.equal(await tool({loop: true}, 200), "!timeout");
     const endless = moduleBytes({tool: true, loop: true}).toString("base64");
     const canceled = await page.evaluate(async bytes => {
-      const pending = guest.tool("busy", bytes, "AAEC/w==", 10000);
-      const duplicate = await guest.tool("busy", bytes, "AAEC/w==", 10000);
+      const pending = guest.tool("busy", unpack(bytes), unpack("AAEC/w=="), 10000);
+      const duplicate = await guest.tool("busy", unpack(bytes), unpack("AAEC/w=="), 10000);
       guest.cancelTool("busy");
       return [await pending, duplicate];
     }, endless);

@@ -119,12 +119,12 @@ func macReviewUsesOnlyVerifiedSources(_ module: String) throws {
     #expect(events == ["run", "terminate"])
 }
 
-@Test func compactRequiresSuccessfulXcodeResultAndBothTests() throws {
+@Test func compactRequiresSuccessfulXcodeResultAndAllThreeTests() throws {
     let build = Data("** TEST SUCCEEDED **".utf8)
-    let summary = Data(#"{"result":"Passed","passedTests":2}"#.utf8)
+    let summary = Data(#"{"result":"Passed","passedTests":3}"#.utf8)
     try CompactReview.check(summary: summary, build: build)
     #expect(throws: ReviewFailure.self) { try CompactReview.check(summary: summary, build: Data()) }
-    for text in [#"{"result":"Failed","passedTests":3}"#, #"{"result":"Passed","passedTests":1}"#] {
+    for text in [#"{"result":"Failed","passedTests":3}"#, #"{"result":"Passed","passedTests":2}"#] {
         #expect(throws: ReviewFailure.self) { try CompactReview.check(summary: Data(text.utf8), build: build) }
     }
     #expect(try CompactReview.runtime("27.2") == ["com.apple.CoreSimulator.SimRuntime.iOS-27-2"])
@@ -161,6 +161,11 @@ func macReviewUsesOnlyVerifiedSources(_ module: String) throws {
     #expect(throws: ReviewFailure.self) { try collect(Array(entries.dropFirst())) }
     #expect(throws: ReviewFailure.self) { try collect(entries, range: 8) }
     #expect(throws: ReviewFailure.self) { try collect(entries, repeating: true) }
+    for name in ["20-live-trace", "21-reconstruction"] {
+        #expect(throws: ReviewFailure.self) {
+            try collect(entries.filter { $0["suggestedHumanReadableName"]?.hasPrefix(name) == false })
+        }
+    }
     try manager.createSymbolicLink(at: shots.appendingPathComponent("link.png"),
                                    withDestinationURL: shots.appendingPathComponent("0.png"))
     for name in ["../other.png", shots.appendingPathComponent("0.png").path, "link.png", "missing.png", "0.jpg"] {
@@ -171,7 +176,8 @@ func macReviewUsesOnlyVerifiedSources(_ module: String) throws {
     #expect(!manager.fileExists(atPath: destination.path))
     let items = try collect(entries)
     #expect(items.map(\.capture) == ["projects.png", "project.png", "studio.png", "editor.png",
-                                    "terminal.png", "game2048.png", "pokedex.png"])
+                                    "terminal.png", "game2048.png", "pokedex.png",
+                                    "live-trace.png", "reconstruction.png"])
     #expect(try Data(contentsOf: destination.appendingPathComponent("game2048.png")) == Data([5]))
 }
 

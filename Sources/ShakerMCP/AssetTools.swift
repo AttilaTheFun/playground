@@ -66,10 +66,11 @@ public struct AssetTools: Sendable {
     private static func choice(_ entry: ToolCatalog.Entry, approved: Bool,
                                fields: [ToolSetting]? = nil) throws -> Choice {
         let tool = entry.registration
+        let portable = entry.isPortable && ToolRunner.hasPortableRuntime && (approved || entry.artifactPath != nil)
         return try Choice(id: tool.id, name: tool.name, input: tool.input, output: tool.output,
                           formats: formats(entry),
                           settings: entry.isBuiltIn ? ToolActions.fields(for: tool) : fields,
-                          available: entry.isBuiltIn || approved || (entry.isPortable && entry.artifactPath != nil),
+                          available: entry.isBuiltIn || portable,
                           needsApproval: !entry.isBuiltIn && !approved)
     }
 

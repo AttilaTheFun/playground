@@ -1,15 +1,116 @@
 #if canImport(WasmKit) && !os(WASI)
+import Dispatch
 import Foundation
 import ShakerEditorDescription
+import Synchronization
 #if canImport(ShakerWorkspace)
 import ShakerWorkspace
 #endif
 @_spi(Fuzzing) import WasmKit
 
+/// Only the worker queue enters WasmKit. A separate watchdog can interrupt
+/// the current guest or expire a queued request even if that guest is stuck.
+/// The deadline includes queue time. The SPI lets the host exercise the same
+/// scheduler with a short deadline and a blocking operation in its tests.
+@_spi(ToolScheduling) public final class ToolWorker: Sendable {
+    private let queue = DispatchQueue(label: "Shaker.ToolWorker", qos: .userInitiated)
+    private let watchdog = DispatchQueue(label: "Shaker.ToolDeadline", qos: .userInitiated)
+
+    public init() {}
+
+    public final class Call: Sendable {
+        private struct State {
+            var continuation: CheckedContinuation<Data, any Error>?
+            var operation: (@Sendable (Call) throws -> Data)?
+            var interrupt: (@Sendable () -> Void)?
+            var finished = false
+        }
+
+        private let state = Mutex(State())
+        private let deadline: DispatchTime
+        fileprivate init(deadline: DispatchTime) { self.deadline = deadline }
+
+        fileprivate func begin(_ continuation: CheckedContinuation<Data, any Error>,
+                               _ operation: @escaping @Sendable (Call) throws -> Data) -> Bool {
+            state.withLock {
+                guard !$0.finished else { return false }
+                $0.continuation = continuation
+                $0.operation = operation
+                return true
+            }
+        }
+
+        fileprivate func execute() {
+            // The queue holds only this small handle. Cancelling a queued
+            // request releases the module and input captured by its closure.
+            guard let operation = state.withLock({ $0.operation }) else { return }
+            do {
+                try check()
+                let bytes = try operation(self)
+                try check()
+                finish(.success(bytes))
+            } catch {
+                finish(.failure(DispatchTime.now() < deadline
+                                ? ToolModule.Failure.refused : ToolModule.Failure.timedOut))
+            }
+        }
+
+        /// Register only after setting the store deadline. An earlier tick
+        /// could otherwise be lost when the store reads the current epoch.
+        public func onInterrupt(_ action: @escaping @Sendable () -> Void) throws {
+            try state.withLock {
+                guard !$0.finished else { throw CancellationError() }
+                $0.interrupt = action
+            }
+        }
+
+        fileprivate func check() throws {
+            guard .now() < deadline else { throw ToolModule.Failure.timedOut }
+            if state.withLock({ $0.finished }) { throw CancellationError() }
+        }
+
+        // A normal return, timeout and cancellation may all race. Move the
+        // saved callbacks out of the lock, and let only the first one win.
+        fileprivate func finish(_ result: Result<Data, any Error>, interrupt: Bool = false) {
+            let pending = state.withLock { current in
+                defer { current = State(finished: true) }
+                return current
+            }
+            if interrupt { pending.interrupt?() }
+            pending.continuation?.resume(with: result)
+        }
+    }
+
+    public func run(milliseconds: Int = 10_000,
+                    _ operation: @escaping @Sendable (Call) throws -> Data) async throws -> Data {
+        try Task.checkCancellation()
+        let deadline = DispatchTime.now() + .milliseconds(min(10_000, max(0, milliseconds)))
+        let call = Call(deadline: deadline)
+        let timer = DispatchSource.makeTimerSource(queue: watchdog)
+        timer.schedule(deadline: deadline)
+        timer.setEventHandler { call.finish(.failure(ToolModule.Failure.timedOut), interrupt: true) }
+        timer.activate()
+        defer { timer.cancel() }
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard call.begin(continuation, operation) else {
+                    if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
+                    else { continuation.resume(throwing: ToolModule.Failure.timedOut) }
+                    return
+                }
+                queue.async { call.execute() }
+            }
+        } onCancel: {
+            call.finish(.failure(CancellationError()), interrupt: true)
+        }
+    }
+}
+
 /// A process has no access to file descriptors, application objects or
 /// project services. Each run owns its engine, fuel, deadline and memory.
 enum ToolInterpreter {
     private typealias Failure = ToolModule.Failure
+    private static let worker = ToolWorker()
 
     private final class Limits: ResourceLimiter {
         func limitMemoryGrowth(to desired: Int) throws -> Bool { desired <= 128 * 1024 * 1024 }
@@ -17,40 +118,21 @@ enum ToolInterpreter {
     }
 
     static func invoke(module: Data, input: Data, inspecting: Bool) async throws -> Data {
-        let deadline = ContinuousClock.now + .seconds(10)
-        let engine = Engine(configuration: EngineConfiguration(fuelMetering: true, epochInterruption: true))
-        let ticker = engine.epochTicker
-        let timer = Task.detached {
-            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
-            ticker.increment()
-        }
-        defer { timer.cancel() }
-        return try await withTaskCancellationHandler {
-            do {
-                let result = try call(engine: engine, bytes: module, input: input, inspecting: inspecting,
-                                      deadline: deadline)
-                try Task.checkCancellation()
-                guard .now < deadline else { throw Failure.timedOut }
-                return result
-            } catch {
-                try Task.checkCancellation()
-                guard .now < deadline else { throw Failure.timedOut }
-                throw Failure.refused
-            }
-        } onCancel: {
-            ticker.increment()
+        try await worker.run { job in
+            try call(bytes: module, input: input, inspecting: inspecting, job: job)
         }
     }
 
-    private static func call(engine: Engine, bytes: Data, input: Data, inspecting: Bool,
-                             deadline: ContinuousClock.Instant) throws -> Data {
+    private static func call(bytes: Data, input: Data, inspecting: Bool, job: ToolWorker.Call) throws -> Data {
+        let engine = Engine(configuration: EngineConfiguration(fuelMetering: true, epochInterruption: true))
         let store = Store(engine: engine)
         store.resourceLimiter = Limits()
         // Discovering up to 32 settings needs considerably less work than
         // decoding, transforming and re-encoding a complete image or WAV.
         store.fuel = Fuel(remaining: inspecting ? 250_000_000 : 1_500_000_000)
         store.setEpochDeadline(ticksBeyondCurrent: 1)
-        try Task.checkCancellation()
+        try job.onInterrupt { [ticker = engine.epochTicker] in ticker.increment() }
+        try job.check()
         let binary = Array(bytes)
         try checkSections(binary)
         let module = try parseWasm(bytes: binary)
@@ -83,8 +165,7 @@ enum ToolInterpreter {
                 try stub(namespace, name, caller: caller, args: args)
             })
         }
-        try Task.checkCancellation()
-        guard .now < deadline else { throw Failure.timedOut }
+        try job.check()
         let instance = try module.instantiate(store: store, imports: imports)
         guard let memory = instance.exports[memory: "memory"],
               let start = instance.exports[function: "_initialize"],
@@ -94,7 +175,7 @@ enum ToolInterpreter {
               let process = instance.exports[function: "shaker_tool_call"],
               process.type.parameters == [.i32, .i32, .i32], process.type.results == [.i32]
         else { throw Failure.refused }
-        try Task.checkCancellation()
+        try job.check()
         _ = try start.invoke([])
         let capacity = UInt32(ToolMessage.limit)
         guard let pointer = try alloc.invoke([.i32(capacity)]).first?.i32, pointer != 0 else {

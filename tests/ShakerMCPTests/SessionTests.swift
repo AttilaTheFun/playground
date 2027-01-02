@@ -1050,6 +1050,35 @@ func desktopInspectsAndEditsOnlyLocalInstances(preview: Bool) async throws {
   #expect(await host.draft.text == inspectorDraft)
 }
 
+@Test func listingAnInstalledToolRequiresALinkedRuntimeForAvailability() throws {
+  let files = FileManager.default
+  let folder = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  let module = folder.appendingPathComponent("Resources/PhotoTools/Tint.wasm")
+  try files.createDirectory(at: module.deletingLastPathComponent(), withIntermediateDirectories: true)
+  defer { try? files.removeItem(at: folder) }
+  try Data("import PackageDescription".utf8).write(to: folder.appendingPathComponent("Package.swift"))
+  let manifest = """
+  import ShakerEditorDescription
+  let editors = EditorConfiguration(editors: [.image], tools: [
+    .liveTrace,
+    .tool("Tint", product: "PhotoTools", type: "Tint", input: "RGBImage", output: "RGBImage")
+  ])
+  """
+  try Data(manifest.utf8).write(to: folder.appendingPathComponent("Editor.swift"))
+  let missing = try AssetTools.list(in: folder)
+  #expect(missing.map(\.available) == [true, false])
+  // Listing reads the inventory. It must not execute a provider to discover it.
+  try Data([0, 97, 115, 109, 1, 0, 0, 0]).write(to: module)
+  let installed = try AssetTools.list(in: folder)
+  #expect(installed.map(\.id) == ["Shaker.LiveTrace", "PhotoTools.Tint"])
+  #expect(installed.map(\.needsApproval) == [false, true])
+  #if SWIFT_PACKAGE
+    #expect(installed.map(\.available) == [true, false])
+  #else
+    #expect(installed.map(\.available) == [true, true])
+  #endif
+}
+
 @Test func assetToolsReadOneSnapshotAndNeverTakeAnOutputPath() async throws {
   let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
