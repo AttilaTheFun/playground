@@ -468,14 +468,16 @@ extension CompactUITests {
 
         try open("Chime")
         try require(button("audio-play-keyboard"), "Rendered Chime")
+        // The individual controls must be discoverable even on a host
+        // without audio output. A container ID can hide all its child IDs.
+        let play = button("audition-play")
+        try require(play, "Play Chime")
+        let position = app.staticTexts["audition-position"].firstMatch
+        try require(position, "Chime playhead")
         #if !SHAKER_NO_AUDIO_HARDWARE
         // Use the installed player's very first Play, before any other audio
         // has primed the route. A changed button label alone isn't playback.
-        let play = button("audition-play")
-        try require(play, "Play Chime")
         XCTAssertTrue(play.wait(for: \.isEnabled, toEqual: true, timeout: 30))
-        let position = app.staticTexts["audition-position"].firstMatch
-        try require(position, "Chime playhead")
         let movement = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label != %@", position.label), object: position
         )
@@ -487,6 +489,8 @@ extension CompactUITests {
         try tap(button("audio-play-keyboard"), "Open Chime keyboard", scroll: true)
         let record = button("take-record")
         try require(record, "Record control")
+        let firstKey = button("piano-key-KeyA")
+        try require(firstKey, "First white key")
         #if SHAKER_NO_AUDIO_HARDWARE
         // The host checked both Core Audio answers before building this test.
         // Never switch to this branch in response to a failed playback check.
@@ -494,11 +498,10 @@ extension CompactUITests {
         try require(issue, "Keyboard output guidance")
         XCTAssertTrue(issue.label.hasPrefix("No audio output is available."), issue.label)
         XCTAssertFalse(record.isEnabled)
+        XCTAssertFalse(firstKey.isEnabled)
         #else
         XCTAssertTrue(record.wait(for: \.isEnabled, toEqual: true, timeout: 45))
         try tap(record, "Record first key", scroll: true)
-        let firstKey = button("piano-key-KeyA")
-        try require(firstKey, "First white key")
         // Strike the lower part of the key, below the overlapping black keys.
         firstKey.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.18)
         try tap(record, "Stop recording")

@@ -87,7 +87,9 @@ struct Keybed: View {
         #endif
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 0.13, green: 0.13, blue: 0.16)))
+        #if os(WASI)
         .accessibilityIdentifier("piano-keys")
+        #endif
     }
 
     private func key(_ code: String, black: Bool) -> some View {
