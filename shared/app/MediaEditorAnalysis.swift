@@ -266,7 +266,12 @@ struct AudioAnalysisButtons: View {
                 .disabled(result == nil).accessibilityIdentifier("audio-instrument")
             #endif
         }
-        ReconstructSound(detail: detail).environment(\.toolContext, context)
+        if !instrument {
+            ReconstructSound(detail: detail).environment(\.toolContext, context)
+        } else if results.count < SpectralSound.Detail.allCases.count {
+            Text("Choose Waveform to prepare more versions.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
         if let result {
             let pcmBytes = result.original.samples.count * MemoryLayout<Int16>.size
             let ratio = 100 * Double(result.sourceBytes) / Double(pcmBytes)

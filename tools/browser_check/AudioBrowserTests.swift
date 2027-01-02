@@ -417,7 +417,34 @@ private extension Editor {
         try keyboardEvent(code, key ?? code, down: false, shift: shift)
     }
 
+    func checkVersionBeforePlayback() throws {
+        // Hold the keyboard in its not-ready state without racing tuning.
+        // Selection should still work, including Original at index zero.
+        _ = try page.evaluate(#"""
+            (() => {
+                const proto = BaseAudioContext.prototype, create = proto.createBuffer;
+                window.restorePianoBuffers = () => { proto.createBuffer = create; };
+                proto.createBuffer = function() { throw new Error("Unavailable test output"); };
+            })()
+            """#)
+        defer { _ = try? page.evaluate("window.restorePianoBuffers()") }
+        let picker = #"[...document.querySelectorAll('button[role=tab]')].some(b => b.innerText.trim() === 'Detailed')"#
+        try wait(picker, for: "the unprepared Detailed option on the waveform")
+        try click(#"[data-testid="audio-instrument"]"#)
+        try wait(#"document.querySelector('[data-testid="piano-error"]')"#, for: "unavailable piano output")
+        #expect(try page.evaluate(picker) as? Bool == false)
+        try click(#"[data-testid="piano-version-0"]"#)
+        try wait(#"document.querySelector('[data-testid="piano-version-0"]')?.getAttribute('aria-valuetext') === 'Selected'"#,
+                 for: "selecting Original before the device is ready")
+        try click(#"[data-testid="piano-version-2"]"#)
+        try wait(#"document.querySelector('[data-testid="piano-version-2"]')?.getAttribute('aria-valuetext') === 'Selected'"#,
+                 for: "selecting Balanced without a device")
+        try click(#"[data-testid="audio-instrument"]"#)
+        try wait(picker, for: "preparing more versions after leaving the keyboard")
+    }
+
     func checkPerformance(in folder: URL) throws {
+        try checkVersionBeforePlayback()
         try click(#"[data-testid="audio-instrument"]"#)
         let notes = #"document.querySelector('[data-testid="piano-notes"]')?.innerText"#
         let state = #"document.querySelector('[data-testid="take-state"]')?.innerText"#
@@ -426,15 +453,26 @@ private extension Editor {
         _ = try page.evaluate(#"""
             (() => {
                 const proto = AudioBufferSourceNode.prototype, start = proto.start;
+                // Pin the clock used by Swift so slow CI cannot run past
+                // a held note while clicking a version or reading the UI.
+                const base = BaseAudioContext.prototype;
+                const clock = Object.getOwnPropertyDescriptor(base, "currentTime");
+                window.pianoTime = 0;
+                Object.defineProperty(base, "currentTime", { ...clock, get: () => window.pianoTime });
+                window.restorePianoClock = () => Object.defineProperty(base, "currentTime", clock);
                 window.keysPlayed = [];
+                window.offsets = [];
                 proto.start = function() {
                     start.apply(this, arguments);
                     window.keysPlayed.push(this.playbackRate.value);
+                    window.noteStart = arguments[0];
+                    window.offsets.push(arguments[1] / this.playbackRate.value);
                     window.pianoContext = this.context;
                 };
-                window.finishPiano = () => { proto.start = start; };
+                window.finishPiano = () => { proto.start = start; window.restorePianoClock(); };
             })()
             """#)
+        defer { _ = try? page.evaluate("window.finishPiano()") }
         try tapKey("Digit4", "4")
         try tapKey("KeyR", "r")
         try wait("\(state) === 'Ready'", for: "arming the recorder")
@@ -448,6 +486,11 @@ private extension Editor {
         for i in speeds.indices {
             #expect(abs(speeds[i] * 436.29 - SampleInstrument.frequency(of: 60 + i)) < 2)
         }
+        _ = try page.evaluate("window.pianoTime = 0.1")
+        try click(#"[data-testid="piano-version-0"]"#)
+        try wait("\(state) === 'Recording' && window.keysPlayed.length === 4",
+                 for: "changing versions without releasing the chord or stopping recording")
+        _ = try page.evaluate("window.pianoTime = 0.2")
         try tapKey("Digit5", "5")
         try keyboardEvent("KeyA", "a", down: false)
         try keyboardEvent("KeyW", "w", down: false)
@@ -465,11 +508,19 @@ private extension Editor {
         #expect(source.contains(".init(pitch: 61, start: "))
         #expect(source.components(separatedBy: ".init(").count == 3)
         try tapKey("Space", " ")
-        try wait("window.keysPlayed.length === 4", for: "scheduling both recorded notes")
-        try tapKey("Escape")
-        try tapKey("ArrowUp")
+        try wait("window.keysPlayed.length === 6", for: "scheduling both recorded notes")
+        // Both recorded keys began together. Change versions 100 ms into the take.
+        _ = try page.evaluate("window.pianoTime = window.noteStart + 0.1")
+        try tapKey("ArrowDown")
+        try wait("\(state) === 'Playing' && window.keysPlayed.length === 8",
+                 for: "playing the compact patch without restarting the take")
         try wait(#"document.querySelector('[data-testid="piano-version-1"]')?.getAttribute('aria-valuetext') === 'Selected'"#,
-                 for: "playing the compact patch")
+                 for: "selecting the compact patch")
+        let offsets = try #require(page.evaluate("window.offsets") as? [Double])
+        try #require(offsets.count == 8)
+        for i in [2, 3, 6, 7] { #expect(abs(offsets[i] - 0.1) < 0.0001) }
+        try tapKey("Escape")
+        _ = try page.evaluate("window.restorePianoClock(); true")
         // Resize with this take open. The phone has one octave of
         // touch targets. Check both fingers against the narrower layout.
         let keyWidth = #"document.querySelector('[data-testid="piano-key-KeyA"]')?.getBoundingClientRect().width"#
@@ -496,7 +547,6 @@ private extension Editor {
         try tapKey("ArrowDown")
         try wait(#"document.querySelector('[data-testid="piano-version-2"]')?.getAttribute('aria-valuetext') === 'Selected'"#,
                  for: "returning to the balanced patch")
-        _ = try page.evaluate("window.finishPiano()")
         try click(#"[data-testid="audio-instrument"]"#)
         try wait(#"!!document.querySelector('[data-testid="audition-waveform"]')"#, for: "returning to the waveform")
     }
